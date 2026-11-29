@@ -127,7 +127,6 @@ _OLD_SETTING_SECTIONS = {
         "evaluator",
     ),
     **dict.fromkeys(("method", "tol", "gtol", "max_iter"), "minimize"),
-    "initialization": "estimation",
     **dict.fromkeys(("num_points_sampled", "num_consts_sampled", "bed_gt"), "bed"),
 }
 

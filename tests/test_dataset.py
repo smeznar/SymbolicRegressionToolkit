@@ -1281,7 +1281,6 @@ class TestFormat5:
                 "simplify_expr": True,
                 "backend": "codegen",
                 "tol": 1e-3,
-                "initialization": "mean",
                 "num_points_sampled": 8,
                 "ranking_resample": True,
             },
@@ -1289,7 +1288,6 @@ class TestFormat5:
         migrated = Dataset.from_dict(v4)
         assert migrated.settings == Settings(
             evaluator={"simplify_expr": True, "backend": "codegen"},
-            estimation={"initialization": "mean"},
             minimize={"tol": 1e-3},
             bed={"num_points_sampled": 8},
         )
@@ -2135,8 +2133,7 @@ def _limited(max_evaluations, success_threshold=-1.0, scale=2.0, minimize=None):
         dataset_name="ds",
         max_evaluations=max_evaluations,
         success_threshold=success_threshold,
-        # Fitted constants do not depend on the random state.
-        settings=Settings(estimation={"initialization": "mean"}, minimize=minimize),
+        settings=Settings(minimize=minimize),
     )
 
 

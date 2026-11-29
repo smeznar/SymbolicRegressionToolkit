@@ -211,8 +211,9 @@ class RMSERanking(RankingFunction):
     (built in [setup][SRToolkit.evaluation.ranking.RankingFunction.setup]); ``score`` returns the
     RMSE together with the fitted ``parameters``, and in ``extra`` (stored as
     [ModelResult.ranking_data][SRToolkit.utils.types.ModelResult]) how the fit went: whether the
-    optimizer converged, how many RMSE evaluations and iterations it took, and its message when it
-    did not converge. ``extra`` is empty when no constants were fitted. See
+    optimizer converged, how many RMSE evaluations and iterations it took over all starts, its
+    message when it did not converge, and with ``estimation.num_starts`` above 1 which start gave
+    the result. ``extra`` is empty when no constants were fitted. See
     [estimate_parameters_with_info][SRToolkit.evaluation.parameter_estimator.ParameterEstimator.estimate_parameters_with_info].
 
     Constants are fitted with the ``estimation`` and ``minimize`` settings. When ``y`` is not

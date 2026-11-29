@@ -43,7 +43,6 @@ _Y = 2 * _X[:, 0]
 def _se(checkpoint=None, **kwargs):
     args = dict(seed=0, success_threshold=-1)
     args.update(kwargs)
-    args["settings"] = args.get("settings", Settings()).replace(estimation={"initialization": "mean"})
     return Evaluator(_X, _Y, checkpoint=checkpoint, **args)
 
 

@@ -15,7 +15,6 @@ from SRToolkit.evaluation import results as results_module
 from SRToolkit.evaluation.evaluator import Evaluator
 from SRToolkit.evaluation.model_store import ModelStore
 from SRToolkit.evaluation.results import ResultAugmenter, Results
-from SRToolkit.utils.settings import Settings
 from SRToolkit.utils.symbol_library import SymbolLibrary
 from SRToolkit.utils.types import EvalResult, ModelResult, RunSummary
 
@@ -670,7 +669,6 @@ def _run(checkpoint, budget, calls):
         max_evaluations=budget,
         checkpoint=checkpoint,
         metadata={"dataset_name": "d", "k": 1},
-        settings=Settings(estimation={"initialization": "mean"}),
     )
     se.count_skip("evaluated")  # saved with each commit, like the models
     with warnings.catch_warnings():

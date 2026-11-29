@@ -277,12 +277,12 @@ class EvaluatorSettings(SettingsSection):
             object.__setattr__(self, k, v)
 
 
-# The methods of scipy.optimize.minimize, by their lowercase name (scipy ignores letter case).
+# The methods of scipy.optimize.minimize that need no Jacobian (the parameter estimator passes
+# none) and take bounds, by their lowercase name (scipy ignores letter case).
 _MINIMIZE_METHODS = {
     name.lower(): name
     for name in (
-        "Nelder-Mead", "Powell", "CG", "BFGS", "Newton-CG", "L-BFGS-B", "TNC", "COBYLA", "COBYQA", "SLSQP",
-        "trust-constr", "dogleg", "trust-ncg", "trust-exact", "trust-krylov",
+        "Nelder-Mead", "Powell", "L-BFGS-B", "TNC", "COBYLA", "COBYQA", "SLSQP", "trust-constr",
     )
 }  # fmt: skip
 
@@ -295,19 +295,25 @@ class EstimationSettings(SettingsSection):
     ([MinimizeSettings][SRToolkit.utils.settings.MinimizeSettings]).
 
     Attributes:
-        initialization: Starting point of a free constant without a ``value``: ``"random"`` draws
-            it from its prior, ``"mean"`` takes the prior's ``ppf(0.5)``. Default ``"random"``.
+        num_starts: How many times each fit runs the optimizer, a positive int; the lowest finite
+            RMSE evaluated over all starts is kept. The first start is the single-start fit's
+            (a free constant's ``value`` if given); every further start draws every free
+            constant from its prior, ignoring any spec ``value``. More starts help when the error
+            is undefined in parts of the constants' range (e.g. ``sqrt(C - X_0)`` for ``C`` below
+            the data), where one start often fails; each fit costs about ``num_starts`` times as
+            much. Default ``1``.
 
     Raises:
-        ValueError: If ``initialization`` is not one of its values.
+        TypeError: If ``num_starts`` is not an int (a bool is rejected).
+        ValueError: If ``num_starts`` is below 1.
     """
 
     name: ClassVar[str] = "estimation"
 
-    initialization: Literal["random", "mean"] = "random"
+    num_starts: int = 1
 
     def __post_init__(self) -> None:
-        _check_choice(self.initialization, ("random", "mean"), "estimation.initialization")
+        object.__setattr__(self, "num_starts", _check_int(self.num_starts, "estimation.num_starts", 1))
 
 
 @dataclass(frozen=True, eq=False)
@@ -315,20 +321,26 @@ class MinimizeSettings(SettingsSection):
     """Settings of ``scipy.optimize.minimize``, which the [parameter estimator][SRToolkit.evaluation.parameter_estimator] runs.
 
     Attributes:
-        method: A ``scipy.optimize.minimize`` method, in any letter case; stored in SciPy's
-            spelling (``"l-bfgs-b"`` becomes ``"L-BFGS-B"``). Default ``"L-BFGS-B"``.
+        method: A ``scipy.optimize.minimize`` method that needs no Jacobian and takes bounds:
+            Nelder-Mead, Powell, L-BFGS-B, TNC, COBYLA, COBYQA, SLSQP or trust-constr, in any letter
+            case; stored in SciPy's spelling (``"l-bfgs-b"`` becomes ``"L-BFGS-B"``). Default
+            ``"L-BFGS-B"``.
         tol: ``minimize``'s termination tolerance ``tol``, a positive finite number. Default
             ``1e-6``.
-        gtol: Gradient-norm tolerance (``options["gtol"]``, used by gradient-based methods), a
-            positive finite number. Default ``1e-3``.
-        max_iter: Maximum optimizer iterations (``options["maxiter"]``), a non-negative int.
-            Default ``100``.
+        gtol: Gradient-norm tolerance (``options["gtol"]``), a positive finite number, passed only
+            to the methods that take it: L-BFGS-B, TNC and trust-constr. Default
+            ``1e-3``.
+        max_iter: Maximum optimizer iterations (``options["maxiter"]``), a non-negative int. For
+            TNC, which has no iteration limit, it caps function evaluations instead (passed as
+            ``options["maxfun"]``, finite-difference evaluations included). Default ``100``.
 
     Raises:
         TypeError: If ``method`` is not a string, ``tol`` / ``gtol`` is not a number or
             ``max_iter`` is not an int.
-        ValueError: If ``method`` is not a ``minimize`` method, ``tol`` / ``gtol`` is not
-            positive and finite (``nan`` included) or ``max_iter`` is negative.
+        ValueError: If ``method`` is not one of the methods above (methods that need a
+            Jacobian, such as Newton-CG, dogleg, trust-ncg, trust-exact and trust-krylov, and
+            CG and BFGS, which ignore bounds, are rejected), ``tol`` / ``gtol`` is not positive
+            and finite (``nan`` included) or ``max_iter`` is negative.
     """
 
     name: ClassVar[str] = "minimize"
@@ -343,7 +355,8 @@ class MinimizeSettings(SettingsSection):
             raise TypeError(f"[Settings] minimize.method must be a string, got {self.method!r}.")
         if self.method.lower() not in _MINIMIZE_METHODS:
             raise ValueError(
-                f"[Settings] minimize.method must be a scipy.optimize.minimize method, got {self.method!r}."
+                f"[Settings] minimize.method must be one of {sorted(_MINIMIZE_METHODS.values())} "
+                f"(methods that need a Jacobian or ignore bounds are not supported), got {self.method!r}."
             )
         object.__setattr__(self, "method", _MINIMIZE_METHODS[self.method.lower()])
         _check_positive_real(self.tol, "minimize.tol")

@@ -84,7 +84,7 @@ class TestSections:
             (MinimizeSettings, "tol", 1e-6),
             (MinimizeSettings, "gtol", 1e-3),
             (MinimizeSettings, "max_iter", 100),
-            (EstimationSettings, "initialization", "random"),
+            (EstimationSettings, "num_starts", 1),
             (BEDSettings, "num_points_sampled", 64),
             (BEDSettings, "num_consts_sampled", 32),
             (BEDSettings, "bed_gt", None),
@@ -134,6 +134,14 @@ class TestSections:
             ({"max_iter": 1.5}, TypeError, "minimize.max_iter"),
             ({"max_iter": True}, TypeError, "minimize.max_iter"),
             ({"method": "foo"}, ValueError, "minimize.method"),
+            ({"method": "Newton-CG"}, ValueError, "minimize.method"),
+            ({"method": "newton-cg"}, ValueError, "minimize.method"),
+            ({"method": "dogleg"}, ValueError, "minimize.method"),
+            ({"method": "CG"}, ValueError, "minimize.method"),
+            ({"method": "bfgs"}, ValueError, "minimize.method"),
+            ({"method": "trust-ncg"}, ValueError, "minimize.method"),
+            ({"method": "trust-exact"}, ValueError, "minimize.method"),
+            ({"method": "trust-krylov"}, ValueError, "minimize.method"),
             ({"tol": 0}, ValueError, "minimize.tol"),
             ({"tol": float("nan")}, ValueError, "minimize.tol"),
             ({"gtol": -1}, ValueError, "minimize.gtol"),
@@ -146,9 +154,15 @@ class TestSections:
         with pytest.raises(exc, match=match):
             MinimizeSettings(**kwargs)
 
-    def test_estimation_settings_rejects_invalid_initialization(self):
-        with pytest.raises(ValueError, match="estimation.initialization"):
-            EstimationSettings(initialization="zeros")
+    # Reason: clause (num_starts Raises: TypeError if not an int, ValueError if below 1).
+    @pytest.mark.parametrize(
+        "value, exc",
+        [(0, ValueError), (-1, ValueError), (1.5, TypeError), (True, TypeError), ("2", TypeError)],
+        ids=["zero", "negative", "float", "bool", "str"],
+    )
+    def test_estimation_settings_rejects_invalid_num_starts(self, value, exc):
+        with pytest.raises(exc, match="estimation.num_starts"):
+            EstimationSettings(num_starts=value)
 
     @pytest.mark.parametrize(
         "kwargs, exc, match",
@@ -195,17 +209,29 @@ class TestSections:
             (EvaluatorSettings, "backend", "stack_py"),
             (EvaluatorSettings, "fold_constants", "default"),
             (EvaluatorSettings, "fold_constants", "keep"),
-            (EstimationSettings, "initialization", "mean"),
         ],
         ids=lambda v: v if isinstance(v, str) else None,
     )
     def test_sections_accept_domain_boundaries(self, cls, field, value):
         assert getattr(cls(**{field: value}), field) == value
 
-    # Reason: clause (method "stored in SciPy's spelling").
-    @pytest.mark.parametrize("given", ["nelder-mead", "NELDER-MEAD", "Nelder-Mead"])
-    def test_method_is_stored_in_scipy_spelling(self, given):
-        assert MinimizeSettings(method=given).method == "Nelder-Mead"
+    # Reason: clause (the documented methods are accepted "in any letter case; stored in SciPy's spelling").
+    @pytest.mark.parametrize(
+        "given, stored",
+        [
+            ("nelder-mead", "Nelder-Mead"),
+            ("NELDER-MEAD", "Nelder-Mead"),
+            ("powell", "Powell"),
+            ("l-bfgs-b", "L-BFGS-B"),
+            ("tnc", "TNC"),
+            ("cobyla", "COBYLA"),
+            ("cobyqa", "COBYQA"),
+            ("slsqp", "SLSQP"),
+            ("TRUST-CONSTR", "trust-constr"),
+        ],
+    )
+    def test_method_is_stored_in_scipy_spelling(self, given, stored):
+        assert MinimizeSettings(method=given).method == stored
 
     def test_method_in_other_letter_case_equals_default(self):
         assert Settings(minimize={"method": "l-bfgs-b"}) == Settings()
@@ -223,6 +249,7 @@ class TestSections:
             (EvaluatorSettings, "max_constants"),
             (EvaluatorSettings, "max_expr_length"),
             (EvaluatorSettings, "ranking_seed"),
+            (EstimationSettings, "num_starts"),
             (MinimizeSettings, "max_iter"),
             (BEDSettings, "num_points_sampled"),
             (BEDSettings, "num_consts_sampled"),
@@ -524,6 +551,7 @@ class TestSettingsSaving:
                 "SettingsSection",
             ),
             ({"minimize": {"maxiter": 1}}, 1, TypeError, "maxiter"),
+            ({"estimation": {"initialization": "random"}}, 1, TypeError, "initialization"),
             (None, 1, TypeError, "sections"),
             ({"minimize": 5}, 1, TypeError, "sections"),
         ],
@@ -536,6 +564,7 @@ class TestSettingsSaving:
             "not_section_class",
             "base_class",
             "unknown_field",
+            "removed_initialization",
             "sections_none",
             "section_not_dict",
         ],

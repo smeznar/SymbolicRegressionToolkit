@@ -14,22 +14,27 @@ the default spec ``default_constant`` (a complete template), by default
 [uniform_default((-5, 5))][SRToolkit.utils.free_constants.uniform_default]. A fixed parameter
 keeps its ``value`` and is not fitted; the returned vector holds it in place.
 
-**Starting points.** A free parameter starts at its spec's ``value`` if given. Otherwise, by the
-setting ``estimation.initialization``:
+**Starting points.** A free parameter starts at its spec's ``value`` if given, otherwise at a
+draw from its prior (the prior's ``ppf`` of a uniform draw, or a direct draw when the prior does
+not implement [ppf][SRToolkit.dataset.sampling.Sampler.ppf]). A start outside the spec's bounds is
+clipped to the nearest bound. Each parameter is fitted within its bounds; an infinite end leaves
+that side unbounded.
 
-- ``"random"``: a draw from its prior (the prior's ``ppf`` of a uniform draw, or a
-  direct draw when the prior does not implement [ppf][SRToolkit.dataset.sampling.Sampler.ppf]);
-- ``"mean"``: the prior's ``ppf(0.5)`` (the midpoint for a uniform prior).
+**Multiple starts.** Each fit runs the optimizer ``estimation.num_starts`` times (default 1). The
+first start is the one above, the same starting point as a single-start fit with the same seed, so
+a fit with ``num_starts=k`` includes the fit with ``num_starts=1``. Every further start draws every
+free parameter from its prior, ignoring any spec ``value`` (fixed parameters stay fixed). The
+result is the lowest finite RMSE evaluated over all starts, with the parameters that gave it: the
+best point an optimizer run passed through, not necessarily its final point. The cost grows about
+linearly with ``num_starts``.
 
-A start outside the spec's bounds is clipped to the nearest bound. Each parameter is fitted within
-its bounds; an infinite end leaves that side unbounded.
-
-**Seeding.** With ``"random"`` initialization, each fit's starting point is drawn from a
-generator seeded with a hash of ``seed``, the expression's tokens (a token list as given, an
-``Expression`` by its ``tokens``) and its specs (in any order; the order does not affect the seed). An expression's fit therefore depends only on ``seed``, its tokens, its
-specs, ``default_constant``, ``X``, ``y`` and the ``estimation`` and ``minimize`` settings, not on
-earlier fits, and is the same in every process, on every platform and Python version. With
-``seed=None`` every fit draws a fresh random starting point.
+**Seeding.** The starting points of a fit are drawn from a generator seeded with a hash of
+``seed``, the expression's tokens (a token list as given, an ``Expression`` by its ``tokens``) and
+its specs (in any order; the order does not affect the seed). An expression's fit therefore
+depends only on ``seed``, its tokens, its specs, ``default_constant``, ``X``, ``y`` and the
+``estimation`` and ``minimize`` settings, not on earlier fits, and is the same in every process,
+on every platform and Python version. With ``seed=None`` every start of every fit draws fresh
+random points.
 """
 
 import hashlib
@@ -46,6 +51,9 @@ from SRToolkit.utils.free_constants import Constant, _check_default_constant, _s
 from SRToolkit.utils.settings import Settings
 from SRToolkit.utils.symbol_library import SymbolLibrary
 
+# The allowed minimize methods that take the option "gtol"; the others warn about it.
+_GTOL_METHODS = frozenset({"L-BFGS-B", "TNC", "trust-constr"})
+
 
 class ParameterEstimator:
     """Fits free constants in symbolic expressions by minimizing RMSE against target values.
@@ -60,9 +68,9 @@ class ParameterEstimator:
         y: Target values of shape ``(n_samples,)``.
         symbol_library: Symbol library defining the token vocabulary. ``None``: the active
             library ([get_or_default][SRToolkit.utils.symbol_library.SymbolLibrary.get_or_default]).
-        seed: Seed of the random starting points (only with ``"random"`` initialization),
-            combined with each expression's tokens and the specs passed for it. ``None`` gives a
-            fresh random starting point per fit. Default ``None``.
+        seed: Seed of the random starting points, combined with each expression's tokens and the
+            specs passed for it. ``None`` gives fresh random starting points per fit. Default
+            ``None``.
         settings: The run's [Settings][SRToolkit.utils.settings.Settings]; the estimator reads
             the ``estimation`` and ``minimize`` sections and ``evaluator.backend``. ``None``: the
             defaults.
@@ -131,20 +139,17 @@ class ParameterEstimator:
                 constants are used. Parameters without a spec use ``default_constant``.
 
         Returns:
-            A 2-tuple ``(rmse, parameters)``: the lowest finite RMSE evaluated and the parameters
-            that gave it, one per parameter in the order of
+            A 2-tuple ``(rmse, parameters)``: the lowest finite RMSE evaluated over all starts and
+            the parameters that gave it, one per parameter in the order of
             [parameter_labels][SRToolkit.utils.expression.Expression.parameter_labels], fixed values
-            included. If no evaluation was finite, ``rmse`` is ``nan`` or ``inf`` and the free
-            entries of ``parameters`` are the optimizer's final point.
+            included. If no evaluation was finite, ``rmse`` is the first start's final objective
+            value (``nan`` or ``inf``) and the free entries of ``parameters`` are its final point.
 
         Raises:
             TypeError: If ``expr`` is neither a token list nor an ``Expression``.
             ExpressionParseError: If ``expr`` is not a well-formed expression.
             ValueError: If a spec of ``expr`` that is not fixed has a ``value`` outside the bounds
                 it takes from ``default_constant``.
-            NotImplementedError: If ``initialization="mean"`` and a free parameter without a
-                ``value`` has a prior that does not implement
-                [ppf][SRToolkit.dataset.sampling.Sampler.ppf].
 
         Examples:
             >>> X = np.array([[1, 2], [8, 4], [5, 4], [7, 9]])
@@ -167,31 +172,31 @@ class ParameterEstimator:
         return rmse, parameters
 
     def estimate_parameters_with_info(self, expr: list[str] | Expression) -> tuple[float, np.ndarray, dict[str, Any]]:
-        """Fit free constants in *expr* and report how the optimizer ended.
-
-        Like [estimate_parameters][SRToolkit.evaluation.parameter_estimator.ParameterEstimator.estimate_parameters],
-        and also reports how the optimizer ended.
+        """Fit free constants in *expr* like [estimate_parameters][SRToolkit.evaluation.parameter_estimator.ParameterEstimator.estimate_parameters] and report how the optimizer ended.
 
         Args:
             expr: The expression, as in ``estimate_parameters``.
 
         Returns:
             A 3-tuple ``(rmse, parameters, info)``. ``rmse`` and ``parameters`` are as in
-            ``estimate_parameters``, so ``rmse`` is non-finite (``nan`` or ``inf``) if no
-            evaluation was finite. ``info`` is empty when the optimizer did not run (no free
+            ``estimate_parameters``. ``info`` is empty when the optimizer did not run (no free
             constants, or only fixed ones). Otherwise it holds:
 
-            - ``converged``: ``scipy``'s ``success`` flag;
-            - ``evaluations``: RMSE computations (``nfev``), finite-difference gradient included;
-            - ``iterations``: optimizer iterations (``nit``);
-            - ``message``: the optimizer's message, only when ``converged`` is ``False``.
+            - ``converged``: ``scipy``'s ``success`` flag of the best start;
+            - ``evaluations``: RMSE computations (``nfev``, gradient included), over all starts;
+            - ``iterations``: optimizer iterations (``nit``) over all starts, 0 for COBYLA;
+            - ``message``: the best start's message, only when ``converged`` is ``False``;
+            - ``best_start``: the best start's 0-based index, only when ``num_starts`` is above 1.
 
-            ``converged=False`` does not mean a bad fit: RMSE has no gradient at a perfect fit, so
-            L-BFGS-B often ends with ``"ABNORMAL"`` right at the optimum. Judge a fit by its error.
+            The best start is the one whose evaluation gave ``rmse``, or the first if no
+            evaluation was finite. ``converged=False`` does not mean a bad fit: RMSE has no
+            gradient at a perfect fit, so L-BFGS-B often ends with ``"ABNORMAL"`` right at the
+            optimum.
 
         Raises:
+            TypeError: As for ``estimate_parameters``.
+            ExpressionParseError: As for ``estimate_parameters``.
             ValueError: As for ``estimate_parameters``.
-            NotImplementedError: As for ``estimate_parameters``.
 
         Examples:
             >>> X = np.array([[1, 2], [8, 4], [5, 4], [7, 9]])
@@ -248,83 +253,94 @@ class ParameterEstimator:
             optimizer ended.
         """
         free_specs = [specs[i] for i in free]
-        rng = None
-        if self.settings.estimation.initialization == "random":
-            # Seed from a stable hash of (seed, tokens, specs); Python's hash() is salted per process.
-            # The separator is a control character no real token contains, so different token lists
-            # get different seeds. Without specs the key is as before specs existed.
-            fit_seed = None
-            if self.seed is not None:
-                key = f"{int(self.seed)}\x1f" + "\x1f".join(tokens) + (f"\x1f{spec_key}" if spec_key else "")
-                fit_seed = int.from_bytes(hashlib.sha256(key.encode()).digest()[:8], "little")
-            rng = np.random.default_rng(fit_seed)
-        x0 = self._starting_point(free_specs, rng)
+        num_starts = self.settings.estimation.num_starts
+        # Seed from a stable hash of (seed, tokens, specs); Python's hash() is salted per process.
+        # The separator is a control character no real token contains, so different token lists
+        # get different seeds. Without specs the key is as before specs existed.
+        fit_seed = None
+        if self.seed is not None:
+            key = f"{int(self.seed)}\x1f" + "\x1f".join(tokens) + (f"\x1f{spec_key}" if spec_key else "")
+            fit_seed = int.from_bytes(hashlib.sha256(key.encode()).digest()[:8], "little")
+        rng = np.random.default_rng(fit_seed)
 
         def full(c: np.ndarray) -> np.ndarray:
             vector = parameters.copy()
             vector[free] = c
             return vector
 
-        # Remember the best finite value evaluated: L-BFGS-B reports NaN as its result when a step
-        # lands where the expression is undefined, discarding what it had already found.
+        # Remember the best finite value evaluated, over all starts: L-BFGS-B reports NaN as its
+        # result when a step lands where the expression is undefined, discarding what it had found.
         best_value = np.inf
         best_constants: np.ndarray | None = None
+        best_start = 0  # the start that found best_value
 
         def objective(c: np.ndarray) -> float:
-            nonlocal best_value, best_constants
+            nonlocal best_value, best_constants, best_start
             vector = full(c)
             value = executable_error_fn(self.X, vector, self.y)
             if np.isfinite(value) and value < best_value:
                 best_value = float(value)
                 best_constants = vector
+                best_start = start
             return value
 
-        res = minimize(
-            objective,
-            x0,
-            method=self.settings.minimize.method,
-            tol=self.settings.minimize.tol,
-            options={
-                "maxiter": self.settings.minimize.max_iter,
-                "gtol": self.settings.minimize.gtol,
-            },
-            # An infinite end is passed as None: no bound on that side.
-            bounds=[tuple(None if math.isinf(b) else b for b in s.bounds) for s in free_specs],  # type: ignore[union-attr]
-        )
+        # TNC has no iteration limit; max_iter caps its function evaluations instead.
+        max_key = "maxfun" if self.settings.minimize.method == "TNC" else "maxiter"
+        options: dict[str, Any] = {max_key: self.settings.minimize.max_iter}
+        if self.settings.minimize.method in _GTOL_METHODS:
+            options["gtol"] = self.settings.minimize.gtol
+
+        results = []
+        for start in range(num_starts):
+            # The first start is the single-start fit's: a spec's value first.
+            x0 = self._starting_point(free_specs, rng, use_values=start == 0)
+            results.append(
+                minimize(
+                    objective,
+                    x0,
+                    method=self.settings.minimize.method,
+                    tol=self.settings.minimize.tol,
+                    options=options,
+                    # An infinite end is passed as None: no bound on that side.
+                    bounds=[tuple(None if math.isinf(b) else b for b in s.bounds) for s in free_specs],  # type: ignore[union-attr]
+                )
+            )
+        res = results[best_start]
         info: dict[str, Any] = {
             "converged": bool(res.success),
-            "evaluations": int(res.nfev),
-            "iterations": int(res.nit),
+            "evaluations": sum(int(r.nfev) for r in results),
+            "iterations": sum(int(getattr(r, "nit", 0)) for r in results),  # COBYLA has no nit
         }
         if not res.success:
             info["message"] = str(res.message)
+        if num_starts > 1:
+            info["best_start"] = best_start
         if best_constants is None:
             return res.fun, full(res.x), info
         return best_value, best_constants, info
 
-    def _starting_point(self, specs: Sequence[Constant], rng: np.random.Generator | None) -> np.ndarray:
+    def _starting_point(
+        self, specs: Sequence[Constant], rng: np.random.Generator, use_values: bool = True
+    ) -> np.ndarray:
         """Return the starting point of a fit, one value per spec (all free, prior and bounds set).
 
-        A spec's ``value`` if given, else a point from its prior: drawn with ``rng``
-        (``initialization="random"``) or its ``ppf(0.5)`` (``rng`` is ``None``, ``"mean"``).
-        Clipped to the nearest bound of each spec.
+        A spec's ``value`` if given and ``use_values`` (the first start), else a draw from its
+        prior with ``rng``. Clipped to the nearest bound of each spec.
         """
         # Imported here: SRToolkit.dataset imports this package.
         from SRToolkit.dataset.sampling import UniformSampling
 
-        u = None if rng is None else rng.random(len(specs))
+        u = rng.random(len(specs))
         x0 = np.empty(len(specs))
         for j, spec in enumerate(specs):
             prior = spec.prior
             assert prior is not None and spec.bounds is not None  # set by resolve
-            if spec.value is not None:
+            if spec.value is not None and use_values:
                 x0[j] = spec.value
             elif isinstance(prior, UniformSampling) and not prior.mirror:
                 # The formulas used before specs existed, so default specs keep their exact starts.
                 low, high = prior.min_value, prior.max_value
-                x0[j] = np.mean((low, high)) if u is None else u[j] * (high - low - 1e-8) + low
-            elif u is None:
-                x0[j] = prior.ppf(np.array([0.5]))[0]
+                x0[j] = u[j] * (high - low - 1e-8) + low
             else:
                 try:
                     x0[j] = prior.ppf(u[j : j + 1])[0]

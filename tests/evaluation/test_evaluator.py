@@ -3286,10 +3286,8 @@ _GT_TOKENS = ["C_0", "*", "X_0", "+", "C_1"]
 
 
 def _ckpt_se(checkpoint=None, **kwargs):
-    # "mean" initialisation keeps fitted constants independent of the random state.
     args = dict(seed=0, success_threshold=-1, ranking_function=_CountingRMSE())
     args.update(kwargs)
-    args["settings"] = args.get("settings", Settings()).replace(estimation={"initialization": "mean"})
     return Evaluator(_CX, _CY, checkpoint=checkpoint, **args)
 
 
