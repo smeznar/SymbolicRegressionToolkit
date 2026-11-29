@@ -20,6 +20,9 @@ from SRToolkit.utils.free_constants import Constant
 # ---------------------------------------------------------------------------
 
 _SYMBOL_LIST = ["+", "-", "*", "/", "u-", "sqrt", "sin", "cos", "exp", "ln", "C"]
+_LIB_SQ = SymbolLibrary.from_symbol_list(["+"], num_variables=2)
+_LIB_SQ.add_symbol("sq", "fn", 5, "np.square({})")
+_GT_SQ = ["sq", "(", "X_0", ")", "+", "X_1"]
 
 
 def _simple_dataset_config(name: str = "test_ds", benchmark: str = "test_bench", version: str = "1.0.0") -> dict:
@@ -194,7 +197,9 @@ class TestResolveSample:
     def test_free_constant_raises(self, tmp_path, monkeypatch, ground_truth, specs, named):
         monkeypatch.setattr("SRToolkit.dataset.data_cache.data_root", lambda: tmp_path)
         config = {**_simple_dataset_config(), "ground_truth": ground_truth, "ground_truth_constants": specs}
-        with pytest.raises(ValueError, match=rf"free constant \({named}\) without a fixed value"):
+        with pytest.raises(
+            ValueError, match=rf"^\[SampleSource\.materialize\] Dataset 'test_ds' .*free constant \({named}\) without"
+        ):
             data_cache.resolve("test_bench", "1.0.0", "test_ds", config)
 
     # Reason: clause (SampleSource.materialize Raises: ground_truth_constants that do not fit the ground
@@ -206,6 +211,58 @@ class TestResolveSample:
         with pytest.raises(
             ValueError, match=r"^\[SampleSource\.materialize\] Dataset '.+' 'ground_truth_constants': .*'C_9'"
         ):
+            data_cache.resolve("test_bench", "1.0.0", "test_ds", config)
+
+    # Reason: clause (materialize: the symbol library is read from "background_knowledge" (format 4) or the
+    # top level (formats 2 and 3); a config without "ranking_function" is treated as "rmse"). "sq" is
+    # not a default symbol, so y = x0^2 + x1 can only come from the saved library; without a library
+    # y = x0 + x1 is evaluated in the default symbols. No warning: "rmse" is not a fallback.
+    @pytest.mark.parametrize(
+        "config, expected_y",
+        [
+            (
+                {**_simple_dataset_config(), "symbol_library": _LIB_SQ.to_dict(), "ground_truth": _GT_SQ},
+                lambda X: X[:, 0] ** 2 + X[:, 1],
+            ),
+            (
+                {
+                    **{k: v for k, v in _simple_dataset_config().items() if k not in ("symbol_library", "samplers")},
+                    "format_version": 4,
+                    "background_knowledge": {
+                        "symbol_library": _LIB_SQ.to_dict(),
+                        "samplers": _simple_dataset_config()["samplers"],
+                    },
+                    "ground_truth": _GT_SQ,
+                },
+                lambda X: X[:, 0] ** 2 + X[:, 1],
+            ),
+            (
+                {k: v for k, v in _simple_dataset_config().items() if k not in ("symbol_library", "ranking_function")},
+                lambda X: X[:, 0] + X[:, 1],
+            ),
+        ],
+        ids=["format-3-library", "format-4-library", "no-library-no-ranking"],
+    )
+    @pytest.mark.filterwarnings("error")
+    def test_y_uses_the_saved_library(self, tmp_path, config, expected_y):
+        path = tmp_path / "d.npz"
+        SampleSource(n_samples=6, seed=0).materialize(path, config)
+        data = np.load(str(path))
+        np.testing.assert_allclose(data["y"], expected_y(data["X"]))
+
+    # Reason: clause (SampleSource.materialize Raises: "the config has no samplers").
+    def test_no_samplers_raises(self, tmp_path):
+        config = {**_simple_dataset_config(), "samplers": None}
+        with pytest.raises(ValueError, match=r"^\[SampleSource\.materialize\] .*no 'samplers'"):
+            SampleSource(n_samples=6, seed=0).materialize(tmp_path / "d.npz", config)
+
+    # Reason: clause (SampleSource.materialize Raises: the ranking needs targets and ground_truth is
+    # missing or an ndarray). add_dataset rejects both up front, so only a hand-made config gets here.
+    @pytest.mark.parametrize("ground_truth", [None, np.zeros((5, 2))], ids=["missing", "ndarray"])
+    def test_ground_truth_unusable_for_targets_raises(self, tmp_path, monkeypatch, ground_truth):
+        monkeypatch.setattr("SRToolkit.dataset.data_cache.data_root", lambda: tmp_path)
+        config = {**_simple_dataset_config(), "ground_truth": ground_truth}
+        with pytest.raises(ValueError, match=r"^\[SampleSource\.materialize\] .*'rmse' needs targets"):
             data_cache.resolve("test_bench", "1.0.0", "test_ds", config)
 
     def test_free_constant_allowed_for_bed(self, tmp_path, monkeypatch):

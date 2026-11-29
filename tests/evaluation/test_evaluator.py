@@ -1406,6 +1406,10 @@ class TestEvaluateExprBed:
 # ── Evaluator.get_metric ───────────────────────────────────────────────────
 
 
+class _RenamedRMSE(RMSERanking):
+    name = "renamed_rmse"
+
+
 class TestGetMetric:
     _BEST = ["C", "*", "X_1", "-", "X_0"]  # exact fit for _y
 
@@ -1470,7 +1474,7 @@ class TestGetMetric:
     def test_non_string_non_callable_raises(self):
         se = _make_se()
         se.evaluate_expr(self._BEST)
-        with pytest.raises(TypeError):
+        with pytest.raises(TypeError, match=r"^\[Evaluator\.get_metric\] metric must be a string or a callable"):
             se.get_metric(self._BEST, 123)
 
     def test_invalid_expression_returns_nan(self):
@@ -1483,12 +1487,19 @@ class TestGetMetric:
         se.evaluate_expr(["C", "+", "X_0"])
         assert np.isnan(se.get_metric(["C", "+", "X_0"], "r2"))
 
-    # Reason: clause (Returns: NaN "if the ranking is not rmse"), also when y is given and the model has
+    # Reason: clause (Returns: NaN "if the ranking does not need targets"), also when y is given and the model has
     # no constants to fit, so the metric itself could be computed.
     def test_bed_with_y_returns_nan(self):
         se = Evaluator(_X, _y, ranking_function="bed", seed=0, settings=Settings(bed={"num_points_sampled": -1}))
         se.evaluate_expr(["X_1", "-", "X_0"])
         assert np.isnan(se.get_metric(["X_1", "-", "X_0"], "r2"))
+
+    # Reason: clause (Returns: NaN "if the ranking does not need targets"): the flag decides, not the
+    # name, so a ranking with targets under another name gets the metric.
+    def test_custom_ranking_with_targets_returns_metric(self):
+        se = Evaluator(_X, _y, ranking_function=_RenamedRMSE(), seed=0)
+        se.evaluate_expr(self._BEST)
+        assert se.get_metric(self._BEST, "r2") == pytest.approx(1.0)
 
     # Reason: clause (Returns: NaN "if y was not given to the evaluator (e.g. RMSE generated it from the
     # ground truth)"). The model fits the generated y exactly, so only the missing y gives NaN.

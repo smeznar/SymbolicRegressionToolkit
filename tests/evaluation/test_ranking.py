@@ -58,6 +58,10 @@ class TestBuildRanking:
             r = build_ranking("does_not_exist")
         assert isinstance(r, RMSERanking)
 
+    def test_unknown_bare_name_without_fallback_raises(self):
+        with pytest.raises(ValueError, match="'does_not_exist' is not supported"):
+            build_ranking("does_not_exist", fallback=None)
+
     def test_unimportable_path_raises_importerror(self):
         with pytest.raises(ImportError, match="Cannot import ranking class"):
             build_ranking("nonexistent.module.Foo")

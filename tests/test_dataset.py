@@ -327,6 +327,13 @@ class TestSRDatasetResample:
                 seed=1,
             )
 
+    # Reason: clause (resample Raises: "y is needed and ground_truth is None").
+    def test_resample_without_ground_truth_raises(self):
+        X = np.ones((3, 1))
+        ds = Dataset(X, _LIB1, y=X[:, 0], samplers=[UniformSampling(0.5, 5.0)])
+        with pytest.raises(ValueError, match=r"^\[Dataset\.resample\] .*no ground truth"):
+            ds.resample(4)
+
 
 class TestGroundTruthConstants:
     # Reason: clause (ground_truth: "the answer as an Expression in symbol_library";

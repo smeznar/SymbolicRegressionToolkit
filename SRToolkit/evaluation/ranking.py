@@ -522,19 +522,21 @@ _RANKING_ALIASES: dict[str, type] = {
 }
 
 
-def build_ranking(spec: str | RankingFunction, fallback: str = "rmse") -> RankingFunction:
+def build_ranking(spec: str | RankingFunction, fallback: str | None = "rmse") -> RankingFunction:
     """Resolve a ranking specification to an (un-``setup``) instance.
 
     Args:
         spec: A [RankingFunction][SRToolkit.evaluation.ranking.RankingFunction] instance (returned
             as-is), a built-in alias (``"rmse"``, ``"bed"``), or a fully-qualified
             ``"module.ClassName"`` import path resolved via ``importlib``.
-        fallback: Alias to fall back to (with a warning) when ``spec`` is an unknown bare name.
+        fallback: Alias to fall back to (with a warning) when ``spec`` is an unknown bare name;
+            ``None`` raises instead.
 
     Returns:
         A ranking instance, not yet ``setup``.
 
     Raises:
+        ValueError: If ``spec`` is an unknown bare name and ``fallback`` is ``None``.
         TypeError: If ``spec`` is neither a string nor a ``RankingFunction``, or an import-path
             ``spec`` names something that is not a ``RankingFunction`` subclass.
         ImportError: If an import-path ``spec`` cannot be imported (e.g. its ``.srtk`` bundle
@@ -554,5 +556,10 @@ def build_ranking(spec: str | RankingFunction, fallback: str = "rmse") -> Rankin
     if "." in spec:
         return _import_class(spec, "ranking", RankingFunction)()
 
+    if fallback is None:
+        raise ValueError(
+            f"ranking_function '{spec}' is not supported: use one of {sorted(_RANKING_ALIASES)} "
+            "or the import path of a RankingFunction."
+        )
     warnings.warn(f"ranking_function '{spec}' not supported. Using {fallback} instead.")
     return _RANKING_ALIASES[fallback]()

@@ -10,6 +10,7 @@ from typing import Any, cast
 import numpy as np
 
 from SRToolkit.evaluation.evaluator import _as_ground_truth
+from SRToolkit.evaluation.ranking import build_ranking
 from SRToolkit.utils.expression import Expression
 from SRToolkit.utils.expression_compiler import compile_expr
 from SRToolkit.utils.expression_constraints import ExpressionConstraint
@@ -150,17 +151,21 @@ class Benchmark:
         [create_dataset][SRToolkit.dataset.benchmark.Benchmark.create_dataset]. The
         arguments are validated as by ``Dataset`` before any cache file is written. Array data
         given in ``dataset`` is written to the data cache. A ``UserWarning`` is issued when
-        ``ground_truth`` is ``None``.
+        ``ground_truth`` is ``None`` and the ranking does not need one (otherwise ``ValueError``).
 
         Args:
             symbol_library: The symbol library to use.
-            dataset: Direct data for the dataset: a bare 2-D ndarray ``X`` (features only; for
-                ``"rmse"``, ``y`` is computed from ``ground_truth``), or an ``(X, y)`` tuple. Use ``None`` together with ``data_source`` to have the
-                cache layer materialise the data instead. When ``data_source`` is provided
-                this argument is ignored. To use data from a local file, load it
+            dataset: Direct data for the dataset: a bare 2-D ndarray ``X`` (if the ranking needs
+                targets, ``y`` is computed from ``ground_truth``; otherwise only ``X`` is stored),
+                or an ``(X, y)`` tuple, stored as given. A bare ``X`` with ``"bed"`` and no
+                ``ground_truth`` is accepted, but creating the evaluator then raises unless
+                ``settings.bed.bed_gt`` is set. Use ``None`` together with ``data_source`` to
+                have the cache layer materialise the data instead. When ``data_source`` is
+                provided this argument is ignored. To use data from a local file, load it
                 yourself (e.g. with ``numpy.load``) and pass the arrays here.
             dataset_name: The name of the dataset. Auto-generated if ``None``.
-            ranking_function: ``"rmse"`` or ``"bed"``.
+            ranking_function: ``"rmse"``, ``"bed"`` or an import path, as for
+                [Dataset][SRToolkit.dataset.dataset.Dataset].
             max_evaluations: Maximum expressions to evaluate. Negative (default ``-1``) means no limit;
                 ``0`` is rejected.
             ground_truth: Ground truth expression, as a token list or an
@@ -204,19 +209,29 @@ class Benchmark:
             ranking_resample: Resample the ranking's randomness each run, as for ``Dataset``.
 
         Raises:
-            ValueError: If the dataset name already exists; ``max_evaluations`` is ``0``; the
-                background-knowledge, limit or constraint arguments are rejected as by
-                [Dataset][SRToolkit.dataset.dataset.Dataset]; ``ground_truth`` is an
-                ndarray, or missing where the ranking needs it (``"bed"``, or ``"rmse"`` with a
-                bare ndarray ``dataset``, not an ``(X, y)`` tuple); ``dataset`` is a tuple that is
-                not two numpy arrays; the data has a different number of columns than the symbol library
-                has variables; both ``dataset`` and ``data_source`` are ``None`` (the
-                dataset could never be loaded); a free spec of ``ground_truth`` has a ``value``
-                outside the bounds it takes from ``default_constant``; ``"rmse"`` has to generate ``y`` (a bare ndarray ``dataset``, or a
-                ``SampleSource``, also inside a ``FallbackSource``) and a free constant of
-                ``ground_truth`` has no fixed value in its specs; or ``ground_truth`` cannot be
-                evaluated on a bare ndarray ``dataset`` (raised from the original error).
-            TypeError: As for ``Dataset``.
+            ValueError: If any of the following holds:
+
+                - the dataset name already exists, or ``max_evaluations`` is ``0``;
+                - ``ranking_function`` is a bare name other than ``"rmse"`` and ``"bed"``;
+                - the background-knowledge, limit or constraint arguments are rejected as by
+                  [Dataset][SRToolkit.dataset.dataset.Dataset];
+                - both ``dataset`` and ``data_source`` are ``None`` (the dataset could never be
+                  loaded);
+                - ``dataset`` is a tuple that is not two numpy arrays, or the data has a different
+                  number of columns than the symbol library has variables;
+                - ``ground_truth`` is an ndarray, or a free spec of it has a ``value`` outside the
+                  bounds it takes from ``default_constant``;
+                - ``ground_truth`` is missing and the ranking needs a ground truth, or needs targets
+                  and ``y`` has to be generated (a bare ndarray ``dataset``, or a ``SampleSource``,
+                  also inside a ``FallbackSource``);
+                - ``y`` has to be generated and a free constant of ``ground_truth`` has no fixed
+                  value in its specs;
+                - ``ground_truth`` cannot be evaluated on a bare ndarray ``dataset`` (raised from
+                  the original error).
+            TypeError: As for ``Dataset``; ``dataset`` is neither an ndarray nor a tuple and there
+                is no ``data_source``; or an import-path ``ranking_function`` does not name a
+                [RankingFunction][SRToolkit.evaluation.ranking.RankingFunction].
+            ImportError: If an import-path ``ranking_function`` cannot be imported.
             ExpressionParseError: If ``ground_truth`` does not parse.
 
         Examples:
@@ -272,15 +287,19 @@ class Benchmark:
             gt = _as_ground_truth(ground_truth, bk.symbol_library, cast(Constant, bk.default_constant))
         except (TypeError, ValueError) as e:
             raise type(e)(f"[Benchmark.add_dataset] {e}") from None
-        # RMSE generates y from the ground truth for a bare X or a SampleSource: its free constants
-        # need fixed values, checked here before anything is written.
+        try:
+            ranking = build_ranking(ranking_function, fallback=None)
+        except ValueError as e:
+            raise ValueError(f"[Benchmark.add_dataset] {e}") from None
+        # A ranking that needs targets generates y from the ground truth for a bare X or a SampleSource:
+        # its free constants need fixed values, checked here before anything is written.
         parameters = None
         # A SampleSource generates y, also as one of a FallbackSource's sources.
         sources = [data_source, *getattr(data_source, "sources", [])]
         generates_y = any(isinstance(s, SampleSource) for s in sources) or (
             data_source is None and isinstance(dataset, np.ndarray)
         )
-        if ranking_function == "rmse" and gt is not None and generates_y:
+        if ranking.needs_targets and gt is not None and generates_y:
             parameters = _ground_truth_parameters(gt, f"[Benchmark.add_dataset] Dataset '{dataset_name}'")
         symbol_library = bk.symbol_library
         if dataset is None and data_source is None:
@@ -318,9 +337,16 @@ class Benchmark:
             "num_variables": _count_variables(symbol_library),
         }
 
-        if ground_truth is None:
-            if ranking_function == "bed":
-                raise ValueError("[Benchmark.add_dataset] For 'bed' ranking, the ground truth must be provided.")
+        if gt is None:
+            if ranking.needs_ground_truth:
+                raise ValueError(
+                    f"[Benchmark.add_dataset] Ranking '{ranking.name}' needs a ground truth; provide 'ground_truth'."
+                )
+            if ranking.needs_targets and generates_y:
+                raise ValueError(
+                    f"[Benchmark.add_dataset] Ranking '{ranking.name}' needs targets, which are computed from the "
+                    "ground truth for a bare ndarray dataset or a SampleSource; provide 'ground_truth'."
+                )
             warnings.warn(
                 "[Benchmark.add_dataset] 'ground_truth' argument not provided. We recommend providing it "
                 "for more transparent evaluation."
@@ -333,12 +359,8 @@ class Benchmark:
         else:
             entry["data_source"] = None
             if isinstance(dataset, np.ndarray):
-                if ranking_function == "rmse":
-                    if gt is None:
-                        raise ValueError(
-                            "[Benchmark.add_dataset] For 'rmse' ranking, if the dataset argument is a numpy "
-                            "array, the ground truth must be provided."
-                        )
+                if ranking.needs_targets:
+                    assert gt is not None  # checked above
                     try:
                         y = compile_expr(gt)(dataset, parameters)
                     except Exception as e:
@@ -346,7 +368,7 @@ class Benchmark:
                             f"[Benchmark.add_dataset] Could not evaluate the ground truth. Original error: {e}"
                         ) from e
                     _save_arrays_to_cache(self.benchmark_name, self.version, dataset_name, dataset, y)
-                elif ranking_function == "bed":
+                else:
                     _save_arrays_to_cache(self.benchmark_name, self.version, dataset_name, dataset)
 
             elif isinstance(dataset, tuple):
@@ -359,12 +381,12 @@ class Benchmark:
                         "[Benchmark.add_dataset] When the dataset argument is a tuple, it must be (X, y) "
                         "with both values numpy arrays."
                     )
-                if ranking_function == "bed":
-                    warnings.warn(
-                        "[Benchmark.add_dataset] 'bed' ranking only utilizes the array with features. "
-                        "Array with targets will be ignored."
-                    )
                 _save_arrays_to_cache(self.benchmark_name, self.version, dataset_name, dataset[0], dataset[1])
+            else:
+                raise TypeError(
+                    "[Benchmark.add_dataset] 'dataset' must be an ndarray X or an (X, y) tuple of ndarrays, "
+                    f"got {type(dataset).__name__}."
+                )
 
         self.datasets[dataset_name] = entry
 
@@ -400,15 +422,15 @@ class Benchmark:
         The benchmark-level counterpart to
         [Dataset.from_samplers][SRToolkit.dataset.dataset.Dataset.from_samplers]: it
         attaches a [SampleSource][SRToolkit.dataset.data_source.SampleSource], so the data is
-        generated lazily from the samplers (and, for RMSE, ``ground_truth``) the first time the
-        dataset is materialised via
+        generated lazily from the samplers (and, if the ranking needs targets, ``ground_truth``)
+        the first time the dataset is materialised via
         [create_dataset][SRToolkit.dataset.benchmark.Benchmark.create_dataset]. Nothing is
         written to the data cache here.
 
         Args:
             ground_truth: Ground-truth expression as a token list or an
                 [Expression][SRToolkit.utils.expression.Expression] with its specs; with
-                ``ranking_function="rmse"``, every free constant in it needs a fixed value in its
+                a ranking that needs targets (``"rmse"``), every free constant in it needs a fixed value in its
                 specs.
             samplers: One [Sampler][SRToolkit.dataset.sampling.Sampler] per variable, as a list
                 in the library's variable order or a mapping ``{token: sampler}``.
@@ -419,7 +441,8 @@ class Benchmark:
             n_samples: Number of input rows to generate on materialisation. Defaults to ``10000``.
             seed: Random seed stored on the
                 [SampleSource][SRToolkit.dataset.data_source.SampleSource].
-            ranking_function: ``"rmse"`` or ``"bed"``.
+            ranking_function: As for
+                [add_dataset][SRToolkit.dataset.benchmark.Benchmark.add_dataset].
             dataset_name: Name of the dataset. Auto-generated if ``None``.
             original_equation: As for
                 [add_dataset][SRToolkit.dataset.benchmark.Benchmark.add_dataset].
@@ -447,6 +470,7 @@ class Benchmark:
             ValueError: If ``samplers`` is ``None`` or empty, or as for
                 [add_dataset][SRToolkit.dataset.benchmark.Benchmark.add_dataset].
             TypeError: As for ``add_dataset``.
+            ImportError: As for ``add_dataset``.
             ExpressionParseError: As for ``add_dataset``.
 
         Examples:

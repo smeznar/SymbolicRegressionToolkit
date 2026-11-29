@@ -1170,19 +1170,22 @@ class Dataset:
     def resample(self, n: int, seed: int | None = None) -> np.ndarray | tuple[np.ndarray, np.ndarray]:
         """Draw new data from the samplers without changing the dataset.
 
-        ``y`` is computed from ``ground_truth`` unless ``ranking_function`` is ``"bed"``.
+        ``y`` is computed from ``ground_truth`` if the ranking needs targets (``"rmse"``, not ``"bed"``).
 
         Args:
             n: Number of rows.
             seed: Seeds NumPy's global random state before the draw; ``None`` leaves it as is.
 
         Returns:
-            ``X`` of shape ``(n, n_variables)`` if ``ranking_function`` is ``"bed"``, otherwise
-            ``(X, y)`` with ``y`` of shape ``(n,)``.
+            ``(X, y)`` with ``y`` of shape ``(n,)`` if the ranking needs targets, otherwise ``X`` of
+            shape ``(n, n_variables)``.
 
         Raises:
             ValueError: If the dataset has no samplers, or ``y`` is needed and ``ground_truth`` is
                 ``None`` or has a free constant without a fixed value in its specs.
+            TypeError: If an import-path ``ranking_function`` does not name a
+                [RankingFunction][SRToolkit.evaluation.ranking.RankingFunction].
+            ImportError: If an import-path ``ranking_function`` cannot be imported.
         """
         if self.samplers is None:
             raise ValueError(
@@ -1192,7 +1195,7 @@ class Dataset:
         if seed is not None:
             np.random.seed(seed)
         X = _sample_inputs(self.samplers, n)
-        if self.ranking_function == "bed":
+        if not build_ranking(self.ranking_function).needs_targets:
             return X
         if self.ground_truth is None:
             raise ValueError(f"[Dataset.resample] Dataset '{self.dataset_name}' has no ground truth to compute y from.")
@@ -1204,7 +1207,7 @@ class Dataset:
     def resample_inplace(self, n: int, seed: int | None = None) -> "Dataset":
         """Replace ``X`` and ``y`` with data from [resample][SRToolkit.dataset.dataset.Dataset.resample].
 
-        ``y`` becomes ``None`` if ``ranking_function`` is ``"bed"``.
+        ``y`` becomes ``None`` if the ranking does not need targets.
 
         Args:
             n: Number of rows.
@@ -1215,6 +1218,8 @@ class Dataset:
 
         Raises:
             ValueError: As for ``resample``.
+            TypeError: As for ``resample``.
+            ImportError: As for ``resample``.
         """
         result = self.resample(n, seed=seed)
         if isinstance(result, tuple):
@@ -1505,9 +1510,8 @@ class Dataset:
 
         Args:
             ground_truth: The answer as infix tokens or an
-                [Expression][SRToolkit.utils.expression.Expression] with its specs; unless
-                ``ranking_function`` is ``"bed"``, every free constant in it needs a fixed value in
-                its specs.
+                [Expression][SRToolkit.utils.expression.Expression] with its specs; if the ranking
+                needs targets, every free constant in it needs a fixed value in its specs.
             samplers: One [Sampler][SRToolkit.dataset.sampling.Sampler] per variable, as a list in
                 variable order or ``{token: sampler}``.
             symbol_library: ``None`` uses the library of an ``Expression`` ground truth, and for a
@@ -1518,7 +1522,7 @@ class Dataset:
             seed: Seed of the draw, stored on the ``SampleSource``; ``None`` for none.
             n_test: Rows of a held-out test split drawn the same way with seed ``seed + 1``, with its own
                 ``SampleSource``; ``None`` for no test split.
-            ranking_function: As for ``Dataset``; with ``"bed"`` no ``y`` is generated.
+            ranking_function: As for ``Dataset``; ``y`` is generated only if the ranking needs targets.
             original_equation: As for ``Dataset``.
             success_threshold: As for ``Dataset``.
             max_evaluations: As for ``Dataset``.
@@ -1546,7 +1550,8 @@ class Dataset:
         Raises:
             ValueError: If ``samplers`` is ``None`` or empty, ``y`` cannot be computed (see
                 ``resample``), or the constructor rejects the arguments.
-            TypeError: As for the constructor.
+            TypeError: As for the constructor, or as for ``resample``.
+            ImportError: As for ``resample``.
             ExpressionParseError: As for the constructor.
 
         Examples:

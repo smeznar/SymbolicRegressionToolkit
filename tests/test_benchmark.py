@@ -13,6 +13,7 @@ from SRToolkit.dataset.data_source import FallbackSource, SampleSource, UrlSourc
 from SRToolkit.dataset.dataset import Dataset
 from SRToolkit.dataset.sampling import LogUniformSampling, UniformSampling
 from SRToolkit.evaluation.evaluator import Evaluator
+from SRToolkit.evaluation.ranking import BEDRanking, RMSERanking
 from SRToolkit.utils import units as u
 from SRToolkit.utils.expression import Expression
 from SRToolkit.utils.expression_constraints import MaxConstants, MaxTokens, MaxTreeDepth, RequiredVariables
@@ -33,6 +34,30 @@ _NINE_CONSTANTS = ["C", "*", "X_0", "+", "C", "+", "C", "+", "C", "+", "C", "+",
 @pytest.fixture(autouse=True)
 def _cache(tmp_path, monkeypatch):
     monkeypatch.setattr("SRToolkit.dataset.data_cache.data_root", lambda: tmp_path / "cache")
+
+
+class _TargetRanking(RMSERanking):
+    """A custom ranking that needs targets, resolved by its import path."""
+
+    name = "custom_targets"
+
+
+class _NoTargetRanking(BEDRanking):
+    """A custom ranking without targets, resolved by its import path."""
+
+    name = "custom_no_targets"
+
+
+class _GroundTruthRanking(BEDRanking):
+    """A custom ranking that needs a ground truth (no built-in ranking does)."""
+
+    name = "custom_needs_gt"
+    needs_ground_truth = True
+
+
+_TARGETS = f"{_TargetRanking.__module__}.{_TargetRanking.__qualname__}"
+_NO_TARGETS = f"{_NoTargetRanking.__module__}.{_NoTargetRanking.__qualname__}"
+_NEEDS_GT = f"{_GroundTruthRanking.__module__}.{_GroundTruthRanking.__qualname__}"
 
 
 def _lib2c():
@@ -68,7 +93,7 @@ def test_add_dataset_v5_entry_builds_dataset():
     bm = Benchmark("b")
     bm.add_dataset(
         _lib2c(),
-        None,
+        _X.tolist(),  # not an array, but ignored: a data_source is given
         dataset_name="a",
         ground_truth=_GT,
         original_equation="z = x + y",
@@ -80,7 +105,7 @@ def test_add_dataset_v5_entry_builds_dataset():
         **flat,
     )
     entry = bm.datasets["a"]
-    assert entry["format_version"] == 5
+    assert (entry["format_version"], entry["ranking_function"]) == (5, "rmse")  # rmse is the default
     assert "samplers" not in entry and "symbol_library" not in entry
     assert (entry["settings"], entry["ranking_resample"]) == (Settings(minimize={"max_iter": 5}).to_dict(), True)
     ds = Benchmark.from_dict(json.loads(json.dumps(bm.to_dict()))).create_dataset("a")
@@ -113,18 +138,30 @@ def _lib_c1():
         ((_X, _X.sum(axis=1)), "rmse", _lib2c, _GT, None, _X.sum(axis=1)),
         (_X, "rmse", _lib2c, _GT, None, _X.sum(axis=1)),
         (_X, "rmse", _lib_sq, ["sq", "(", "X_0", ")", "+", "X_1"], None, _X[:, 0] ** 2 + _X[:, 1]),
-        (_X, "bed", _lib2c, _GT, None, None),
+        # A ranking without targets computes no y, so a free constant needs no fixed value ...
+        (_X, "bed", _lib2c, _GT_C0, [_FREE], None),
+        # ... and a bare X needs no ground truth: X alone is cached.
+        (_X, "bed", _lib2c, None, None, None),
         (_X, "rmse", _lib_c1, ["X_0", "+", "C_1"], None, _X[:, 0] + 3.0),
         # A free (non-fixed) constant spec is fine with (X, y): y is given, not computed.
         ((_X, _X.sum(axis=1)), "rmse", _lib2c, _GT_C0, [_FREE], _X.sum(axis=1)),
+        # The ranking's needs_targets decides whether y is computed, not its name.
+        (_X, _TARGETS, _lib2c, _GT, None, _X.sum(axis=1)),
+        (_X, _NO_TARGETS, _lib2c, _GT, None, None),
+        # BED needs no ground truth: it can compare against the given y.
+        ((_X, _X.sum(axis=1)), "bed", _lib2c, None, None, _X.sum(axis=1)),
     ],
     ids=[
         "tuple",
         "X-only-rmse-y-from-gt",
         "X-only-rmse-custom-library",
-        "X-only-bed",
+        "X-only-bed-free-gt-constant",
+        "X-only-bed-without-gt",
         "X-only-named-constant-C_1",
         "tuple-free-gt-constant",
+        "X-only-custom-ranking-with-targets",
+        "X-only-custom-ranking-without-targets",
+        "tuple-bed-without-gt",
     ],
 )
 def test_add_dataset_writes_arrays_to_cache(dataset, ranking_function, library, ground_truth, gt_constants, expected_y):
@@ -207,6 +244,23 @@ def test_create_dataset_resamples_v4():
     assert (ds.settings, ds.ranking_resample) == (Settings(), False)
 
 
+# Reason: clause (SampleSource.materialize and Dataset.resample generate y only if the ranking needs
+# targets): the flag decides for a custom ranking, in both paths.
+@pytest.mark.parametrize(
+    "ranking, expected_y",
+    [(_TARGETS, lambda X: X[:, 0] + X[:, 1]), (_NO_TARGETS, lambda X: None)],
+    ids=["targets", "no-targets"],
+)
+@pytest.mark.parametrize("n_samples", [None, 7], ids=["sample-source", "resample"])
+def test_custom_ranking_y_from_samplers(ranking, expected_y, n_samples):
+    bm = Benchmark("b")
+    bm.add_from_samplers(
+        _GT, _samplers(), symbol_library=_lib2c(), dataset_name="a", n_samples=5, seed=0, ranking_function=ranking
+    )
+    ds = bm.create_dataset("a", n_samples=n_samples, seed=1)
+    np.testing.assert_equal(ds.y, expected_y(ds.X))  # also matches None to None
+
+
 _FIX2 = Constant("C_0", value=2.0, fixed=True)
 
 
@@ -240,6 +294,27 @@ def test_ground_truth_constants_reach_dataset_and_y(add, n_samples):
     ds = bm.create_dataset("a", n_samples=n_samples, seed=1)
     assert ds.ground_truth_constants == (_FIX2,)
     np.testing.assert_allclose(ds.y, 2 * ds.X[:, 0] + 2)
+
+
+# Reason: implied (the entry is the dataset's to_dict, whose ground_truth_constants are "sorted by
+# label"): specs given out of order are stored sorted.
+def test_entry_stores_ground_truth_constants_sorted_by_label():
+    c0, c1 = Constant("C_0", value=2.0, fixed=True), Constant("C_1", value=1.0, fixed=True)
+    bm = Benchmark("b")
+    bm.add_dataset(
+        _lib2c(), _XY, "a", ground_truth=Expression(["C_1", "*", "X_0", "+", "C_0"], free_constants=[c1, c0])
+    )
+    assert bm.datasets["a"]["ground_truth_constants"] == [c0.to_dict(), c1.to_dict()]
+
+
+# Reason: clause (dataset_name "Auto-generated if None"): each call gets its own buildable entry.
+def test_add_dataset_generates_distinct_names():
+    bm = Benchmark("b")
+    bm.add_dataset(_lib2c(), _XY, ground_truth=_GT)
+    bm.add_dataset(_lib2c(), (2 * _X, _X.sum(axis=1)), ground_truth=_GT)
+    names = list(bm.datasets)
+    assert len(names) == 2 and None not in names
+    np.testing.assert_array_equal(bm.create_dataset(names[1]).X, 2 * _X)
 
 
 def _add_existing(bm):
@@ -283,7 +358,27 @@ def _add_existing(bm):
         ),
         (lambda bm: bm.add_dataset(_lib2c(), (_X,), "x", ground_truth=_GT), ValueError, "tuple"),
         (lambda bm: bm.add_dataset(_lib2c(), (_X, [1.0] * 5), "x", ground_truth=_GT), ValueError, "tuple"),
-        (lambda bm: bm.add_dataset(_lib2c(), _X, "x"), ValueError, "ground truth must be provided"),
+        (lambda bm: bm.add_dataset(_lib2c(), _X, "x"), ValueError, "needs targets"),
+        (
+            lambda bm: bm.add_dataset(
+                _lib2c(), None, "x", samplers=_samplers(), data_source=SampleSource(n_samples=5, seed=0)
+            ),
+            ValueError,
+            "needs targets",
+        ),
+        (lambda bm: bm.add_dataset(_lib2c(), _XY, "x", ranking_function=_NEEDS_GT), ValueError, "needs a ground truth"),
+        (
+            lambda bm: bm.add_dataset(
+                _lib2c(), _XY, "x", ground_truth=_GT, ranking_function="nonexistent_module_xyz.Missing"
+            ),
+            ImportError,
+            "nonexistent_module_xyz",
+        ),
+        (
+            lambda bm: bm.add_dataset(_lib2c(), _XY, "x", ground_truth=_GT, ranking_function="rnse"),
+            ValueError,
+            "'rnse'",
+        ),
         (
             lambda bm: bm.add_dataset(_lib2c(), _XY, "x", ground_truth=_GT, required_constraints=[MaxDepth(3)]),
             TypeError,
@@ -306,7 +401,7 @@ def _add_existing(bm):
             ValueError,
             "ndarray ground_truth",
         ),
-        (lambda bm: bm.add_dataset(_lib2c(), _X, "x", ranking_function="bed"), ValueError, "'bed' ranking"),
+        (lambda bm: bm.add_dataset(_lib2c(), _X.tolist(), "x", ground_truth=_GT), TypeError, "got list"),
         (
             lambda bm: bm.add_dataset(_lib2c(), _XY, "x", ground_truth=_GT, max_evaluations=0),
             ValueError,
@@ -369,11 +464,15 @@ def _add_existing(bm):
         "tuple-not-two-arrays",
         "tuple-y-not-array",
         "rmse-array-without-gt",
+        "rmse-sample-source-without-gt",
+        "custom-ranking-needs-gt-without-gt",
+        "unimportable-ranking",
+        "unknown-bare-ranking-name",
         "grammar-constraint",
         "misfit-required-constraint",
         "ndarray-ground-truth",
         "ndarray-ground-truth-ndarray-data",
-        "bed-without-gt",
+        "list-dataset",
         "zero-budget",
         "columns-differ-from-variables",
         "ndarray-columns-differ-from-variables",

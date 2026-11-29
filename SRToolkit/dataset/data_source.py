@@ -43,6 +43,7 @@ import numpy as np
 
 from SRToolkit.bundle._relocate import _auto_bind, _import_class
 from SRToolkit.dataset.sampling import Sampler, _sample_inputs
+from SRToolkit.evaluation.ranking import build_ranking
 from SRToolkit.utils.expression import Expression
 from SRToolkit.utils.expression_compiler import compile_expr
 from SRToolkit.utils.free_constants import Constant, _ground_truth_parameters
@@ -294,22 +295,25 @@ class SampleSource(DataSource):
         return cls(n_samples=d.get("n_samples", 10000), seed=d.get("seed"))
 
     def materialize(self, cache_path: Path, config: dict) -> None:
-        """Generate ``X`` (and ``y`` for RMSE) from the dataset's samplers and save them.
+        """Generate ``X`` (and ``y`` if the ranking needs targets) from the samplers and save them.
 
         Args:
             cache_path: Target ``.npz`` path inside the data cache.
             config: The dataset's config dict; its samplers, ``ranking_function``,
                 ``ground_truth``, ``ground_truth_constants`` and symbol library are used to generate
-                the data. The samplers
-                and symbol library are read from ``"background_knowledge"`` (format 4) or from
-                the top level (formats 2 and 3).
+                the data. A config without ``"ranking_function"`` is treated as ``"rmse"``. The
+                samplers and symbol library are read from ``"background_knowledge"`` (format 4) or
+                from the top level (formats 2 and 3).
 
         Raises:
-            ValueError: If the config has no samplers, or ``ranking_function`` is ``"rmse"`` and
+            ValueError: If the config has no samplers, or the ranking needs targets and
                 ``ground_truth`` is missing, an ndarray, or has a free constant without a fixed value
                 in ``ground_truth_constants``, or its ``ground_truth_constants`` do not fit it (a
                 spec without a label, two specs with one label, or a label that is not a labelled
                 constant of it).
+            TypeError: If an import-path ``ranking_function`` does not name a
+                [RankingFunction][SRToolkit.evaluation.ranking.RankingFunction].
+            ImportError: If an import-path ``ranking_function`` cannot be imported.
         """
         samplers_raw = _config_samplers(config)
         if not samplers_raw:
@@ -324,25 +328,24 @@ class SampleSource(DataSource):
         samplers = [Sampler.from_dict(s) for s in samplers_raw]
         X = _sample_inputs(samplers, self.n_samples)
 
-        ranking_function = config.get("ranking_function", "rmse")
+        ranking = build_ranking(config.get("ranking_function", "rmse"))
         ground_truth = config.get("ground_truth")
         y = None
 
-        if ranking_function == "rmse":
+        if ranking.needs_targets:
             if ground_truth is None:
                 raise ValueError(
-                    "[SampleSource.materialize] Cannot generate data: ranking_function is "
-                    "'rmse' but the dataset has no 'ground_truth'. A SampleSource produces "
+                    f"[SampleSource.materialize] Cannot generate data: ranking '{ranking.name}' needs "
+                    "targets but the dataset has no 'ground_truth'. A SampleSource produces "
                     "targets 'y' by evaluating the ground-truth expression on the sampled "
                     "inputs, so a ground truth is required. Provide one, or supply X/y "
                     "directly (data_source=None)."
                 )
             if isinstance(ground_truth, np.ndarray):
                 raise ValueError(
-                    "[SampleSource.materialize] ranking_function is 'rmse' but 'ground_truth' "
-                    "is a numpy array (a behaviour matrix). Behaviour matrices are a 'bed' "
-                    "concept and cannot be evaluated to produce targets 'y'. Provide the "
-                    "ground truth as a token list for RMSE datasets."
+                    f"[SampleSource.materialize] Ranking '{ranking.name}' needs targets but "
+                    "'ground_truth' is a numpy array (a behaviour matrix), which cannot be "
+                    "evaluated to produce targets 'y'. Provide the ground truth as a token list."
                 )
             # Format 4 keeps the symbol library in "background_knowledge"; formats 2 and 3 at the top level.
             bk = config.get("background_knowledge")

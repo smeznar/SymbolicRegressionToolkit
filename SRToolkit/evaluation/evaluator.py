@@ -1862,7 +1862,7 @@ class Evaluator:
                 Default ``"r2"``.
 
         Returns:
-            The metric value. ``NaN`` if the ranking is not ``"rmse"``, if ``y`` was not given to
+            The metric value. ``NaN`` if the ranking does not need targets, if ``y`` was not given to
             the evaluator (e.g. RMSE generated it from the ground truth), if the model's status is
             not ``"ok"``, or if the metric raises.
 
@@ -1910,9 +1910,9 @@ class Evaluator:
 
         model = self.models[found[0]]
 
-        # Prediction-based metrics need targets and a fitted model: undefined in BED mode
-        # and for models that could not be scored.
-        if self.ranking_function != "rmse" or self.y is None:
+        # Prediction-based metrics need targets and a fitted model: undefined for rankings
+        # without targets (BED) and for models that could not be scored.
+        if not self.ranking.needs_targets or self.y is None:
             return float("nan")
         if model.status != "ok":
             return float("nan")
