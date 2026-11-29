@@ -207,8 +207,7 @@ class ExperimentJob:
     ) -> None:
         """Args:
             dataset: An ``Dataset``, or its ``to_dict()`` as a dict or the path of a JSON file.
-            approach: An ``Approach``, or its config's ``to_dict()`` as a dict or the path of a
-                JSON file.
+            approach: An ``Approach``, or its ``to_dict()`` as a dict or the path of a JSON file.
             info: An [ExperimentInfo][SRToolkit.experiments.ExperimentInfo], or its ``to_dict()``
                 as a dict or the path of a JSON file.
             callbacks: Callbacks for [run][SRToolkit.experiments.ExperimentJob.run]: an
@@ -556,7 +555,7 @@ class ExperimentJob:
             approach = self._approach_instance
         else:
             assert self._approach_dict is not None
-            approach = Approach.from_config_dict(self._approach_dict)
+            approach = Approach.from_dict(self._approach_dict)
         return dataset, approach
 
     def _save_result(self, results: Results, already_compacted: bool = False) -> None:
@@ -699,7 +698,7 @@ class ExperimentGrid:
     def add_approach(self, approach: Approach) -> None:
         """Add an approach to the grid.
 
-        The approach's config is serialised immediately (its ``adaptation_scope`` is
+        The approach is saved with [to_dict][SRToolkit.approaches.approach.Approach.to_dict] immediately (its ``adaptation_scope`` is
         recorded alongside) so the grid never caches a live instance. Safe to call after
         [from_dict][SRToolkit.experiments.ExperimentGrid.from_dict] to extend a loaded grid.
 
@@ -710,13 +709,13 @@ class ExperimentGrid:
             ValueError: If an approach with the same ``name`` is already in the grid
                 (names map to result subdirectories, so duplicates would collide).
         """
-        cfg = approach.config.to_dict()
+        cfg = approach.to_dict()
         cfg["adaptation_scope"] = approach.adaptation_scope
         name = cfg["name"]
         if any(c["name"] == name for c in self.approach_configs):
             raise ValueError(
                 f"[ExperimentGrid] Duplicate approach name '{name}'. "
-                f"Rename one of the approaches before adding it (e.g. set its config name)."
+                f"Rename one of the approaches before adding it (e.g. pass a different name to its constructor)."
             )
         self.approach_configs.append(cfg)
 
@@ -827,7 +826,7 @@ class ExperimentGrid:
         if state_path is None or (os.path.exists(state_path) and not force):
             return
         dataset = Dataset.from_dict(self.datasets[dataset_name])
-        approach = Approach.from_config_dict(approach_config)
+        approach = Approach.from_dict(approach_config)
         dataset.adapt_or_load(approach, state_path, force=True)
 
     def adapt_if_missing(self):

@@ -431,7 +431,7 @@ class TestImportClass:
         [
             (Sampler.from_dict, "sampler_class"),
             (DataSource.from_dict, "source_class"),
-            (Approach.from_config_dict, "approach_class"),
+            (Approach.from_dict, "approach_class"),
             (Callback.from_config_dict, "callback_class"),
             (GrammarConstraint.from_dict, "constraint_class"),
         ],

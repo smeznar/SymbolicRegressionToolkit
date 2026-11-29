@@ -189,7 +189,7 @@ class RankingFunction(ABC):
         form.
 
         Mirrors [Sampler.from_dict][SRToolkit.dataset.sampling.Sampler.from_dict] and
-        [Approach.from_config_dict][SRToolkit.approaches.approach.Approach.from_config_dict]:
+        [Approach.from_dict][SRToolkit.approaches.approach.Approach.from_dict]:
         binds the config to any installed ``.srtk`` bundle, then resolves ``ranking_class`` (a
         fully-qualified import path or a built-in alias) via
         [build_ranking][SRToolkit.evaluation.ranking.build_ranking].

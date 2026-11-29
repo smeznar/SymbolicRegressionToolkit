@@ -25,7 +25,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from SRToolkit.approaches import Approach, ApproachConfig
+from SRToolkit.approaches import Approach
 from SRToolkit.dataset import Feynman
 
 BATCH_SIZE = 4  # how many extensions one step tries
@@ -42,7 +42,7 @@ class GrowState:
 
 class Grow(Approach):
     def __init__(self):
-        super().__init__(ApproachConfig(name="Grow"))
+        super().__init__("Grow")
 
     def start(self, evaluator, seed=None):
         return GrowState(rng=np.random.default_rng(seed))

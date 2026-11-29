@@ -6,14 +6,13 @@ Sizes are bounded so that property tests stay fast.
 import os
 import random
 import signal
-from dataclasses import dataclass
 from fractions import Fraction
 
 import numpy as np
 from hypothesis import strategies as st
 from hypothesis.extra import numpy as hnp
 
-from SRToolkit.approaches.approach import Approach, ApproachConfig
+from SRToolkit.approaches.approach import Approach
 from SRToolkit.evaluation.callbacks import Callback
 
 # --- Expressions -----------------------------------------------------------------------------
@@ -205,15 +204,6 @@ def send_signal(sig: int) -> None:
     os.kill(os.getpid(), sig)
 
 
-@dataclass
-class ScriptedConfig(ApproachConfig):
-    name: str = "scripted"
-    kill_seed: int | None = None
-    raise_seed: int | None = None
-    at_call: int = 3
-    sig: int = int(signal.SIGINT)
-
-
 class ScriptedApproach(Approach):
     """Evaluates SCRIPTED_CALLS in order while ``should_stop`` is False, so a run is reproducible.
 
@@ -222,14 +212,14 @@ class ScriptedApproach(Approach):
     seed and the SIGINT handler installed during it.
     """
 
-    def __init__(self, **kwargs):
-        super().__init__(ScriptedConfig(**kwargs))
+    def __init__(self, kill_seed=None, raise_seed=None, at_call=3, sig=int(signal.SIGINT), name="scripted"):
+        super().__init__(name)
+        self.kill_seed = kill_seed
+        self.raise_seed = raise_seed
+        self.at_call = at_call
+        self.sig = sig
         self.seeds = []
         self.handlers = []
-
-    @classmethod
-    def from_config(cls, config):
-        return cls(**{k: config[k] for k in ("kill_seed", "raise_seed", "at_call", "sig")})
 
     def search(self, evaluator, seed=None):
         self.seeds.append(seed)
@@ -238,9 +228,9 @@ class ScriptedApproach(Approach):
             if evaluator.should_stop:
                 break
             evaluator.evaluate_expr(expr)
-            if k == self.config.at_call and seed is not None and seed == self.config.kill_seed:
-                send_signal(self.config.sig)
-            if k == self.config.at_call and seed is not None and seed == self.config.raise_seed:
+            if k == self.at_call and seed is not None and seed == self.kill_seed:
+                send_signal(self.sig)
+            if k == self.at_call and seed is not None and seed == self.raise_seed:
                 raise RuntimeError("boom")
 
 
@@ -299,14 +289,6 @@ STEPPED_POOL = [
 ]
 
 
-@dataclass
-class SteppedConfig(ApproachConfig):
-    name: str = "stepped"
-    batch: int = 2
-    stop_after_asks: int | None = None
-    stop_with: str | None = None
-
-
 class SteppedApproach(Approach):
     """A step-interface approach whose proposals depend on the global random states.
 
@@ -317,15 +299,14 @@ class SteppedApproach(Approach):
     The search state is ``{"asks": number of asks}``, pickled by the default state methods.
     """
 
-    def __init__(self, **kwargs):
-        super().__init__(SteppedConfig(**kwargs))
+    def __init__(self, batch=2, stop_after_asks=None, stop_with=None, name="stepped"):
+        super().__init__(name)
+        self.batch = batch
+        self.stop_after_asks = stop_after_asks
+        self.stop_with = stop_with
         self.told = []
         self.started = False
         self.evaluator = None
-
-    @classmethod
-    def from_config(cls, config):
-        return cls(**{k: config[k] for k in ("batch", "stop_after_asks", "stop_with")})
 
     def start(self, evaluator, seed=None):
         self.started = True
@@ -335,13 +316,13 @@ class SteppedApproach(Approach):
         return {"asks": 0}
 
     def ask(self, evaluator, state):
-        if self.config.stop_after_asks is not None and state["asks"] >= self.config.stop_after_asks:
-            if self.config.stop_with is not None:
-                evaluator.stop(self.config.stop_with)
+        if self.stop_after_asks is not None and state["asks"] >= self.stop_after_asks:
+            if self.stop_with is not None:
+                evaluator.stop(self.stop_with)
             return []
         state["asks"] += 1
         n = len(STEPPED_POOL)
-        return [STEPPED_POOL[(int(np.random.randint(n)) + random.randrange(n)) % n] for _ in range(self.config.batch)]
+        return [STEPPED_POOL[(int(np.random.randint(n)) + random.randrange(n)) % n] for _ in range(self.batch)]
 
     def tell(self, evaluator, state, candidates, results):
         self.told.append((list(candidates), list(results)))

@@ -1,6 +1,6 @@
 import numpy as np
 
-from SRToolkit.approaches import Approach, ApproachConfig, ProGED
+from SRToolkit.approaches import Approach, ProGED
 from SRToolkit.dataset import Feynman
 from SRToolkit.experiments import ExperimentGrid
 from SRToolkit.utils import generate_n_expressions
@@ -14,10 +14,11 @@ from SRToolkit.utils import generate_n_expressions
 # probabilistic grammar automatically derived from the dataset's symbol library.
 class RandomSearch(Approach):
     def __init__(self):
-        # Hyperparameters are encapsulated in an ApproachConfig (or a subclass of it). RandomSearch has no
-        # hyperparameters, so the base config with just a name is enough. The name is used to identify the
-        # approach in result files and progress tables.
-        super().__init__(ApproachConfig(name="RandomSearch"))
+        # The name identifies the approach in result files and progress tables. Hyperparameters would be
+        # constructor parameters, each stored on an attribute of the same name (self.batch_size = batch_size):
+        # Approach.to_dict saves them and Approach.from_dict rebuilds the approach from them, which
+        # ExperimentGrid uses to run jobs (also from the CLI or on HPC). RandomSearch has none.
+        super().__init__("RandomSearch")
 
     def search(self, evaluator, seed=None):
         if seed is not None:
@@ -31,13 +32,6 @@ class RandomSearch(Approach):
             expressions = generate_n_expressions(evaluator.symbol_library, 100, verbose=False)
             for expression in expressions:
                 evaluator.evaluate_expr(expression)
-
-    @classmethod
-    def from_config(cls, config):
-        # Reconstructs the approach from a serialized config. ExperimentGrid uses this when running jobs
-        # (and for CLI/HPC execution via run_job), so every approach used in a grid must implement it.
-        # RandomSearch has no hyperparameters, so we can ignore the config's contents.
-        return cls()
 
 
 if __name__ == "__main__":

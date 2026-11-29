@@ -11,7 +11,6 @@ import sqlite3
 import subprocess
 import sys
 import warnings
-from dataclasses import dataclass
 
 import numpy as np
 import pytest
@@ -23,7 +22,7 @@ from strategies import (
     result_answers,
 )
 
-from SRToolkit.approaches import Approach, ApproachConfig, ProGED
+from SRToolkit.approaches import Approach, ProGED
 from SRToolkit.dataset import Dataset, data_cache
 from SRToolkit.dataset.sampling import UniformSampling
 from SRToolkit.evaluation.results import Results
@@ -46,9 +45,7 @@ def _make_dataset(name="ds1", benchmark="unit_test", version="1.0.0", max_evalua
 
 
 def _named_approach(name):
-    ap = ProGED()
-    ap.config.name = name
-    return ap
+    return ProGED(name=name)
 
 
 def _make_grid(results_dir, **kwargs):
@@ -379,8 +376,7 @@ def test_save_commands_skip_materialize(tmp_path, monkeypatch):
 def test_save_commands_writes_prepare_for_once_scope(tmp_path, monkeypatch):
     _isolate_cache(monkeypatch, tmp_path)
     state = tmp_path / "state.pt"  # absent → adaptation needed
-    ap = _OnceProGED()
-    ap.config.name = "OnceAp"
+    ap = _OnceProGED(name="OnceAp")
     grid = _make_grid(
         str(tmp_path / "run"),
         approaches=[ap],
@@ -402,8 +398,7 @@ def test_save_commands_no_prepare_when_state_exists(tmp_path, monkeypatch):
     _isolate_cache(monkeypatch, tmp_path)
     state = tmp_path / "state.pt"
     state.write_text("x")  # present → no adaptation needed
-    ap = _OnceProGED()
-    ap.config.name = "OnceAp"
+    ap = _OnceProGED(name="OnceAp")
     grid = _make_grid(str(tmp_path / "run"), approaches=[ap], adapted_states={"OnceAp": {"ds1": str(state)}})
     prepare_path = grid.save_commands(str(tmp_path / "commands.sh"))
     assert prepare_path is None
@@ -413,8 +408,7 @@ def test_save_commands_no_prepare_when_state_exists(tmp_path, monkeypatch):
 def test_shared_state_path_deduped_with_warning(tmp_path):
     """Two datasets sharing one state_path → a single adapt pair, plus an info warning."""
     state = tmp_path / "shared.pt"  # absent → adaptation needed
-    ap = _OnceProGED()
-    ap.config.name = "OnceAp"
+    ap = _OnceProGED(name="OnceAp")
     grid = _make_grid(
         str(tmp_path / "run"),
         datasets=[_make_dataset("ds1"), _make_dataset("ds2")],
@@ -431,8 +425,7 @@ def test_shared_state_path_deduped_with_warning(tmp_path):
 
 def test_distinct_state_paths_no_warning(tmp_path):
     """Distinct paths per dataset → both pairs returned, no warning."""
-    ap = _OnceProGED()
-    ap.config.name = "OnceAp"
+    ap = _OnceProGED(name="OnceAp")
     grid = _make_grid(
         str(tmp_path / "run"),
         datasets=[_make_dataset("ds1"), _make_dataset("ds2")],
@@ -457,8 +450,7 @@ def test_adapt_one_noop_for_experiment_scope(tmp_path, monkeypatch):
 
 
 def test_adapt_one_noop_without_state_path(tmp_path):
-    ap = _OnceProGED()
-    ap.config.name = "OnceAp"
+    ap = _OnceProGED(name="OnceAp")
     grid = _make_grid(str(tmp_path / "run"), approaches=[ap])  # no adapted_states entry
     grid.adapt_one("OnceAp", "ds1")  # state_path is None → no-op
 
@@ -610,24 +602,19 @@ def _task_dataset():
     )
 
 
-@dataclass
-class _RecorderConfig(ApproachConfig):
-    name: str = "recorder"
-    scope: str = "experiment"
-
-
 class _GridRecorder(Approach):
     """Logs calls; its saved state is a JSON record of what the last ``adapt`` received."""
 
     def __init__(self, scope="experiment"):
-        super().__init__(_RecorderConfig(scope=scope))
+        super().__init__("recorder")
+        self.scope = scope
         self.events = []
         self.adapt_args = []
         self.loaded_from = []
 
     @property
     def adaptation_scope(self):
-        return self.config.scope
+        return self.scope
 
     def adapt(self, X, background_knowledge, required_constraints):
         self.events.append("adapt")
@@ -655,10 +642,6 @@ class _GridRecorder(Approach):
     def load_adapted_state(self, path):
         self.events.append("load")
         self.loaded_from.append(path)
-
-    @classmethod
-    def from_config(cls, config):
-        return cls(config["scope"])
 
 
 @pytest.mark.parametrize("scope", ["experiment", "once"])

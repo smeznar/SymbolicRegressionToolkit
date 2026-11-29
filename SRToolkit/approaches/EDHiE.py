@@ -19,7 +19,7 @@ from SRToolkit.evaluation import Evaluator
 from SRToolkit.utils import Expression, Node, SymbolLibrary, generate_n_expressions, tokens_to_tree
 from SRToolkit.utils.expression_constraints import ExpressionConstraint
 
-from .approach import Approach, ApproachConfig, Candidate, check_dependencies
+from .approach import Approach, Candidate, check_dependencies
 
 if TYPE_CHECKING:
     # Imported for annotations only: SRToolkit.dataset imports the approaches.
@@ -56,27 +56,6 @@ except ImportError:
 
 
 @dataclass
-class EDHiEConfig(ApproachConfig):
-    """Configuration of [EDHiE][SRToolkit.approaches.EDHiE.EDHiE]; the fields are its constructor arguments."""
-
-    name: str = "EDHiE"
-    latent_size: int = 32
-    num_expressions: int = 20000
-    max_expression_length: int = 30
-    only_unique_expressions: bool = True
-    epochs: int = 20
-    batch_size: int = 32
-    max_beta: float = 0.035
-    population_size: int = 40
-    weights_path: str | None = None
-    verbose: bool = True
-    max_training_skips: int = 10000
-    skip_evaluated: bool = True
-    skip_rejected: bool = True
-    training_seed: int | None = None
-
-
-@dataclass
 class _GASearch:
     """EDHiE's search state: the GA and, between ``ask`` and ``tell``, the asked generation."""
 
@@ -101,6 +80,7 @@ class EDHiE(Approach):
         skip_evaluated: bool = True,
         skip_rejected: bool = True,
         training_seed: int | None = None,
+        name: str = "EDHiE",
     ) -> None:
         r"""EDHiE: equation discovery with hierarchical variational autoencoders by Mežnar et al.
 
@@ -135,9 +115,11 @@ class EDHiE(Approach):
             skip_rejected: Skip expressions that break a required constraint. ``False`` evaluates
                 them, so they use the budget and appear in the results as ``"rejected"``.
             training_seed: Seed for ``adapt``, or ``None`` for unseeded.
+            name: Name of the approach (see [Approach][SRToolkit.approaches.approach.Approach]).
 
         Raises:
             ValueError: If ``max_training_skips`` is below 1.
+            FileNotFoundError: If ``weights_path`` does not exist.
 
         Examples:
             >>> model = EDHiE(latent_size=24, num_expressions=100, epochs=1, verbose=False)
@@ -147,24 +129,7 @@ class EDHiE(Approach):
         References:
             [Mežnar et al. (2023)][cite-edhie]
         """
-        super().__init__(
-            EDHiEConfig(
-                latent_size=latent_size,
-                num_expressions=num_expressions,
-                max_expression_length=max_expression_length,
-                only_unique_expressions=only_unique_expressions,
-                epochs=epochs,
-                batch_size=batch_size,
-                max_beta=max_beta,
-                population_size=population_size,
-                weights_path=weights_path,
-                verbose=verbose,
-                max_training_skips=max_training_skips,
-                skip_evaluated=skip_evaluated,
-                skip_rejected=skip_rejected,
-                training_seed=training_seed,
-            )
-        )
+        super().__init__(name)
         if max_training_skips < 1:
             raise ValueError(f"[EDHiE] max_training_skips must be at least 1, got {max_training_skips}.")
         check_dependencies(["pytorch", "pymoo"])
@@ -176,6 +141,7 @@ class EDHiE(Approach):
         self.batch_size = batch_size
         self.max_beta = max_beta
         self.population_size = population_size
+        self.weights_path = weights_path
         self.verbose = verbose
         self.max_training_skips = max_training_skips
         self.skip_evaluated = skip_evaluated
@@ -509,33 +475,6 @@ class EDHiE(Approach):
         )
         ga.setup(_LatentSpace(self.model, self.latent_size), termination=NoTermination())
         return ga
-
-    @classmethod
-    def from_config(cls, config: dict) -> "EDHiE":
-        """Rebuild the approach from a config dict.
-
-        Missing keys take the constructor defaults and unknown keys are ignored.
-        ``max_training_skips`` falls back to the old key ``max_consecutive_skips``.
-
-        Returns:
-            The approach.
-        """
-        return cls(
-            latent_size=config.get("latent_size", 32),
-            num_expressions=config.get("num_expressions", 20000),
-            max_expression_length=config.get("max_expression_length", 30),
-            only_unique_expressions=config.get("only_unique_expressions", True),
-            epochs=config.get("epochs", 20),
-            batch_size=config.get("batch_size", 32),
-            max_beta=config.get("max_beta", 0.035),
-            population_size=config.get("population_size", 40),
-            weights_path=config.get("weights_path", None),
-            verbose=config.get("verbose", True),
-            max_training_skips=config.get("max_training_skips", config.get("max_consecutive_skips", 10000)),
-            skip_evaluated=config.get("skip_evaluated", True),
-            skip_rejected=config.get("skip_rejected", True),
-            training_seed=config.get("training_seed", None),
-        )
 
 
 class BatchedNode:

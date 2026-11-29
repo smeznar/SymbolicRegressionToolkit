@@ -68,24 +68,18 @@ def load_adapted_state(self, path: str):
         )
     ```
 
-## Configuration with ApproachConfig
+## Hyperparameters
 
-Subclass [ApproachConfig][SRToolkit.approaches.approach.ApproachConfig] to make your approach serialisable. This enables saving/loading grids and running jobs from the command line:
-
-```python
-@dataclass
-class RandomSearchConfig(ApproachConfig):
-    name: str = "RandomSearch"
-    batch_size: int = 50
-```
-
-The config is serialised automatically when the grid is saved. To support CLI execution, your Approach subclass should also implement [from_config][SRToolkit.approaches.approach.Approach.from_config]:
+Hyperparameters are constructor parameters, each stored on an attribute of the same name; the approach can then be saved and rebuilt, e.g. by an `ExperimentGrid`, without further code:
 
 ```python
-@classmethod
-def from_config(cls, config: dict) -> "RandomSearch":
-    return cls(batch_size=config.get("batch_size", 50))
+class RandomSearch(Approach):
+    def __init__(self, batch_size: int = 50, name: str = "RandomSearch"):
+        super().__init__(name)
+        self.batch_size = batch_size
 ```
+
+See [Hyperparameters and saving][SRToolkit.approaches.approach] in the module docs for how saving works and when to override `to_dict` or `from_dict`.
 
 ## Using the approach
 

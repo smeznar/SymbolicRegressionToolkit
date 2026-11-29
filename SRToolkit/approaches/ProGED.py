@@ -1,7 +1,6 @@
 """ProGED approach — probabilistic grammar-based equation discovery by Brence et al."""
 
 from collections.abc import Sequence
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -10,28 +9,11 @@ from SRToolkit.evaluation import Evaluator
 from SRToolkit.utils import Expression, Grammar, SymbolLibrary
 from SRToolkit.utils.expression_constraints import ExpressionConstraint
 
-from .approach import Approach, ApproachConfig, Candidate
+from .approach import Approach, Candidate
 
 if TYPE_CHECKING:
     # Imported for annotations only: SRToolkit.dataset imports the approaches.
     from SRToolkit.dataset.background_knowledge import BackgroundKnowledge
-
-
-@dataclass
-class ProGEDConfig(ApproachConfig):
-    """Configuration of [ProGED][SRToolkit.approaches.ProGED.ProGED].
-
-    Attributes:
-        grammar: The constructor's grammar as a
-            [Grammar.to_dict][SRToolkit.utils.grammar.grammar.Grammar.to_dict] dict, or ``None``.
-        skip_evaluated: See [ProGED][SRToolkit.approaches.ProGED.ProGED].
-        skip_rejected: See [ProGED][SRToolkit.approaches.ProGED.ProGED].
-    """
-
-    name: str = "ProGED"
-    grammar: dict | None = None
-    skip_evaluated: bool = True
-    skip_rejected: bool = True
 
 
 class ProGED(Approach):
@@ -40,6 +22,7 @@ class ProGED(Approach):
         grammar: str | Grammar | SymbolLibrary | None = None,
         skip_evaluated: bool = True,
         skip_rejected: bool = True,
+        name: str = "ProGED",
     ) -> None:
         r"""Random sampling from a probabilistic context-free grammar (a slimmed-down ProGED).
 
@@ -51,17 +34,6 @@ class ProGED(Approach):
         Each step of the [step interface][SRToolkit.approaches.approach] proposes one sample, and
         a stopped run can be resumed. Resuming needs the same grammar (the same constructor
         argument, or the same task for ``adapt``); a different one is not detected.
-
-        References:
-            [Brence et al. (2021)][cite-proged]
-
-        Examples:
-            >>> from SRToolkit.dataset import Feynman
-            >>> dataset = Feynman().create_dataset('I.16.6')
-            >>> dataset.max_evaluations = 100
-            >>> results = dataset.evaluate_approach(ProGED(), num_experiments=1, initial_seed=19, verbose=False)
-            >>> results[0].best_expr
-            'C-X_0/C-X_0'
 
         Args:
             grammar: Grammar to sample from: a [Grammar][SRToolkit.utils.grammar.Grammar], a string
@@ -81,25 +53,39 @@ class ProGED(Approach):
                 cache hits that use the budget.
             skip_rejected: Skip samples that break a required constraint. ``False`` evaluates them,
                 so they use the budget and appear in the results as ``"rejected"``.
+            name: Name of the approach (see [Approach][SRToolkit.approaches.approach.Approach]).
+
+        Attributes:
+            name: Name of the approach.
+            grammar: The constructor's grammar as a [Grammar][SRToolkit.utils.grammar.Grammar], or
+                ``None``; never the grammar ``adapt`` chose.
+            skip_evaluated: Whether samples that were already evaluated are skipped.
+            skip_rejected: Whether samples that break a required constraint are skipped.
+
+        Raises:
+            TypeError: If ``grammar`` is not a [Grammar][SRToolkit.utils.grammar.Grammar], ``str``,
+                [SymbolLibrary][SRToolkit.utils.symbol_library.SymbolLibrary] or ``None``.
+
+        Examples:
+            >>> from SRToolkit.dataset import Feynman
+            >>> dataset = Feynman().create_dataset('I.16.6')
+            >>> dataset.max_evaluations = 100
+            >>> results = dataset.evaluate_approach(ProGED(), num_experiments=1, initial_seed=19, verbose=False)
+            >>> results[0].best_expr
+            'C-X_0/C-X_0'
+
+        References:
+            [Brence et al. (2021)][cite-proged]
         """
-        if isinstance(grammar, Grammar):
-            grammar_dict = grammar.to_dict()
-        elif isinstance(grammar, SymbolLibrary):
+        super().__init__(name)
+        if isinstance(grammar, SymbolLibrary):
             grammar = Grammar.from_symbol_library(grammar)
-            grammar_dict = grammar.to_dict()
         elif isinstance(grammar, str):
             grammar = Grammar.from_grammar_string(grammar)
-            grammar_dict = grammar.to_dict()
-        else:
-            grammar = None
-            grammar_dict = None
-        super().__init__(
-            ProGEDConfig(
-                grammar=grammar_dict,
-                skip_evaluated=skip_evaluated,
-                skip_rejected=skip_rejected,
+        elif grammar is not None and not isinstance(grammar, Grammar):
+            raise TypeError(
+                f"[ProGED] grammar must be a Grammar, str, SymbolLibrary or None, got {type(grammar).__name__}."
             )
-        )
         self.grammar: Grammar | None = grammar
         self.skip_evaluated = skip_evaluated
         self.skip_rejected = skip_rejected
@@ -167,22 +153,20 @@ class ProGED(Approach):
         return [Candidate(expr)]
 
     @classmethod
-    def from_config(cls, config: dict) -> "ProGED":
-        """Rebuild the approach from a config dict; missing keys take the constructor defaults.
+    def from_dict(cls, d: dict) -> "ProGED":
+        """Rebuild the approach from its ``to_dict`` output.
 
-        Unknown keys (e.g. the removed ``max_consecutive_skips`` and ``canonicalise_constants``, now
-        an evaluator setting) are ignored.
+        Converts the saved grammar back to a [Grammar][SRToolkit.utils.grammar.Grammar], then
+        works as [Approach.from_dict][SRToolkit.approaches.approach.Approach.from_dict].
 
         Args:
-            config: A [ProGEDConfig][SRToolkit.approaches.ProGED.ProGEDConfig] as a dict (see
-                [ApproachConfig.to_dict][SRToolkit.approaches.approach.ApproachConfig.to_dict]).
+            d: A dict from [to_dict][SRToolkit.approaches.approach.Approach.to_dict]; its
+                ``"grammar"`` is a [Grammar.to_dict][SRToolkit.utils.grammar.grammar.Grammar.to_dict]
+                dict or ``None``.
 
         Returns:
             The approach.
         """
-        grammar = config.get("grammar", None)
-        return cls(
-            grammar=None if grammar is None else Grammar.from_dict(grammar),
-            skip_evaluated=config.get("skip_evaluated", True),
-            skip_rejected=config.get("skip_rejected", True),
-        )
+        if d.get("grammar") is not None:
+            d = {**d, "grammar": Grammar.from_dict(d["grammar"])}
+        return super().from_dict(d)

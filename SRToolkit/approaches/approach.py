@@ -4,7 +4,8 @@
 
 One approach object can run many experiments. Each part of it sets up one kind of state:
 
-- ``__init__``: the hyperparameters, from the config.
+- ``__init__``: the hyperparameters, stored unchanged on attributes of the same name (see
+  Hyperparameters and saving below).
 - [adapt][SRToolkit.approaches.approach.Approach.adapt]: what the task alone determines, e.g. a
   grammar for its symbol library or a trained model; how often it runs is set by
   [adaptation_scope][SRToolkit.approaches.approach.Approach.adaptation_scope]. A resumed run
@@ -12,6 +13,54 @@ One approach object can run many experiments. Each part of it sets up one kind o
 - the search: everything a run learns. The search does not change the approach object, so one
   run cannot leak into the next: a step approach keeps what it learns in the state ``start``
   returns, an approach with its own ``search`` in that call's local variables.
+
+## Hyperparameters and saving
+
+An approach's hyperparameters are its constructor parameters. Store each one on an attribute of the
+same name and leave it unchanged. Put anything derived from it, or learned in ``adapt``, on other
+attributes:
+
+```python
+class MySearch(Approach):
+    def __init__(self, population_size: int = 50, grammar: Grammar | None = None, name: str = "MySearch"):
+        super().__init__(name)
+        self.population_size = population_size
+        self.grammar = grammar
+```
+
+That is all an approach needs in order to be saved and rebuilt. An
+[ExperimentGrid][SRToolkit.experiments.ExperimentGrid] does this for every job, including jobs run
+from the command line or on a cluster.
+
+- [to_dict][SRToolkit.approaches.approach.Approach.to_dict] saves ``name``, ``approach_class`` (the
+  class's import path) and one entry per constructor parameter. An object with its own
+  ``to_dict`` method, such as a [Grammar][SRToolkit.utils.grammar.Grammar], is saved as that dict
+  and comes back as a dict unless your ``from_dict`` converts it (see below). Values must
+  be ones that can be saved (see [serialization][SRToolkit.utils.serialization]). ``*args`` and
+  ``**kwargs`` are not saved.
+- [Approach.from_dict][SRToolkit.approaches.approach.Approach.from_dict] imports the class named by
+  ``approach_class`` and calls its constructor with the saved values. Keys the constructor doesn't
+  take are ignored and missing ones take its defaults, so configs saved before a parameter was
+  added or removed still load.
+
+Take ``name`` as a constructor parameter, as above, so users can run two variants in one grid, e.g.
+``MySearch(name="MySearch-large", population_size=200)``. The approaches of a grid need different
+names.
+
+**Overriding ``from_dict``.** Override it when a saved value must be converted back, such as the
+dict a ``Grammar`` was saved as, or to read a renamed key. It receives decoded values. Finish by
+calling ``super().from_dict``:
+
+```python
+    @classmethod
+    def from_dict(cls, d):
+        if d.get("grammar") is not None:
+            d = {**d, "grammar": Grammar.from_dict(d["grammar"])}
+        return super().from_dict(d)
+```
+
+**Overriding ``to_dict``.** This is rarely needed. If you do, start from ``super().to_dict()`` and
+change its entries, so the result keeps ``name`` and ``approach_class`` and stays JSON-safe.
 
 ## Two ways to implement the search
 
@@ -127,11 +176,12 @@ Calling ``count_skip`` from ``ask`` instead counts the skip before the step's ca
 can stop the run before any of them is evaluated. Prefer proposing the expression as a skip.
 """
 
+import inspect
 import pickle
 from abc import ABC
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 import numpy as np
 
@@ -175,55 +225,13 @@ def check_dependencies(packages: list[str]) -> None:
             )
 
 
-@dataclass
-class ApproachConfig:
-    """Serialisable base configuration for SR approaches.
+_A = TypeVar("_A", bound="Approach")
 
-    Subclass this dataclass to define approach-specific hyperparameters that can be
-    saved and restored via [to_dict][SRToolkit.approaches.approach.ApproachConfig.to_dict]
-    and [from_dict][SRToolkit.approaches.approach.ApproachConfig.from_dict]. Fields must
-    hold values that can be saved (numbers, strings, lists, dicts, numpy arrays, …; see
-    [serialization][SRToolkit.utils.serialization]).
 
-    The ``approach_class`` field is populated automatically by
-    [Approach][SRToolkit.approaches.approach.Approach] and contains
-    the fully-qualified importlib path of the concrete approach class. This makes a serialised
-    config dict self-sufficient for reconstruction without any additional metadata.
-
-    Examples:
-        >>> cfg = ApproachConfig(name="my_approach")
-        >>> d = cfg.to_dict()
-        >>> ApproachConfig.from_dict(d).name
-        'my_approach'
-    """
-
-    name: str = "base"
-    approach_class: str = ""
-
-    def to_dict(self) -> dict:
-        """Serialise this config to a JSON-safe dictionary.
-
-        Returns:
-            A dictionary representation with all values converted to JSON-compatible types.
-
-        Raises:
-            TypeError: If a field holds a value that cannot be saved (see
-                [serialization][SRToolkit.utils.serialization]); the message names the field.
-        """
-        return _to_json_safe(self.__dict__)
-
-    @classmethod
-    def from_dict(cls, d: dict) -> "ApproachConfig":
-        """Restore a config from a dictionary produced by
-        [to_dict][SRToolkit.approaches.approach.ApproachConfig.to_dict].
-
-        Args:
-            d: Dictionary representation of the config.
-
-        Returns:
-            A new instance of this config class populated with the values from ``d``.
-        """
-        return cls(**_from_json_safe(d))
+def _init_params(cls: type) -> list[str]:
+    """Return the named (positional-or-keyword and keyword-only) parameters of ``cls.__init__``."""
+    kinds = (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY)
+    return [p.name for p in inspect.signature(cls).parameters.values() if p.kind in kinds]
 
 
 @dataclass(frozen=True)
@@ -258,7 +266,7 @@ class Candidate:
 
 
 class Approach(ABC):
-    def __init__(self, config: ApproachConfig) -> None:
+    def __init__(self, name: str) -> None:
         """Abstract base class for all symbolic regression approaches.
 
         Subclasses implement either [search][SRToolkit.approaches.approach.Approach.search]
@@ -269,28 +277,49 @@ class Approach(ABC):
         [load_adapted_state][SRToolkit.approaches.approach.Approach.load_adapted_state]
         according to their [adaptation_scope][SRToolkit.approaches.approach.Approach.adaptation_scope].
 
+        The hyperparameters are the subclass's constructor parameters, each stored unchanged on an
+        attribute of the same name (see [Hyperparameters and saving][SRToolkit.approaches.approach]
+        in the module docs).
+
         Args:
-            config: Configuration dataclass for the approach. Every concrete approach defines its
-                own [ApproachConfig][SRToolkit.approaches.approach.ApproachConfig] subclass
-                and passes an instance here from its own ``__init__``.
+            name: Name of the approach. It names the approach in results and progress tables and
+                its result folders in an [ExperimentGrid][SRToolkit.experiments.ExperimentGrid],
+                so the approaches of one grid need different names.
 
         Attributes:
-            name: Name of this approach, read from ``config.name``.
-            config: The approach configuration.
+            name: Name of the approach.
+        """
+        self.name = name
+
+    def to_dict(self) -> dict:
+        """Save the approach's hyperparameters to a JSON-safe dict.
+
+        Reads ``self.<param>`` for every named parameter of the subclass's constructor; an object
+        with a ``to_dict`` method (e.g. a [Grammar][SRToolkit.utils.grammar.Grammar], not a class)
+        is saved as its ``to_dict()``. See [Hyperparameters and saving][SRToolkit.approaches.approach] in the
+        module docs, also for overriding it.
+
+        Returns:
+            A dict accepted by ``json.dumps``, with the keys ``name``, ``approach_class`` (the
+            class's import path, ``"<module>.<qualname>"``) and one per named constructor
+            parameter. Values are encoded as in [serialization][SRToolkit.utils.serialization].
+
+        Raises:
+            AttributeError: If a constructor parameter has no attribute of the same name.
+            TypeError: If a value cannot be saved (see
+                [serialization][SRToolkit.utils.serialization]); the message names it.
         """
         cls = type(self)
-        config.approach_class = f"{cls.__module__}.{cls.__qualname__}"
-        self._config = config
-
-    @property
-    def name(self) -> str:
-        """Name of this approach, as stored in ``config.name``."""
-        return self._config.name
-
-    @property
-    def config(self) -> ApproachConfig:
-        """Returns the approach configuration."""
-        return self._config
+        d: dict[str, Any] = {"name": self.name, "approach_class": f"{cls.__module__}.{cls.__qualname__}"}
+        for param in _init_params(cls):
+            if not hasattr(self, param):
+                raise AttributeError(
+                    f"[{cls.__name__}] to_dict() reads the constructor parameter {param!r} from the attribute "
+                    f"self.{param}, which is not set. Store it there or override to_dict()."
+                )
+            value = getattr(self, param)
+            d[param] = value.to_dict() if hasattr(value, "to_dict") and not isinstance(value, type) else value
+        return _to_json_safe(d)
 
     @property
     def adaptation_scope(self) -> str:
@@ -618,65 +647,47 @@ class Approach(ABC):
         raise NotImplementedError
 
     @classmethod
-    def from_config(cls, config: dict) -> "Approach":
-        """Reconstruct an approach instance from a configuration dictionary.
+    def from_dict(cls: type[_A], d: dict) -> _A:
+        """Rebuild an approach from its [to_dict][SRToolkit.approaches.approach.Approach.to_dict] form.
 
-        This classmethod is the counterpart to saving an
-        [ApproachConfig][SRToolkit.approaches.approach.ApproachConfig] via
-        [to_dict][SRToolkit.approaches.approach.ApproachConfig.to_dict].  It is used by
-        [ExperimentGrid][SRToolkit.experiments.ExperimentGrid] when loading an approach from a
-        ``grid.json`` manifest for CLI or HPC execution.
+        Called on [Approach][SRToolkit.approaches.approach.Approach], it binds ``d`` to any
+        installed ``.srtk`` bundle, decodes its values and calls ``from_dict`` of the class named
+        by ``approach_class``. Called on a subclass, it takes decoded values, ignores
+        ``approach_class`` and calls the constructor with the keys of ``d`` that are its
+        parameters: missing keys take the constructor defaults and other keys are ignored, so
+        configs saved by older versions still load. The saved ``name`` is kept even if the
+        constructor takes none. See
+        [Hyperparameters and saving][SRToolkit.approaches.approach] in the module docs, also for
+        overriding it.
 
-        The default raises ``NotImplementedError``.  Override this classmethod in subclasses
-        that need to support CLI/grid loading.
+        Args:
+            d: The dict; on [Approach][SRToolkit.approaches.approach.Approach] it needs an
+                ``approach_class`` key. Extra keys are allowed.
+
+        Returns:
+            The approach.
+
+        Raises:
+            KeyError: Only when called on [Approach][SRToolkit.approaches.approach.Approach]: if
+                ``d`` has no ``approach_class``.
+            ImportError: Only when called on [Approach][SRToolkit.approaches.approach.Approach]:
+                if ``approach_class`` cannot be imported (e.g. its ``.srtk`` bundle is not
+                installed, or ``d`` has no ``_bundle`` key and was never bound).
+            TypeError: If ``approach_class`` is not a subclass of Approach or is Approach itself,
+                or if ``d`` lacks a required constructor argument.
 
         Examples:
-            >>> class MyApproach(Approach):
-            ...     @classmethod
-            ...     def from_config(cls, config: dict) -> "MyApproach":
-            ...         return cls(param=config["param"])
-
-        Args:
-            config: Dictionary previously produced by
-                [ApproachConfig.to_dict][SRToolkit.approaches.approach.ApproachConfig.to_dict]
-                or any JSON-serialisable dict describing the approach's hyperparameters.
-
-        Returns:
-            A new instance of this approach class.
-
-        Raises:
-            NotImplementedError: If the subclass has not implemented this method.
+            >>> from SRToolkit.approaches import ProGED
+            >>> approach = Approach.from_dict(ProGED(skip_rejected=False).to_dict())
+            >>> type(approach).__name__, approach.skip_rejected
+            ('ProGED', False)
         """
-        raise NotImplementedError(
-            f"[{cls.__name__}] from_config() is not implemented. "
-            "Override this classmethod to support loading from a grid manifest (CLI/HPC use)."
-        )
-
-    @classmethod
-    def from_config_dict(cls, config: dict) -> "Approach":
-        """Reconstruct an approach from a config dict that includes an ``approach_class`` path.
-
-        This is the self-dispatching counterpart to
-        [from_config][SRToolkit.approaches.approach.Approach.from_config]: it binds the
-        config to any installed ``.srtk`` bundle, resolves the concrete approach class named
-        by ``approach_class``, and delegates to that class's
-        [from_config][SRToolkit.approaches.approach.Approach.from_config]. Mirrors
-        [Dataset.from_dict][SRToolkit.dataset.dataset.Dataset.from_dict], which
-        resolves its own class the same way.
-
-        Args:
-            config: A serialised approach config containing an ``approach_class`` key, as
-                produced by
-                [ApproachConfig.to_dict][SRToolkit.approaches.approach.ApproachConfig.to_dict].
-
-        Returns:
-            A new instance of the concrete approach class.
-
-        Raises:
-            ImportError: If ``approach_class`` cannot be imported (e.g. its ``.srtk`` bundle
-                is not installed, or the config has no ``_bundle`` key and was never bound).
-            TypeError: If ``approach_class`` is not an Approach subclass.
-        """
-        config = _auto_bind(config)
-        target_cls = _import_class(config["approach_class"], "approach", Approach)
-        return target_cls.from_config(config)
+        if cls is Approach:
+            d = _from_json_safe(_auto_bind(d))
+            # cls is Approach here, so the class it dispatches to is an _A.
+            return cast(_A, _import_class(d["approach_class"], "approach", Approach).from_dict(d))
+        params = _init_params(cls)
+        approach = cls(**{k: v for k, v in d.items() if k in params})
+        if "name" in d:
+            approach.name = d["name"]
+        return approach

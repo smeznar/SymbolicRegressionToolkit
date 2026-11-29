@@ -1,6 +1,8 @@
 """Tests for the step interface of SRToolkit.approaches.approach: the default step loop,
 Approach.run and resuming from snapshots (checkpoint stage 2c)."""
 
+import copy
+import json
 import pickle
 import random
 import signal
@@ -582,7 +584,7 @@ def test_proged_resume_equals_straight_run(tmp_path, fresh_process):
 
 class _NoSearch(Approach):  # neither search nor the step interface
     def __init__(self):
-        super().__init__(SteppedApproach().config)
+        super().__init__("no-search")
 
 
 class _NoStart(SteppedApproach):
@@ -654,3 +656,128 @@ def test_proged_interrupted_among_skips_resumes_as_straight_run(tmp_path):
     assert [m.to_dict() for m in resumed.all_models] == [m.to_dict() for m in straight.models]
     assert resumed.trace == list(straight.trace)
     assert resumed.skips == straight.skips
+
+
+# ── to_dict / from_dict ───────────────────────────────────────────────────────
+
+
+class _Params(SteppedApproach):
+    def __init__(self, weights=None, library=None, scale=1.0, *args, mode="a", name="params", **kwargs):
+        super().__init__(name=name)
+        self.weights = weights
+        self.library = library
+        self.scale = scale
+        self.mode = mode
+
+
+# Reason: clause (to_dict: reads self.<param> for every named constructor parameter, *args and **kwargs
+# are not saved, a value with a to_dict method is saved as its to_dict(), adds name and approach_class;
+# from_dict on Approach dispatches by approach_class, decodes values, ignores other keys; on a subclass
+# it ignores approach_class; missing keys take the constructor defaults) + regression (values were
+# decoded twice, so a saved dict with a reserved key such as "__tuple__" came back as a tuple).
+def test_dict_round_trip_reads_constructor_parameters():
+    library = SymbolLibrary.default_symbols(1)
+    d = json.loads(json.dumps(_Params(np.arange(3, dtype=np.int8), library, mode="b", name="p").to_dict()))
+    assert set(d) == {"name", "approach_class", "weights", "library", "scale", "mode"}
+    assert d["approach_class"] == f"{__name__}._Params"
+    assert (d["name"], d["scale"], d["mode"], d["library"]) == ("p", 1.0, "b", library.to_dict())
+    rebuilt = Approach.from_dict({**d, "scale": 2.0, "no_such_key": 1})
+    assert type(rebuilt) is _Params
+    assert rebuilt.weights.dtype == np.int8 and rebuilt.weights.tolist() == [0, 1, 2]
+    assert (rebuilt.name, rebuilt.scale, rebuilt.mode) == ("p", 2.0, "b")
+    assert _Params.from_dict({}).to_dict() == _Params().to_dict()  # missing keys take the defaults
+    assert type(_Params.from_dict({"approach_class": "no_such_module_xyz.X"})) is _Params
+    reserved = {"__tuple__": [1, 2]}
+    assert Approach.from_dict(json.loads(json.dumps(_Params(mode=reserved).to_dict()))).mode == reserved
+
+
+class _Unstored(SteppedApproach):
+    def __init__(self, depth=3):
+        super().__init__(name="unstored")
+
+
+# Reason: clause (to_dict Raises: AttributeError for a parameter without an attribute, TypeError naming
+# a value that cannot be saved) + regression (a class, whose to_dict is unbound, was called and raised
+# a confusing TypeError instead of being treated as a value).
+@pytest.mark.parametrize(
+    "make, exc, match",
+    [
+        (_Unstored, AttributeError, "'depth'"),
+        (lambda: _Params(weights={1, 2}), TypeError, r"(?s)(?=.*weights)(?=.*set)"),
+        (lambda: _Params(library=SymbolLibrary), TypeError, r"(?s)(?=.*library)(?=.*type)"),
+    ],
+    ids=["missing-attribute", "unsaveable", "class-value"],
+)
+def test_to_dict_errors(make, exc, match):
+    with pytest.raises(exc, match=match):
+        make().to_dict()
+
+
+class _Converting(SteppedApproach):
+    received = None
+
+    def __init__(self, library=None, bounds=(0.0, 1.0), name="converting"):
+        super().__init__(name=name)
+        self.library = library
+        self.bounds = bounds
+
+    @classmethod
+    def from_dict(cls, d):
+        cls.received = d
+        if d.get("library") is not None:
+            d = {**d, "library": SymbolLibrary.from_dict(d["library"])}
+        return super().from_dict(d)
+
+
+# Reason: clause (from_dict on Approach decodes the values and calls the subclass's from_dict, which
+# receives decoded values) + implied (d is not modified).
+def test_from_dict_on_approach_calls_the_override_with_decoded_values():
+    library = SymbolLibrary.default_symbols(1)
+    d = json.loads(json.dumps(_Converting(library, bounds=(2.0, 3.0)).to_dict()))
+    before = copy.deepcopy(d)
+    rebuilt = Approach.from_dict(d)
+    assert type(rebuilt) is _Converting
+    assert type(_Converting.received["bounds"]) is tuple and _Converting.received["bounds"] == (2.0, 3.0)
+    assert rebuilt.library.to_dict() == library.to_dict()  # the override converted it back
+    assert rebuilt.bounds == (2.0, 3.0)
+    assert d == before
+
+
+class _Fixed(SteppedApproach):
+    def __init__(self, depth=3):
+        super().__init__(name="fixed")
+        self.depth = depth
+
+
+# Reason: clause + regression (the saved name is kept even if the constructor takes none; a name set
+# on the attribute was lost on reload, so a renamed RandomSearch came back as "RandomSearch").
+def test_from_dict_keeps_the_name_without_a_name_parameter():
+    approach = _Fixed(5)
+    approach.name = "other"
+    d = approach.to_dict()
+    assert d == {"name": "other", "approach_class": f"{__name__}._Fixed", "depth": 5}
+    rebuilt = Approach.from_dict(d)
+    assert (type(rebuilt), rebuilt.depth, rebuilt.name) == (_Fixed, 5, "other")
+
+
+class _Required(SteppedApproach):
+    def __init__(self, depth, name="required"):
+        super().__init__(name=name)
+        self.depth = depth
+
+
+# Reason: clause (from_dict Raises: KeyError without approach_class on Approach, ImportError for an
+# unimportable class, TypeError for Approach itself or a missing required constructor argument).
+@pytest.mark.parametrize(
+    "load, d, exc, match",
+    [
+        (Approach.from_dict, {"name": "x"}, KeyError, "approach_class"),
+        (Approach.from_dict, {"approach_class": "no_such_module_xyz.X"}, ImportError, "no_such_module_xyz.X"),
+        (Approach.from_dict, {"approach_class": "SRToolkit.approaches.approach.Approach"}, TypeError, "base class"),
+        (_Required.from_dict, {"name": "r"}, TypeError, "depth"),
+    ],
+    ids=["no-approach-class", "unimportable", "base-itself", "missing-required"],
+)
+def test_from_dict_errors(load, d, exc, match):
+    with pytest.raises(exc, match=match):
+        load(d)

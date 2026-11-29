@@ -20,7 +20,7 @@ from strategies import (
 )
 
 from SRToolkit.approaches import ProGED
-from SRToolkit.approaches.approach import Approach, ApproachConfig
+from SRToolkit.approaches.approach import Approach
 from SRToolkit.dataset import data_cache
 from SRToolkit.dataset.background_knowledge import BackgroundKnowledge, VariableInfo
 from SRToolkit.dataset.data_source import SampleSource
@@ -1541,7 +1541,7 @@ class _SeedRecorder(Approach):
     """Records the seed of every search; evaluates one expression so each run has a result."""
 
     def __init__(self):
-        super().__init__(ApproachConfig(name="recorder"))
+        super().__init__("recorder")
         self.seeds = []
 
     def search(self, evaluator, seed=None):
@@ -1571,7 +1571,7 @@ class _AdaptRecorder(Approach):
     """Logs the framework's calls and what ``adapt`` received; ``pre_check`` raises unless set up."""
 
     def __init__(self, scope="experiment"):
-        super().__init__(ApproachConfig(name="recorder"))
+        super().__init__("recorder")
         self._scope = scope
         self.events = []
         self.adapt_args = []
@@ -1696,7 +1696,7 @@ class _AdaptOnly(Approach):
     """Implements ``adapt`` but keeps the base ``save_adapted_state`` / ``load_adapted_state``."""
 
     def __init__(self):
-        super().__init__(ApproachConfig(name="adapt-only"))
+        super().__init__("adapt-only")
         self.adapted = 0
 
     def adapt(self, X, background_knowledge, required_constraints):

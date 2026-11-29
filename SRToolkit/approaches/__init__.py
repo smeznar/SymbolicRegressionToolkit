@@ -2,13 +2,12 @@
 
 Modules:
     approach: [Approach][SRToolkit.approaches.approach.Approach] — abstract base class
-        for all SR approaches; [ApproachConfig][SRToolkit.approaches.approach.ApproachConfig] —
-        serialisable configuration dataclass.
+        for all SR approaches, and [Candidate][SRToolkit.approaches.approach.Candidate].
     ProGED: [ProGED][SRToolkit.approaches.ProGED.ProGED] — probabilistic grammar-based equation
         discovery by Brence et al.
     EDHiE: [EDHiE][SRToolkit.approaches.EDHiE.EDHiE] — equation discovery with hierarchical
         variational autoencoders by Mežnar et al. Requires PyTorch and pymoo, which are imported
-        only when ``EDHiE`` or ``EDHiEConfig`` is first accessed, so ``import SRToolkit`` stays light.
+        only when ``EDHiE`` is first accessed, so ``import SRToolkit`` stays light.
 """
 
 import importlib as _importlib
@@ -16,12 +15,12 @@ import sys as _sys
 import types as _types
 from typing import Any
 
-from .approach import Approach, ApproachConfig, Candidate
+from .approach import Approach, Candidate
 from .ProGED import ProGED
 
-__all__ = ["Approach", "Candidate", "ProGED", "ApproachConfig", "EDHiE", "EDHiEConfig"]
+__all__ = ["Approach", "Candidate", "ProGED", "EDHiE"]
 
-_LAZY_EDHIE = ("EDHiE", "EDHiEConfig")
+_LAZY_EDHIE = ("EDHiE",)
 _INSTALL_HINT = (
     "requires PyTorch and pymoo. Please install the required dependencies either manually or using "
     "the command: pip install 'symbolic-regression-toolkit[approaches]'"
@@ -35,15 +34,11 @@ def _missing_dependency_stubs(error: ImportError) -> dict[str, Any]:
         def __init__(self, *args: Any, **kwargs: Any) -> None:
             raise ImportError(f"EDHiE {_INSTALL_HINT}") from error
 
-    class EDHiEConfig(ApproachConfig):  # type: ignore[no-redef]
-        def __init__(self, *args: Any, **kwargs: Any) -> None:
-            raise ImportError(f"EDHiEConfig {_INSTALL_HINT}") from error
-
-    return {"EDHiE": EDHiE, "EDHiEConfig": EDHiEConfig}
+    return {"EDHiE": EDHiE}
 
 
 def __getattr__(name: str) -> Any:
-    """Import ``EDHiE`` and ``EDHiEConfig`` on first access (PEP 562).
+    """Import ``EDHiE`` on first access (PEP 562).
 
     Returns:
         The requested class, or a placeholder that raises ``ImportError`` on instantiation if

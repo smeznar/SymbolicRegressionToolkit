@@ -9,4 +9,3 @@ title: EDHiE
         heading_level: 2
         members:
           - EDHiE
-          - EDHiEConfig

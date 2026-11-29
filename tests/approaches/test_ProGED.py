@@ -1,18 +1,21 @@
 """Tests for SRToolkit.approaches.ProGED: how adapt chooses the grammar."""
 
+import copy
+import json
 import logging
 import warnings
 
 import numpy as np
 import pytest
 
-from SRToolkit.approaches import ProGED
+from SRToolkit.approaches import Approach, ProGED
 from SRToolkit.dataset.background_knowledge import BackgroundKnowledge
 from SRToolkit.dataset.dataset import Dataset
 from SRToolkit.evaluation import Evaluator
 from SRToolkit.utils import expression
 from SRToolkit.utils.expression_constraints import MaxTokens, MaxTreeDepth
 from SRToolkit.utils.expression_tree import tokens_to_tree
+from SRToolkit.utils.grammar.constraints import MaxDepth
 from SRToolkit.utils.grammar.grammar import Grammar, Rule
 from SRToolkit.utils.settings import Settings
 from SRToolkit.utils.symbol_library import SymbolLibrary
@@ -28,6 +31,13 @@ def _lib():
 def _products_of(var):
     """A grammar that only produces products of ``var``: var, var*var, var*var*var, ..."""
     return Grammar(Rule.from_line(f"E -> E '*' '{var}' [0.5] | '{var}' [0.5]"), start="E")
+
+
+def _weighted_constrained_grammar():
+    """Non-default weights and a registered constraint: lost by a conversion that drops either."""
+    grammar = Grammar(Rule.from_line("E -> E '*' 'X_0' [0.3] | 'X_0' [0.7]"), start="E")
+    grammar.add_constraint(MaxDepth(3))
+    return grammar
 
 
 def _dataset(reference_grammar=None):
@@ -69,7 +79,8 @@ def test_reused_instance_rechooses_grammar_per_dataset(second_grammar, check):
     results = _dataset(second_grammar).evaluate_approach(approach, initial_seed=0, verbose=False)
     assert check(_tokens(results))
     assert approach.adaptation_scope == "experiment"
-    assert approach.config.to_dict()["grammar"] is None
+    assert approach.grammar is None
+    assert approach.to_dict()["grammar"] is None
 
 
 def test_constructor_grammar_is_kept():
@@ -84,21 +95,50 @@ def test_constructor_grammar_is_kept():
     assert {t for m in se.models for t in m.expr} <= {"X_0", "*"}
 
 
+_GRAMMAR_STRING = "# start: E\nE -> E '*' 'X_0' [0.5] | 'X_0' [0.5]"
+_ONE_OP_LIBRARY = SymbolLibrary.from_symbol_list(["*"], num_variables=1)
+
+
+# Reason: clause (grammar: a Grammar, a string for from_grammar_string, a SymbolLibrary converted with
+# from_symbol_library, or None; the attribute is the constructor's grammar as a Grammar, or None).
 @pytest.mark.parametrize(
-    "grammar, allowed",
+    "grammar, expected",
     [
-        (_products_of("X_0"), {"X_0", "*"}),
-        ("# start: E\nE -> E '*' 'X_0' [0.5] | 'X_0' [0.5]", {"X_0", "*"}),
-        (SymbolLibrary.from_symbol_list(["*"], num_variables=1), {"X_0", "*", "(", ")"}),
+        (_weighted_constrained_grammar(), _weighted_constrained_grammar().to_dict()),
+        (_GRAMMAR_STRING, Grammar.from_grammar_string(_GRAMMAR_STRING).to_dict()),
+        (_ONE_OP_LIBRARY, Grammar.from_symbol_library(_ONE_OP_LIBRARY).to_dict()),
     ],
     ids=["grammar", "grammar-string", "symbol-library"],
 )
-def test_constructor_grammar_survives_config_round_trip(grammar, allowed):
-    # A grid rebuilds approaches from their config, so the constructor grammar must be in it.
-    approach = ProGED.from_config(ProGED(grammar).config.to_dict())
-    se = Evaluator(_X, _X[:, 0], symbol_library=_lib(), max_evaluations=5, success_threshold=-1)
-    approach.search(se, seed=0)
-    assert {t for m in se.models for t in m.expr} <= allowed
+def test_constructor_stores_grammar_as_grammar(grammar, expected):
+    approach = ProGED(grammar)
+    assert isinstance(approach.grammar, Grammar)
+    assert approach.grammar.to_dict() == expected
+
+
+# Reason: clause (Attributes name, grammar, skip_evaluated, skip_rejected; the defaults: name "ProGED", grammar None).
+@pytest.mark.parametrize(
+    "kwargs, expected",
+    [
+        ({}, ("ProGED", None, True, True)),
+        ({"grammar": None, "skip_evaluated": False, "skip_rejected": False, "name": "P2"}, ("P2", None, False, False)),
+    ],
+    ids=["defaults", "custom"],
+)
+def test_constructor_stores_name_and_skip_flags(kwargs, expected):
+    approach = ProGED(**kwargs)
+    assert (approach.name, approach.grammar, approach.skip_evaluated, approach.skip_rejected) == expected
+
+
+# Reason: clause (Raises TypeError if grammar is not a Grammar, str, SymbolLibrary or None).
+@pytest.mark.parametrize(
+    "grammar",
+    [_weighted_constrained_grammar().to_dict(), Rule.from_line("E -> 'X_0'"), 42],
+    ids=["grammar-dict", "rule-list", "int"],
+)
+def test_constructor_rejects_unsupported_grammar_type(grammar):
+    with pytest.raises(TypeError, match="grammar"):
+        ProGED(grammar)
 
 
 def test_search_skips_repeats_and_rejected_then_stops():
@@ -174,12 +214,22 @@ def test_search_skip_flags_are_independent(skip_evaluated, skip_rejected):
     assert set(se.skips) == {r for r, on in [("evaluated", skip_evaluated), ("rejected", skip_rejected)] if on}
 
 
-def test_config_round_trip_keeps_skip_settings():
-    approach = ProGED(skip_evaluated=False, skip_rejected=False)
-    rebuilt = ProGED.from_config(approach.config.to_dict())
-    c = rebuilt.config
-    assert (c.skip_evaluated, c.skip_rejected) == (False, False)
-    assert (rebuilt.skip_evaluated, rebuilt.skip_rejected) == (False, False)
+# Reason: clause (from_dict converts the saved grammar back to a Grammar, then works as Approach.from_dict,
+# directly or through Approach.from_dict on the JSON form) + implied (the input dict is not mutated).
+@pytest.mark.parametrize(
+    "rebuild",
+    [ProGED.from_dict, lambda d: Approach.from_dict(json.loads(json.dumps(d)))],
+    ids=["ProGED.from_dict", "Approach.from_dict-json"],
+)
+def test_dict_round_trip_keeps_settings(rebuild):
+    d = ProGED(_weighted_constrained_grammar(), skip_evaluated=False, skip_rejected=False, name="P2").to_dict()
+    saved = copy.deepcopy(d)
+    rebuilt = rebuild(d)
+    assert type(rebuilt) is ProGED
+    assert isinstance(rebuilt.grammar, Grammar)
+    assert rebuilt.grammar.to_dict() == _weighted_constrained_grammar().to_dict()
+    assert (rebuilt.skip_evaluated, rebuilt.skip_rejected, rebuilt.name) == (False, False, "P2")
+    assert d == saved
 
 
 # Reason: clause (stops after exactly max_consecutive_skips skips, each counted once: as "evaluated" if both
@@ -254,14 +304,13 @@ def test_search_is_reproducible_with_a_seed():
     assert run() == run()
 
 
-def test_from_config_defaults_for_older_configs():
-    a = ProGED.from_config({"grammar": None})
-    assert (a.skip_evaluated, a.skip_rejected) == (True, True)
-    # Unknown keys, such as the removed max_consecutive_skips and canonicalise_constants, are ignored.
-    b = ProGED.from_config(
-        {"grammar": None, "max_consecutive_skips": 7, "canonicalise_constants": True, "no_such_key": 1}
-    )
-    assert (b.skip_evaluated, b.skip_rejected) == (True, True)
+# Reason: boundary (a saved grammar of None, or no grammar key: missing keys take the constructor defaults,
+# as in Approach.from_dict), giving an approach that adapts per experiment.
+@pytest.mark.parametrize("d", [{"grammar": None}, {}], ids=["grammar-none", "no-grammar-key"])
+def test_from_dict_defaults_for_older_configs(d):
+    a = ProGED.from_dict(d)
+    assert (a.name, a.grammar, a.skip_evaluated, a.skip_rejected) == ("ProGED", None, True, True)
+    assert a.adaptation_scope == "experiment"
 
 
 def test_start_without_grammar_or_adapt_raises():

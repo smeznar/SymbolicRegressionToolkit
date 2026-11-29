@@ -1,6 +1,7 @@
 """Tests for SRToolkit.approaches.EDHiE (tiny configs: training is expensive)."""
 
 import copy
+import json
 import logging
 import pickle
 import random
@@ -208,23 +209,22 @@ def test_search_without_skipping_bills_every_individual(trained_model):
     assert len(se.models) < 30
 
 
-def test_config_round_trip_keeps_skip_settings():
-    config = _tiny(max_training_skips=7, skip_evaluated=False, skip_rejected=False, training_seed=3).config.to_dict()
-    rebuilt = EDHiE.from_config(config)
+def test_dict_round_trip_keeps_skip_settings():
+    approach = _tiny(max_training_skips=7, skip_evaluated=False, skip_rejected=False, training_seed=3, name="hvae-a")
+    rebuilt = EDHiE.from_dict(json.loads(json.dumps(approach.to_dict())))
     settings = (rebuilt.max_training_skips, rebuilt.skip_evaluated, rebuilt.skip_rejected, rebuilt.training_seed)
     assert settings == (7, False, False, 3)
+    assert rebuilt.name == "hvae-a"
 
 
-def test_from_config_defaults_for_older_configs():
-    approach = EDHiE.from_config({"latent_size": 8})
-    settings = (approach.max_training_skips, approach.skip_evaluated, approach.skip_rejected, approach.training_seed)
-    assert settings == (10000, True, True, None)
-    assert EDHiE.from_config({"latent_size": 8, "max_consecutive_skips": 7}).max_training_skips == 7  # its old name
-    assert (
-        EDHiE.from_config({"latent_size": 8, "max_training_skips": 5, "max_consecutive_skips": 7}).max_training_skips
-        == 5
-    )
-    assert EDHiE.from_config({"latent_size": 8, "no_such_key": 1}).latent_size == 8  # unknown keys are ignored
+def test_dict_round_trip_with_weights_path_loads_the_same_hvae(tiny_hvae_weights, trained_model):
+    path = str(tiny_hvae_weights)
+    rebuilt = EDHiE.from_dict(json.loads(json.dumps(_tiny(weights_path=path).to_dict())))
+    assert rebuilt.weights_path == path
+    assert rebuilt.adaptation_scope == "never"
+    loaded, expected = rebuilt.model.state_dict(), trained_model.state_dict()
+    assert loaded.keys() == expected.keys()
+    assert all(torch.equal(loaded[k], expected[k]) for k in expected)
 
 
 # --------------------------------------------------------------------------- #
@@ -295,9 +295,17 @@ def test_skip_limit_stops_inside_a_generation(trained_model):
     assert run.skips == {"evaluated": sum(lookups[: first_pair + 1])}
 
 
-def test_max_training_skips_below_one_raises():
-    with pytest.raises(ValueError, match="max_training_skips"):
-        _tiny(max_training_skips=0)
+@pytest.mark.parametrize(
+    "build, error, match",
+    [
+        (lambda missing: _tiny(weights_path=missing), FileNotFoundError, None),
+        (lambda missing: _tiny(max_training_skips=0), ValueError, "max_training_skips"),
+    ],
+    ids=["missing-weights", "skips-0"],
+)
+def test_invalid_settings_raise(tmp_path, build, error, match):
+    with pytest.raises(error, match=match):
+        build(str(tmp_path / "missing.pt"))
 
 
 def _rejecting_evaluator(**kwargs):

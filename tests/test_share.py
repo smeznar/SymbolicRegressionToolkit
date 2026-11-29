@@ -77,16 +77,13 @@ def custom(tmp_path):
     (mod_dir / "share_custom.py").write_text(
         "import pathlib\n"
         f"pathlib.Path({str(marker)!r}).touch()\n"
-        "from SRToolkit.approaches import ApproachConfig, Approach\n"
+        "from SRToolkit.approaches import Approach\n"
         "from SRToolkit.dataset.data_source import DataSource\n\n"
         "class CustomAp(Approach):\n"
         "    def __init__(self):\n"
-        "        super().__init__(ApproachConfig(name='CustomAp'))\n"
+        "        super().__init__('CustomAp')\n"
         "    def search(self, evaluator, seed=None):\n"
-        "        pass\n"
-        "    @classmethod\n"
-        "    def from_config(cls, config):\n"
-        "        return cls()\n\n"
+        "        pass\n\n"
         "class CustomSource(DataSource):\n"
         "    def to_dict(self):\n"
         "        return {'source_class': type(self).__module__ + '.' + type(self).__qualname__}\n"
@@ -495,7 +492,7 @@ class TestSaveCode:
     def test_installed_bundle_repacked_unless_supplied(self, tmp_path, custom, supplied, shipped_version):
         _install(custom.srtk("1.0.0"))
         bound = bind_config({"approach_class": custom.ap_path}, _BUNDLE, "1.0.0")
-        approach = Approach.from_config_dict(bound)
+        approach = Approach.from_dict(bound)
         bundles = [custom.srtk(supplied)] if supplied else []
 
         out = share.save(_grid(tmp_path, approaches=[approach]), tmp_path / "g.zip", bundles=bundles)
@@ -508,7 +505,7 @@ class TestSaveCode:
         _install(custom.srtk("1.0.0"))
         _install(custom.srtk("2.0.0"))
         bound = bind_config({"approach_class": custom.ap_path}, _BUNDLE, "1.0.0")
-        grid = _grid(tmp_path, approaches=[Approach.from_config_dict(bound)])
+        grid = _grid(tmp_path, approaches=[Approach.from_dict(bound)])
 
         out = share.save(grid, tmp_path / "g.zip")
 
@@ -868,7 +865,7 @@ class TestLoad:
             loaded = share.load(out, install_bundles=True, results_dir=tmp_path / "r")
 
         assert (_BUNDLE, "1.2.0") in _installed()
-        assert type(Approach.from_config_dict(loaded.approach_configs[0])).__module__.startswith("srtk_bundles.")
+        assert type(Approach.from_dict(loaded.approach_configs[0])).__module__.startswith("srtk_bundles.")
         assert not [w for w in recwarn if "install_bundles=True" in str(w.message)]
 
     def test_installed_bundle_is_skipped(self, tmp_path, custom, recwarn):
