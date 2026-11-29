@@ -42,7 +42,7 @@ from zipfile import ZipFile
 import numpy as np
 
 from SRToolkit.bundle._relocate import _auto_bind, _import_class
-from SRToolkit.dataset.sampling import Sampler, _sample_inputs
+from SRToolkit.dataset.sampling import Sampler, _sample_finite, _sample_inputs
 from SRToolkit.evaluation.ranking import build_ranking
 from SRToolkit.utils.expression import Expression
 from SRToolkit.utils.expression_compiler import compile_expr
@@ -252,7 +252,8 @@ class SampleSource(DataSource):
     and reads the samplers from the dataset config at materialisation time. The dataset
     must therefore define ``samplers`` (one per input variable). For RMSE datasets with a
     token-list ground truth, the targets ``y`` are produced by evaluating that expression
-    on the generated inputs.
+    on the generated inputs; rows where it is not finite (e.g. the square root of a negative
+    number) are redrawn.
 
     Because the output depends on the samplers and seed, this source is *volatile*: the
     cache layer records a hash and warns when the configuration drifts (call
@@ -310,7 +311,7 @@ class SampleSource(DataSource):
                 ``ground_truth`` is missing, an ndarray, or has a free constant without a fixed value
                 in ``ground_truth_constants``, or its ``ground_truth_constants`` do not fit it (a
                 spec without a label, two specs with one label, or a label that is not a labelled
-                constant of it).
+                constant of it), or fewer than 1 in 1000 sampled rows has a finite target.
             TypeError: If an import-path ``ranking_function`` does not name a
                 [RankingFunction][SRToolkit.evaluation.ranking.RankingFunction].
             ImportError: If an import-path ``ranking_function`` cannot be imported.
@@ -326,8 +327,6 @@ class SampleSource(DataSource):
             np.random.seed(self.seed)
 
         samplers = [Sampler.from_dict(s) for s in samplers_raw]
-        X = _sample_inputs(samplers, self.n_samples)
-
         ranking = build_ranking(config.get("ranking_function", "rmse"))
         ground_truth = config.get("ground_truth")
         y = None
@@ -353,14 +352,17 @@ class SampleSource(DataSource):
             if sl_dict is not None:
                 sl = SymbolLibrary.from_dict(sl_dict)
             else:
-                sl = SymbolLibrary.default_symbols(X.shape[1])
+                sl = SymbolLibrary.default_symbols(len(samplers))
             context = f"[SampleSource.materialize] Dataset '{config.get('dataset_name', 'unnamed')}'"
             specs = [Constant.from_dict(c) for c in config.get("ground_truth_constants") or ()]
             try:
                 expr = Expression(ground_truth, sl, specs)
             except ValueError as e:
                 raise ValueError(f"{context} 'ground_truth_constants': {e}") from None
-            y = compile_expr(expr)(X, _ground_truth_parameters(expr, context))
+            f, parameters = compile_expr(expr), _ground_truth_parameters(expr, context)
+            X, y = _sample_finite(samplers, self.n_samples, lambda X: f(X, parameters), context)
+        else:
+            X = _sample_inputs(samplers, self.n_samples)
 
         cache_path.parent.mkdir(parents=True, exist_ok=True)
         if y is not None:

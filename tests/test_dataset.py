@@ -327,6 +327,20 @@ class TestSRDatasetResample:
                 seed=1,
             )
 
+    # Reason: clause (resample "rows where it is not finite are redrawn"). sqrt(X_0) is NaN for the
+    # negative half of the domain; the redrawn rows still belong to their X.
+    def test_resample_redraws_rows_with_a_non_finite_target(self):
+        ds = Dataset.from_samplers(["sqrt", "(", "X_0", ")"], [UniformSampling(0.5, 2.0, mirror=True)], n_samples=4)
+        X, y = ds.resample(200, seed=0)
+        assert X.shape == (200, 1)
+        assert np.isfinite(y).all()
+        np.testing.assert_array_equal(y, np.sqrt(X[:, 0]))
+
+    # Reason: clause (resample Raises: "fewer than 1 in 1000 sampled rows has a finite y").
+    def test_resample_never_finite_raises(self):
+        with pytest.raises(ValueError, match=r"^\[Dataset\.resample\] .*Only 0 of 8 rows .* after drawing 8000 rows"):
+            Dataset.from_samplers(["sqrt", "(", "X_0", ")"], [UniformSampling(-2.0, -1.0)], n_samples=8)
+
     # Reason: clause (resample Raises: "y is needed and ground_truth is None").
     def test_resample_without_ground_truth_raises(self):
         X = np.ones((3, 1))

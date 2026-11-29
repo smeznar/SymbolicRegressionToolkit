@@ -50,6 +50,42 @@ def _sample_inputs(samplers, n: int) -> np.ndarray:
     return np.column_stack([s(n) for s in samplers])
 
 
+_MAX_BATCH = 100_000  # most rows drawn at once when redrawing rows with a non-finite target
+_MAX_DRAWN = 1000  # give up after drawing this many times n rows (finite share below 0.1 %)
+
+
+def _sample_finite(samplers, n: int, target, context: str) -> tuple[np.ndarray, np.ndarray]:
+    """Draw ``n`` rows whose ``target(X)`` is finite, redrawing the others.
+
+    Each redraw draws enough rows for the finite share seen so far, plus 10 %, at most ``_MAX_BATCH``
+    and what is left of the ``_MAX_DRAWN * n`` budget.
+
+    Raises:
+        ValueError: If fewer than ``n`` finite rows are found among ``_MAX_DRAWN * n`` drawn rows.
+    """
+    X = _sample_inputs(samplers, n)
+    drawn = n
+    with np.errstate(all="ignore"):
+        y = target(X)
+    finite = np.isfinite(y)
+    X, y = X[finite], y[finite]
+    while len(y) < n and drawn < _MAX_DRAWN * n:
+        want = 1.1 * (n - len(y)) * drawn / len(y) if len(y) else _MAX_BATCH
+        size = int(min(np.ceil(want), _MAX_BATCH, _MAX_DRAWN * n - drawn))
+        X_new = _sample_inputs(samplers, size)
+        drawn += size
+        with np.errstate(all="ignore"):
+            y_new = target(X_new)
+        finite = np.isfinite(y_new)
+        X, y = np.vstack([X, X_new[finite]]), np.concatenate([y, y_new[finite]])
+    if len(y) < n:
+        raise ValueError(
+            f"{context} Only {len(y)} of {n} rows have a finite target after drawing {drawn} rows (a finite "
+            f"share below 1 in {_MAX_DRAWN}); narrow the samplers to where the ground truth is defined."
+        )
+    return X[:n], y[:n]
+
+
 class Sampler(ABC):
     """Abstract base class for variable samplers.
 

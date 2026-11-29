@@ -37,18 +37,12 @@ class SRSD_Feynman(Benchmark):
     Data is generated on first instantiation and cached as .npz files for subsequent use.
 
     Warning:
-        Seven datasets currently have a known data problem, both in the downloaded data and
-        with ``force_generate=True``:
-
-        - ``SRSD II.24.17``, ``SRSD Bonus 4`` and ``SRSD Bonus 7``: for part
-          of the sampled points (about 25–85%) the ground truth takes the square root of a
-          negative number, so ``y`` contains NaN. The ground truth itself then scores NaN, so
-          no approach can be counted as solving these datasets.
-        - ``SRSD II.6.15a``, ``SRSD II.6.15b``, ``SRSD III.19.51`` and ``SRSD Bonus 12``:
-          ``y`` reaches 1e16 to 1e24, so rounding alone gives the ground truth an RMSE between
-          about 1e-3 and 3e6. Whether it counts as a success depends on ``success_threshold``.
-
-        Leave these datasets out, or read their results with care, until this is fixed.
+        Every dataset uses ``success_threshold=1e-7`` on the absolute RMSE, while the scale of ``y``
+        ranges from below 1e-30 to above 1e30. On about a quarter of the datasets the best constant
+        already scores below the threshold, and on those with the largest targets (e.g.
+        ``SRSD II.6.15a``, ``SRSD III.19.51``) rounding alone can push the ground truth above it.
+        Read success rates on this benchmark with care until a relative criterion is added. These
+        problem will be adressed in the next release.
 
     References:
         [Matsubara et al. (2024)][cite-srsd-feynman]
@@ -76,7 +70,7 @@ class SRSD_Feynman(Benchmark):
     ELECTRON_MASS = 9.10938356e-31
     FINE_STRUCTURE_CONSTANT = 7.2973525693e-3
 
-    __data_version__ = "1.0.1"
+    __data_version__ = "1.0.2"
 
     def __init__(
         self,
@@ -84,7 +78,7 @@ class SRSD_Feynman(Benchmark):
         seed: int | None = 42,
         force_generate: bool = False,
     ):
-        super().__init__("SRSD_Feynman", version="1.0.1")
+        super().__init__("SRSD_Feynman", version=self.__data_version__)
         self._n_samples = n_samples
         self._seed = seed
         self._force_generate = force_generate

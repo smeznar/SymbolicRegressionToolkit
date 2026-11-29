@@ -250,6 +250,24 @@ class TestResolveSample:
         data = np.load(str(path))
         np.testing.assert_allclose(data["y"], expected_y(data["X"]))
 
+    # Reason: clause (SampleSource "rows where it is not finite ... are redrawn"). sqrt(X_0) is NaN
+    # for the negative half of the domain; the redrawn rows still belong to their X.
+    def test_rows_with_a_non_finite_target_are_redrawn(self, tmp_path):
+        config = {**_simple_dataset_config(), "ground_truth": ["sqrt", "(", "X_0", ")"]}
+        path = tmp_path / "d.npz"
+        SampleSource(n_samples=50, seed=0).materialize(path, config)
+        data = np.load(str(path))
+        assert data["X"].shape == (50, 2)
+        assert np.isfinite(data["y"]).all()
+        np.testing.assert_array_equal(data["y"], np.sqrt(data["X"][:, 0]))
+
+    # Reason: clause (SampleSource.materialize Raises: "fewer than 1 in 1000 sampled rows has a finite
+    # target").
+    def test_never_finite_target_raises(self, tmp_path):
+        config = {**_simple_dataset_config(), "ground_truth": ["ln", "(", "X_0", "*", "X_0", "-", "2", ")"]}
+        with pytest.raises(ValueError, match=r"^\[SampleSource\.materialize\] Dataset 'test_ds' Only 0 of 50"):
+            SampleSource(n_samples=50, seed=0).materialize(tmp_path / "d.npz", config)
+
     # Reason: clause (SampleSource.materialize Raises: "the config has no samplers").
     def test_no_samplers_raises(self, tmp_path):
         config = {**_simple_dataset_config(), "samplers": None}

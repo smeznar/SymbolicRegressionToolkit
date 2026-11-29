@@ -105,7 +105,7 @@ from . import data_cache
 from .background_knowledge import BackgroundKnowledge, VariableInfo
 from .data_source import DataSource, SampleSource
 from .data_split import DataSplit
-from .sampling import Sampler, _sample_inputs
+from .sampling import Sampler, _sample_finite, _sample_inputs
 
 # Format 2-4 "kwargs": the keys that are constructor arguments, and the section of each built-in setting.
 _OLD_ARGUMENTS = {"constant_bounds", "max_constants", "max_expr_length", "ranking_resample"}
@@ -1170,7 +1170,8 @@ class Dataset:
     def resample(self, n: int, seed: int | None = None) -> np.ndarray | tuple[np.ndarray, np.ndarray]:
         """Draw new data from the samplers without changing the dataset.
 
-        ``y`` is computed from ``ground_truth`` if the ranking needs targets (``"rmse"``, not ``"bed"``).
+        ``y`` is computed from ``ground_truth`` if the ranking needs targets (``"rmse"``, not ``"bed"``);
+        rows where it is not finite are redrawn.
 
         Args:
             n: Number of rows.
@@ -1182,7 +1183,8 @@ class Dataset:
 
         Raises:
             ValueError: If the dataset has no samplers, or ``y`` is needed and ``ground_truth`` is
-                ``None`` or has a free constant without a fixed value in its specs.
+                ``None`` or has a free constant without a fixed value in its specs, or fewer than
+                1 in 1000 sampled rows has a finite ``y``.
             TypeError: If an import-path ``ranking_function`` does not name a
                 [RankingFunction][SRToolkit.evaluation.ranking.RankingFunction].
             ImportError: If an import-path ``ranking_function`` cannot be imported.
@@ -1194,15 +1196,14 @@ class Dataset:
             )
         if seed is not None:
             np.random.seed(seed)
-        X = _sample_inputs(self.samplers, n)
         if not build_ranking(self.ranking_function).needs_targets:
-            return X
+            return _sample_inputs(self.samplers, n)
         if self.ground_truth is None:
             raise ValueError(f"[Dataset.resample] Dataset '{self.dataset_name}' has no ground truth to compute y from.")
 
-        parameters = _ground_truth_parameters(self.ground_truth, f"[Dataset.resample] Dataset '{self.dataset_name}'")
-        y = compile_expr(self.ground_truth)(X, parameters)
-        return X, y
+        context = f"[Dataset.resample] Dataset '{self.dataset_name}'"
+        f, parameters = compile_expr(self.ground_truth), _ground_truth_parameters(self.ground_truth, context)
+        return _sample_finite(self.samplers, n, lambda X: f(X, parameters), context)
 
     def resample_inplace(self, n: int, seed: int | None = None) -> "Dataset":
         """Replace ``X`` and ``y`` with data from [resample][SRToolkit.dataset.dataset.Dataset.resample].
