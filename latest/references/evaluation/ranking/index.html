@@ -5316,7 +5316,7 @@ not parse.</p>
 
 
 </h3>
-<div class="doc-signature highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">build_ranking</span><span class="p">(</span><span class="n">spec</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">RankingFunction</span><span class="p">,</span> <span class="n">fallback</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'rmse'</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">RankingFunction</span>
+<div class="doc-signature highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">build_ranking</span><span class="p">(</span><span class="n">spec</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">RankingFunction</span><span class="p">,</span> <span class="n">fallback</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="s1">'rmse'</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">RankingFunction</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -5358,11 +5358,12 @@ as-is), a built-in alias (<code>"rmse"</code>, <code>"bed"</code>), or a fully-q
                 <code>fallback</code>
             </td>
             <td>
-                  <code><span title="str">str</span></code>
+                  <code><span title="str">str</span> | None</code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Alias to fall back to (with a warning) when <code>spec</code> is an unknown bare name.</p>
+                <p>Alias to fall back to (with a warning) when <code>spec</code> is an unknown bare name;
+<code>None</code> raises instead.</p>
               </div>
             </td>
             <td>
@@ -5405,6 +5406,16 @@ as-is), a built-in alias (<code>"rmse"</code>, <code>"bed"</code>), or a fully-q
         </tr>
       </thead>
       <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="ValueError">ValueError</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If <code>spec</code> is an unknown bare name and <code>fallback</code> is <code>None</code>.</p>
+              </div>
+            </td>
+          </tr>
           <tr class="doc-section-item">
             <td>
                   <code><span title="TypeError">TypeError</span></code>
@@ -5466,40 +5477,54 @@ is not installed).</p>
 <span class="normal"><a href="#SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-555">555</a></span>
 <span class="normal"><a href="#SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-556">556</a></span>
 <span class="normal"><a href="#SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-557">557</a></span>
-<span class="normal"><a href="#SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-558">558</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-525" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-525"></a><span class="k">def</span><span class="w"> </span><span class="nf">build_ranking</span><span class="p">(</span><span class="n">spec</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">RankingFunction</span><span class="p">,</span> <span class="n">fallback</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"rmse"</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">RankingFunction</span><span class="p">:</span>
+<span class="normal"><a href="#SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-558">558</a></span>
+<span class="normal"><a href="#SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-559">559</a></span>
+<span class="normal"><a href="#SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-560">560</a></span>
+<span class="normal"><a href="#SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-561">561</a></span>
+<span class="normal"><a href="#SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-562">562</a></span>
+<span class="normal"><a href="#SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-563">563</a></span>
+<span class="normal"><a href="#SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-564">564</a></span>
+<span class="normal"><a href="#SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-565">565</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-525" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-525"></a><span class="k">def</span><span class="w"> </span><span class="nf">build_ranking</span><span class="p">(</span><span class="n">spec</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">RankingFunction</span><span class="p">,</span> <span class="n">fallback</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="s2">"rmse"</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">RankingFunction</span><span class="p">:</span>
 <a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-526" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-526"></a><span class="w">    </span><span class="sd">"""Resolve a ranking specification to an (un-``setup``) instance.</span>
 <a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-527" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-527"></a>
 <a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-528" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-528"></a><span class="sd">    Args:</span>
 <a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-529" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-529"></a><span class="sd">        spec: A [RankingFunction][SRToolkit.evaluation.ranking.RankingFunction] instance (returned</span>
 <a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-530" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-530"></a><span class="sd">            as-is), a built-in alias (``"rmse"``, ``"bed"``), or a fully-qualified</span>
 <a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-531" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-531"></a><span class="sd">            ``"module.ClassName"`` import path resolved via ``importlib``.</span>
-<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-532" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-532"></a><span class="sd">        fallback: Alias to fall back to (with a warning) when ``spec`` is an unknown bare name.</span>
-<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-533" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-533"></a>
-<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-534" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-534"></a><span class="sd">    Returns:</span>
-<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-535" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-535"></a><span class="sd">        A ranking instance, not yet ``setup``.</span>
-<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-536" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-536"></a>
-<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-537" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-537"></a><span class="sd">    Raises:</span>
-<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-538" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-538"></a><span class="sd">        TypeError: If ``spec`` is neither a string nor a ``RankingFunction``, or an import-path</span>
-<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-539" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-539"></a><span class="sd">            ``spec`` names something that is not a ``RankingFunction`` subclass.</span>
-<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-540" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-540"></a><span class="sd">        ImportError: If an import-path ``spec`` cannot be imported (e.g. its ``.srtk`` bundle</span>
-<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-541" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-541"></a><span class="sd">            is not installed).</span>
-<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-542" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-542"></a><span class="sd">    """</span>
-<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-543" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-543"></a>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">spec</span><span class="p">,</span> <span class="n">RankingFunction</span><span class="p">):</span>
-<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-544" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-544"></a>        <span class="k">return</span> <span class="n">spec</span>
-<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-545" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-545"></a>    <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">spec</span><span class="p">,</span> <span class="nb">str</span><span class="p">):</span>
-<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-546" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-546"></a>        <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span>
-<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-547" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-547"></a>            <span class="sa">f</span><span class="s2">"[build_ranking] ranking_function must be a string or a RankingFunction, got </span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="n">spec</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2">."</span>
-<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-548" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-548"></a>        <span class="p">)</span>
-<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-549" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-549"></a>
-<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-550" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-550"></a>    <span class="n">key</span> <span class="o">=</span> <span class="n">spec</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span>
-<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-551" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-551"></a>    <span class="k">if</span> <span class="n">key</span> <span class="ow">in</span> <span class="n">_RANKING_ALIASES</span><span class="p">:</span>
-<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-552" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-552"></a>        <span class="k">return</span> <span class="n">_RANKING_ALIASES</span><span class="p">[</span><span class="n">key</span><span class="p">]()</span>
-<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-553" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-553"></a>
-<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-554" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-554"></a>    <span class="k">if</span> <span class="s2">"."</span> <span class="ow">in</span> <span class="n">spec</span><span class="p">:</span>
-<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-555" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-555"></a>        <span class="k">return</span> <span class="n">_import_class</span><span class="p">(</span><span class="n">spec</span><span class="p">,</span> <span class="s2">"ranking"</span><span class="p">,</span> <span class="n">RankingFunction</span><span class="p">)()</span>
-<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-556" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-556"></a>
-<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-557" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-557"></a>    <span class="n">warnings</span><span class="o">.</span><span class="n">warn</span><span class="p">(</span><span class="sa">f</span><span class="s2">"ranking_function '</span><span class="si">{</span><span class="n">spec</span><span class="si">}</span><span class="s2">' not supported. Using </span><span class="si">{</span><span class="n">fallback</span><span class="si">}</span><span class="s2"> instead."</span><span class="p">)</span>
-<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-558" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-558"></a>    <span class="k">return</span> <span class="n">_RANKING_ALIASES</span><span class="p">[</span><span class="n">fallback</span><span class="p">]()</span>
+<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-532" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-532"></a><span class="sd">        fallback: Alias to fall back to (with a warning) when ``spec`` is an unknown bare name;</span>
+<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-533" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-533"></a><span class="sd">            ``None`` raises instead.</span>
+<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-534" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-534"></a>
+<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-535" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-535"></a><span class="sd">    Returns:</span>
+<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-536" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-536"></a><span class="sd">        A ranking instance, not yet ``setup``.</span>
+<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-537" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-537"></a>
+<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-538" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-538"></a><span class="sd">    Raises:</span>
+<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-539" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-539"></a><span class="sd">        ValueError: If ``spec`` is an unknown bare name and ``fallback`` is ``None``.</span>
+<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-540" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-540"></a><span class="sd">        TypeError: If ``spec`` is neither a string nor a ``RankingFunction``, or an import-path</span>
+<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-541" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-541"></a><span class="sd">            ``spec`` names something that is not a ``RankingFunction`` subclass.</span>
+<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-542" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-542"></a><span class="sd">        ImportError: If an import-path ``spec`` cannot be imported (e.g. its ``.srtk`` bundle</span>
+<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-543" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-543"></a><span class="sd">            is not installed).</span>
+<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-544" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-544"></a><span class="sd">    """</span>
+<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-545" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-545"></a>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">spec</span><span class="p">,</span> <span class="n">RankingFunction</span><span class="p">):</span>
+<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-546" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-546"></a>        <span class="k">return</span> <span class="n">spec</span>
+<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-547" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-547"></a>    <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">spec</span><span class="p">,</span> <span class="nb">str</span><span class="p">):</span>
+<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-548" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-548"></a>        <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span>
+<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-549" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-549"></a>            <span class="sa">f</span><span class="s2">"[build_ranking] ranking_function must be a string or a RankingFunction, got </span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="n">spec</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2">."</span>
+<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-550" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-550"></a>        <span class="p">)</span>
+<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-551" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-551"></a>
+<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-552" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-552"></a>    <span class="n">key</span> <span class="o">=</span> <span class="n">spec</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span>
+<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-553" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-553"></a>    <span class="k">if</span> <span class="n">key</span> <span class="ow">in</span> <span class="n">_RANKING_ALIASES</span><span class="p">:</span>
+<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-554" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-554"></a>        <span class="k">return</span> <span class="n">_RANKING_ALIASES</span><span class="p">[</span><span class="n">key</span><span class="p">]()</span>
+<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-555" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-555"></a>
+<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-556" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-556"></a>    <span class="k">if</span> <span class="s2">"."</span> <span class="ow">in</span> <span class="n">spec</span><span class="p">:</span>
+<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-557" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-557"></a>        <span class="k">return</span> <span class="n">_import_class</span><span class="p">(</span><span class="n">spec</span><span class="p">,</span> <span class="s2">"ranking"</span><span class="p">,</span> <span class="n">RankingFunction</span><span class="p">)()</span>
+<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-558" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-558"></a>
+<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-559" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-559"></a>    <span class="k">if</span> <span class="n">fallback</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-560" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-560"></a>        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-561" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-561"></a>            <span class="sa">f</span><span class="s2">"ranking_function '</span><span class="si">{</span><span class="n">spec</span><span class="si">}</span><span class="s2">' is not supported: use one of </span><span class="si">{</span><span class="nb">sorted</span><span class="p">(</span><span class="n">_RANKING_ALIASES</span><span class="p">)</span><span class="si">}</span><span class="s2"> "</span>
+<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-562" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-562"></a>            <span class="s2">"or the import path of a RankingFunction."</span>
+<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-563" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-563"></a>        <span class="p">)</span>
+<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-564" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-564"></a>    <span class="n">warnings</span><span class="o">.</span><span class="n">warn</span><span class="p">(</span><span class="sa">f</span><span class="s2">"ranking_function '</span><span class="si">{</span><span class="n">spec</span><span class="si">}</span><span class="s2">' not supported. Using </span><span class="si">{</span><span class="n">fallback</span><span class="si">}</span><span class="s2"> instead."</span><span class="p">)</span>
+<a id="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-565" name="SRToolkit.evaluation.ranking.build_ranking--source--__codelineno-0-565"></a>    <span class="k">return</span> <span class="n">_RANKING_ALIASES</span><span class="p">[</span><span class="n">fallback</span><span class="p">]()</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
