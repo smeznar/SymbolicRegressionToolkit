@@ -6,7 +6,7 @@ SRToolkit saves results and configurations as JSON ([ModelResult][SRToolkit.util
 [HoldoutMetric][SRToolkit.evaluation.result_augmentation.HoldoutMetric]). Everything you put into
 augmentation data, ranking data or an approach config must be one of the values in the table below,
 nested as deeply as you like; anything else makes ``to_dict`` raise a ``TypeError`` that names the
-value's type and its location (e.g. ``obj['augmentations'][2]``).
+value's type and its location, starting from the field name (e.g. ``augmentations[2]``).
 
 Internally, ``_to_json_safe`` encodes a value into JSON-compatible Python objects before
 ``json.dump``, and ``_from_json_safe`` decodes it after ``json.load``. The encoded form appears in
@@ -53,10 +53,6 @@ type (``type(y) is type(x)``; ``True`` does not come back as ``1``). Two excepti
 Container subclasses are not preserved: ``OrderedDict`` and ``defaultdict`` come back as ``dict``,
 list subclasses as ``list``, a namedtuple as a plain ``tuple``, an ndarray subclass as
 ``np.ndarray``; array memory order is not preserved.
-
-**Legacy markers.** Files written by older versions contain ``{"__ndarray__": true, "data": ...}``
-without ``dtype`` and ``shape``; these decode to ``np.array(data)`` (numpy's default dtype, shape of
-``data``).
 """
 
 from typing import Any
@@ -73,19 +69,15 @@ def _to_json_safe(obj: Any, path: str = "obj") -> Any:
     Args:
         obj: Value to encode: nested ``dict``/``list``/``tuple`` of Python scalars, numpy scalars
             and numpy arrays.
-        path: Name of ``obj`` in error messages, so callers can report where it sits in a larger
-            structure (e.g. ``"all_models[3].ranking_data"``).
+        path: Name of ``obj`` in error messages (e.g. ``"all_models[3].ranking_data"``).
 
     Returns:
         A value made only of ``None``, ``bool``, ``int``, ``float``, ``str``, ``list`` and
         str-keyed ``dict``, accepted by ``json.dumps``.
 
     Raises:
-        TypeError: If ``obj`` contains an unsupported value or dict key. The message names the type
-            (``type(x).__name__``, e.g. ``complex``; ``ndarray of dtype complex128`` for arrays) and
-            the location, written as ``path`` for the top level followed by ``[repr(key)]`` per
-            dict value, ``[i]`` per list or tuple element and ``[i, j]`` per object-array element,
-            e.g. ``obj['a'][1]``. An unsupported key is reported as ``dict key at <path of the dict>``.
+        TypeError: If ``obj`` contains an unsupported value or dict key; the message names its type
+            and location (e.g. ``augmentations[2]``).
 
     Examples:
         >>> _to_json_safe({"n": np.int64(3), "w": np.array([1.0, 2.0])})
@@ -97,22 +89,14 @@ def _to_json_safe(obj: Any, path: str = "obj") -> Any:
 def _from_json_safe(obj: Any) -> Any:
     """Decode a value produced by [_to_json_safe][SRToolkit.utils.serialization._to_json_safe].
 
-    A dict containing a reserved key as a key is a marker and is restored: ``"__ndarray__"`` to an
-    array with the stored dtype and shape (legacy markers without them use ``np.array(data)``),
-    ``"__tuple__"`` to a ``tuple`` and ``"__dict__"`` to a ``dict`` with decoded keys and values.
-    Other dicts and lists are rebuilt with decoded contents; all other values, including tuples
-    (which JSON never produces), are returned unchanged. Never mutates ``obj``. Malformed markers
-    (bad ``dtype`` or ``shape``, malformed ``"__tuple__"`` or ``"__dict__"`` payloads) have
-    undefined behaviour.
+    Restores arrays, tuples and non-str-keyed dicts from their markers (see the
+    [module docstring][SRToolkit.utils.serialization]); never mutates ``obj``.
 
     Args:
         obj: Encoded value, usually after a ``json.dumps``/``json.loads`` round trip.
 
     Returns:
         The decoded value.
-
-    Raises:
-        KeyError: ``'data'``, if a dict has an ``"__ndarray__"`` key but no ``"data"`` key.
 
     Examples:
         >>> import json
@@ -136,7 +120,7 @@ def _supported_dtype(dtype: np.dtype) -> bool:
 
 def _unsupported(obj: Any, path: str) -> TypeError:
     """Return the TypeError for an unsupported value ``obj`` at ``path``."""
-    if type(obj) is not np.ma.MaskedArray and isinstance(obj, np.ndarray):
+    if isinstance(obj, np.ndarray) and not isinstance(obj, np.ma.MaskedArray):
         name = f"ndarray of dtype {obj.dtype}"
     else:
         name = type(obj).__name__

@@ -319,7 +319,7 @@ class Approach(ABC):
                 )
             value = getattr(self, param)
             d[param] = value.to_dict() if hasattr(value, "to_dict") and not isinstance(value, type) else value
-        return _to_json_safe(d)
+        return _to_json_safe(d, cls.__name__)
 
     @property
     def adaptation_scope(self) -> str:

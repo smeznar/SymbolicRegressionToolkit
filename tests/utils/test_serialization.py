@@ -52,6 +52,10 @@ def assert_identical(actual, expected, ordered_keys=True):
         assert actual == expected
 
 
+class _MaskedSub(np.ma.MaskedArray):
+    pass
+
+
 def _obj_array(items, shape):
     """Object array of the given shape filled from ``items`` without numpy unpacking nested lists."""
     arr = np.empty(len(items), dtype=object)
@@ -308,6 +312,9 @@ class TestToJsonSafe:
         # A JSON round trip cannot see np.float64/np.str_ left in place (they subclass float/str).
         assert_identical(_to_json_safe(x), expected)
 
+    # Detail (decided 2026-11-30, moved out of the docstring): the location is ``path`` followed by
+    # ``[repr(key)]`` per dict value, ``[i]`` per list/tuple element and ``[i, j]`` per object-array
+    # element; an unsupported key is reported as ``dict key at <path of the dict>``.
     @pytest.mark.parametrize(
         ("x", "type_name", "location"),
         [
@@ -322,6 +329,7 @@ class TestToJsonSafe:
             ({"d": {frozenset(): 1}}, "frozenset", "dict key at obj['d']"),
             ({"d": {(1, (b"x",)): 1}}, "bytes", "dict key at obj['d']"),
             ({"m": np.ma.array([1.0, 2.0], mask=[0, 1])}, "MaskedArray", "obj['m']"),
+            ({"m": _MaskedSub([1.0])}, "_MaskedSub", "obj['m']"),
             pytest.param(np.longdouble(1.5), "longdouble", "obj", marks=_NEEDS_WIDE_LONGDOUBLE),
             pytest.param(
                 {"a": np.array([1.5], dtype=np.longdouble)},
@@ -342,6 +350,7 @@ class TestToJsonSafe:
             "frozenset-key-nested",
             "bad-element-in-nested-tuple-key",
             "masked-array",
+            "masked-array-subclass",
             "longdouble-scalar",
             "longdouble-array",
         ],
@@ -351,6 +360,32 @@ class TestToJsonSafe:
             _to_json_safe(x)
         assert type_name in str(excinfo.value)
         assert location in str(excinfo.value)
+
+    @pytest.mark.parametrize(
+        ("x", "path", "location"),
+        [
+            (1j, "x.y", "x.y"),
+            ({"a": 1j}, "x.y", "x.y['a']"),
+            ([0, 0, b"x"], "augmentations", "augmentations[2]"),
+            (_obj_array([1, {2}], (1, 2)), "x.y", "x.y[0, 1]"),
+            ({frozenset(): 1}, "x.y", "dict key at x.y"),
+            ({"d": {frozenset(): 1}}, "x.y", "dict key at x.y['d']"),
+        ],
+        ids=[
+            "top-level",
+            "dict-value",
+            "list-element-docstring-example",
+            "object-array-element",
+            "dict-key-top",
+            "dict-key-nested",
+        ],
+    )
+    def test_path_prefixes_error_location(self, x, path, location):
+        with pytest.raises(TypeError) as excinfo:
+            _to_json_safe(x, path)
+        assert location in str(excinfo.value)
+        # The default name must not leak in at any nesting level (type names here avoid "obj").
+        assert "obj" not in str(excinfo.value)
 
     def test_does_not_mutate_input_and_returns_new_containers(self):
         x = {
@@ -396,11 +431,14 @@ class TestFromJsonSafe:
         ids=["no-data", "falsy-value-no-data", "nested"],
     )
     def test_marker_without_data_raises_key_error(self, obj):
+        """Detail (decided 2026-11-30, removed from the docstring): a marker without "data" raises KeyError."""
         with pytest.raises(KeyError, match="data"):
             _from_json_safe(obj)
 
     @pytest.mark.parametrize(
         "obj",
+        # tuple-not-decoded is a detail (decided 2026-11-30): JSON never produces tuples, so a tuple
+        # passed in is returned unchanged, markers inside it included.
         [1, None, (1, {"__tuple__": [1]})],
         ids=["int", "none", "tuple-not-decoded"],
     )

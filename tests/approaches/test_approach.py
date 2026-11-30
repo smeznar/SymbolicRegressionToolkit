@@ -696,14 +696,15 @@ class _Unstored(SteppedApproach):
 
 
 # Reason: clause (to_dict Raises: AttributeError for a parameter without an attribute, TypeError naming
-# a value that cannot be saved) + regression (a class, whose to_dict is unbound, was called and raised
-# a confusing TypeError instead of being treated as a value).
+# a value that cannot be saved, located from the class name, e.g. _Params['weights']) + regression (a
+# class, whose to_dict is unbound, was called and raised a confusing TypeError instead of being treated
+# as a value).
 @pytest.mark.parametrize(
     "make, exc, match",
     [
         (_Unstored, AttributeError, "'depth'"),
-        (lambda: _Params(weights={1, 2}), TypeError, r"(?s)(?=.*weights)(?=.*set)"),
-        (lambda: _Params(library=SymbolLibrary), TypeError, r"(?s)(?=.*library)(?=.*type)"),
+        (lambda: _Params(weights={1, 2}), TypeError, r"set at _Params\['weights'\]"),
+        (lambda: _Params(library=SymbolLibrary), TypeError, r"type at _Params\['library'\]"),
     ],
     ids=["missing-attribute", "unsaveable", "class-value"],
 )
