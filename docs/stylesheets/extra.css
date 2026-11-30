@@ -1,40 +1,103 @@
-/* docs/css/main.css - A more aggressive override */
-
-.md-content .doc-object > h4 {
-    /* Set the heading size */
-    font-size: 1.6em !important;
-    font-weight: 700 !important;
-    color: var(--md-typeset-color) !important;
-
-    /* Remove any border applied by the previous attempt */
-    /*border-bottom: none !important;*/
+/* Brand colours (palette `primary: custom` / `accent: custom` in mkdocs.yml): the logo's navy
+   for the header and buttons, red for links. Contrast (WCAG AA needs 4.5:1): white on #162e45
+   is 13.6:1; #c62828 links are 5.6:1 on white, #8e0000 hovers 9.8:1. */
+:root > * {
+    --md-primary-fg-color: #162e45;
+    --md-primary-fg-color--light: #2c4a6b;
+    --md-primary-fg-color--dark: #0d1d2d;
+    --md-accent-fg-color: #8e0000;
+    --md-typeset-a-color: #c62828;
 }
 
-/* 2. Target the H3 heading (contains the object name and type) */
-.md-content .doc-object > h3 {
-    /* Set the heading size */
-    font-size: 1.6em !important;
+/* Dark mode: same navy header; links and hovers use light reds that are readable on the dark
+   background (#ff8a80 is 7.1:1 on Material's slate). */
+[data-md-color-scheme="slate"][data-md-color-primary="custom"] {
+    --md-typeset-a-color: #ff8a80;
+    --md-accent-fg-color: #ffcdd2;
+}
+
+/* Navy buttons vanish on the dark background, so dark mode uses the link red for them. */
+[data-md-color-scheme="slate"] .md-typeset .md-button {
+    color: #ff8a80;
+    border-color: #ff8a80;
+}
+
+[data-md-color-scheme="slate"] .md-typeset .md-button--primary {
+    background-color: #ff8a80;
+    color: #1e2129;
+}
+
+[data-md-color-scheme="slate"] .md-typeset .md-button:hover {
+    background-color: #ffcdd2;
+    border-color: #ffcdd2;
+    color: #1e2129;
+}
+
+/* Links in running text get a subtle underline, so they don't rely on colour alone (WCAG 1.4.1):
+   against the surrounding text they reach only 2.9:1 (light) and 1.3:1 (dark). Navigation,
+   buttons and heading anchors are left as they are. */
+.md-typeset :is(p, li, td, dd) a:not(.md-button):not(.headerlink) {
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.2em;
+    text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+}
+
+.md-typeset :is(p, li, td, dd) a:not(.md-button):not(.headerlink):hover {
+    text-decoration-color: currentColor;
+}
+
+/* Landing-page cards mark their links with an arrow icon already. */
+.md-typeset .grid.cards a {
+    text-decoration: none;
+}
+
+/* Header icon: Material's default 1.2rem is too small to recognise the logo. */
+.md-header__button.md-logo img {
+    height: 1.8rem;
+}
+
+/* Top tabs: Material dims inactive tabs to 70 % opacity; 90 % keeps them clearly readable, and
+   the active tab is also bold so it stays distinguishable. */
+.md-tabs__link {
+    opacity: 0.9;
+}
+
+.md-tabs__item--active .md-tabs__link {
+    opacity: 1;
+    font-weight: 700;
+}
+
+/* API headings: one bold style, sized by level so module (the page title) > class or function >
+   method stays visible. */
+.md-content .doc-object > h1,
+.md-content .doc-object > h2,
+.md-content .doc-object > h3,
+.md-content .doc-object > h4 {
     font-weight: 700 !important;
     color: var(--md-typeset-color) !important;
+}
 
-    /* Remove any border applied by the previous attempt */
-    /*border-bottom: none !important;*/
+.md-content .doc-object > h1 {
+    font-size: 1.9em !important;
 }
 
 .md-content .doc-object > h2 {
-    /* Set the heading size */
-    font-size: 1.6em !important;
-    font-weight: 700 !important;
-    color: var(--md-typeset-color) !important;
-
-    /* Remove any border applied by the previous attempt */
-    /*border-bottom: none !important;*/
+    font-size: 1.5em !important;
 }
 
+.md-content .doc-object > h3 {
+    font-size: 1.25em !important;
+}
 
-/* Wider page: Material caps the whole layout at 61rem (~1220 px). */
+.md-content .doc-object > h4 {
+    font-size: 1.1em !important;
+}
+
+/* Wider page: Material caps the whole layout at 61rem (1220 px), which cramps API signatures
+   and tables; 70rem (1400 px) keeps prose lines readable on large screens. */
 .md-grid {
-    max-width: 80rem;
+    max-width: 70rem;
 }
 
 /* Slightly narrower side panels, only on wide screens where both are shown.

@@ -2,8 +2,6 @@
 title: Units
 ---
 
-# Units
-
 ::: SRToolkit.utils.units
     options:
-        heading_level: 2
+        heading_level: 1

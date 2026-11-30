@@ -77,7 +77,9 @@ Docstrings follow the [Google style](https://google.github.io/styleguide/pyguide
 
 ## Writing docstrings
 
-Docstrings are the library's **reference documentation and its specification**: tests are designed from them, so they describe what a function is *supposed* to do. Aim for the precision of NumPy/SciPy and the consistency of scikit-learn, in the concise Google syntax.
+Docstrings are written for **a user of the library**, including one who is trying it for the first time. They are also the specification tests are designed from, but only for what a user relies on: they describe what a function is *supposed* to do, not every case it handles. Aim for the precision of NumPy/SciPy and the consistency of scikit-learn, in the concise Google syntax.
+
+**Reader test:** every sentence must answer a question someone calling the function would ask. Cut internals (what is shared or copied, how something is cached or set up, the order of checks), restatements of other docstrings, and cases a user only meets by misusing the function. Rare cases are pinned by tests (and, if needed, a code comment), not by the docstring.
 
 **Where content belongs:**
 
@@ -86,20 +88,23 @@ Docstrings are the library's **reference documentation and its specification**: 
 | What a function/class does, its parameters, returns and errors | Function/class docstring |
 | Concepts, background, how the pieces fit together | Module docstring |
 | End-to-end walkthroughs | `examples/` |
-| Edge cases and exhaustive behaviour checks | `tests/` |
+| Edge cases, input validation details and exhaustive behaviour checks | `tests/` |
 
 **Rules:**
 
 1. **Summary**: one line, imperative mood ("Return…", "Fit…", "Compute…"), ending with a period. It says *what*, not *how*.
 2. **Description** (optional): only what a caller needs: semantics, side effects (caching, mutation of state, files written), randomness and seeding, guarantees such as symmetry or determinism, notable cost. Do not narrate the implementation. If it grows past about 8 lines, the material is probably explanation and belongs in the module docstring.
 3. **Args**: types live in the annotations, not the prose. Give the meaning, valid values or range, array **shape** (e.g. `(n_samples, n_features)`), and what `None` or the default means.
-4. **Returns**: what is returned, its shape, and every **special value** (`inf`, `nan`, empty list) and when it occurs.
-5. **Raises**: every exception a caller can observe, with its trigger condition. Never list exceptions that cannot occur.
+   Say when an argument is ignored only if a user could reasonably expect it to have an effect.
+4. **Returns**: what is returned, its shape, and the **special values** (`inf`, `nan`, empty list) a user meets in normal use, with when they occur. A step-by-step account of how special values arise belongs in `Notes`, and only if it is short.
+5. **Raises**: one entry per exception type a caller can observe, with the triggers a user is likely to hit; summarise the rest (e.g. "or an argument is out of range; the message names it") instead of listing every check. Never list exceptions that cannot occur.
 6. **Examples**: 1–3 short doctests showing typical use. They are documentation, not a test suite: edge cases go in `tests/`.
 7. **Notes / References** (optional): formulas, and papers for methods (e.g. BED, ProGED, EDHiE).
-8. **Section order**: summary, description, `Args`, `Returns` / `Yields`, `Raises`, `Examples`, `Notes`, `References`.
+8. **Section order**: summary, description, `Args`, `Returns` / `Yields`, `Raises`, `See Also`, `Examples`, `Notes`, `References`.
+   `See Also` lists related public names a user looking at this one would want, one per line as `[Name][full.dotted.path]: what it is for.`
 9. **Classes**: describe what the object represents. `__init__` arguments are documented in the class docstring (`merge_init_into_class` is enabled). Public attributes go in an `Attributes` section.
 10. **Private helpers** (`_name`): a one-line summary is enough unless the helper implements a non-trivial algorithm.
+11. **Length**: as a guide, about 15–25 lines before `Examples` for a function and about 30 for a class. Longer usually means explanation that belongs in the module docstring, or detail that belongs in the tests.
 
 **Example:**
 
@@ -131,7 +136,7 @@ mkdocs build --strict
 
 ## Writing tests
 
-Tests check what the code is **supposed** to do (the docstring), not what it currently does.
+Tests check what the code is **supposed** to do, not what it currently does. The docstring states the user-facing contract; for details it leaves out on purpose (rare cases, the exact input checks), the intended behaviour is decided by the maintainer and the test is its record.
 
 - Design tests from the signature and docstring first, then use coverage to find untested branches. `python scripts/spec_view.py <module>` prints a module's spec without function bodies.
 - Use the strongest oracle available: a hand-computed or analytic value, then a trusted reference implementation (SciPy, NumPy), then a property (Hypothesis), then a metamorphic relation. Snapshot ("same as last time") tests are a last resort.
@@ -141,10 +146,11 @@ Tests check what the code is **supposed** to do (the docstring), not what it cur
 - Keep tests lean, because every test has to be worth reading. Every test has a stated reason:
   - **clause**: a behaviour the docstring states;
   - **boundary**: an edge of the valid inputs the docstring defines (n = 1, empty, smallest allowed value);
-  - **implied**: a contract users rely on without it being written (inputs not mutated, determinism under a seed, no global side effects), a mathematical consequence of the documented definition, or consistency between functions;
+  - **implied**: a contract users rely on without it being written (inputs not mutated, determinism under a seed, no global side effects, invalid input raises a clear error), a mathematical consequence of the documented definition, or consistency between functions;
+  - **detail**: a behaviour the docstring leaves out on purpose because users rarely meet it (e.g. how `nan` entries are handled), whose intended form the maintainer has confirmed. The test's docstring or comment states the decision;
   - **regression**: a specific bug that was fixed.
 
-  A test without one of these reasons does not belong. Implied behaviour that users should rely on explicitly belongs in the docstring. Use the strongest one or two oracles per behaviour, parametrized tables for edge cases and invalid inputs, and one `xfail` per distinct bug. Tests that kill no mutant the others miss, and are not the only test for their reason, should be merged or deleted.
+  A test without one of these reasons does not belong. Implied behaviour that a typical user should rely on explicitly belongs in the docstring; rare details stay in the tests. Use the strongest one or two oracles per behaviour, parametrized tables for edge cases and invalid inputs, and one `xfail` per distinct bug. Tests that kill no mutant the others miss, and are not the only test for their reason, should be merged or deleted.
 - Coverage finds untested code; mutation testing shows whether tested code is actually checked. Always run mutmut with a worker cap and a memory limit, because each worker imports the full scientific stack:
 
   ```bash

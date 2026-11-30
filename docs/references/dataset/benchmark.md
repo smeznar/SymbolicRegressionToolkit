@@ -2,8 +2,6 @@
 title: SR Benchmark
 ---
 
-# SR Benchmark
-
 ::: SRToolkit.dataset.benchmark
     options:
-        heading_level: 2
+        heading_level: 1

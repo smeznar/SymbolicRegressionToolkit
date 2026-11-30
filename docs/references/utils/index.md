@@ -2,8 +2,7 @@
 title: Utils Submodule
 ---
 
-# Utils Submodule
-
 ::: SRToolkit.utils
     options:
-        heading_level: 2
+        heading_level: 1
+        members: false # members have their own pages

@@ -2,8 +2,6 @@
 title: Serialization
 ---
 
-# Serialization
-
 ::: SRToolkit.utils.serialization
     options:
-        heading_level: 2
+        heading_level: 1

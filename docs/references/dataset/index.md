@@ -2,8 +2,7 @@
 title: Dataset Submodule
 ---
 
-# Dataset Submodule
-
 ::: SRToolkit.dataset
     options:
-        heading_level: 2
+        heading_level: 1
+        members: false # members have their own pages

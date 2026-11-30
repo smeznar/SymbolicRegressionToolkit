@@ -2,8 +2,6 @@
 title: Ranking
 ---
 
-# Ranking
-
 ::: SRToolkit.evaluation.ranking
     options:
-        heading_level: 2
+        heading_level: 1

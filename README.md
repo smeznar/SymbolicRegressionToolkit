@@ -8,8 +8,9 @@
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
 [![Docs](https://img.shields.io/badge/docs-GitHub%20Pages-blue)](https://smeznar.github.io/SymbolicRegressionToolkit/)
 
-**Documentation:**: [https://smeznar.github.io/SymbolicRegressionToolkit](https://smeznar.github.io/SymbolicRegressionToolkit/)
+**Documentation:** [https://smeznar.github.io/SymbolicRegressionToolkit](https://smeznar.github.io/SymbolicRegressionToolkit/)
 
+<!-- --8<-- [start:body] -->
 ## What is SRToolkit?
 
 The **SRToolkit** is a **comprehensive Python toolkit** designed to accelerate research and development in
@@ -191,3 +192,4 @@ Instructions on how to contribute can be found in the [Contribution Guide](https
 ## Acknowledgements
 
 The e-graph expression simplifier was created by [Martin Perčinić](https://github.com/mpercinic) and adapted for SRToolkit by Sebastian Mežnar.
+<!-- --8<-- [end:body] -->

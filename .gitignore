@@ -157,3 +157,6 @@ examples/single_eq.zip
 .claude/worktrees/
 mutants/
 .hypothesis/
+
+# Claude Code personal settings
+.claude/settings.local.json

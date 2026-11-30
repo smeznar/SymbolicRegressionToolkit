@@ -2,8 +2,6 @@
 title: Expression Tree
 ---
 
-# Expression Tree
-
 ::: SRToolkit.utils.expression_tree
     options:
-        heading_level: 2
+        heading_level: 1

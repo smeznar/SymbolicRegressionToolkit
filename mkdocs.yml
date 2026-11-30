@@ -7,55 +7,77 @@ site_description: >-
 # Repository
 repo_name: smeznar/SymbolicRegressionToolkit
 repo_url: https://github.com/smeznar/SymbolicRegressionToolkit
+edit_uri: edit/master/docs/
+
+# Private material (paper, reviews, slides); gitignored, but would otherwise be copied into site/.
+exclude_docs: |
+  other/
 
 theme:
   name: material
   features:
     # - navigation.sections # Helps collapse sections in the sidebar
     - toc.follow # Keeps the table of contents visible as you scroll
+    - content.action.edit # "Edit this page" link to the page's source on GitHub
     - content.code.copy # Adds a handy "copy" button to code blocks
     - content.code.select # Allows selection of different code snippets (if applicable)
     - content.code.annotate
     - content.tooltips
     - navigation.indexes
-    #    - navigation.tabs
+    - navigation.instant # Load pages without a full reload
+    - navigation.tabs # Top-level sections as tabs above the page
     - navigation.top
-    #    - navigation.footer
+    - navigation.footer # Previous / next links at the bottom of each page
     - search.highlight
     - search.share
     - search.suggest
   palette:
+    # Colours are defined in docs/stylesheets/extra.css (darker red for WCAG AA contrast).
     # Palette toggle for light
     - media: "(prefers-color-scheme: light)"
       scheme: default
-      primary: red
-      accent: red
+      primary: custom
+      accent: custom
       toggle:
         icon: material/weather-sunny
         name: Switch to dark mode
     # Palette toggle for dark
     - media: "(prefers-color-scheme: dark)"
       scheme: slate
-      primary: blue grey
-      accent: light blue
+      primary: custom
+      accent: custom
       toggle:
         icon: material/weather-night
         name: Switch to light mode
-  logo: assets/imgs/logo.png
+  logo: assets/imgs/logo-header.png # 96 px tall copy of logo.png (518 KB)
+  favicon: assets/imgs/favicon.png
   font:
     text: Roboto # A clean, modern font
     code: Roboto Mono # A clear monospace font
+
+copyright: Copyright &copy; 2024&ndash;2026 Sebastian Mežnar &middot; GPLv3
 
 extra:
   version:
     provider: mike
     default: stable
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/smeznar/SymbolicRegressionToolkit
+      name: SRToolkit on GitHub
+    - icon: fontawesome/brands/python
+      link: https://pypi.org/project/symbolic-regression-toolkit/
+      name: SRToolkit on PyPI
 
 extra_css:
   - stylesheets/extra.css
 
 plugins:
   - search
+  # Self-host Google Fonts and other external assets at build time, so visitors' browsers make no
+  # third-party requests. CI only (GitHub Actions sets CI=true): local builds stay offline-friendly.
+  - privacy:
+      enabled: !ENV [CI, false]
   - autorefs
   - mkdocstrings:
       handlers:
@@ -79,7 +101,7 @@ plugins:
             extensions:
               - griffe_inherited_docstrings
             docstring_style: google
-            docstring_section_style: table
+            docstring_section_style: list # tables squeeze descriptions on narrow screens
             merge_init_into_class: true
             show_if_no_docstring: false
 
@@ -99,7 +121,7 @@ markdown_extensions:
   - def_list
   - pymdownx.critic
   - pymdownx.details
-  - pymdownx.superfences
+  - md_in_html # Markdown inside HTML blocks (landing page hero and cards)
   - pymdownx.tasklist:
       custom_checkbox: true
   - pymdownx.highlight:

@@ -7,7 +7,15 @@ description: Run the spec-first development workflow on the current changes to S
 
 Apply the project's testing and documentation rules (`CONTRIBUTING.md`: "Writing docstrings" and
 "Writing tests") to what changed, not to whole modules. The `doc-reviewer` and `spec-tester` agents
-do the work, each run with a **list of functions** (their scoped mode). Rules that always apply:
+do the work, each run with a **list of functions** (their scoped mode).
+
+Launch a **fresh agent for each phase** (never continue one with SendMessage), giving it the phase
+number and the handoff file `notes/review/dev-<branch>.md`. Start the file with the changed names
+and their classification. Each agent appends its report; after the user decides, append their
+decisions under it (word for word where they amend a list or the test map). Delete the file when the
+check is finished. All phases here need judgement, so run them on the default model.
+
+Rules that always apply:
 
 - Explain what you will do and get the user's approval before editing files.
 - Never commit; the user reviews and commits.
@@ -52,7 +60,7 @@ or correct it (AskUserQuestion):
 **Feature / behaviour change**
 1. **Docstrings first.** Run `doc-reviewer` (Phase 1) on the changed names. For code not written yet,
    it checks that each docstring is complete enough to test from. Bring its decisions to the user,
-   then continue it for the rewrite.
+   record them in the handoff file, then launch `doc-reviewer` Phase 2 for the rewrite.
 2. **Test plan.** Run `spec-tester` Phase 1 on the changed names. Show the user the **test map**
    (reason | what it pins | test | expected value). This is the review step that matters most; wait
    for approval.
