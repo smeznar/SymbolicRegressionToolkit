@@ -2839,47 +2839,17 @@ library, otherwise the active or default library.</p>
               <code><span title="collections.abc.Callable">Callable</span>[[<span title="numpy.ndarray">ndarray</span>, <span title="numpy.ndarray">ndarray</span> | None], <span title="numpy.ndarray">ndarray</span>]</code>
           –
           <div class="doc-md-description">
-            <p>A callable <code>f(X, C)</code> where <code>X</code> has shape <code>(n_samples, n_features)</code> and <code>C</code> holds at</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="collections.abc.Callable">Callable</span>[[<span title="numpy.ndarray">ndarray</span>, <span title="numpy.ndarray">ndarray</span> | None], <span title="numpy.ndarray">ndarray</span>]</code>
-          –
-          <div class="doc-md-description">
-            <p>least one value per parameter, in the order of</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="collections.abc.Callable">Callable</span>[[<span title="numpy.ndarray">ndarray</span>, <span title="numpy.ndarray">ndarray</span> | None], <span title="numpy.ndarray">ndarray</span>]</code>
-          –
-          <div class="doc-md-description">
-            <p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-attribute&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-attribute-name&quot;&gt;parameter_labels&lt;/span&gt;
+            <p>A callable <code>f(X, C)</code> where <code>X</code> has shape <code>(n_samples, n_features)</code> and <code>C</code> holds at
+least one value per parameter, in the order of
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-attribute&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-attribute-name&quot;&gt;parameter_labels&lt;/span&gt;
 
 
   &lt;span class=&quot;doc doc-labels&quot;&gt;
       &lt;small class=&quot;doc doc-label doc-label-property&quot;&gt;&lt;code&gt;property&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt;" href="../expression/#SRToolkit.utils.expression.Expression.parameter_labels">parameter_labels</a> (every occurrence of a</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="collections.abc.Callable">Callable</span>[[<span title="numpy.ndarray">ndarray</span>, <span title="numpy.ndarray">ndarray</span> | None], <span title="numpy.ndarray">ndarray</span>]</code>
-          –
-          <div class="doc-md-description">
-            <p>labelled constant reads the same entry). Pass <code>None</code> or an empty array for a</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="collections.abc.Callable">Callable</span>[[<span title="numpy.ndarray">ndarray</span>, <span title="numpy.ndarray">ndarray</span> | None], <span title="numpy.ndarray">ndarray</span>]</code>
-          –
-          <div class="doc-md-description">
-            <p>constant-free expression; too few values raise <code>ValueError</code> when <code>f</code> is called.</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="collections.abc.Callable">Callable</span>[[<span title="numpy.ndarray">ndarray</span>, <span title="numpy.ndarray">ndarray</span> | None], <span title="numpy.ndarray">ndarray</span>]</code>
-          –
-          <div class="doc-md-description">
-            <p><code>f</code> returns an array of shape <code>(n_samples,)</code>.</p>
+  &lt;/span&gt;" href="../expression/#SRToolkit.utils.expression.Expression.parameter_labels">parameter_labels</a> (every occurrence of a
+labelled constant reads the same entry). Pass <code>None</code> or an empty array for a
+constant-free expression; too few values raise <code>ValueError</code> when <code>f</code> is called.
+<code>f</code> returns an array of shape <code>(n_samples,)</code>.</p>
           </div>
         </li>
     </ul>
@@ -3125,14 +3095,8 @@ speedup when the same <em>X</em> is reused across many calls with varying <em>C<
               <code><span title="collections.abc.Callable">Callable</span>[[<span title="numpy.ndarray">ndarray</span>, <span title="numpy.ndarray">ndarray</span> | None, <span title="numpy.ndarray">ndarray</span>], <span title="float">float</span>]</code>
           –
           <div class="doc-md-description">
-            <p>A callable <code>f(X, C, y)</code> returning the scalar RMSE as a float, with <code>X</code> and <code>C</code> as in</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="collections.abc.Callable">Callable</span>[[<span title="numpy.ndarray">ndarray</span>, <span title="numpy.ndarray">ndarray</span> | None, <span title="numpy.ndarray">ndarray</span>], <span title="float">float</span>]</code>
-          –
-          <div class="doc-md-description">
-            <p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;compile_expr&lt;/span&gt;" href="#SRToolkit.utils.expression_compiler.compile_expr">compile_expr</a>.</p>
+            <p>A callable <code>f(X, C, y)</code> returning the scalar RMSE as a float, with <code>X</code> and <code>C</code> as in
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;compile_expr&lt;/span&gt;" href="#SRToolkit.utils.expression_compiler.compile_expr">compile_expr</a>.</p>
           </div>
         </li>
     </ul>

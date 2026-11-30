@@ -3138,14 +3138,8 @@ the expression uses (that is the key in <code>BackgroundKnowledge.variables</cod
               <code><span title="dict">dict</span></code>
           –
           <div class="doc-md-description">
-            <p><code>{"name": name, "description": description, "unit": unit}</code>, with the unit as its</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="dict">dict</span></code>
-          –
-          <div class="doc-md-description">
-            <p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;to_dict&lt;/span&gt;" href="../../utils/units/#SRToolkit.utils.units.Unit.to_dict">to_dict</a>, or <code>None</code>.</p>
+            <p><code>{"name": name, "description": description, "unit": unit}</code>, with the unit as its
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;to_dict&lt;/span&gt;" href="../../utils/units/#SRToolkit.utils.units.Unit.to_dict">to_dict</a>, or <code>None</code>.</p>
           </div>
         </li>
     </ul>
@@ -4210,77 +4204,17 @@ advisory constraint, in order. Constraints of the same kind are all listed, not 
               <code><span title="dict">dict</span></code>
           –
           <div class="doc-md-description">
-            <p>A dictionary with <code>"format_version": 1</code> and one key per field, named as the field:</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="dict">dict</span></code>
-          –
-          <div class="doc-md-description">
-            <p><code>symbol_library</code>, <code>reference_grammar</code> (or <code>None</code>) and each sampler and constraint</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="dict">dict</span></code>
-          –
-          <div class="doc-md-description">
-            <p>as their own <code>to_dict</code>; <code>samplers</code> as a list in the library's variable order (or</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="dict">dict</span></code>
-          –
-          <div class="doc-md-description">
-            <p><code>None</code>); <code>constant_bounds</code> as <code>[lower, upper]</code>; <code>default_constant</code> as its</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="dict">dict</span></code>
-          –
-          <div class="doc-md-description">
-            <p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;to_dict&lt;/span&gt;" href="../../utils/free_constants/#SRToolkit.utils.free_constants.Constant.to_dict">to_dict</a>, only when that differs</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="dict">dict</span></code>
-          –
-          <div class="doc-md-description">
-            <p>from the <code>to_dict</code> of</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="dict">dict</span></code>
-          –
-          <div class="doc-md-description">
-            <p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;uniform_default&lt;/span&gt;" href="../../utils/free_constants/#SRToolkit.utils.free_constants.uniform_default">uniform_default(constant_bounds)</a></p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="dict">dict</span></code>
-          –
-          <div class="doc-md-description">
-            <p>(so the dicts of tasks with the usual default spec have no such key); <code>variables</code> as</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="dict">dict</span></code>
-          –
-          <div class="doc-md-description">
-            <p><code>{token: VariableInfo.to_dict()}</code> in the library's variable order;</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="dict">dict</span></code>
-          –
-          <div class="doc-md-description">
-            <p><code>named_constants</code> likewise in the library's order of <code>"lit"</code> symbols (<code>{}</code> if</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="dict">dict</span></code>
-          –
-          <div class="doc-md-description">
-            <p>empty); <code>target</code> as its <code>to_dict</code> (or <code>None</code>); <code>description</code> as given.</p>
+            <p>A dictionary with <code>"format_version": 1</code> and one key per field, named as the field:
+<code>symbol_library</code>, <code>reference_grammar</code> (or <code>None</code>) and each sampler and constraint
+as their own <code>to_dict</code>; <code>samplers</code> as a list in the library's variable order (or
+<code>None</code>); <code>constant_bounds</code> as <code>[lower, upper]</code>; <code>default_constant</code> as its
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;to_dict&lt;/span&gt;" href="../../utils/free_constants/#SRToolkit.utils.free_constants.Constant.to_dict">to_dict</a>, only when that differs
+from the <code>to_dict</code> of
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;uniform_default&lt;/span&gt;" href="../../utils/free_constants/#SRToolkit.utils.free_constants.uniform_default">uniform_default(constant_bounds)</a>
+(so the dicts of tasks with the usual default spec have no such key); <code>variables</code> as
+<code>{token: VariableInfo.to_dict()}</code> in the library's variable order;
+<code>named_constants</code> likewise in the library's order of <code>"lit"</code> symbols (<code>{}</code> if
+empty); <code>target</code> as its <code>to_dict</code> (or <code>None</code>); <code>description</code> as given.</p>
           </div>
         </li>
     </ul>
@@ -4413,43 +4347,10 @@ advisory constraint, in order. Constraints of the same kind are all listed, not 
   &lt;/span&gt; (&lt;code&gt;SRToolkit.dataset.background_knowledge.BackgroundKnowledge&lt;/code&gt;)" href="#SRToolkit.dataset.background_knowledge.BackgroundKnowledge">BackgroundKnowledge</a></code>
           –
           <div class="doc-md-description">
-            <p>Background knowledge whose <code>to_dict</code> equals <code>d</code> with missing keys filled in, nested</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;BackgroundKnowledge&lt;/span&gt;
-
-
-  &lt;span class=&quot;doc doc-labels&quot;&gt;
-      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt; (&lt;code&gt;SRToolkit.dataset.background_knowledge.BackgroundKnowledge&lt;/code&gt;)" href="#SRToolkit.dataset.background_knowledge.BackgroundKnowledge">BackgroundKnowledge</a></code>
-          –
-          <div class="doc-md-description">
-            <p>ones included (e.g. a variable's <code>unit</code>), except <code>default_constant</code>: it is written</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;BackgroundKnowledge&lt;/span&gt;
-
-
-  &lt;span class=&quot;doc doc-labels&quot;&gt;
-      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt; (&lt;code&gt;SRToolkit.dataset.background_knowledge.BackgroundKnowledge&lt;/code&gt;)" href="#SRToolkit.dataset.background_knowledge.BackgroundKnowledge">BackgroundKnowledge</a></code>
-          –
-          <div class="doc-md-description">
-            <p>only as described in <code>to_dict</code>, so a missing one stays missing, one equal to the</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;BackgroundKnowledge&lt;/span&gt;
-
-
-  &lt;span class=&quot;doc doc-labels&quot;&gt;
-      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt; (&lt;code&gt;SRToolkit.dataset.background_knowledge.BackgroundKnowledge&lt;/code&gt;)" href="#SRToolkit.dataset.background_knowledge.BackgroundKnowledge">BackgroundKnowledge</a></code>
-          –
-          <div class="doc-md-description">
-            <p>usual default spec is dropped and a partial template comes back completed.</p>
+            <p>Background knowledge whose <code>to_dict</code> equals <code>d</code> with missing keys filled in, nested
+ones included (e.g. a variable's <code>unit</code>), except <code>default_constant</code>: it is written
+only as described in <code>to_dict</code>, so a missing one stays missing, one equal to the
+usual default spec is dropped and a partial template comes back completed.</p>
           </div>
         </li>
     </ul>

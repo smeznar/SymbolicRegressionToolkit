@@ -3702,51 +3702,23 @@ expression is fitted under, e.g. to resample the constants of a saved result.</p
 <p><span class="doc-section-title">Returns:</span></p>
     <ul>
         <li class="doc-section-item field-body">
-              <code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Constant&lt;/span&gt;
+              <code><span title="tuple">tuple</span>[<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Constant&lt;/span&gt;
 
 
   &lt;span class=&quot;doc doc-labels&quot;&gt;
       &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt; (&lt;code&gt;SRToolkit.utils.free_constants.Constant&lt;/code&gt;)" href="../free_constants/#SRToolkit.utils.free_constants.Constant">Constant</a></code>
+  &lt;/span&gt; (&lt;code&gt;SRToolkit.utils.free_constants.Constant&lt;/code&gt;)" href="../free_constants/#SRToolkit.utils.free_constants.Constant">Constant</a>, ...]</code>
           –
           <div class="doc-md-description">
-            <p>One spec per parameter, in the order of</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code>...</code>
-          –
-          <div class="doc-md-description">
-            <p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-attribute&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-attribute-name&quot;&gt;parameter_labels&lt;/span&gt;
+            <p>One spec per parameter, in the order of
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-attribute&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-attribute-name&quot;&gt;parameter_labels&lt;/span&gt;
 
 
   &lt;span class=&quot;doc doc-labels&quot;&gt;
       &lt;small class=&quot;doc doc-label doc-label-property&quot;&gt;&lt;code&gt;property&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt;" href="#SRToolkit.utils.expression.Expression.parameter_labels">parameter_labels</a>; <code>label</code></p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="tuple">tuple</span>[<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Constant&lt;/span&gt;
-
-
-  &lt;span class=&quot;doc doc-labels&quot;&gt;
-      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt; (&lt;code&gt;SRToolkit.utils.free_constants.Constant&lt;/code&gt;)" href="../free_constants/#SRToolkit.utils.free_constants.Constant">Constant</a>, ...]</code>
-          –
-          <div class="doc-md-description">
-            <p>is <code>None</code> for every parameter that uses the default spec. Empty if the expression has</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="tuple">tuple</span>[<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Constant&lt;/span&gt;
-
-
-  &lt;span class=&quot;doc doc-labels&quot;&gt;
-      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt; (&lt;code&gt;SRToolkit.utils.free_constants.Constant&lt;/code&gt;)" href="../free_constants/#SRToolkit.utils.free_constants.Constant">Constant</a>, ...]</code>
-          –
-          <div class="doc-md-description">
-            <p>no free constants.</p>
+  &lt;/span&gt;" href="#SRToolkit.utils.expression.Expression.parameter_labels">parameter_labels</a>; <code>label</code>
+is <code>None</code> for every parameter that uses the default spec. Empty if the expression has
+no free constants.</p>
           </div>
         </li>
     </ul>
@@ -4029,14 +4001,8 @@ own library, or the active or default one for a token list.</p>
               <code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Expression&lt;/span&gt; (&lt;code&gt;SRToolkit.utils.expression.Expression&lt;/code&gt;)" href="#SRToolkit.utils.expression.Expression">Expression</a></code>
           –
           <div class="doc-md-description">
-            <p>The canonical expression, in the library of <code>expr</code>. An <code>Expression</code> that does not</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Expression&lt;/span&gt; (&lt;code&gt;SRToolkit.utils.expression.Expression&lt;/code&gt;)" href="#SRToolkit.utils.expression.Expression">Expression</a></code>
-          –
-          <div class="doc-md-description">
-            <p>change (only bare constants, or a library without a constant symbol) is returned itself.</p>
+            <p>The canonical expression, in the library of <code>expr</code>. An <code>Expression</code> that does not
+change (only bare constants, or a library without a constant symbol) is returned itself.</p>
           </div>
         </li>
     </ul>

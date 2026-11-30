@@ -3445,21 +3445,9 @@ the symbol's number of arguments (2 for <code>"op"</code>, 1 for <code>"fn"</cod
               <code><span title="dict">dict</span></code>
           –
           <div class="doc-md-description">
-            <p>The keys <code>symbol</code> (the token), <code>type</code>, <code>precedence</code>, <code>np_fn</code> (<code>python_str</code>), <code>latex_str</code>,</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="dict">dict</span></code>
-          –
-          <div class="doc-md-description">
-            <p><code>cython_id</code> and, for <code>"op"</code> and <code>"fn"</code>, <code>unit_rule</code> as</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="dict">dict</span></code>
-          –
-          <div class="doc-md-description">
-            <p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;to_dict&lt;/span&gt;" href="../units/#SRToolkit.utils.units.UnitRule.to_dict">UnitRule.to_dict</a>.</p>
+            <p>The keys <code>symbol</code> (the token), <code>type</code>, <code>precedence</code>, <code>np_fn</code> (<code>python_str</code>), <code>latex_str</code>,
+<code>cython_id</code> and, for <code>"op"</code> and <code>"fn"</code>, <code>unit_rule</code> as
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;to_dict&lt;/span&gt;" href="../units/#SRToolkit.utils.units.UnitRule.to_dict">UnitRule.to_dict</a>.</p>
           </div>
         </li>
     </ul>
@@ -4366,43 +4354,10 @@ token, or <code>symbol</code> is the free constant and <code>symbol_type</code> 
   &lt;/span&gt; (&lt;code&gt;SRToolkit.utils.symbol_library.Symbol&lt;/code&gt;)" href="#SRToolkit.utils.symbol_library.Symbol">Symbol</a> | None</code>
           –
           <div class="doc-md-description">
-            <p>The symbol registered for <code>token</code>; otherwise, for a labelled constant of the free</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Symbol&lt;/span&gt;
-
-
-  &lt;span class=&quot;doc doc-labels&quot;&gt;
-      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt; (&lt;code&gt;SRToolkit.utils.symbol_library.Symbol&lt;/code&gt;)" href="#SRToolkit.utils.symbol_library.Symbol">Symbol</a> | None</code>
-          –
-          <div class="doc-md-description">
-            <p>constant (see the <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.utils.symbol_library&lt;/span&gt;" href="#SRToolkit.utils.symbol_library">module docstring</a>), the free</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Symbol&lt;/span&gt;
-
-
-  &lt;span class=&quot;doc doc-labels&quot;&gt;
-      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt; (&lt;code&gt;SRToolkit.utils.symbol_library.Symbol&lt;/code&gt;)" href="#SRToolkit.utils.symbol_library.Symbol">Symbol</a> | None</code>
-          –
-          <div class="doc-md-description">
-            <p>constant's symbol; otherwise <code>None</code> (brackets, numbers, unknown names). A registered</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Symbol&lt;/span&gt;
-
-
-  &lt;span class=&quot;doc doc-labels&quot;&gt;
-      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt; (&lt;code&gt;SRToolkit.utils.symbol_library.Symbol&lt;/code&gt;)" href="#SRToolkit.utils.symbol_library.Symbol">Symbol</a> | None</code>
-          –
-          <div class="doc-md-description">
-            <p>token wins, so a <code>"lit"</code> named <code>C_1</code> is returned as itself.</p>
+            <p>The symbol registered for <code>token</code>; otherwise, for a labelled constant of the free
+constant (see the <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.utils.symbol_library&lt;/span&gt;" href="#SRToolkit.utils.symbol_library">module docstring</a>), the free
+constant's symbol; otherwise <code>None</code> (brackets, numbers, unknown names). A registered
+token wins, so a <code>"lit"</code> named <code>C_1</code> is returned as itself.</p>
           </div>
         </li>
     </ul>
@@ -4797,14 +4752,8 @@ token, or <code>symbol</code> is the free constant and <code>symbol_type</code> 
               <code><span title="dict">dict</span>[<span title="str">str</span>, <span title="typing.Any">Any</span>]</code>
           –
           <div class="doc-md-description">
-            <p>A new dict mapping <code>"np"</code> to NumPy and each alias in <code>modules</code> to its imported</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="dict">dict</span>[<span title="str">str</span>, <span title="typing.Any">Any</span>]</code>
-          –
-          <div class="doc-md-description">
-            <p>module.</p>
+            <p>A new dict mapping <code>"np"</code> to NumPy and each alias in <code>modules</code> to its imported
+module.</p>
           </div>
         </li>
     </ul>
@@ -5024,14 +4973,8 @@ Default is <code>25</code>.</p>
               <code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SymbolLibrary&lt;/span&gt; (&lt;code&gt;SRToolkit.utils.symbol_library.SymbolLibrary&lt;/code&gt;)" href="#SRToolkit.utils.symbol_library.SymbolLibrary">SymbolLibrary</a></code>
           –
           <div class="doc-md-description">
-            <p>A <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SymbolLibrary&lt;/span&gt;" href="#SRToolkit.utils.symbol_library.SymbolLibrary">SymbolLibrary</a> restricted to the requested symbols, the variables</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SymbolLibrary&lt;/span&gt; (&lt;code&gt;SRToolkit.utils.symbol_library.SymbolLibrary&lt;/code&gt;)" href="#SRToolkit.utils.symbol_library.SymbolLibrary">SymbolLibrary</a></code>
-          –
-          <div class="doc-md-description">
-            <p>and the free constant.</p>
+            <p>A <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SymbolLibrary&lt;/span&gt;" href="#SRToolkit.utils.symbol_library.SymbolLibrary">SymbolLibrary</a> restricted to the requested symbols, the variables
+and the free constant.</p>
           </div>
         </li>
     </ul>
@@ -5654,28 +5597,10 @@ notebooks where a single library is used throughout a session.</p>
 
   &lt;span class=&quot;doc doc-labels&quot;&gt;
       &lt;small class=&quot;doc doc-label doc-label-staticmethod&quot;&gt;&lt;code&gt;staticmethod&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt;" href="#SRToolkit.utils.symbol_library.SymbolLibrary.from_dict">from_dict</a></p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="dict">dict</span></code>
-          –
-          <div class="doc-md-description">
-            <p>with the keys <code>format_version</code> (<code>1</code>), <code>type</code> (<code>"SymbolLibrary"</code>), <code>symbols</code></p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="dict">dict</span></code>
-          –
-          <div class="doc-md-description">
-            <p>(token → <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;to_dict&lt;/span&gt;" href="#SRToolkit.utils.symbol_library.Symbol.to_dict">Symbol.to_dict</a>, in insertion</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="dict">dict</span></code>
-          –
-          <div class="doc-md-description">
-            <p>order), <code>modules</code> and <code>num_variables</code>.</p>
+  &lt;/span&gt;" href="#SRToolkit.utils.symbol_library.SymbolLibrary.from_dict">from_dict</a>
+with the keys <code>format_version</code> (<code>1</code>), <code>type</code> (<code>"SymbolLibrary"</code>), <code>symbols</code>
+(token → <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;to_dict&lt;/span&gt;" href="#SRToolkit.utils.symbol_library.Symbol.to_dict">Symbol.to_dict</a>, in insertion
+order), <code>modules</code> and <code>num_variables</code>.</p>
           </div>
         </li>
     </ul>
@@ -6095,26 +6020,14 @@ uses the alias <code>"np"</code>, or a <code>"preamble"</code> line is not <code
               <code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SymbolLibrary&lt;/span&gt; (&lt;code&gt;SRToolkit.utils.symbol_library.SymbolLibrary&lt;/code&gt;)" href="#SRToolkit.utils.symbol_library.SymbolLibrary">SymbolLibrary</a></code>
           –
           <div class="doc-md-description">
-            <p>A new <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SymbolLibrary&lt;/span&gt;" href="#SRToolkit.utils.symbol_library.SymbolLibrary">SymbolLibrary</a> with its own</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SymbolLibrary&lt;/span&gt; (&lt;code&gt;SRToolkit.utils.symbol_library.SymbolLibrary&lt;/code&gt;)" href="#SRToolkit.utils.symbol_library.SymbolLibrary">SymbolLibrary</a></code>
-          –
-          <div class="doc-md-description">
-            <p><code>symbols</code> and <code>modules</code> (the <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Symbol&lt;/span&gt;
+            <p>A new <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SymbolLibrary&lt;/span&gt;" href="#SRToolkit.utils.symbol_library.SymbolLibrary">SymbolLibrary</a> with its own
+<code>symbols</code> and <code>modules</code> (the <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Symbol&lt;/span&gt;
 
 
   &lt;span class=&quot;doc doc-labels&quot;&gt;
       &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt;" href="#SRToolkit.utils.symbol_library.Symbol">Symbol</a></p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SymbolLibrary&lt;/span&gt; (&lt;code&gt;SRToolkit.utils.symbol_library.SymbolLibrary&lt;/code&gt;)" href="#SRToolkit.utils.symbol_library.SymbolLibrary">SymbolLibrary</a></code>
-          –
-          <div class="doc-md-description">
-            <p>records are immutable and shared).</p>
+  &lt;/span&gt;" href="#SRToolkit.utils.symbol_library.Symbol">Symbol</a>
+records are immutable and shared).</p>
           </div>
         </li>
     </ul>

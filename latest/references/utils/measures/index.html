@@ -3287,14 +3287,8 @@ distance is symmetric.</p>
               <code><span title="int">int</span></code>
           –
           <div class="doc-md-description">
-            <p>Minimum number of node edits, <code>&gt;= 0</code>; <code>0</code> if and only if the trees have the same symbols in</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="int">int</span></code>
-          –
-          <div class="doc-md-description">
-            <p>the same ordered structure.</p>
+            <p>Minimum number of node edits, <code>&gt;= 0</code>; <code>0</code> if and only if the trees have the same symbols in
+the same ordered structure.</p>
           </div>
         </li>
     </ul>
@@ -3562,21 +3556,9 @@ the same template serves fitting). <code>None</code>: built from <code>consts_bo
               <code><span title="numpy.ndarray">ndarray</span></code>
           –
           <div class="doc-md-description">
-            <p>Behavior matrix of shape <code>(n_samples, num_consts_sampled)</code>. Non-finite outputs (<code>nan</code>,</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="numpy.ndarray">ndarray</span></code>
-          –
-          <div class="doc-md-description">
-            <p><code>±inf</code>) are kept. An expression without free parameters (no constants, or only fixed ones)</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="numpy.ndarray">ndarray</span></code>
-          –
-          <div class="doc-md-description">
-            <p>gives <code>num_consts_sampled</code> identical columns.</p>
+            <p>Behavior matrix of shape <code>(n_samples, num_consts_sampled)</code>. Non-finite outputs (<code>nan</code>,
+<code>±inf</code>) are kept. An expression without free parameters (no constants, or only fixed ones)
+gives <code>num_consts_sampled</code> identical columns.</p>
           </div>
         </li>
     </ul>
@@ -4023,57 +4005,15 @@ the same values; <code>"stack_py"</code> can be faster for libraries with many c
               <code><span title="float">float</span></code>
           –
           <div class="doc-md-description">
-            <p>BED as a float <code>&gt;= 0</code>; <code>0.0</code> for identical behavior at the points. Each point's (row's)</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="float">float</span></code>
-          –
-          <div class="doc-md-description">
-            <p>distance is found by these steps, in order:</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="float">float</span></code>
-          –
-          <div class="doc-md-description">
-            <ol>
+            <p>BED as a float <code>&gt;= 0</code>; <code>0.0</code> for identical behavior at the points. Each point's (row's)
+distance is found by these steps, in order:</p>
+<ol>
 <li><code>nan</code> entries are dropped from both rows.</li>
-</ol>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="float">float</span></code>
-          –
-          <div class="doc-md-description">
-            <ol>
 <li>If both rows are now empty, the distance is 0; if only one is, it is <code>inf</code>.</li>
-</ol>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="float">float</span></code>
-          –
-          <div class="doc-md-description">
-            <ol>
 <li>If either row contains <code>±inf</code>: 0 if both rows hold only the same infinity, else <code>inf</code>.</li>
-</ol>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="float">float</span></code>
-          –
-          <div class="doc-md-description">
-            <ol>
 <li>Otherwise, the distance is the Wasserstein distance between the remaining samples.</li>
 </ol>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="float">float</span></code>
-          –
-          <div class="doc-md-description">
-            <p>If any point's distance is <code>inf</code>, BED is <code>inf</code>.</p>
+<p>If any point's distance is <code>inf</code>, BED is <code>inf</code>.</p>
           </div>
         </li>
     </ul>
@@ -4548,22 +4488,8 @@ raises propagate.</p>
           –
           <div class="doc-md-description">
             <p><code>mean((predict(X) - y) ** 2)</code>, <code>&gt;= 0</code>; lower is better. Special cases:</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="float">float</span></code>
-          –
-          <div class="doc-md-description">
-            <ul>
+<ul>
 <li><code>nan</code> if there are no samples, or an error <code>predict(X)[i] - y[i]</code> is <code>nan</code> (e.g. <code>inf - inf</code>);</li>
-</ul>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="float">float</span></code>
-          –
-          <div class="doc-md-description">
-            <ul>
 <li>otherwise <code>inf</code> if an error is infinite or too large to square.</li>
 </ul>
           </div>
@@ -4704,22 +4630,8 @@ raises propagate.</p>
           –
           <div class="doc-md-description">
             <p><code>sqrt(mean((predict(X) - y) ** 2))</code>, <code>&gt;= 0</code>; lower is better. Special cases:</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="float">float</span></code>
-          –
-          <div class="doc-md-description">
-            <ul>
+<ul>
 <li><code>nan</code> if there are no samples, or an error <code>predict(X)[i] - y[i]</code> is <code>nan</code> (e.g. <code>inf - inf</code>);</li>
-</ul>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="float">float</span></code>
-          –
-          <div class="doc-md-description">
-            <ul>
 <li>otherwise <code>inf</code> if an error is infinite or too large to square.</li>
 </ul>
           </div>
@@ -4860,22 +4772,8 @@ raises propagate.</p>
           –
           <div class="doc-md-description">
             <p><code>mean(abs(predict(X) - y))</code>, <code>&gt;= 0</code>; lower is better. Special cases:</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="float">float</span></code>
-          –
-          <div class="doc-md-description">
-            <ul>
+<ul>
 <li><code>nan</code> if there are no samples, or an error <code>predict(X)[i] - y[i]</code> is <code>nan</code> (e.g. <code>inf - inf</code>);</li>
-</ul>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="float">float</span></code>
-          –
-          <div class="doc-md-description">
-            <ul>
 <li>otherwise <code>inf</code> if an error is infinite.</li>
 </ul>
           </div>
@@ -5019,46 +4917,12 @@ raises propagate.</p>
               <code><span title="float">float</span></code>
           –
           <div class="doc-md-description">
-            <p><code>1 - SS_res / SS_tot</code>, with <code>SS_res = sum((y - predict(X)) ** 2)</code> and</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="float">float</span></code>
-          –
-          <div class="doc-md-description">
-            <p><code>SS_tot = sum((y - mean(y)) ** 2)</code>; at most 1, higher is better. Special cases, checked</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="float">float</span></code>
-          –
-          <div class="doc-md-description">
-            <p>in this order (a prediction is exact if it equals its target exactly):</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="float">float</span></code>
-          –
-          <div class="doc-md-description">
-            <ul>
+            <p><code>1 - SS_res / SS_tot</code>, with <code>SS_res = sum((y - predict(X)) ** 2)</code> and
+<code>SS_tot = sum((y - mean(y)) ** 2)</code>; at most 1, higher is better. Special cases, checked
+in this order (a prediction is exact if it equals its target exactly):</p>
+<ul>
 <li><code>nan</code> if there are no samples, a target is <code>nan</code> or infinite, or a prediction is <code>nan</code>;</li>
-</ul>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="float">float</span></code>
-          –
-          <div class="doc-md-description">
-            <ul>
 <li>if all targets are equal (also for one sample): <code>1.0</code> if all predictions are exact, else <code>-inf</code>;</li>
-</ul>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="float">float</span></code>
-          –
-          <div class="doc-md-description">
-            <ul>
 <li><code>-inf</code> if a prediction is infinite.</li>
 </ul>
           </div>
@@ -5210,46 +5074,12 @@ raises propagate.</p>
               <code><span title="float">float</span></code>
           –
           <div class="doc-md-description">
-            <p><code>rmse / std(y)</code>, with the population standard deviation (<code>ddof=0</code>); <code>&gt;= 0</code>, lower is</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="float">float</span></code>
-          –
-          <div class="doc-md-description">
-            <p>better. Special cases, checked in this order (a prediction is exact if it equals its target</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="float">float</span></code>
-          –
-          <div class="doc-md-description">
-            <p>exactly):</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="float">float</span></code>
-          –
-          <div class="doc-md-description">
-            <ul>
+            <p><code>rmse / std(y)</code>, with the population standard deviation (<code>ddof=0</code>); <code>&gt;= 0</code>, lower is
+better. Special cases, checked in this order (a prediction is exact if it equals its target
+exactly):</p>
+<ul>
 <li><code>nan</code> if there are no samples, a target is <code>nan</code> or infinite, or a prediction is <code>nan</code>;</li>
-</ul>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="float">float</span></code>
-          –
-          <div class="doc-md-description">
-            <ul>
 <li>if all targets are equal (also for one sample): <code>0.0</code> if all predictions are exact, else <code>inf</code>;</li>
-</ul>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="float">float</span></code>
-          –
-          <div class="doc-md-description">
-            <ul>
 <li><code>inf</code> if a prediction is infinite.</li>
 </ul>
           </div>

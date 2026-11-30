@@ -3778,21 +3778,9 @@ module docs, also for overriding it.</p>
               <code><span title="dict">dict</span></code>
           –
           <div class="doc-md-description">
-            <p>A dict accepted by <code>json.dumps</code>, with the keys <code>name</code>, <code>approach_class</code> (the</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="dict">dict</span></code>
-          –
-          <div class="doc-md-description">
-            <p>class's import path, <code>"&lt;module&gt;.&lt;qualname&gt;"</code>) and one per named constructor</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="dict">dict</span></code>
-          –
-          <div class="doc-md-description">
-            <p>parameter. Values are encoded as in <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.utils.serialization&lt;/span&gt;" href="../../utils/serialization/#SRToolkit.utils.serialization">serialization</a>.</p>
+            <p>A dict accepted by <code>json.dumps</code>, with the keys <code>name</code>, <code>approach_class</code> (the
+class's import path, <code>"&lt;module&gt;.&lt;qualname&gt;"</code>) and one per named constructor
+parameter. Values are encoded as in <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.utils.serialization&lt;/span&gt;" href="../../utils/serialization/#SRToolkit.utils.serialization">serialization</a>.</p>
           </div>
         </li>
     </ul>
@@ -4361,14 +4349,8 @@ any generator of the approach's own in the state.</p>
               <code><span title="typing.Any">Any</span></code>
           –
           <div class="doc-md-description">
-            <p>The search state, passed as the same object to every <code>ask</code>, <code>tell</code> and</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="typing.Any">Any</span></code>
-          –
-          <div class="doc-md-description">
-            <p><code>dump_search_state</code> call of the session: any object they can change in place, or <code>None</code> if the search keeps nothing.</p>
+            <p>The search state, passed as the same object to every <code>ask</code>, <code>tell</code> and
+<code>dump_search_state</code> call of the session: any object they can change in place, or <code>None</code> if the search keeps nothing.</p>
           </div>
         </li>
     </ul>
@@ -4498,96 +4480,19 @@ the whole session, as earlier <code>ask</code> and <code>tell</code> calls left 
   &lt;/span&gt; (&lt;code&gt;SRToolkit.approaches.approach.Candidate&lt;/code&gt;)" href="#SRToolkit.approaches.approach.Candidate">Candidate</a> | <span title="list">list</span>[<span title="str">str</span>] | <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Expression&lt;/span&gt; (&lt;code&gt;SRToolkit.utils.expression.Expression&lt;/code&gt;)" href="../../utils/expression/#SRToolkit.utils.expression.Expression">Expression</a> | None]</code>
           –
           <div class="doc-md-description">
-            <p>The expressions, in the order they are to be evaluated: token lists or</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="list">list</span>[<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Candidate&lt;/span&gt;
+            <p>The expressions, in the order they are to be evaluated: token lists or
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Expression&lt;/span&gt;" href="../../utils/expression/#SRToolkit.utils.expression.Expression">Expression</a>s (with specs), or
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Candidate&lt;/span&gt;
 
 
   &lt;span class=&quot;doc doc-labels&quot;&gt;
       &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt; (&lt;code&gt;SRToolkit.approaches.approach.Candidate&lt;/code&gt;)" href="#SRToolkit.approaches.approach.Candidate">Candidate</a> | <span title="list">list</span>[<span title="str">str</span>] | <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Expression&lt;/span&gt; (&lt;code&gt;SRToolkit.utils.expression.Expression&lt;/code&gt;)" href="../../utils/expression/#SRToolkit.utils.expression.Expression">Expression</a> | None]</code>
-          –
-          <div class="doc-md-description">
-            <p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Expression&lt;/span&gt;" href="../../utils/expression/#SRToolkit.utils.expression.Expression">Expression</a>s (with specs), or</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="list">list</span>[<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Candidate&lt;/span&gt;
-
-
-  &lt;span class=&quot;doc doc-labels&quot;&gt;
-      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt; (&lt;code&gt;SRToolkit.approaches.approach.Candidate&lt;/code&gt;)" href="#SRToolkit.approaches.approach.Candidate">Candidate</a> | <span title="list">list</span>[<span title="str">str</span>] | <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Expression&lt;/span&gt; (&lt;code&gt;SRToolkit.utils.expression.Expression&lt;/code&gt;)" href="../../utils/expression/#SRToolkit.utils.expression.Expression">Expression</a> | None]</code>
-          –
-          <div class="doc-md-description">
-            <p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Candidate&lt;/span&gt;
-
-
-  &lt;span class=&quot;doc doc-labels&quot;&gt;
-      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt;" href="#SRToolkit.approaches.approach.Candidate">Candidate</a>s to mark a skip. If the approach</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="list">list</span>[<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Candidate&lt;/span&gt;
-
-
-  &lt;span class=&quot;doc doc-labels&quot;&gt;
-      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt; (&lt;code&gt;SRToolkit.approaches.approach.Candidate&lt;/code&gt;)" href="#SRToolkit.approaches.approach.Candidate">Candidate</a> | <span title="list">list</span>[<span title="str">str</span>] | <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Expression&lt;/span&gt; (&lt;code&gt;SRToolkit.utils.expression.Expression&lt;/code&gt;)" href="../../utils/expression/#SRToolkit.utils.expression.Expression">Expression</a> | None]</code>
-          –
-          <div class="doc-md-description">
-            <p>also passes an expression to <code>get_model</code>, <code>stored_tokens</code> or</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="list">list</span>[<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Candidate&lt;/span&gt;
-
-
-  &lt;span class=&quot;doc doc-labels&quot;&gt;
-      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt; (&lt;code&gt;SRToolkit.approaches.approach.Candidate&lt;/code&gt;)" href="#SRToolkit.approaches.approach.Candidate">Candidate</a> | <span title="list">list</span>[<span title="str">str</span>] | <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Expression&lt;/span&gt; (&lt;code&gt;SRToolkit.utils.expression.Expression&lt;/code&gt;)" href="../../utils/expression/#SRToolkit.utils.expression.Expression">Expression</a> | None]</code>
-          –
-          <div class="doc-md-description">
-            <p><code>check_constraints</code>, pass the same <code>Expression</code> object here, so it is parsed once.</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="list">list</span>[<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Candidate&lt;/span&gt;
-
-
-  &lt;span class=&quot;doc doc-labels&quot;&gt;
-      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt; (&lt;code&gt;SRToolkit.approaches.approach.Candidate&lt;/code&gt;)" href="#SRToolkit.approaches.approach.Candidate">Candidate</a> | <span title="list">list</span>[<span title="str">str</span>] | <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Expression&lt;/span&gt; (&lt;code&gt;SRToolkit.utils.expression.Expression&lt;/code&gt;)" href="../../utils/expression/#SRToolkit.utils.expression.Expression">Expression</a> | None]</code>
-          –
-          <div class="doc-md-description">
-            <p><code>None</code> marks a proposal that is not an expression (e.g. a latent vector that does not</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="list">list</span>[<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Candidate&lt;/span&gt;
-
-
-  &lt;span class=&quot;doc doc-labels&quot;&gt;
-      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt; (&lt;code&gt;SRToolkit.approaches.approach.Candidate&lt;/code&gt;)" href="#SRToolkit.approaches.approach.Candidate">Candidate</a> | <span title="list">list</span>[<span title="str">str</span>] | <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Expression&lt;/span&gt; (&lt;code&gt;SRToolkit.utils.expression.Expression&lt;/code&gt;)" href="../../utils/expression/#SRToolkit.utils.expression.Expression">Expression</a> | None]</code>
-          –
-          <div class="doc-md-description">
-            <p>decode): it is neither looked up nor evaluated, is counted as the skip</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="list">list</span>[<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Candidate&lt;/span&gt;
-
-
-  &lt;span class=&quot;doc doc-labels&quot;&gt;
-      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt; (&lt;code&gt;SRToolkit.approaches.approach.Candidate&lt;/code&gt;)" href="#SRToolkit.approaches.approach.Candidate">Candidate</a> | <span title="list">list</span>[<span title="str">str</span>] | <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Expression&lt;/span&gt; (&lt;code&gt;SRToolkit.utils.expression.Expression&lt;/code&gt;)" href="../../utils/expression/#SRToolkit.utils.expression.Expression">Expression</a> | None]</code>
-          –
-          <div class="doc-md-description">
-            <p><code>"not_expression"</code>, and <code>tell</code> gets <code>None</code> for it. An empty list ends the search.</p>
+  &lt;/span&gt;" href="#SRToolkit.approaches.approach.Candidate">Candidate</a>s to mark a skip. If the approach
+also passes an expression to <code>get_model</code>, <code>stored_tokens</code> or
+<code>check_constraints</code>, pass the same <code>Expression</code> object here, so it is parsed once.
+<code>None</code> marks a proposal that is not an expression (e.g. a latent vector that does not
+decode): it is neither looked up nor evaluated, is counted as the skip
+<code>"not_expression"</code>, and <code>tell</code> gets <code>None</code> for it. An empty list ends the search.</p>
           </div>
         </li>
     </ul>

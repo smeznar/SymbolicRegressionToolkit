@@ -3052,43 +3052,19 @@ constants are used. Parameters without a spec use <code>default_constant</code>.
 <p><span class="doc-section-title">Returns:</span></p>
     <ul>
         <li class="doc-section-item field-body">
-              <code><span title="float">float</span></code>
-          –
-          <div class="doc-md-description">
-            <p>A 2-tuple <code>(rmse, parameters)</code>: the lowest finite RMSE evaluated over all starts and</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="numpy.ndarray">ndarray</span></code>
-          –
-          <div class="doc-md-description">
-            <p>the parameters that gave it, one per parameter in the order of</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
               <code><span title="tuple">tuple</span>[<span title="float">float</span>, <span title="numpy.ndarray">ndarray</span>]</code>
           –
           <div class="doc-md-description">
-            <p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-attribute&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-attribute-name&quot;&gt;parameter_labels&lt;/span&gt;
+            <p>A 2-tuple <code>(rmse, parameters)</code>: the lowest finite RMSE evaluated over all starts and
+the parameters that gave it, one per parameter in the order of
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-attribute&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-attribute-name&quot;&gt;parameter_labels&lt;/span&gt;
 
 
   &lt;span class=&quot;doc doc-labels&quot;&gt;
       &lt;small class=&quot;doc doc-label doc-label-property&quot;&gt;&lt;code&gt;property&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt;" href="../../utils/expression/#SRToolkit.utils.expression.Expression.parameter_labels">parameter_labels</a>, fixed values</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="tuple">tuple</span>[<span title="float">float</span>, <span title="numpy.ndarray">ndarray</span>]</code>
-          –
-          <div class="doc-md-description">
-            <p>included. If no evaluation was finite, <code>rmse</code> is the first start's final objective</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="tuple">tuple</span>[<span title="float">float</span>, <span title="numpy.ndarray">ndarray</span>]</code>
-          –
-          <div class="doc-md-description">
-            <p>value (<code>nan</code> or <code>inf</code>) and the free entries of <code>parameters</code> are its final point.</p>
+  &lt;/span&gt;" href="../../utils/expression/#SRToolkit.utils.expression.Expression.parameter_labels">parameter_labels</a>, fixed values
+included. If no evaluation was finite, <code>rmse</code> is the first start's final objective
+value (<code>nan</code> or <code>inf</code>) and the free entries of <code>parameters</code> are its final point.</p>
           </div>
         </li>
     </ul>
@@ -3269,97 +3245,23 @@ it takes from <code>default_constant</code>.</p>
 <p><span class="doc-section-title">Returns:</span></p>
     <ul>
         <li class="doc-section-item field-body">
-              <code><span title="float">float</span></code>
-          –
-          <div class="doc-md-description">
-            <p>A 3-tuple <code>(rmse, parameters, info)</code>. <code>rmse</code> and <code>parameters</code> are as in</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="numpy.ndarray">ndarray</span></code>
-          –
-          <div class="doc-md-description">
-            <p><code>estimate_parameters</code>. <code>info</code> is empty when the optimizer did not run (no free</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="dict">dict</span>[<span title="str">str</span>, <span title="typing.Any">Any</span>]</code>
-          –
-          <div class="doc-md-description">
-            <p>constants, or only fixed ones). Otherwise it holds:</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
               <code><span title="tuple">tuple</span>[<span title="float">float</span>, <span title="numpy.ndarray">ndarray</span>, <span title="dict">dict</span>[<span title="str">str</span>, <span title="typing.Any">Any</span>]]</code>
           –
           <div class="doc-md-description">
-            <ul>
+            <p>A 3-tuple <code>(rmse, parameters, info)</code>. <code>rmse</code> and <code>parameters</code> are as in
+<code>estimate_parameters</code>. <code>info</code> is empty when the optimizer did not run (no free
+constants, or only fixed ones). Otherwise it holds:</p>
+<ul>
 <li><code>converged</code>: <code>scipy</code>'s <code>success</code> flag of the best start;</li>
-</ul>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="tuple">tuple</span>[<span title="float">float</span>, <span title="numpy.ndarray">ndarray</span>, <span title="dict">dict</span>[<span title="str">str</span>, <span title="typing.Any">Any</span>]]</code>
-          –
-          <div class="doc-md-description">
-            <ul>
 <li><code>evaluations</code>: RMSE computations (<code>nfev</code>, gradient included), over all starts;</li>
-</ul>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="tuple">tuple</span>[<span title="float">float</span>, <span title="numpy.ndarray">ndarray</span>, <span title="dict">dict</span>[<span title="str">str</span>, <span title="typing.Any">Any</span>]]</code>
-          –
-          <div class="doc-md-description">
-            <ul>
 <li><code>iterations</code>: optimizer iterations (<code>nit</code>) over all starts, 0 for COBYLA;</li>
-</ul>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="tuple">tuple</span>[<span title="float">float</span>, <span title="numpy.ndarray">ndarray</span>, <span title="dict">dict</span>[<span title="str">str</span>, <span title="typing.Any">Any</span>]]</code>
-          –
-          <div class="doc-md-description">
-            <ul>
 <li><code>message</code>: the best start's message, only when <code>converged</code> is <code>False</code>;</li>
-</ul>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="tuple">tuple</span>[<span title="float">float</span>, <span title="numpy.ndarray">ndarray</span>, <span title="dict">dict</span>[<span title="str">str</span>, <span title="typing.Any">Any</span>]]</code>
-          –
-          <div class="doc-md-description">
-            <ul>
 <li><code>best_start</code>: the best start's 0-based index, only when <code>num_starts</code> is above 1.</li>
 </ul>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="tuple">tuple</span>[<span title="float">float</span>, <span title="numpy.ndarray">ndarray</span>, <span title="dict">dict</span>[<span title="str">str</span>, <span title="typing.Any">Any</span>]]</code>
-          –
-          <div class="doc-md-description">
-            <p>The best start is the one whose evaluation gave <code>rmse</code>, or the first if no</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="tuple">tuple</span>[<span title="float">float</span>, <span title="numpy.ndarray">ndarray</span>, <span title="dict">dict</span>[<span title="str">str</span>, <span title="typing.Any">Any</span>]]</code>
-          –
-          <div class="doc-md-description">
-            <p>evaluation was finite. <code>converged=False</code> does not mean a bad fit: RMSE has no</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="tuple">tuple</span>[<span title="float">float</span>, <span title="numpy.ndarray">ndarray</span>, <span title="dict">dict</span>[<span title="str">str</span>, <span title="typing.Any">Any</span>]]</code>
-          –
-          <div class="doc-md-description">
-            <p>gradient at a perfect fit, so L-BFGS-B often ends with <code>"ABNORMAL"</code> right at the</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-              <code><span title="tuple">tuple</span>[<span title="float">float</span>, <span title="numpy.ndarray">ndarray</span>, <span title="dict">dict</span>[<span title="str">str</span>, <span title="typing.Any">Any</span>]]</code>
-          –
-          <div class="doc-md-description">
-            <p>optimum.</p>
+<p>The best start is the one whose evaluation gave <code>rmse</code>, or the first if no
+evaluation was finite. <code>converged=False</code> does not mean a bad fit: RMSE has no
+gradient at a perfect fit, so L-BFGS-B often ends with <code>"ABNORMAL"</code> right at the
+optimum.</p>
           </div>
         </li>
     </ul>
