@@ -2773,6 +2773,9 @@
 
 <h3 id="symbolicregressiontoolkit-unreleased">SymbolicRegressionToolkit (unreleased)</h3>
 <ul>
+<li><code>to_json_safe</code> and <code>from_json_safe</code> (<code>SRToolkit.utils</code>, defined in <code>SRToolkit.utils.serialization</code>) are public: use them in the <code>to_dict</code> / <code>from_dict</code> of a custom constraint, sampler or result augmenter whose config holds arrays, tuples or non-string dict keys. They encode values exactly as SRToolkit's own results and configs do.</li>
+<li><code>Unit</code> raises <code>ValueError</code> for a predefined unit name in <code>custom_units</code> (e.g. <code>custom_units=["T"]</code>); it used to mean the predefined unit (the tesla), not a new dimension. <code>Unit.from_dict</code> still reads predefined names as predefined.</li>
+<li><code>UnitRule.from_dict</code> raises <code>ValueError</code> for a <code>kind</code> that is not a string (it raised <code>TypeError</code>).</li>
 <li><code>EvalResult.from_dict</code> loads only <code>format_version</code> 4, and both <code>from_dict</code> methods raise a <code>ValueError</code> naming the missing fields for data saved by another SRToolkit version (earlier development versions wrote formats 2 and 3, or left out fields such as <code>stop_reason</code>, <code>limits</code>, <code>skips</code> or <code>advisory_violations</code>). <code>RunSummary.pareto_front</code> is required.</li>
 <li><code>EvalResult.min_error</code> is <code>+inf</code> when every model failed, also when their errors are <code>nan</code>; it returned <code>nan</code>.</li>
 <li><code>EvalResult.top_models</code>, <code>min_error</code>, <code>best_expr</code> and <code>success</code> follow changes to <code>all_models</code> made after they were first read; a model replaced in place was ignored.</li>
