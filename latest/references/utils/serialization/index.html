@@ -2592,7 +2592,7 @@
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;HoldoutMetric&lt;/span&gt;" href="../../evaluation/result_augmentation/#SRToolkit.evaluation.result_augmentation.HoldoutMetric">HoldoutMetric</a>). Everything you put into
 augmentation data, ranking data or an approach config must be one of the values in the table below,
 nested as deeply as you like; anything else makes <code>to_dict</code> raise a <code>TypeError</code> that names the
-value's type and its location (e.g. <code>obj['augmentations'][2]</code>).</p>
+value's type and its location, starting from the field name (e.g. <code>augmentations[2]</code>).</p>
 <p>Internally, <code>_to_json_safe</code> encodes a value into JSON-compatible Python objects before
 <code>json.dump</code>, and <code>_from_json_safe</code> decodes it after <code>json.load</code>. The encoded form appears in
 saved files, so changing it affects existing results.</p>
@@ -2668,9 +2668,6 @@ type (<code>type(y) is type(x)</code>; <code>True</code> does not come back as <
 <p>Container subclasses are not preserved: <code>OrderedDict</code> and <code>defaultdict</code> come back as <code>dict</code>,
 list subclasses as <code>list</code>, a namedtuple as a plain <code>tuple</code>, an ndarray subclass as
 <code>np.ndarray</code>; array memory order is not preserved.</p>
-<p><strong>Legacy markers.</strong> Files written by older versions contain <code>{"__ndarray__": true, "data": ...}</code>
-without <code>dtype</code> and <code>shape</code>; these decode to <code>np.array(data)</code> (numpy's default dtype, shape of
-<code>data</code>).</p>
 
 
 
