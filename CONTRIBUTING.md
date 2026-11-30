@@ -101,7 +101,7 @@ Docstrings are written for **a user of the library**, including one who is tryin
 6. **Examples**: 1–3 short doctests showing typical use. They are documentation, not a test suite: edge cases go in `tests/`.
 7. **Notes / References** (optional): formulas, and papers for methods (e.g. BED, ProGED, EDHiE).
 8. **Section order**: summary, description, `Args`, `Returns` / `Yields`, `Raises`, `See Also`, `Examples`, `Notes`, `References`.
-   `See Also` lists related public names a user looking at this one would want, one per line as `[Name][full.dotted.path]: what it is for.`
+   `See Also` lists related public names a user looking at this one would want, as a bullet list with one entry per bullet: `- [Name][full.dotted.path]: what it is for.` (bullets also for a single entry; plain lines run together into one paragraph when rendered).
 9. **Classes**: describe what the object represents. `__init__` arguments are documented in the class docstring (`merge_init_into_class` is enabled). Public attributes go in an `Attributes` section.
 10. **Private helpers** (`_name`): a one-line summary is enough unless the helper implements a non-trivial algorithm.
 11. **Length**: as a guide, about 15–25 lines before `Examples` for a function and about 30 for a class. Longer usually means explanation that belongs in the module docstring, or detail that belongs in the tests.

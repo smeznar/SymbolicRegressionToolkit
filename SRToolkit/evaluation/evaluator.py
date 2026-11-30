@@ -261,8 +261,12 @@ results = dataset.extend_run(approach, path, max_evaluations=50_000)
 
 The run goes back to its last snapshot and continues from there with the new limits. So the result
 is the same as a run that had these limits from the start. The work since that snapshot is done
-again. If the run already meets the new limits, it stops right away. Each extension is recorded in
-[EvalResult.limits][SRToolkit.utils.types.EvalResult].
+again. If the run already meets the new limits, it stops right away. Each extension that changes
+something is recorded in [EvalResult.limits][SRToolkit.utils.types.EvalResult] (a plain resume adds
+nothing). Each entry is a dict with ``calls`` (the calls kept when the segment starts),
+``max_evaluations`` (negative: no limit), ``success_threshold`` (``None``: none), ``callbacks`` (the
+``to_dict()`` of each callback; ``None`` if the segment made no call) and ``previous_stop_reason``
+(why the segment before ended; ``None`` for the first, or after a crash).
 
 To change callbacks, extend the run too: a plain resume with other callbacks only warns.
 """

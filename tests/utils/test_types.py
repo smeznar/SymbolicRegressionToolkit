@@ -1,5 +1,6 @@
 """Spec tests for SRToolkit.utils.types (constants, ModelResult, EvalResult)."""
 
+import copy
 import dataclasses
 import json
 import math
@@ -10,7 +11,6 @@ import numpy as np
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
-from strategies import STORE_POOL
 
 from SRToolkit.dataset.sampling import UniformSampling
 from SRToolkit.utils.free_constants import Constant, uniform_default
@@ -63,176 +63,7 @@ def json_round_trip(obj):
     return type(obj).from_dict(json.loads(json.dumps(obj.to_dict())))
 
 
-# ---------------------------------------------------------------------------------------------
-# Constants
-# ---------------------------------------------------------------------------------------------
-
-
-class TestConstants:
-    def test_valid_symbol_types_is_exactly_the_five_types(self):
-        assert VALID_SYMBOL_TYPES == {VAR, CONST, FN, OP, LIT}
-        assert len(VALID_SYMBOL_TYPES) == 5
-
-    def test_precedence_levels_are_ordered(self):
-        assert OP_ADDITIVE < OP_MULTIPLICATIVE < OP_POWER < FN_PREFIX
-        assert OP_POWER < LEAF
-        assert FN_POSTFIX < 0
-        assert FN_POSTFIX != -1
-
-    def test_statuses_match_status_literal_in_order(self):
-        assert STATUSES == typing.get_args(Status)
-
-
-# ---------------------------------------------------------------------------------------------
-# ModelResult
-# ---------------------------------------------------------------------------------------------
-
-
-class TestCheckResult:
-    def test_check_result_defaults(self):
-        # A constraint fills passed/message/amount; the evaluator fills constraint and stage.
-        result = CheckResult()
-        assert (result.passed, result.message, result.amount) == (True, "", 0.0)
-        assert (result.implemented, result.constraint, result.stage) == (True, "", "")
-        assert result.error is None
-        with pytest.raises(dataclasses.FrozenInstanceError):
-            result.passed = False
-
-
-class TestModelResult:
-    # Reason: implied (ModelResult equality is by value, also with array parameters, as ModelsView
-    # equality relies on).
-    def test_equality_compares_values(self):
-        def make(second):
-            return ModelResult(expr=["C", "*", "X_0", "+", "C"], error=0.5, parameters=np.array([1.0, second]))
-
-        assert make(2.0) == make(2.0)
-        assert make(2.0) != make(3.0)
-        assert make(2.0) != make(2.0).to_dict()
-        assert make(2.0).__eq__("x") is NotImplemented
-
-    def test_model_result_defaults_and_independent_containers(self):
-        a = ModelResult(expr=["X_0"], error=0.1)
-        b = ModelResult(expr=["X_1"], error=0.2)
-        assert a.parameters is None
-        assert a.ranking_data == {}
-        assert a.augmentations == {}
-        assert a.status == "ok"
-        assert a.status_detail is None
-        assert a.advisory_violations == []
-        a.ranking_data["k"] = 1
-        a.augmentations["k"] = {}
-        a.advisory_violations.append(CheckResult(passed=False))
-        assert b.ranking_data == {}
-        assert b.augmentations == {}
-        assert b.advisory_violations == []
-
-    def test_model_result_json_round_trip_restores_every_field(self):
-        model = ModelResult(
-            expr=["C", "*", "X_0", "+", "C"],
-            error=INF,
-            parameters=np.array([1.5, -2.0], dtype=np.float32),
-            ranking_data={"t": (1, 2), 3: np.arange(4).reshape(2, 2)},
-            augmentations={"aug": {"value": "s", "_type": "Aug"}},
-            status="undefined",
-            status_detail="nan score",
-            advisory_violations=[
-                CheckResult(False, "depth 3, limit 1", 2.0, True, "MaxTreeDepth", "pre"),
-                CheckResult(False, "no fitted parameters", INF, True, "OutputBounds", "post"),
-                CheckResult(False, "raised ValueError: x", INF, True, "Custom", "pre", "ValueError: x"),
-                CheckResult(False, "numpy amount", np.int64(3), True, "Custom", "post"),
-            ],
-            free_constants=SPECS,
-        )
-        back = json_round_trip(model)
-        assert back.expr == ["C", "*", "X_0", "+", "C"]
-        assert back.error == INF
-        assert back.parameters.dtype == np.float32
-        assert back.parameters.shape == (2,)
-        np.testing.assert_array_equal(back.parameters, [1.5, -2.0])
-        assert type(back.ranking_data["t"]) is tuple
-        assert back.ranking_data["t"] == (1, 2)
-        assert list(back.ranking_data) == ["t", 3]
-        assert back.ranking_data[3].dtype == np.arange(4).dtype
-        np.testing.assert_array_equal(back.ranking_data[3], [[0, 1], [2, 3]])
-        assert back.augmentations == {"aug": {"value": "s", "_type": "Aug"}}
-        assert back.status == "undefined"
-        assert back.status_detail == "nan score"
-        assert back.advisory_violations == [
-            CheckResult(False, "depth 3, limit 1", 2.0, True, "MaxTreeDepth", "pre"),
-            CheckResult(False, "no fitted parameters", INF, True, "OutputBounds", "post"),
-            CheckResult(False, "raised ValueError: x", INF, True, "Custom", "pre", "ValueError: x"),
-            CheckResult(False, "numpy amount", 3, True, "Custom", "post"),
-        ]
-        assert type(back.advisory_violations[-1].amount) is int
-        assert type(back.free_constants) is tuple
-        assert [c.to_dict() for c in back.free_constants] == [c.to_dict() for c in SPECS]
-
-    def test_model_result_numpy_scalars_come_back_as_python_scalars(self):
-        model = ModelResult(expr=["X_0"], error=np.float64(0.25), ranking_data={"n": np.int64(3)})
-        back = json_round_trip(model)
-        assert type(back.error) is float
-        assert back.error == 0.25
-        assert type(back.ranking_data["n"]) is int
-        assert back.ranking_data["n"] == 3
-
-    def test_model_result_from_dict_missing_advisory_violations_loads_empty(self):
-        # Results saved before advisory violations were recorded have no such key.
-        data = ModelResult(expr=["X_0"], error=0.1).to_dict()
-        data.pop("advisory_violations", None)
-        assert ModelResult.from_dict(data).advisory_violations == []
-
-    @pytest.mark.parametrize(
-        "mutate",
-        [
-            lambda d: d.pop("status"),
-            lambda d: d.update(status="bogus"),
-        ],
-        ids=["missing", "bogus"],
-    )
-    def test_model_result_from_dict_rejects_bad_status(self, mutate):
-        data = ModelResult(expr=["X_0"], error=0.1).to_dict()
-        mutate(data)
-        with pytest.raises(ValueError, match="status"):
-            ModelResult.from_dict(data)
-
-
-# ---------------------------------------------------------------------------------------------
-# Shared behaviour of ModelResult and EvalResult
-# ---------------------------------------------------------------------------------------------
-
-FACTORIES = [
-    pytest.param(lambda: ModelResult(expr=["X_0"], error=0.1), id="ModelResult"),
-    pytest.param(lambda: R([M(["X_0"], 0.1)], [0]), id="EvalResult"),
-]
-
-
-class TestAddAugmentation:
-    @pytest.mark.parametrize("make", FACTORIES)
-    def test_add_augmentation_stores_typed_entry_under_first_free_key(self, make):
-        result = make()
-        result.add_augmentation("a", {"v": 1, "_type": "old"}, "T")
-        result.add_augmentation("a_3", {"v": 2}, "T")
-        result.add_augmentation("a", {"v": 3}, "U")
-        result.add_augmentation("a", {"v": 4}, "U")
-        result.add_augmentation("a", {"v": 5}, "U")
-        # first free key among a_1, a_2, ...: a_1, a_2, then a_4 because a_3 is taken
-        assert list(result.augmentations) == ["a", "a_3", "a_1", "a_2", "a_4"]
-        assert result.augmentations["a"] == {"v": 1, "_type": "T"}
-        assert result.augmentations["a_3"] == {"v": 2, "_type": "T"}
-        assert result.augmentations["a_1"] == {"v": 3, "_type": "U"}
-        assert result.augmentations["a_4"] == {"v": 5, "_type": "U"}
-
-    @pytest.mark.parametrize("make", FACTORIES)
-    def test_add_augmentation_stores_shallow_copy_and_does_not_modify_caller_dict(self, make):
-        result = make()
-        nested = [1]
-        data = {"v": 1, "nested": nested}
-        result.add_augmentation("a", data, "T")
-        assert data == {"v": 1, "nested": [1]}
-        data["v"] = 2
-        assert result.augmentations["a"]["v"] == 1
-        assert result.augmentations["a"]["nested"] is nested
+# Helpers for the saved-form path table and the compact-result tests.
 
 
 def _mr(**kwargs):
@@ -256,510 +87,6 @@ _SEGMENT = {
     "previous_stop_reason": None,
 }
 
-
-class TestToDictErrors:
-    @pytest.mark.parametrize(
-        "make, type_name",
-        [
-            (lambda: _mr(parameters=np.array([1j])), "complex"),
-            (lambda: _mr(ranking_data={"z": {1}}), "set"),
-            (lambda: _mr(augmentations={"a": {"v": b"x", "_type": "T"}}), "bytes"),
-            (lambda: _er(augmentations={"a": {"v": {1}, "_type": "T"}}), "set"),
-            (_er_bad_model, "set"),
-            (lambda: _er(limits=[{**_SEGMENT, "calls": {1}}]), r"set at limits\[0\]\['calls'\]"),
-            (lambda: _er(skips={"a": {1}}), r"set at skips\['a'\]"),
-        ],
-        ids=[
-            "MR-parameters-complex",
-            "MR-ranking_data-set",
-            "MR-augmentations-bytes",
-            "ER-augmentations-set",
-            "ER-model-ranking_data-set",
-            "ER-limits-set",
-            "ER-skips-set",
-        ],
-    )
-    def test_to_dict_raises_type_error_for_unsaveable_value(self, make, type_name):
-        with pytest.raises(TypeError, match=type_name):
-            make().to_dict()
-
-    @pytest.mark.parametrize(
-        "make, path",
-        [
-            (lambda: _mr(parameters=np.array([1j])), "parameters"),
-            (lambda: _mr(ranking_data={"z": {1}}), "ranking_data['z']"),
-            (lambda: _mr(augmentations={"a": {"v": b"x", "_type": "T"}}), "augmentations['a']['v']"),
-            (lambda: _er(augmentations={"a": {"v": {1}, "_type": "T"}}), "augmentations['a']['v']"),
-            (lambda: _er(metadata={"m": {1}}), "metadata['m']"),
-            (_er_bad_model, "all_models[3].ranking_data['z']"),
-            (lambda: _compact_with(incumbents=[(1, 7, _A), (9, 8, _bad())]), "summary.incumbents[1].ranking_data['z']"),
-            (lambda: _compact_with(pareto_front=[_A, _bad()]), "summary.pareto_front[1].ranking_data['z']"),
-            (
-                lambda: _compact(checkpoint={"path": "/r.sqlite", "fingerprint": {"s": {1}}}),
-                "checkpoint['fingerprint']['s']",
-            ),
-        ],
-        ids=[
-            "MR-parameters",
-            "MR-ranking_data",
-            "MR-augmentations",
-            "ER-augmentations",
-            "ER-metadata",
-            "ER-model-ranking_data",
-            "ER-summary-incumbent",
-            "ER-summary-front",
-            "ER-checkpoint",
-        ],
-    )
-    def test_to_dict_type_error_names_full_path(self, make, path):
-        # Anchored: the path must be the whole location, not just a suffix of it.
-        with pytest.raises(TypeError, match=rf" at {re.escape(path)}\.$"):
-            make().to_dict()
-
-
-# ---------------------------------------------------------------------------------------------
-# EvalResult: construction and derived summaries
-# ---------------------------------------------------------------------------------------------
-
-
-class TestEvalResultSummaries:
-    def test_eval_result_defaults(self):
-        result = R([], [])
-        assert result.success_threshold is None
-        assert result.top_k == 20
-        assert result.dataset_name is None
-        assert result.metadata is None
-        assert result.wall_time is None
-        assert result.augmentations == {}
-
-    def test_num_evaluated_and_evaluation_calls(self):
-        # model 3 is never referenced by the trace but still counts as evaluated
-        models = [M(["X_0"], 0.1), M(["X_1"], 0.2), M(["X_2"], 0.3), M(["X_3"], 0.4)]
-        result = R(models, [0, 1, 0, 2, 2])
-        assert result.num_evaluated == 4
-        assert result.evaluation_calls == 5
-
-    def test_top_models_sorted_by_error_failed_last(self):
-        models = [M(["X_0"], 0.5), F(), M(["X_1"], 0.1), M(["X_2"], 0.3)]
-        result = R(models, [0, 1, 2, 3])
-        assert result.top_models(-1) == [models[2], models[3], models[0], models[1]]
-
-    def test_top_models_ties_by_length_then_first_evaluated(self):
-        # error decides, not status: the "rejected" model with a finite error ranks by error
-        models = [
-            M(["X_0", "+", "X_1"], 0.1),
-            M(["X_0"], 0.1),
-            M(["X_1"], 0.1),
-            M(["X_0", "X_1", "X_2"], INF, status="invalid"),
-            M(["X_0", "X_1"], NAN, status="undefined"),
-            M(["X_1", "X_0"], INF, status="error"),
-            M(["X_2"], 0.05, status="rejected"),
-        ]
-        result = R(models, list(range(7)))
-        expected = [models[6], models[1], models[2], models[0], models[4], models[5], models[3]]
-        assert [id(m) for m in result.top_models(-1)] == [id(m) for m in expected]
-
-    @pytest.mark.parametrize(
-        "top_k, k, expected",
-        [
-            (2, None, [1, 2]),
-            (0, None, []),
-            (2, 0, []),
-            (2, -1, [1, 2, 0]),
-            (2, 10, [1, 2, 0]),
-            (2, 1, [1]),
-        ],
-        ids=["default-top_k", "top_k-zero", "k-zero", "k-negative", "k-too-large", "k-one"],
-    )
-    def test_top_models_k(self, top_k, k, expected):
-        models = [M(["X_0"], 0.3), M(["X_1"], 0.1), M(["X_2"], 0.2)]
-        result = R(models, [0, 1, 2], top_k=top_k)
-        assert result.top_models(k) == [models[i] for i in expected]
-
-    def test_summaries_follow_appended_models(self):
-        models = [M(["X_0"], 0.5)]
-        result = R(models, [0])
-        assert result.min_error == 0.5
-        new = M(["X_1"], 0.1)
-        result.all_models.append(new)
-        result.trace.append(1)
-        assert result.min_error == 0.1
-        assert result.best_expr == "X_1"
-        assert result.top_models(1)[0] is new
-
-    @pytest.mark.parametrize(
-        "models, expected",
-        [
-            ([], NAN),
-            ([F(), F()], INF),
-            ([M(["X_0", "X_1"], INF, status="invalid"), M(["X_0"], NAN, status="undefined")], NAN),
-            ([F(), M(["X_0"], 0.5), M(["X_1"], 0.1)], 0.1),
-        ],
-        ids=["empty", "all-inf", "all-failed-shorter-nan-ranks-first", "mixed"],
-    )
-    def test_min_error(self, models, expected):
-        result = R(models, list(range(len(models))))
-        np.testing.assert_equal(result.min_error, expected)
-
-    @pytest.mark.parametrize(
-        "models, expected",
-        [
-            ([], ""),
-            ([M(["X_0"], 0.5), M(["C", "*", "X_0"], 0.05)], "C*X_0"),
-        ],
-        ids=["empty", "best"],
-    )
-    def test_best_expr(self, models, expected):
-        assert R(models, list(range(len(models)))).best_expr == expected
-
-    @pytest.mark.parametrize(
-        "errors, threshold, expected",
-        [
-            ([0.05], 0.1, True),
-            ([0.1], 0.1, False),
-            ([0.2], 0.1, False),
-            ([0.05], None, False),
-            ([0.05], NAN, False),
-            ([], 0.1, False),
-        ],
-        ids=["below", "equal", "above", "no-threshold", "nan-threshold", "empty"],
-    )
-    def test_success(self, errors, threshold, expected):
-        models = [M([f"X_{i}"], e) for i, e in enumerate(errors)]
-        assert R(models, list(range(len(models))), success_threshold=threshold).success is expected
-
-
-# ---------------------------------------------------------------------------------------------
-# EvalResult: trace-based metrics
-# ---------------------------------------------------------------------------------------------
-
-
-class TestEvalResultTrace:
-    def test_best_so_far_records_strict_improvements(self):
-        models = [M(["X_0", "+", "C"], 0.5), F(), M(["C", "*", "X_0"], 0.2), M(["C"], 0.2)]
-        result = R(models, [1, 0, 0, 2, 3])
-        assert result.best_so_far() == [(2, 0), (4, 2)]
-        assert result.top_models(1)[0] is models[3]
-
-    @pytest.mark.parametrize(
-        "models, trace",
-        [([], []), ([F(), M(["X_0"], NAN, status="undefined")], [0, 1, 0])],
-        ids=["no-models", "all-failed"],
-    )
-    def test_best_so_far_empty(self, models, trace):
-        assert R(models, trace).best_so_far() == []
-
-    @pytest.mark.parametrize(
-        "threshold, expected",
-        [(None, 4), (0.6, 1), (0.5, 4), (0.001, None), (NAN, None)],
-        ids=["success_threshold", "explicit-overrides", "strictly-below", "never", "nan"],
-    )
-    def test_calls_to_threshold(self, threshold, expected):
-        models = [M(["X_0"], 0.5), M(["X_1"], INF, status="rejected"), M(["C"], 0.01)]
-        result = R(models, [0, 1, 0, 2, 2], success_threshold=0.1)
-        assert result.calls_to_threshold(threshold) == expected
-
-    def test_calls_to_threshold_skips_failed_models(self):
-        models = [M(["X_0"], -INF, status="undefined"), M(["C"], 0.01)]
-        assert R(models, [0, 1]).calls_to_threshold(0.1) == 2
-
-    def test_calls_to_threshold_without_threshold_raises(self):
-        result = R([M(["X_0"], 0.5)], [0])
-        with pytest.raises(ValueError, match="threshold"):
-            result.calls_to_threshold()
-
-    @pytest.mark.parametrize(
-        "models, trace, budgets, expected",
-        [
-            (
-                [F(), M(["X_1"], 0.5), M(["C"], 0.1)],
-                [0, 1, 1, 2],
-                [-1, 0, 1, 2, 3, 4, 100],
-                [NAN, NAN, NAN, 0.5, 0.5, 0.1, 0.1],
-            ),
-            (
-                [F(), M(["X_1"], 0.5), M(["C"], 0.1)],
-                [0, 1, 1, 2],
-                np.array([4, 1, 2], dtype=np.int64),
-                [0.1, NAN, 0.5],
-            ),
-            ([M(["X_1"], 0.5)], [0], [1, 2], [0.5, 0.5]),
-            ([F(), M(["X_1"], 0.5)], [0, 1], [], np.empty(0)),
-            ([], [], [1, 5], [NAN, NAN]),
-        ],
-        ids=["budgets", "unsorted-numpy-ints", "single-call", "no-budgets", "no-models"],
-    )
-    def test_best_error_within(self, models, trace, budgets, expected):
-        out = R(models, trace).best_error_within(budgets)
-        assert out.shape == (len(expected),)
-        np.testing.assert_array_equal(out, expected)
-
-    def test_status_counts_unique_and_call(self):
-        models = [
-            M(["X_0"], 0.5),
-            M(["X_0", "X_1"], INF, status="invalid"),
-            M(["X_1", "X_0"], INF, status="invalid"),
-            M(["X_1"], INF, status="error"),
-        ]
-        result = R(models, [0, 1, 1, 2, 3, 3, 3])
-        unique = result.status_counts()
-        assert unique == {"ok": 1, "invalid": 2, "rejected": 0, "undefined": 0, "error": 1}
-        assert list(unique) == list(STATUSES)
-        assert result.status_counts(per="call") == {"ok": 1, "invalid": 3, "rejected": 0, "undefined": 0, "error": 3}
-
-    @pytest.mark.parametrize("per", ["calls", None], ids=["calls", "None"])
-    def test_status_counts_rejects_bad_per(self, per):
-        with pytest.raises(ValueError, match="per"):
-            R([M(["X_0"], 0.5)], [0]).status_counts(per=per)
-
-
-# ---------------------------------------------------------------------------------------------
-# EvalResult: serialization
-# ---------------------------------------------------------------------------------------------
-
-
-def _summary_result():
-    models = [M(["X_0"], 0.5), F(), M(["C", "*", "X_0"], 0.05)]
-    return R(models, [0, 1, 1, 2, 2], success_threshold=0.1)
-
-
-class TestEvalResultSerialization:
-    def test_eval_result_json_round_trip_restores_every_field(self):
-        model = M(
-            ["C", "*", "X_0"],
-            0.05,
-            parameters=np.array([2.0, 3.0], dtype=np.float32),
-            augmentations={"latex": {"value": "C X_0", "_type": "LaTeXAugmenter"}},
-        )
-        result = EvalResult(
-            all_models=[M(["X_0"], 0.5), model, F()],
-            trace=[0, 1, 2, 1],
-            approach_name="MyApproach",
-            success_threshold=0.1,
-            top_k=5,
-            dataset_name="ds",
-            metadata={"seed": 3, "model": "m", "dataset_metadata": {"n": [1, 2]}},
-            wall_time=1.5,
-            stop_reason="time_limit",
-            augmentations={"aug": {"t": (1, "a"), 7: [1.0, INF], "_type": "Aug"}},
-            default_constant=uniform_default((-2.0, 4.0)),
-            limits=[_SEGMENT, {**_SEGMENT, "calls": 4, "max_evaluations": -1, "previous_stop_reason": "time_limit"}],
-            skips={"evaluated": np.int64(2), "rejected": 1},  # a numpy count saves as int
-        )
-        back = json_round_trip(result)
-        assert [m.expr for m in back.all_models] == [["X_0"], ["C", "*", "X_0"], ["X_0", "X_1"]]
-        assert [m.error for m in back.all_models] == [0.5, 0.05, INF]
-        assert [m.status for m in back.all_models] == ["ok", "ok", "invalid"]
-        assert back.all_models[1].parameters.dtype == np.float32
-        np.testing.assert_array_equal(back.all_models[1].parameters, [2.0, 3.0])
-        assert back.all_models[1].augmentations == {"latex": {"value": "C X_0", "_type": "LaTeXAugmenter"}}
-        assert back.trace == [0, 1, 2, 1]
-        assert back.approach_name == "MyApproach"
-        assert back.success_threshold == 0.1
-        assert back.top_k == 5
-        assert back.dataset_name == "ds"
-        assert back.metadata == {"seed": 3, "model": "m", "dataset_metadata": {"n": [1, 2]}}
-        assert back.wall_time == 1.5
-        assert back.stop_reason == "time_limit"
-        assert back.augmentations == {"aug": {"t": (1, "a"), 7: [1.0, INF], "_type": "Aug"}}
-        assert type(back.augmentations["aug"]["t"]) is tuple
-        assert back.default_constant.to_dict() == uniform_default((-2.0, 4.0)).to_dict()
-        assert back.limits == result.limits
-        assert back.skips == {"evaluated": 2, "rejected": 1}
-        assert type(back.skips["evaluated"]) is int
-
-    # Reason: clause (extended: limits has more than one segment; limits missing from a saved result load
-    # as [], which is not extended).
-    @pytest.mark.parametrize(
-        "limits, extended", [([_SEGMENT], False), ([_SEGMENT, _SEGMENT], True)], ids=["one", "two"]
-    )
-    def test_extended_means_more_than_one_segment(self, limits, extended):
-        d = json.loads(json.dumps(R([M(["X_0"], 0.1)], [0], limits=limits).to_dict()))
-        assert EvalResult.from_dict(d).extended == extended
-        missing = EvalResult.from_dict({k: v for k, v in d.items() if k != "limits"})
-        assert (missing.limits, missing.extended) == ([], False)
-
-    # Reason: clause (skips missing from a saved result load as {}).
-    def test_skips_missing_from_a_saved_result_load_empty(self):
-        d = json.loads(json.dumps(R([M(["X_0"], 0.1)], [0]).to_dict()))
-        assert EvalResult.from_dict({k: v for k, v in d.items() if k != "skips"}).skips == {}
-
-    # Reason: regression (spec dicts were written without _to_json_safe, so a prior with numpy-integer
-    # bounds made the results unsavable as JSON).
-    def test_specs_with_numpy_scalars_save_as_json(self):
-        spec = Constant(label="C_0", prior=UniformSampling(np.int64(0), np.int64(5)), bounds=(0.0, 5.0))
-        default = Constant(prior=UniformSampling(np.int64(-1), np.int64(1)), bounds=(-1.0, 1.0))
-        result = EvalResult(
-            all_models=[ModelResult(["C_0"], 0.1, free_constants=(spec,))],
-            trace=[0],
-            approach_name="A",
-            default_constant=default,
-        )
-        back = EvalResult.from_dict(json.loads(json.dumps(result.to_dict())))
-        assert back.all_models[0].free_constants[0].to_dict() == spec.to_dict()
-        assert back.default_constant.to_dict() == default.to_dict()
-
-    # Reason: clause (from_dict reads format 2, written before specs were recorded: default_constant
-    # and each model's free_constants load as None).
-    def test_eval_result_format_2_loads_without_specs(self):
-        result = R([M(["C_0"], 0.1, free_constants=SPECS[:1])], [0, 0], default_constant=uniform_default((-1.0, 1.0)))
-        d = json.loads(json.dumps(result.to_dict()))
-        d["format_version"] = 2
-        del d["default_constant"]
-        del d["all_models"][0]["free_constants"]
-        back = EvalResult.from_dict(d)
-        assert back.default_constant is None
-        assert back.all_models[0].free_constants is None
-        assert back.all_models[0].expr == ["C_0"]
-        assert back.trace == [0, 0]
-
-    # Reason: clause (a missing stop_reason, from results saved before it was recorded, loads as None).
-    def test_eval_result_without_stop_reason_loads_none(self):
-        d = json.loads(json.dumps(R([M(["X_0"], 0.1)], [0], stop_reason="returned").to_dict()))
-        del d["stop_reason"]
-        assert EvalResult.from_dict(d).stop_reason is None
-
-    def test_eval_result_metadata_is_encoded(self):
-        with pytest.raises(TypeError, match="set"):
-            R([M(["X_0"], 0.1)], [0], metadata={"m": {1}}).to_dict()
-        result = R([M(["X_0"], 0.1)], [0], metadata={"seed": 3, "bounds": (0, 1), "X": np.arange(3)})
-        back = json_round_trip(result)
-        assert back.metadata["seed"] == 3
-        assert type(back.metadata["bounds"]) is tuple
-        assert back.metadata["bounds"] == (0, 1)
-        assert back.metadata["X"].dtype == np.arange(3).dtype
-        np.testing.assert_array_equal(back.metadata["X"], [0, 1, 2])
-
-    @pytest.mark.parametrize(
-        "kwargs, get, expected_type, expected",
-        [
-            ({"trace": [np.int64(0)]}, lambda r: r.trace[0], int, 0),
-            ({"top_k": np.int64(5)}, lambda r: r.top_k, int, 5),
-            ({"success_threshold": np.float64(0.1)}, lambda r: r.success_threshold, float, 0.1),
-            ({"wall_time": np.float32(1.5)}, lambda r: r.wall_time, float, 1.5),
-        ],
-        ids=["trace", "top_k", "success_threshold", "wall_time"],
-    )
-    def test_eval_result_numpy_scalars_come_back_as_python_scalars(self, kwargs, get, expected_type, expected):
-        result = EvalResult(**{"all_models": [M(["X_0"], 0.1)], "trace": [0], "approach_name": "", **kwargs})
-        value = get(json_round_trip(result))
-        assert type(value) is expected_type
-        assert value == expected
-
-    def test_eval_result_to_dict_contains_version_and_summaries(self):
-        d = _summary_result().to_dict()
-        json.dumps(d)
-        assert d["format_version"] == 4
-        assert d["min_error"] == 0.05
-        assert d["best_expr"] == "C*X_0"
-        assert d["success"] is True
-        assert d["num_evaluated"] == 3
-        assert d["evaluation_calls"] == 5
-        assert d["status_counts"] == {"ok": 2, "invalid": 1, "rejected": 0, "undefined": 0, "error": 0}
-
-    def test_eval_result_from_dict_ignores_saved_summaries_and_unknown_keys(self):
-        d = json.loads(json.dumps(_summary_result().to_dict()))
-        d["min_error"] = 99.0
-        d["best_expr"] = "X"
-        d["success"] = False
-        d["num_evaluated"] = 0
-        d["unknown_key"] = 1
-        d["all_models"][0]["unknown_key"] = 1
-        back = EvalResult.from_dict(d)
-        assert back.min_error == 0.05
-        assert back.best_expr == "C*X_0"
-        assert back.success is True
-        assert back.num_evaluated == 3
-        assert back.all_models[0].expr == ["X_0"]
-
-    def test_eval_result_without_models_round_trips(self):
-        result = R([], [], approach_name="A")
-        text = json.dumps(result.to_dict())
-        assert "NaN" in text
-        back = EvalResult.from_dict(json.loads(text))
-        assert back.all_models == []
-        assert back.trace == []
-        assert math.isnan(back.min_error)
-
-    @pytest.mark.parametrize(
-        "mutate, match",
-        [
-            (lambda d: d.pop("format_version"), "evaluation trace"),
-            (lambda d: d.update(format_version=1), "format_version"),
-            (lambda d: d.update(format_version=5), "format_version"),
-            (lambda d: d["all_models"][0].pop("status"), "status"),
-        ],
-        ids=["version-missing", "version-1", "version-5", "model-without-status"],
-    )
-    def test_eval_result_from_dict_rejects(self, mutate, match):
-        d = json.loads(json.dumps(_summary_result().to_dict()))
-        mutate(d)
-        with pytest.raises(ValueError, match=match):
-            EvalResult.from_dict(d)
-
-
-# ---------------------------------------------------------------------------------------------
-# EvalResult: Pareto front
-# ---------------------------------------------------------------------------------------------
-
-
-def _len(n, error):
-    """A model of ``n`` tokens (``X_0`` then ``+ X_0`` pairs; n odd) with the given error."""
-    return M(["X_0"] + ["+", "X_0"] * ((n - 1) // 2), error)
-
-
-class TestParetoFront:
-    # Reason: clause (pareto_front: complexity = tokens, non-finite excluded, lowest error per length
-    # with first evaluated on ties, strictly lower than every shorter one, by length, stored objects).
-    @pytest.mark.parametrize(
-        "models, expected",
-        [
-            ([_len(1, 0.5), M(["X_1"], 0.7), M(["C", "*", "X_0"], 0.1)], [0, 2]),
-            ([_len(1, 0.7), M(["X_1"], 0.5)], [1]),
-            ([_len(1, 0.5), M(["X_1"], 0.5)], [0]),
-            ([_len(1, 0.5), _len(3, 0.5)], [0]),
-            ([_len(3, 0.2), _len(1, 0.5), _len(5, 0.3)], [1, 0]),
-            ([_len(1, NAN), M(["X_1"], INF, status="invalid"), _len(3, 0.4)], [2]),
-            ([F(), F(["C", "C"])], []),
-            ([], []),
-        ],
-        ids=[
-            "docstring",
-            "length-tie-lower-error-wins",
-            "error-tie-first-evaluated",
-            "equal-error-longer-excluded",
-            "worse-longer-excluded",
-            "non-finite-excluded",
-            "all-failed",
-            "empty",
-        ],
-    )
-    def test_pareto_front_definition(self, models, expected):
-        front = R(models, list(range(len(models)))).pareto_front()
-        assert [id(m) for m in front] == [id(models[i]) for i in expected]
-
-    # Reason: clause ("errors strictly decrease along the front, and its last model is
-    # top_models(1)[0] whenever that has a finite error").
-    @given(
-        st.lists(
-            st.tuples(st.sampled_from(STORE_POOL), st.sampled_from([0.1, 0.5, 1.0, INF, NAN])),
-            max_size=12,
-        )
-    )
-    def test_front_decreases_and_ends_at_best(self, entries):
-        models = [M(expr, error) for expr, error in entries]
-        result = R(models, list(range(len(models))))
-        front = result.pareto_front()
-        assert all(len(a.expr) < len(b.expr) and a.error > b.error for a, b in zip(front, front[1:]))
-        if math.isfinite(result.min_error):
-            assert front[-1] is result.top_models(1)[0]
-        else:
-            assert front == []
-
-
-# ---------------------------------------------------------------------------------------------
-# EvalResult: compact results (with a RunSummary)
-# ---------------------------------------------------------------------------------------------
 
 _A = M(["X_0"], 0.5)
 _B = M(["C", "*", "X_0"], 0.1)
@@ -790,72 +117,686 @@ def _compact_with(**summary_fields):
     return dataclasses.replace(result, summary=dataclasses.replace(result.summary, **summary_fields))
 
 
-class TestCompactResult:
-    # Reason: clause (num_evaluated, evaluation_calls, best_so_far, status_counts and pareto_front
-    # read the summary).
-    def test_compact_result_reads_the_summary(self):
-        result = _compact()
-        assert (result.num_evaluated, result.evaluation_calls) == (1000, 5000)
-        assert result.best_so_far() == [(1, 7), (40, 900)]
-        assert result.status_counts() == {"ok": 990, "invalid": 10, "rejected": 0, "undefined": 0, "error": 0}
-        assert result.status_counts(per="call")["invalid"] == 1000
-        assert [id(m) for m in result.pareto_front()] == [id(_A), id(_B)]
+# =============================================================================================
+# Spec tests (2026-11-30 re-review), written from the docstrings.
+# =============================================================================================
 
-    # Reason: clause (best_error_within and calls_to_threshold read summary.incumbents: 0.5 from
-    # call 1, 0.1 from call 40, 5000 calls).
-    def test_compact_trace_measures(self):
-        result = _compact()
-        np.testing.assert_equal(result.best_error_within([0, 1, 39, 40, 10**6]), [NAN, 0.5, 0.5, 0.1, 0.1])
-        assert [result.calls_to_threshold(t) for t in (0.6, 0.5, 0.1, NAN)] == [1, 40, None, None]
-        assert result.calls_to_threshold() == 40  # success_threshold 0.2
 
-    # Reason: clause (top_models, min_error, best_expr, success work on the kept models; k beyond
-    # top_k returns only those).
-    @pytest.mark.parametrize(
-        "k, expected", [(None, [_B, _A]), (0, []), (1, [_B]), (2, [_B, _A]), (100, [_B, _A]), (-1, [_B, _A])]
+def L(n, error, status="ok"):
+    """A model of ``n`` tokens with the given error (tokens need not form an expression here)."""
+    return M(["X_0"] * n, error, status)
+
+
+def specs():
+    """A fresh copy of ``SPECS`` (new objects, same values)."""
+    return (
+        Constant(label="C_0", prior=UniformSampling(0.0, 2.0), bounds=(0.0, INF)),
+        Constant(label="C_1", value=2.5, fixed=True),
     )
-    def test_compact_top_models_are_the_kept_ones(self, k, expected):
-        result = _compact()
-        assert [id(m) for m in result.top_models(k)] == [id(m) for m in expected]
-        assert (result.min_error, result.best_expr, result.success) == (0.1, "C*X_0", True)
-
-    # Reason: clause (from_dict: a missing summary field with a default loads as None;
-    # pareto_front raises for a summary without a front).
-    def test_summary_without_front_loads_none_and_pareto_front_raises(self):
-        d = json.loads(json.dumps(_compact().to_dict()))
-        del d["summary"]["pareto_front"]
-        back = EvalResult.from_dict(d)
-        assert back.summary.pareto_front is None
-        assert back.summary.num_evaluated == 1000
-        with pytest.raises(ValueError, match="front"):
-            back.pareto_front()
-        assert json_round_trip(_compact_with(pareto_front=None)).summary.pareto_front is None  # saved as None
 
 
-class TestCompactSerialization:
-    # Reason: clause (to_dict format 4 with summary and checkpoint; the saved counts are the
-    # summary's; incumbents load back as tuples).
-    def test_compact_result_json_round_trip(self):
-        checkpoint = {"path": "/runs/exp_0.sqlite", "fingerprint": {"seed": 0}}
-        result = _compact(checkpoint=checkpoint)
+def full_model():
+    """A model with every field set, including values that need encoding."""
+    return ModelResult(
+        expr=["C", "*", "X_0", "+", "C"],
+        error=0.25,
+        parameters=np.array([1.5, -2.0], dtype=np.float32),
+        ranking_data={"t": (1, 2), 3: "int key"},
+        augmentations={"aug": {"value": "s", "_type": "Aug"}},
+        status="ok",
+        status_detail="detail",
+        advisory_violations=[CheckResult(False, "too deep", INF, True, "MaxTreeDepth", "post")],
+        free_constants=specs(),
+    )
+
+
+def saved(obj):
+    """``obj.to_dict()`` after a JSON round trip, as read back from a file."""
+    return json.loads(json.dumps(obj.to_dict()))
+
+
+class TestSpecConstants:
+    # Reason: clause ("the set of valid symbol types: VAR, CONST, FN, OP and LIT").
+    def test_valid_symbol_types_is_exactly_the_five_types(self):
+        assert VALID_SYMBOL_TYPES == {VAR, CONST, FN, OP, LIT}
+        assert len({VAR, CONST, FN, OP, LIT}) == 5
+
+    # Reason: clause (additive < multiplicative < power; prefix "higher than every operator";
+    # postfix "negative"; LEAF "large").
+    def test_precedence_levels_are_ordered(self):
+        assert FN_POSTFIX <= 0 < OP_ADDITIVE < OP_MULTIPLICATIVE < OP_POWER < FN_PREFIX <= LEAF
+
+    # Reason: clause (STATUSES: "the values of Status, in the same order").
+    def test_statuses_are_the_status_values_in_order(self):
+        assert STATUSES == typing.get_args(Status) == ("ok", "invalid", "rejected", "undefined", "error")
+
+    # Reason: clause (CheckResult attribute defaults: passed True, "" / None "otherwise").
+    def test_check_result_defaults(self):
+        result = CheckResult()
+        assert (result.passed, result.message, result.amount, result.implemented) == (True, "", 0.0, True)
+        assert (result.constraint, result.stage, result.error) == ("", "", None)
+
+
+class TestSpecModelResult:
+    # Reason: clause (documented defaults) + implied (default containers are not shared).
+    def test_model_result_defaults_and_independent_containers(self):
+        a = ModelResult(expr=["X_0"], error=0.1)
+        b = ModelResult(expr=["X_1"], error=0.2)
+        assert (a.parameters, a.status, a.status_detail, a.free_constants) == (None, "ok", None, None)
+        assert (a.ranking_data, a.augmentations, a.advisory_violations) == ({}, {}, [])
+        a.ranking_data["k"] = 1
+        a.augmentations["k"] = {}
+        a.advisory_violations.append(CheckResult(passed=False))
+        assert (b.ranking_data, b.augmentations, b.advisory_violations) == ({}, {}, [])
+
+    # Reason: clause ("equal when their to_dict are equal", unequal when the saved forms differ in
+    # any field; arrays would make dataclass eq raise).
+    @pytest.mark.parametrize(
+        "changes, equal",
+        [
+            pytest.param({}, True, id="same-values"),
+            pytest.param({"expr": ["C", "*", "X_0"]}, False, id="expr"),
+            pytest.param({"error": 0.5}, False, id="error"),
+            pytest.param({"parameters": np.array([1.5, -3.0], dtype=np.float32)}, False, id="parameters"),
+            pytest.param({"parameters": np.array([1.5, -2.0], dtype=np.float64)}, False, id="parameters-dtype"),
+            pytest.param({"ranking_data": {"t": (1, 2), 3: "other"}}, False, id="ranking_data"),
+            pytest.param({"augmentations": {}}, False, id="augmentations"),
+            pytest.param({"status": "rejected"}, False, id="status"),
+            pytest.param({"status_detail": None}, False, id="status_detail"),
+            pytest.param({"advisory_violations": []}, False, id="advisory_violations"),
+            pytest.param({"free_constants": None}, False, id="free_constants"),
+        ],
+    )
+    def test_models_are_equal_iff_saved_forms_are_equal(self, changes, equal):
+        assert (full_model() == dataclasses.replace(full_model(), **changes)) is equal
+
+    # Reason: implied (a model never equals a non-model).
+    def test_model_is_not_equal_to_other_types(self):
+        assert full_model() != "x"
+        assert full_model() != full_model().to_dict()
+        assert full_model().__eq__("x") is NotImplemented
+
+    def test_equality_raises_type_error_for_unsaveable_value(self):
+        """Detail (decision 3): == compares saved forms, so it raises TypeError for a value that
+        cannot be saved."""
+        with pytest.raises(TypeError, match="ranking_data"):
+            _ = M(["X_0"], 0.1, ranking_data={"f": object()}) == M(["X_0"], 0.1)
+
+    # Reason: clause (from_dict restores the model from to_dict) + detail (arrays keep dtype and
+    # shape, tuples stay tuples, non-str keys, inf amounts, specs; the input dict is not modified).
+    def test_model_result_json_round_trip_restores_every_field(self):
+        model = full_model()
+        data = saved(model)
+        before = copy.deepcopy(data)
+        back = ModelResult.from_dict(data)
+        assert data == before
+        assert back == model
+        assert back.parameters.dtype == np.float32
+        assert back.parameters.shape == (2,)
+        assert type(back.ranking_data["t"]) is tuple
+        assert back.ranking_data[3] == "int key"
+        assert back.advisory_violations == [CheckResult(False, "too deep", INF, True, "MaxTreeDepth", "post")]
+        assert [c.to_dict() for c in back.free_constants] == [c.to_dict() for c in SPECS]
+
+    # Reason: clause (Raises ValueError if status is missing or not one of STATUSES).
+    @pytest.mark.parametrize(
+        "mutate",
+        [lambda d: d.pop("status"), lambda d: d.update(status="bogus"), lambda d: d.update(status="OK")],
+        ids=["missing", "bogus", "wrong-case"],
+    )
+    def test_model_result_from_dict_rejects_bad_status(self, mutate):
+        data = saved(M(["X_0"], 0.1))
+        mutate(data)
+        with pytest.raises(ValueError, match="status"):
+            ModelResult.from_dict(data)
+
+
+MAKERS = [
+    pytest.param(lambda **kw: M(["X_0"], 0.1, **kw), id="ModelResult"),
+    pytest.param(lambda **kw: R([M(["X_0"], 0.1)], [0], **kw), id="EvalResult"),
+]
+
+
+class TestSpecSharedBehaviour:
+    # Reason: clause (stored under name with "_type"; if taken, the first free of name_1, name_2, ...).
+    @pytest.mark.parametrize("make", MAKERS)
+    def test_add_augmentation_uses_first_free_key(self, make):
+        result = make()
+        result.add_augmentation("latex", {"v": 0}, "A")
+        result.add_augmentation("latex", {"v": 1}, "A")
+        result.add_augmentation("latex_2", {"v": 2}, "B")
+        result.add_augmentation("latex", {"v": 3}, "B")
+        result.add_augmentation("latex", {"v": 4}, "B")
+        assert result.augmentations == {
+            "latex": {"v": 0, "_type": "A"},
+            "latex_1": {"v": 1, "_type": "A"},
+            "latex_2": {"v": 2, "_type": "B"},
+            "latex_3": {"v": 3, "_type": "B"},
+            "latex_4": {"v": 4, "_type": "B"},
+        }
+
+    @pytest.mark.parametrize("make", MAKERS)
+    def test_add_augmentation_copies_data_and_replaces_type_key(self, make):
+        """Detail: a shallow copy is stored (the caller's dict is unchanged and later changes to it
+        do not reach the result); a "_type" key in data is replaced by aug_type."""
+        result = make()
+        data = {"v": 1}
+        result.add_augmentation("a", data, "A")
+        result.add_augmentation("b", {"_type": "x"}, "B")
+        data["v"] = 9
+        assert data == {"v": 9}
+        assert result.augmentations == {"a": {"v": 1, "_type": "A"}, "b": {"_type": "B"}}
+
+    # Reason: clause (to_dict raises TypeError for a value that cannot be saved; the message gives
+    # its whole path, anchored so a mere suffix fails).
+    @pytest.mark.parametrize(
+        "make, path",
+        [
+            (lambda: _mr(parameters=np.array([1j])), "parameters"),
+            (lambda: _mr(ranking_data={"z": {1}}), "ranking_data['z']"),
+            (lambda: _mr(augmentations={"a": {"v": b"x", "_type": "T"}}), "augmentations['a']['v']"),
+            (lambda: _er(augmentations={"a": {"v": {1}, "_type": "T"}}), "augmentations['a']['v']"),
+            (lambda: _er(metadata={"m": {1}}), "metadata['m']"),
+            (_er_bad_model, "all_models[3].ranking_data['z']"),
+            (lambda: _er(limits=[{**_SEGMENT, "calls": {1}}]), "limits[0]['calls']"),
+            (lambda: _er(skips={"a": {1}}), "skips['a']"),
+            (lambda: _compact_with(incumbents=[(1, 7, _A), (9, 8, _bad())]), "summary.incumbents[1].ranking_data['z']"),
+            (lambda: _compact_with(pareto_front=[_A, _bad()]), "summary.pareto_front[1].ranking_data['z']"),
+            (
+                lambda: _compact(checkpoint={"path": "/r.sqlite", "fingerprint": {"s": {1}}}),
+                "checkpoint['fingerprint']['s']",
+            ),
+        ],
+        ids=[
+            "MR-parameters",
+            "MR-ranking_data",
+            "MR-augmentations",
+            "ER-augmentations",
+            "ER-metadata",
+            "ER-model-ranking_data",
+            "ER-limits",
+            "ER-skips",
+            "ER-summary-incumbent",
+            "ER-summary-front",
+            "ER-checkpoint",
+        ],
+    )
+    def test_to_dict_type_error_names_full_path(self, make, path):
+        with pytest.raises(TypeError, match=rf" at {re.escape(path)}\.$"):
+            make().to_dict()
+
+    # Reason: regression (spec dicts were written without _to_json_safe, so a prior with numpy-integer
+    # bounds made the results unsavable as JSON).
+    def test_specs_with_numpy_scalars_save_as_json(self):
+        spec = Constant(label="C_0", prior=UniformSampling(np.int64(0), np.int64(5)), bounds=(0.0, 5.0))
+        default = Constant(prior=UniformSampling(np.int64(-1), np.int64(1)), bounds=(-1.0, 1.0))
+        result = EvalResult(
+            all_models=[ModelResult(["C_0"], 0.1, free_constants=(spec,))],
+            trace=[0],
+            approach_name="A",
+            default_constant=default,
+        )
+        back = EvalResult.from_dict(json.loads(json.dumps(result.to_dict())))
+        assert back.all_models[0].free_constants[0].to_dict() == spec.to_dict()
+        assert back.default_constant.to_dict() == default.to_dict()
+
+    # Reason: clause (from_dict raises ImportError if the prior of a saved spec cannot be imported).
+    @pytest.mark.parametrize(
+        "make",
+        [
+            pytest.param(lambda: M(["C"], 0.1, free_constants=specs()), id="ModelResult"),
+            pytest.param(lambda: R([M(["C"], 0.1, free_constants=specs())], [0]), id="EvalResult"),
+        ],
+    )
+    def test_from_dict_raises_import_error_for_unknown_prior(self, make):
+        obj = make()
+        text = json.dumps(obj.to_dict()).replace("UniformSampling", "NoSuchSampling")
+        with pytest.raises(ImportError):
+            type(obj).from_dict(json.loads(text))
+
+    @pytest.mark.parametrize(
+        "obj, get, expected_type, expected",
+        [
+            (M(["X_0"], np.float64(0.5)), lambda r: r.error, float, 0.5),
+            (M(["X_0"], 0.1, ranking_data={"n": np.int64(3)}), lambda r: r.ranking_data["n"], int, 3),
+            (R([], [], wall_time=np.float64(1.5)), lambda r: r.wall_time, float, 1.5),
+            (R([M(["X_0"], 0.1)], [np.int64(0)]), lambda r: r.trace[0], int, 0),
+            (R([], [], top_k=np.int64(5)), lambda r: r.top_k, int, 5),
+            (R([], [], success_threshold=np.float64(0.1)), lambda r: r.success_threshold, float, 0.1),
+            (R([], [], skips={"evaluated": np.int64(2)}), lambda r: r.skips["evaluated"], int, 2),
+        ],
+        ids=["MR-error", "MR-ranking_data", "ER-wall_time", "ER-skips", "ER-trace", "ER-top_k", "ER-success_threshold"],
+    )
+    def test_numpy_scalars_come_back_as_python_scalars(self, obj, get, expected_type, expected):
+        """Detail: numpy scalars are saved as, and load back as, Python scalars."""
+        back = type(obj).from_dict(saved(obj))
+        assert type(get(back)) is expected_type
+        assert get(back) == expected
+
+    @pytest.mark.parametrize("make", MAKERS)
+    def test_from_dict_ignores_unknown_keys(self, make):
+        """Detail: keys from_dict does not know are ignored."""
+        obj = make()
+        data = saved(obj)
+        data["zzz"] = 1
+        assert type(obj).from_dict(data).to_dict() == obj.to_dict()
+
+    # Reason: clause (decision 1b + G1: every field is required; format_version must be 4).
+    @pytest.mark.parametrize(
+        "make, mutate, match",
+        [
+            (lambda: M(["X_0"], 0.1), lambda d: d.pop("advisory_violations"), "advisory_violations"),
+            (lambda: M(["X_0"], 0.1), lambda d: d.pop("free_constants"), "free_constants"),
+            (lambda: R([], []), lambda d: d.pop("stop_reason"), "stop_reason"),
+            (lambda: R([], []), lambda d: d.pop("checkpoint"), "checkpoint"),
+            (lambda: R([], []), lambda d: d.pop("limits"), "limits"),
+            (lambda: R([], []), lambda d: d.pop("skips"), "skips"),
+            (lambda: R([], []), lambda d: d.pop("summary"), "summary"),
+            (lambda: R([], []), lambda d: d.pop("default_constant"), "default_constant"),
+            (lambda: _compact(), lambda d: d["summary"].pop("pareto_front"), "pareto_front"),
+            (lambda: R([], []), lambda d: d.update(format_version=3), "format_version"),
+            (lambda: R([], []), lambda d: d.update(format_version=2), "format_version"),
+        ],
+        ids=[
+            "MR-advisory_violations",
+            "MR-free_constants",
+            "ER-stop_reason",
+            "ER-checkpoint",
+            "ER-limits",
+            "ER-skips",
+            "ER-summary",
+            "ER-default_constant",
+            "ER-summary.pareto_front",
+            "ER-format-3",
+            "ER-format-2",
+        ],
+    )
+    def test_from_dict_rejects_missing_field(self, make, mutate, match):
+        obj = make()
+        data = saved(obj)
+        mutate(data)
+        with pytest.raises(ValueError, match=match):
+            type(obj).from_dict(data)
+
+
+class TestSpecEvalResultRanking:
+    # Reason: clause ("None if not provided" fields, top_k 20) + implied (containers not shared).
+    def test_eval_result_defaults_and_independent_containers(self):
+        a = R([], [])
+        b = R([], [])
+        assert (a.success_threshold, a.top_k, a.dataset_name, a.metadata, a.wall_time) == (None, 20, None, None, None)
+        assert (a.default_constant, a.stop_reason, a.summary, a.checkpoint) == (None, None, None, None)
+        assert (a.limits, a.skips, a.augmentations) == ([], {}, {})
+        a.limits.append({})
+        a.skips["evaluated"] = 1
+        a.augmentations["k"] = {}
+        assert (b.limits, b.skips, b.augmentations) == ([], {}, {})
+
+    # Reason: clause (extended: "limits has more than one segment").
+    @pytest.mark.parametrize("limits, extended", [([], False), ([{}], False), ([{}, {}], True)], ids=["0", "1", "2"])
+    def test_extended_means_more_than_one_segment(self, limits, extended):
+        assert R([], [], limits=limits).extended is extended
+
+    # Reason: clause (num_evaluated = len(all_models), evaluation_calls = len(trace)) + detail
+    # (a model the trace never references still counts).
+    def test_num_evaluated_and_evaluation_calls(self):
+        result = R([M(["X_0"], 0.1), M(["X_1"], 0.2), M(["C"], 0.3)], [0, 0, 0, 1])
+        assert (result.num_evaluated, result.evaluation_calls) == (3, 4)
+
+    # Reason: clause (sorted by error, failed last, ties by length then first evaluation) + detail
+    # (inf and nan are not distinguished, status is not used, the stored objects are returned).
+    def test_top_models_order(self):
+        models = [
+            L(1, 0.3),
+            L(2, INF, "invalid"),
+            L(3, 0.1),
+            L(1, 0.1),
+            L(1, 0.3),
+            L(1, NAN, "undefined"),
+            L(2, 0.2, "rejected"),
+        ]
+        top = R(models, list(range(7))).top_models(-1)
+        assert [id(m) for m in top] == [id(models[i]) for i in [3, 2, 6, 0, 4, 5, 1]]
+
+    # Reason: clause (k defaults to top_k; 0 none; negative all) + detail (k = 0 and k > n).
+    @pytest.mark.parametrize(
+        "top_k, k, expected",
+        [(2, None, [1, 2]), (20, 0, []), (20, 5, [1, 2, 0]), (20, -1, [1, 2, 0]), (0, None, []), (-1, None, [1, 2, 0])],
+        ids=["default-top_k", "k-0", "k-beyond", "k-negative", "top_k-0", "top_k-negative"],
+    )
+    def test_top_models_k(self, top_k, k, expected):
+        models = [M(["X_0"], 0.3), M(["X_1"], 0.1), M(["C"], 0.2)]
+        top = R(models, [0, 1, 2], top_k=top_k).top_models(k)
+        assert [id(m) for m in top] == [id(models[i]) for i in expected]
+
+    # Reason: clause ("lowest finite error"; "+inf if every model failed, nan if none was evaluated").
+    @pytest.mark.parametrize(
+        "models, expected",
+        [
+            ([], NAN),
+            ([F()], INF),
+            ([M(["X_0"], 0.5), F(), M(["C"], 0.2)], 0.2),
+            ([L(1, NAN, "undefined"), L(2, 0.5)], 0.5),
+            ([L(1, NAN, "undefined")], INF),
+        ],
+        ids=["none", "all-failed", "lowest", "nan-skipped", "only-nan-errors"],
+    )
+    def test_min_error(self, models, expected):
+        np.testing.assert_equal(R(models, list(range(len(models)))).min_error, expected)
+
+    # Reason: clause (tokens of top_models(1)[0] joined; still the top failed model if all failed;
+    # "" if none evaluated).
+    @pytest.mark.parametrize(
+        "models, expected",
+        [
+            ([], ""),
+            ([M(["X_0"], 0.5), M(["C", "*", "X_0"], 0.05)], "C*X_0"),
+            ([F(["X_0", "+", "X_1"]), F(["X_1", "X_0"])], "X_1X_0"),
+        ],
+        ids=["none", "best", "all-failed"],
+    )
+    def test_best_expr(self, models, expected):
+        assert R(models, list(range(len(models)))).best_expr == expected
+
+    # Reason: clause (success = min_error < success_threshold, False without threshold) + detail
+    # (a nan threshold is never reached).
+    @pytest.mark.parametrize(
+        "models, threshold, expected",
+        [
+            ([M(["X_0"], 0.05)], 0.1, True),
+            ([M(["X_0"], 0.1)], 0.1, False),
+            ([M(["X_0"], 0.05)], None, False),
+            ([], 0.1, False),
+            ([F()], 0.1, False),
+            ([M(["X_0"], 0.05)], NAN, False),
+        ],
+        ids=["below", "equal", "no-threshold", "no-models", "all-failed", "nan-threshold"],
+    )
+    def test_success(self, models, threshold, expected):
+        assert R(models, list(range(len(models))), success_threshold=threshold).success is expected
+
+    def test_ranking_follows_a_replaced_model(self):
+        """Detail (Phase 3 decision a): the ranking reflects all_models as it is now, even after an
+        in-place replacement that keeps its length."""
+        result = R([M(["X_0"], 0.5), M(["X_1"], 0.3)], [0, 1])
+        assert result.min_error == 0.3
+        better = M(["C"], 0.1)
+        result.all_models[0] = better
+        assert (result.top_models(1), result.min_error, result.best_expr) == ([better], 0.1, "C")
+
+
+# Shared hand example: failed X_0X_1, X_0 0.5, X_1 0.1; calls F, 0.5, F, 0.1.
+H_MODELS = [F(), M(["X_0"], 0.5), M(["X_1"], 0.1)]
+H_TRACE = [0, 1, 0, 2]
+
+
+def trace_runs():
+    """(errors per model, trace): up to 6 models with errors from a small pool incl. inf, and a
+    trace of up to 25 calls into them."""
+    return st.integers(1, 6).flatmap(
+        lambda n: st.tuples(
+            st.lists(st.sampled_from([0.1, 0.5, 1.0, INF]), min_size=n, max_size=n),
+            st.lists(st.integers(0, n - 1), max_size=25),
+        )
+    )
+
+
+class TestSpecEvalResultTrace:
+    # Reason: clause (strict improvement, 1-based calls, failed never incumbent, a tie is not an
+    # improvement, so the last entry need not be top_models(1)[0]).
+    @pytest.mark.parametrize(
+        "models, trace, expected, best",
+        [
+            ([F(), L(3, 0.5), L(1, 0.5), L(1, 0.2)], [0, 1, 2, 1, 3], [(2, 1), (5, 3)], 3),
+            ([L(3, 0.2), L(1, 0.2)], [0, 1], [(1, 0)], 1),
+        ],
+        ids=["failed-first-and-tie", "tie-broken-by-length"],
+    )
+    def test_best_so_far(self, models, trace, expected, best):
+        result = R(models, trace)
+        assert result.best_so_far() == expected
+        assert result.top_models(1)[0] is models[best]
+
+    # Reason: clause ("empty if no model was scored successfully").
+    @pytest.mark.parametrize("models, trace", [([], []), ([F()], [0, 0])], ids=["no-models", "all-failed"])
+    def test_best_so_far_empty(self, models, trace):
+        assert R(models, trace).best_so_far() == []
+
+    # Reason: clause (first call whose model is strictly below threshold; defaults to
+    # success_threshold) + detail (nan threshold gives None).
+    @pytest.mark.parametrize(
+        "threshold, expected",
+        [(1.0, 2), (0.5, 4), (0.11, 4), (0.1, None), (INF, 2), (NAN, None), (None, 4)],
+        ids=["1.0", "equal-not-enough", "0.11", "never", "inf", "nan", "default"],
+    )
+    def test_calls_to_threshold(self, threshold, expected):
+        result = R(H_MODELS, H_TRACE, success_threshold=0.3)
+        assert result.calls_to_threshold(threshold) == expected
+
+    # Reason: clause (Raises ValueError without threshold and success_threshold).
+    def test_calls_to_threshold_without_threshold_raises(self):
+        with pytest.raises(ValueError, match="threshold"):
+            R(H_MODELS, H_TRACE).calls_to_threshold()
+
+    # Reason: clause (best finite error per budget, in budget order, nan before any score, past
+    # the end the final best) + detail (budgets <= 0 give nan).
+    @pytest.mark.parametrize(
+        "budgets, expected",
+        [
+            ([-1, 0, 1, 2, 3, 4, 10], [NAN, NAN, NAN, 0.5, 0.5, 0.1, 0.1]),
+            ([4, 2], [0.1, 0.5]),
+            ([], np.empty(0)),
+        ],
+        ids=["each-budget", "order-kept", "empty"],
+    )
+    def test_best_error_within(self, budgets, expected):
+        out = R(H_MODELS, H_TRACE).best_error_within(budgets)
+        assert out.shape == (len(budgets),)
+        np.testing.assert_equal(out, expected)
+
+    # Reason: implied (consistency: best_so_far, best_error_within and calls_to_threshold describe
+    # the same incumbent history).
+    @given(trace_runs())
+    def test_trace_measures_agree(self, run):
+        errors, trace = run
+        models = [M([f"X_{i}"], e, "ok" if e < INF else "invalid") for i, e in enumerate(errors)]
+        result = R(models, trace)
+        history = result.best_so_far()
+        for call, index in history:
+            assert result.best_error_within([call])[0] == errors[index]
+            before = result.best_error_within([call - 1])[0]
+            assert np.isnan(before) or before > errors[index]
+        for t in (0.3, 0.7, 2.0):
+            first = next((call for call, index in history if errors[index] < t), None)
+            assert result.calls_to_threshold(t) == first
+
+    # Reason: clause (counts per status, each model once or each call; STATUSES key order; zeros).
+    def test_status_counts(self):
+        models = [M(["X_0"], 0.1), F(["X_1"]), F(["X_2"]), M(["C"], INF, "rejected")]
+        result = R(models, [0, 1, 1, 2, 3, 3, 3])
+        unique = result.status_counts()
+        assert unique == {"ok": 1, "invalid": 2, "rejected": 1, "undefined": 0, "error": 0}
+        assert list(unique) == list(STATUSES)
+        call = result.status_counts(per="call")
+        assert call == {"ok": 1, "invalid": 3, "rejected": 3, "undefined": 0, "error": 0}
+        assert list(call) == list(STATUSES)
+
+    # Reason: clause (Raises ValueError if per is not "unique" or "call").
+    @pytest.mark.parametrize("per", ["Unique", "", None], ids=["wrong-case", "empty", "None"])
+    def test_status_counts_rejects_bad_per(self, per):
+        with pytest.raises(ValueError, match="per"):
+            R(H_MODELS, H_TRACE).status_counts(per=per)
+
+    # Reason: clause (shortest first, failed excluded, best of each length with the first
+    # evaluated on ties, strictly lower than every shorter one; empty without a finite error).
+    @pytest.mark.parametrize(
+        "models, expected",
+        [
+            (
+                [
+                    L(3, 0.2),
+                    L(1, 0.5),
+                    L(2, 0.5),
+                    L(2, 0.3),
+                    L(4, 0.2),
+                    M(["X_1"], INF, "invalid"),
+                    L(5, NAN, "undefined"),
+                ],
+                [1, 3, 0],
+            ),
+            ([L(1, 0.4), L(1, 0.4)], [0]),
+            ([F()], []),
+            ([], []),
+        ],
+        ids=["definition", "tie-first-evaluated", "all-failed", "empty"],
+    )
+    def test_pareto_front(self, models, expected):
+        front = R(models, list(range(len(models)))).pareto_front()
+        assert [id(m) for m in front] == [id(models[i]) for i in expected]
+
+    # Reason: implied (property of the documented front: lengths increase, errors strictly
+    # decrease, and the last model is top_models(1)[0] when its error is finite).
+    @given(trace_runs())
+    def test_pareto_front_is_monotone_and_ends_at_best(self, run):
+        errors, _ = run
+        models = [L(1 + i % 3, e, "ok" if e < INF else "invalid") for i, e in enumerate(errors)]
+        result = R(models, list(range(len(models))))
+        front = result.pareto_front()
+        assert all(len(a.expr) < len(b.expr) and a.error > b.error for a, b in zip(front, front[1:]))
+        if math.isfinite(result.min_error):
+            assert front[-1] is result.top_models(1)[0]
+        else:
+            assert front == []
+
+
+_CA = M(["X_0"], 0.5)
+_CB = M(["C", "*", "X_0"], 0.1)
+
+
+def compact_result(**kwargs):
+    """A compact result whose summary disagrees with its kept models on purpose, so an answer
+    read from all_models instead of the summary is caught."""
+    summary = RunSummary(
+        num_evaluated=7,
+        evaluation_calls=12,
+        incumbents=[(1, 0, _CA), (5, 4, _CB)],
+        status_counts={"ok": 5, "invalid": 2, "rejected": 0, "undefined": 0, "error": 0},
+        call_status_counts={"ok": 9, "invalid": 3, "rejected": 0, "undefined": 0, "error": 0},
+        pareto_front=[_CB],
+    )
+    return R([_CB], [], **{"top_k": 1, "summary": summary, **kwargs})
+
+
+class TestSpecCompactResult:
+    # Reason: clause (a compact result answers from its summary; best_so_far indices refer to the
+    # full run, decision 4).
+    def test_compact_result_reads_the_summary(self):
+        result = compact_result()
+        assert (result.num_evaluated, result.evaluation_calls) == (7, 12)
+        assert result.status_counts() == {"ok": 5, "invalid": 2, "rejected": 0, "undefined": 0, "error": 0}
+        assert result.status_counts(per="call") == {"ok": 9, "invalid": 3, "rejected": 0, "undefined": 0, "error": 0}
+        assert result.best_so_far() == [(1, 0), (5, 4)]
+        assert [id(m) for m in result.pareto_front()] == [id(_CB)]
+        assert result.min_error == 0.1
+        assert result.calls_to_threshold(0.3) == 5
+        np.testing.assert_equal(result.best_error_within([0, 1, 4, 5, 20]), [NAN, 0.5, 0.5, 0.1, 0.1])
+
+    # Reason: clause (top_models: k beyond the kept ones, or negative, gives the kept ones).
+    def test_compact_top_models_are_the_kept_ones(self):
+        result = compact_result(top_k=2)
+        result.all_models[:] = [_CB, _CA]
+        assert [id(m) for m in result.top_models(5)] == [id(_CB), id(_CA)]
+        assert [id(m) for m in result.top_models(-1)] == [id(_CB), id(_CA)]
+
+
+def full_result():
+    return R(
+        [M(["X_0"], 0.5), full_model(), F()],
+        [0, 1, 2, 1],
+        approach_name="MyApproach",
+        success_threshold=0.3,
+        top_k=5,
+        dataset_name="ds",
+        metadata={"arr": np.array([1, 2], dtype=np.int32), "t": (1, 2), 3: "int key"},
+        wall_time=1.5,
+        augmentations={"aug": {"v": 1, "_type": "Aug"}},
+        default_constant=uniform_default((-2.0, 4.0)),
+        stop_reason="max_evaluations",
+        checkpoint={"path": "/runs/r.sqlite", "fingerprint": {"seed": 0}},
+        limits=[_SEGMENT, {**_SEGMENT, "calls": 4}],
+        skips={"evaluated": 2},
+    )
+
+
+class TestSpecEvalResultSerialization:
+    # Reason: clause (from_dict restores the result from to_dict) + detail (incumbents come back
+    # as tuples, arrays/tuples/int keys in metadata, the input dict is not modified).
+    @pytest.mark.parametrize(
+        "make",
+        [full_result, lambda: compact_result(checkpoint={"path": "/r.sqlite", "fingerprint": {}})],
+        ids=["full", "compact"],
+    )
+    def test_eval_result_json_round_trip_restores_every_field(self, make):
+        result = make()
+        data = saved(result)
+        before = copy.deepcopy(data)
+        back = EvalResult.from_dict(data)
+        assert data == before
+        for name in (
+            "all_models",
+            "trace",
+            "approach_name",
+            "success_threshold",
+            "top_k",
+            "dataset_name",
+            "wall_time",
+            "augmentations",
+            "stop_reason",
+            "summary",
+            "checkpoint",
+            "limits",
+            "skips",
+        ):
+            assert getattr(back, name) == getattr(result, name), name
+        if result.summary is not None:
+            assert all(type(entry) is tuple for entry in back.summary.incumbents)
+        else:
+            assert back.default_constant.to_dict() == result.default_constant.to_dict()
+            assert back.metadata["arr"].dtype == np.int32
+            np.testing.assert_array_equal(back.metadata["arr"], [1, 2])
+            assert (type(back.metadata["t"]), back.metadata[3]) == (tuple, "int key")
+
+    # Reason: clause (to_dict holds "format_version": 4 and the derived summaries; min_error nan is
+    # written as NaN).
+    def test_to_dict_holds_version_and_summaries(self):
+        result = full_result()
         d = result.to_dict()
-        json.dumps(d)
         assert d["format_version"] == 4
-        assert set(d["summary"]) == {f.name for f in dataclasses.fields(RunSummary)}
-        assert (d["num_evaluated"], d["evaluation_calls"]) == (1000, 5000)
-        assert d["status_counts"]["invalid"] == 10
-        back = json_round_trip(result)
-        assert back == result
-        assert back.checkpoint == checkpoint
-        assert back.summary.incumbents == [(1, 7, _A), (40, 900, _B)]
-        assert all(type(entry) is tuple for entry in back.summary.incumbents)
+        assert (d["min_error"], d["best_expr"], d["success"]) == (0.25, "C*X_0+C", True)
+        assert (d["num_evaluated"], d["evaluation_calls"]) == (3, 4)
+        assert d["status_counts"] == {"ok": 2, "invalid": 1, "rejected": 0, "undefined": 0, "error": 0}
+        assert "NaN" in json.dumps(R([], []).to_dict())
 
-    # Reason: clause (from_dict: format 3 loads with summary and checkpoint None).
-    def test_format_3_loads_without_summary_and_checkpoint(self):
-        d = json.loads(json.dumps(_summary_result().to_dict()))
-        d["format_version"] = 3
-        d.pop("summary", None)
-        d.pop("checkpoint", None)
-        back = EvalResult.from_dict(d)
-        assert (back.summary, back.checkpoint) == (None, None)
-        assert back == _summary_result()
+    def test_from_dict_recomputes_summaries(self):
+        """Detail: the saved summaries are for reading the file; from_dict derives them again."""
+        data = saved(full_result())
+        data.update(min_error=99.0, best_expr="zz")
+        back = EvalResult.from_dict(data)
+        assert (back.min_error, back.best_expr) == (0.25, "C*X_0+C")
+
+    # Reason: clause (Raises ValueError if format_version is not 4, or a model cannot be loaded).
+    @pytest.mark.parametrize(
+        "mutate, match",
+        [
+            # Missing: the message says the file is from an older SRToolkit version.
+            (lambda d: d.pop("format_version"), "older SRToolkit version"),
+            (lambda d: d.update(format_version=5), "format_version"),
+            (lambda d: d["all_models"][0].update(status="bogus"), "status"),
+        ],
+        ids=["missing-version", "version-5", "bad-model"],
+    )
+    def test_eval_result_from_dict_rejects(self, mutate, match):
+        data = saved(full_result())
+        mutate(data)
+        with pytest.raises(ValueError, match=match):
+            EvalResult.from_dict(data)

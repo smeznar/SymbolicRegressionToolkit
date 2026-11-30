@@ -824,6 +824,26 @@ class TestOpenCheckpoint:
         with pytest.raises(error, match=match):
             result.open_checkpoint(**kwargs)
 
+    # Reason: detail (user decision, types review Phase 4: the extension hint is added only when
+    # every differing setting is max_evaluations or success_threshold, the limits an extension changes).
+    @pytest.mark.parametrize(
+        "parts, hint",
+        [
+            (["max_evaluations"], True),
+            (["success_threshold"], True),
+            (["max_evaluations", "success_threshold"], True),
+            (["seed"], False),
+            (["max_evaluations", "seed"], False),
+        ],
+        ids=["budget", "threshold", "both-limits", "seed", "budget-and-seed"],
+    )
+    def test_open_checkpoint_hints_at_an_extension_only_when_limits_differ(self, tmp_path, parts, hint):
+        result = _compact_from_checkpoint(tmp_path / "run.sqlite")
+        result.checkpoint["fingerprint"].update(dict.fromkeys(parts, "changed"))
+        with pytest.raises(ValueError, match=f"these parameters differ: {', '.join(parts)}\\.") as error:
+            result.open_checkpoint()
+        assert ("If the run was extended, use the extended run's results." in str(error.value)) is hint
+
     # Reason: regression (a header that could not be read left the store open).
     def test_open_checkpoint_closes_the_store_when_the_header_is_unreadable(self, tmp_path, monkeypatch):
         result = _compact_from_checkpoint(tmp_path / "run.sqlite")

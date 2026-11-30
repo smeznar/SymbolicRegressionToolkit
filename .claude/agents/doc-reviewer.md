@@ -97,7 +97,7 @@ are not gaps.
   docstring, Examples doing a test's job (they move to `tests/`; list them so `spec-tester` can pick
   them up), section order.
 - **See Also**: proposed `See Also` links between related public names (e.g. `bed` ↔
-  `create_behavior_matrix`, `rmse` ↔ `mse`), only where a user looking at one would want the other.
+  `create_behavior_matrix`, `rmse` ↔ `mse`), only where a user looking at one would want the other. Written as a bullet list (CONTRIBUTING.md rule 8).
 - **Missing docstrings**: public names with none.
 - **Module docstring**: does it give a short orientation (what lives here, key concepts, links)?
 

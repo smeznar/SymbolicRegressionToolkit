@@ -8,10 +8,11 @@
 - [ModelResult][SRToolkit.utils.types.ModelResult] (one evaluated expression) and
   [EvalResult][SRToolkit.utils.types.EvalResult] (one SR run) hold experiment outcomes. Each model
   has a [Status][SRToolkit.utils.types.Status]. Both save to JSON through
-  [serialization][SRToolkit.utils.serialization], so everything stored in them must be a value
-  listed there. [CheckResult][SRToolkit.utils.types.CheckResult] is the outcome of one check of an
+  [serialization][SRToolkit.utils.serialization].
+  [CheckResult][SRToolkit.utils.types.CheckResult] is the outcome of one check of an
   [ExpressionConstraint][SRToolkit.utils.expression_constraints.ExpressionConstraint]; a
-  ``ModelResult`` saves the failed advisory ones. The trace-based metrics of ``EvalResult`` are explained in
+  ``ModelResult`` saves the failed advisory ones. The trace-based metrics of ``EvalResult``, compact
+  results ([RunSummary][SRToolkit.utils.types.RunSummary]) and checkpoints are explained in
   [evaluator][SRToolkit.evaluation.evaluator].
 """
 
@@ -101,34 +102,26 @@ def _add_augmentation(augmentations: dict[str, dict[str, Any]], name: str, data:
 
 @dataclass(frozen=True)
 class CheckResult:
-    """The outcome of one check of one [ExpressionConstraint][SRToolkit.utils.expression_constraints.ExpressionConstraint].
+    """Outcome of one check of an [ExpressionConstraint][SRToolkit.utils.expression_constraints.ExpressionConstraint].
 
-    Immutable (a frozen dataclass), so results can be shared. A constraint's ``pre_check`` / ``post_check`` returns one; it fills in ``passed``, ``message``
-    and ``amount`` and leaves ``constraint`` and ``stage`` empty. When the
-    [Evaluator][SRToolkit.evaluation.evaluator.Evaluator] records a result, it stores a
-    copy with ``constraint`` and ``stage`` filled in.
+    A constraint's ``pre_check`` / ``post_check`` returns one with ``passed``, ``message`` and
+    ``amount`` set. The [Evaluator][SRToolkit.evaluation.evaluator.Evaluator] records a copy with
+    ``constraint`` and ``stage`` filled in.
 
     Attributes:
         passed: Whether the expression satisfies the constraint. ``True`` also when the check is
             not implemented.
-        message: Why the check failed (e.g. ``"9 constants, limit 8"``); may be empty. For a check
-            that is not implemented, says so. The built-in constraints leave it empty when the
-            check passes.
+        message: Why the check failed (e.g. ``"9 constants, limit 8"``); may be empty.
         amount: How far outside the constraint the expression is, in the constraint's own unit
-            (e.g. ``1.0`` for one constant too many). The built-in constraints return a ``float``
-            that is greater than 0 exactly when the check fails, and ``0.0`` when it passes. Not validated, so a custom
-            constraint may return any value.
-        implemented: ``False`` if the constraint has no such check. The evaluator then ignores the
-            result, whatever ``passed`` says: nothing is recorded and nothing is rejected.
-        constraint: The class name (``type(constraint).__name__``) of the constraint that produced
-            it, filled in by the evaluator; ``""`` otherwise.
-        stage: ``"pre"`` or ``"post"`` for the check that produced it, filled in by the evaluator;
-            ``""`` otherwise.
-        error: ``None``, unless the check raised an exception or returned something other than a
-            ``CheckResult`` (treated as a ``TypeError``). The evaluator then records the check as
-            failed, with ``error`` set to ``"<ExceptionType>: <message>"``, ``message``
-            to ``"raised <error>"`` and ``amount`` to ``inf``. Such a result says nothing about
-            the expression; leave it out when counting violations.
+            (e.g. ``1.0`` for one constant too many). The built-in constraints return ``0.0`` when
+            the check passes and a positive value when it fails.
+        implemented: ``False`` if the constraint has no such check.
+        constraint: The class name of the constraint that produced it, filled in by the
+            evaluator; ``""`` otherwise.
+        stage: ``"pre"`` or ``"post"``, filled in by the evaluator; ``""`` otherwise.
+        error: ``"<ExceptionType>: <message>"`` if the check raised, ``None`` otherwise (see
+            [Checks that raise][SRToolkit.utils.expression_constraints]). Such a result says
+            nothing about the expression; leave it out when counting violations.
 
     Examples:
         >>> CheckResult().passed
@@ -154,19 +147,16 @@ class ModelResult:
 
     Attributes:
         expr: Token list representing the expression, e.g. ``["C", "*", "X_0"]``.
-        error: Numeric error under the ranking function (RMSE or BED). By convention ``+inf``
-            unless ``status`` is ``"ok"``; this is not validated.
+        error: The score of the ranking function (e.g. RMSE or BED); lower is better. ``+inf``
+            unless ``status`` is ``"ok"``.
         parameters: Fitted values, one per parameter in the order of
             [parameter_labels][SRToolkit.utils.expression.Expression.parameter_labels], shape
-            ``(n_parameters,)``, fixed values included; ``free_constants`` holds the specs they were
-            fitted under. Set by the RMSE ranking only. ``None`` for other rankings and when nothing
-            was fitted.
-        ranking_data: Freeform payload carried over from the
-            [RankingResult][SRToolkit.evaluation.ranking.RankingResult] ``extra`` dict of the
-            ranking function that scored this expression. Empty for rankings that emit nothing
-            beyond ``score``/``parameters``.
-        augmentations: Per-augmenter data keyed by augmenter name. Populated by
-            [ResultAugmenter][SRToolkit.evaluation.results.ResultAugmenter] subclasses via
+            ``(n_parameters,)``, fixed values included. Set by rankings that fit parameters
+            (RMSE); ``None`` otherwise, or when nothing was fitted.
+        ranking_data: Extra data from the ranking function (the ``extra`` dict of its
+            [RankingResult][SRToolkit.evaluation.ranking.RankingResult]); empty if it gave none.
+        augmentations: Per-augmenter data keyed by augmenter name, added by
+            [ResultAugmenter][SRToolkit.evaluation.results.ResultAugmenter]s via
             [add_augmentation][SRToolkit.utils.types.ModelResult.add_augmentation].
         status: How the evaluation ended; see [Status][SRToolkit.utils.types.Status].
         status_detail: Why the status is not ``"ok"``: the parse error, the failed check of a
@@ -174,16 +164,12 @@ class ModelResult:
             non-finite score. ``None`` for ``"ok"``.
         advisory_violations: The failed checks of the evaluator's advisory constraints, as
             [CheckResult][SRToolkit.utils.types.CheckResult]s with ``constraint`` and ``stage``
-            filled in; a check that raised is included, with ``error`` set. Pre-checks are recorded for every expression the evaluator could parse,
-            whatever its status; post-checks only for models with status ``"ok"``. Pre-check
-            results come first; within a stage, results follow the order of the constraints. Empty
-            if no check failed, if the evaluator has no advisory constraints, or if the status is
-            ``"invalid"``. It never affects ``error``. See
+            filled in; empty if none failed. They never affect ``error``. See
             [expression_constraints][SRToolkit.utils.expression_constraints].
         free_constants: The specs ``parameters`` were fitted under (priors, bounds, fixed values),
             as [Constant][SRToolkit.utils.free_constants.Constant]s sorted by label; ``None`` when
-            no specs were given. Parameters without a spec (bare ``C`` always), and a spec's unset
-            ``prior`` or ``bounds``, used [EvalResult.default_constant][SRToolkit.utils.types.EvalResult].
+            no specs were given. Parameters without a spec, and a spec's unset fields, used
+            [EvalResult.default_constant][SRToolkit.utils.types.EvalResult].
 
     Examples:
         >>> result = ModelResult(expr=["C", "*", "X_0"], error=0.42)
@@ -202,6 +188,7 @@ class ModelResult:
     free_constants: tuple["Constant", ...] | None = None
 
     def __eq__(self, other: object) -> bool:
+        """Return whether both models have the same [to_dict][SRToolkit.utils.types.ModelResult.to_dict]."""
         # Field-wise dataclass equality raises for arrays with several elements; to_dict does not.
         if not isinstance(other, ModelResult):
             return NotImplemented
@@ -210,47 +197,39 @@ class ModelResult:
     def add_augmentation(self, name: str, data: dict[str, Any], aug_type: str) -> None:
         """Attach augmentation data produced by a [ResultAugmenter][SRToolkit.evaluation.results.ResultAugmenter].
 
-        A shallow copy of ``data`` is stored in [augmentations][SRToolkit.utils.types.ModelResult] with
-        ``"_type"`` set to ``aug_type``. The caller's dict is not modified, but nested values are
-        shared with it. If ``name`` is already taken, the first free key among ``name_1``,
-        ``name_2``, … is used instead, so existing data is never overwritten.
+        ``data`` is stored in [augmentations][SRToolkit.utils.types.ModelResult] under ``name``, with
+        ``"_type"`` set to ``aug_type``. If ``name`` is taken, the first free key among ``name_1``,
+        ``name_2``, … is used, so existing data is never overwritten.
 
         Args:
             name: Key under which the augmentation is stored.
             data: Augmentation data. Its values must be ones that can be saved (see
-                [serialization][SRToolkit.utils.serialization]); otherwise
-                [to_dict][SRToolkit.utils.types.ModelResult.to_dict] raises ``TypeError``. A
-                ``"_type"`` key in it is replaced in the stored copy.
+                [serialization][SRToolkit.utils.serialization]), or
+                [to_dict][SRToolkit.utils.types.ModelResult.to_dict] raises ``TypeError``.
             aug_type: Augmenter class name, stored under ``"_type"``.
 
         Examples:
             >>> result = ModelResult(expr=["X_0"], error=0.1)
             >>> result.add_augmentation("latex", {"value": "$X_0$"}, "LaTeXAugmenter")
-            >>> result.add_augmentation("latex", {"value": "$X_0$"}, "LaTeXAugmenter")
-            >>> list(result.augmentations)
-            ['latex', 'latex_1']
+            >>> result.augmentations["latex"]
+            {'value': '$X_0$', '_type': 'LaTeXAugmenter'}
         """
         _add_augmentation(self.augmentations, name, data, aug_type)
 
     def to_dict(self) -> dict:
         """Return a JSON-safe dictionary of this model result.
 
-        The dictionary can be passed to ``json.dump``. After a JSON round trip,
-        [from_dict][SRToolkit.utils.types.ModelResult.from_dict] restores every field exactly, as
-        guaranteed by [serialization][SRToolkit.utils.serialization] (arrays keep dtype and shape,
-        tuples and non-str dict keys are kept). The one exception is that numpy scalars come back as
-        Python scalars.
-
         Returns:
-            A dictionary with one entry per field; ``advisory_violations`` is saved as a list of
-            dicts with one entry per [CheckResult][SRToolkit.utils.types.CheckResult] field, and
-            ``free_constants`` as a list of [Constant.to_dict][SRToolkit.utils.free_constants.Constant.to_dict]
-            (or ``None``).
+            A dictionary that ``json.dump`` can write, with one entry per field;
+            [from_dict][SRToolkit.utils.types.ModelResult.from_dict] restores the model from it.
 
         Raises:
-            TypeError: If ``parameters`` has an unsupported dtype (e.g. complex), or
-                ``ranking_data`` or ``augmentations`` contain a value that cannot be saved. The
-                message gives its full path, e.g. ``ranking_data['z']``.
+            TypeError: If ``parameters``, ``ranking_data`` or ``augmentations`` hold a value that
+                cannot be saved (see [serialization][SRToolkit.utils.serialization]); the message
+                gives its path, e.g. ``ranking_data['z']``.
+
+        See Also:
+            - [ModelResult.from_dict][SRToolkit.utils.types.ModelResult.from_dict]: load the model again.
 
         Examples:
             >>> ModelResult(expr=["X_0", "+", "C"], error=0.25).to_dict()["error"]
@@ -281,41 +260,35 @@ class ModelResult:
 
     @classmethod
     def from_dict(cls, data: dict) -> "ModelResult":
-        """Reconstruct a [ModelResult][SRToolkit.utils.types.ModelResult] from the output of [to_dict][SRToolkit.utils.types.ModelResult.to_dict].
+        """Rebuild a model result from the output of [to_dict][SRToolkit.utils.types.ModelResult.to_dict].
 
         Args:
-            data: Dictionary produced by [to_dict][SRToolkit.utils.types.ModelResult.to_dict],
-                possibly after a JSON round trip. Unknown keys are ignored; a missing
-                ``advisory_violations`` (results saved before it was recorded) loads as an empty
-                list, a missing ``free_constants`` as ``None``; other malformed input has undefined
-                behaviour. Each saved
-                [CheckResult][SRToolkit.utils.types.CheckResult] comes back equal, field by field
-                (an ``inf`` amount included).
+            data: Dictionary produced by ``to_dict``, possibly after a JSON round trip.
 
         Returns:
-            The reconstructed [ModelResult][SRToolkit.utils.types.ModelResult].
+            The reconstructed model.
 
         Raises:
-            ValueError: If ``data`` has no ``status`` (it was saved before statuses were recorded),
-                or its ``status`` is not one of [STATUSES][SRToolkit.utils.types.STATUSES].
+            ValueError: If ``data`` lacks a required field (the message names it; a missing
+                ``status`` means it was saved by SRToolkit 1.x) or its ``status`` is not one of
+                [STATUSES][SRToolkit.utils.types.STATUSES].
             ImportError: If the prior of a saved spec cannot be imported.
+
+        See Also:
+            - [ModelResult.to_dict][SRToolkit.utils.types.ModelResult.to_dict]: save the model.
 
         Examples:
             >>> result = ModelResult(expr=["X_0", "+", "C"], error=0.25)
             >>> ModelResult.from_dict(result.to_dict()).expr
             ['X_0', '+', 'C']
         """
-        if "status" not in data:
-            raise ValueError(
-                "[ModelResult.from_dict] This model was saved by an older SRToolkit version, without an "
-                "evaluation status, and cannot be loaded. Rerun the experiment."
-            )
+        _check_fields(data, cls, "ModelResult.from_dict")
         if data["status"] not in STATUSES:
             raise ValueError(f"[ModelResult.from_dict] Unknown status {data['status']!r}; expected one of {STATUSES}.")
         # Imported here: free_constants imports symbol_library, which imports this module.
         from .free_constants import Constant
 
-        specs = data.get("free_constants")
+        specs = data["free_constants"]
         return cls(
             expr=data["expr"],
             error=data["error"],
@@ -324,7 +297,7 @@ class ModelResult:
             augmentations=_from_json_safe(data["augmentations"]),
             status=data["status"],
             status_detail=data["status_detail"],
-            advisory_violations=[CheckResult(**r) for r in data.get("advisory_violations", [])],
+            advisory_violations=[CheckResult(**r) for r in data["advisory_violations"]],
             free_constants=None if specs is None else tuple(Constant.from_dict(c) for c in _from_json_safe(specs)),
         )
 
@@ -344,13 +317,11 @@ class RunSummary:
         incumbents: One ``(call_number, model_index, model)`` per call where the best finite error
             strictly improved, in call order: as
             [best_so_far][SRToolkit.utils.types.EvalResult.best_so_far], with each model.
-            ``model_index`` is the model's position in the full run (and in its checkpoint, also
-            after it is compacted). Loaded from a file, each entry is again a tuple.
+            ``model_index`` is the model's position in the full run (and in its checkpoint).
         status_counts: The number of distinct models with each status, as ``status_counts()``.
         call_status_counts: The number of counted calls with each status, as
             ``status_counts(per="call")``.
         pareto_front: The models of [pareto_front][SRToolkit.utils.types.EvalResult.pareto_front].
-            ``None`` if missing from a saved summary.
     """
 
     num_evaluated: int
@@ -358,7 +329,17 @@ class RunSummary:
     incumbents: list[tuple[int, int, ModelResult]]
     status_counts: dict[str, int]
     call_status_counts: dict[str, int]
-    pareto_front: list[ModelResult] | None = None
+    pareto_front: list[ModelResult]
+
+
+def _check_fields(data: dict, cls: type, where: str) -> None:
+    # Every dataclass field is saved by to_dict, so a missing one means another SRToolkit version.
+    missing = [f.name for f in dataclasses.fields(cls) if f.init and f.name not in data]
+    if missing:
+        raise ValueError(
+            f"[{where}] The saved data lacks the field(s) {', '.join(missing)}: it was saved by another "
+            "SRToolkit version and cannot be loaded. Rerun the experiment."
+        )
 
 
 def _ranking_key(model: ModelResult) -> tuple[bool, float, int]:
@@ -375,8 +356,7 @@ class EvalResult:
 
     The stored data is the list of evaluated models and the evaluation trace; summary values
     such as ``min_error``, ``best_expr``, ``success`` and ``top_models()`` are derived from them.
-    The ranking behind these summaries is cached. After construction models must not be modified
-    or replaced, or the summaries can be stale.
+    Do not modify or replace models after construction, or the summaries can be stale.
 
     A result of a long run can instead keep only its top models and a
     [RunSummary][SRToolkit.utils.types.RunSummary] (``keep_all_models=False``, see
@@ -386,71 +366,49 @@ class EvalResult:
     [open_checkpoint][SRToolkit.utils.types.EvalResult.open_checkpoint]).
 
     Attributes:
-        all_models: All evaluated models, in the order they were first evaluated. ``trace``
-            indexes into this list. With a ``summary``, only the ``top_k`` best models, best
-            first.
-        trace: The evaluation trace. ``trace[k]`` is the index into ``all_models`` of the
-            expression requested by the ``(k+1)``-th counted call to ``evaluate_expr`` (a call
-            that counts toward ``max_evaluations``; see
-            [evaluator][SRToolkit.evaluation.evaluator]). Cache hits appear as repeated
-            indices; calls made after evaluation was stopped are not recorded. Every entry must
-            be a valid, non-negative index into ``all_models``; otherwise behaviour is undefined.
-            Empty with a ``summary``.
+        all_models: All evaluated models, in the order they were first evaluated. With a
+            ``summary``, only the ``top_k`` best models, best first.
+        trace: For each counted call to ``evaluate_expr``, in order, the index into ``all_models``
+            of the requested model; cache hits repeat an index (see
+            [Evaluation trace][SRToolkit.evaluation.evaluator]). Empty with a ``summary``.
         approach_name: Name of the SR approach, or empty string if not provided.
-        success_threshold: The experiment succeeds if an error strictly below this is found. A
-            ``nan`` threshold is never reached. ``None`` if not set.
+        success_threshold: The experiment succeeds if an error strictly below this is found.
+            ``None`` if not set.
         top_k: Default number of models returned by ``top_models()``. ``0`` means none; negative
             means all models.
         dataset_name: Name of the dataset. ``None`` if not provided.
         metadata: The evaluator's metadata without ``dataset_name`` (e.g. model name, seed, and
             the dataset's metadata under ``"dataset_metadata"``). ``None`` if there is none.
         wall_time: Seconds the run took, all sessions of a resumed run together (see
-            [Evaluator.wall_time][SRToolkit.evaluation.evaluator.Evaluator.wall_time]).
-            ``None`` if not known, e.g. from a checkpoint of a run that crashed before its first
-            commit.
-        augmentations: Per-augmenter data keyed by augmenter name. Populated by
-            [ResultAugmenter][SRToolkit.evaluation.results.ResultAugmenter] subclasses via
+            [Evaluator.wall_time][SRToolkit.evaluation.evaluator.Evaluator.wall_time]). ``None``
+            if not known.
+        augmentations: Per-augmenter data keyed by augmenter name, added by
+            [ResultAugmenter][SRToolkit.evaluation.results.ResultAugmenter]s via
             [add_augmentation][SRToolkit.utils.types.EvalResult.add_augmentation].
-        default_constant: The default spec of the run (a
-            [Constant][SRToolkit.utils.free_constants.Constant] template): the spec of every
-            parameter without one of its own (see
-            [ModelResult.free_constants][SRToolkit.utils.types.ModelResult]). With it,
-            ``Expression(model.expr, symbol_library, model.free_constants).resolve(result.default_constant)``
-            (see [Expression.resolve][SRToolkit.utils.expression.Expression.resolve]) gives the
-            complete specs of a saved model. ``None`` for results saved in format 2.
-        stop_reason: Why the run ended: ``"success_threshold"``, ``"max_evaluations"``, the reason
-            of a callback (e.g. ``"time_limit"``) or of the approach (see
-            [stop][SRToolkit.evaluation.evaluator.Evaluator.stop]), or ``"returned"`` if the
-            search returned without stopping the evaluator. Any other reason than the first two
-            marks a run that ended with budget left. ``None`` for results saved before it was
-            recorded.
-        summary: What is kept of the run instead of all its models, or ``None`` (default) if
+        default_constant: The run's default spec (a
+            [Constant][SRToolkit.utils.free_constants.Constant] template), used for every parameter
+            without a spec of its own. ``Expression(model.expr, symbol_library,
+            model.free_constants).resolve(result.default_constant)`` gives the complete specs of a
+            saved model (see [Expression.resolve][SRToolkit.utils.expression.Expression.resolve]).
+        stop_reason: Why the run ended, e.g. ``"max_evaluations"``, ``"success_threshold"`` or
+            ``"returned"`` (see [Stopping][SRToolkit.evaluation.evaluator]).
+        summary: What is kept of the run instead of all its models, or ``None`` if
             ``all_models`` and ``trace`` are complete.
-        checkpoint: A reference to the run's checkpoint, ``{"path": ..., "fingerprint": ...}``
-            (the absolute path and the evaluator's fingerprint, see
-            [Checkpoints][SRToolkit.evaluation.evaluator]), or ``None``.
-            [Results.from_checkpoint][SRToolkit.evaluation.results.Results.from_checkpoint],
-            [evaluate_approach][SRToolkit.dataset.dataset.Dataset.evaluate_approach] and
-            [ExperimentJob.run][SRToolkit.experiments.ExperimentJob.run] set it when the file
-            still exists as they return; ``get_results`` does not. Only
-            [open_checkpoint][SRToolkit.utils.types.EvalResult.open_checkpoint] uses it.
+        checkpoint: The run's checkpoint, ``{"path": ..., "fingerprint": ...}``, used by
+            [open_checkpoint][SRToolkit.utils.types.EvalResult.open_checkpoint]. ``None`` if the
+            checkpoint file was not kept, and in results from ``get_results``.
         limits: The run's limit segments: one for its start and one per
-            [extension][SRToolkit.dataset.dataset.Dataset.extend_run] that changed something
-            (a plain resume adds none; see [Extending runs][SRToolkit.evaluation.evaluator]).
-            Each is a dict with ``calls`` (the calls kept when the segment starts),
-            ``max_evaluations`` (negative: no limit), ``success_threshold`` (``None``: none),
-            ``callbacks`` (the ``to_dict()`` of each callback; ``[]`` if calls were made without
-            callbacks, ``None`` if the segment made no call of ``evaluate_expr`` or ``count_skip``)
-            and ``previous_stop_reason`` (why the segment before ended; ``None`` for the first, or
-            after a crash). Check [extended][SRToolkit.utils.types.EvalResult.extended]
-            beside ``stop_reason`` before comparing runs. ``[]`` if not recorded (results saved
-            before it was, or built by hand).
+            [extension][SRToolkit.dataset.dataset.Dataset.extend_run] that changed something (see
+            [Extending runs][SRToolkit.evaluation.evaluator]). Check
+            [extended][SRToolkit.utils.types.EvalResult.extended] beside ``stop_reason`` before
+            comparing runs.
         skips: How many expressions the approach skipped without evaluating them, by reason (see
             [count_skip][SRToolkit.evaluation.evaluator.Evaluator.count_skip]), e.g.
-            ``{"evaluated": 12, "rejected": 3}``. Evaluated calls are not counted: calls that repeat
-            an evaluated model (cache hits) number ``evaluation_calls - num_evaluated``, rejected
-            calls ``status_counts(per="call")["rejected"]``. ``{}`` if the approach reported none,
-            or if not recorded (results saved before it was, or built by hand).
+            ``{"evaluated": 12}``.
+
+    See Also:
+        - [Results][SRToolkit.evaluation.results.Results]: the results of several runs.
+        - [Evaluator.get_results][SRToolkit.evaluation.evaluator.Evaluator.get_results]: make one.
 
     Examples:
         >>> models = [ModelResult(expr=["X_0"], error=0.5), ModelResult(expr=["C", "*", "X_0"], error=0.05)]
@@ -479,14 +437,11 @@ class EvalResult:
     checkpoint: dict[str, Any] | None = None
     limits: list[dict[str, Any]] = field(default_factory=list)
     skips: dict[str, int] = field(default_factory=dict)
-    _ranking_cache: list[int] | None = field(default=None, init=False, repr=False, compare=False)
 
     def _ranking(self) -> list[int]:
         # Indices into all_models from best to worst. The sort is stable, so models that tie on
         # error and length keep their first-seen order.
-        if self._ranking_cache is None or len(self._ranking_cache) != len(self.all_models):
-            self._ranking_cache = sorted(range(len(self.all_models)), key=lambda i: _ranking_key(self.all_models[i]))
-        return self._ranking_cache
+        return sorted(range(len(self.all_models)), key=lambda i: _ranking_key(self.all_models[i]))
 
     def _incumbents(self) -> list[tuple[int, int, float]]:
         # (call_number, model_index, error) where the best finite error strictly improved.
@@ -503,9 +458,8 @@ class EvalResult:
     def extended(self) -> bool:
         """Whether the run was extended with new limits: ``limits`` has more than one segment.
 
-        An extension that changed nothing adds no segment, so it does not count. An extended run
-        may differ from one that had its final limits from the start: e.g. an approach that reads
-        its budget ran its first segment under the old one, and a time limit is not reproducible.
+        An extended run may differ from one that had its final limits from the start: e.g. an
+        approach that reads its budget ran its first segment under the old one.
         """
         return len(self.limits) > 1
 
@@ -513,41 +467,40 @@ class EvalResult:
     def num_evaluated(self) -> int:
         """Number of distinct models evaluated (an expression with its specs).
 
-        ``len(all_models)``, or ``summary.num_evaluated``. Includes models the trace never
-        references.
+        ``len(all_models)``, or ``summary.num_evaluated`` for a compact result.
         """
         return len(self.all_models) if self.summary is None else self.summary.num_evaluated
 
     @property
     def evaluation_calls(self) -> int:
-        """Number of counted calls to ``evaluate_expr``, including cache hits (``len(trace)``, or ``summary.evaluation_calls``)."""
+        """Number of counted calls to ``evaluate_expr``, cache hits included.
+
+        ``len(trace)``, or ``summary.evaluation_calls`` for a compact result.
+        """
         return len(self.trace) if self.summary is None else self.summary.evaluation_calls
 
     def top_models(self, k: int | None = None) -> list[ModelResult]:
         """Return the ``k`` best models, best first.
 
-        Models with a finite error come first, sorted by error. Models whose error is not finite
-        (``inf`` or ``nan``, not distinguished) come last. Only the error decides this, not the
-        status; for results produced by the evaluator the two agree. Ties in error, and models
-        that are all non-finite, are ordered by length (fewer tokens first), then by the order in
-        which they were first evaluated. The returned objects are the ones in ``all_models``, not
-        copies.
+        Models are sorted by error, with failed models (non-finite error) last. Ties are broken by
+        length (fewer tokens first), then by the order of first evaluation.
 
         Args:
-            k: Number of models to return. Defaults to ``top_k``. ``0`` returns ``[]``; a negative
-                value or one larger than the number of models returns all of them (with a
-                ``summary``, the ``top_k`` kept ones).
+            k: Number of models to return. Defaults to ``top_k``. A negative value returns all
+                models (with a ``summary``, the ``top_k`` kept ones).
 
         Returns:
             The best ``k`` models, best first.
+
+        See Also:
+            - [pareto_front][SRToolkit.utils.types.EvalResult.pareto_front]: the best model of each
+              length.
 
         Examples:
             >>> models = [ModelResult(expr=["X_0"], error=0.5), ModelResult(expr=["X_1"], error=0.1)]
             >>> result = EvalResult(all_models=models, trace=[0, 1], approach_name="", top_k=1)
             >>> [m.expr for m in result.top_models()]
             [['X_1']]
-            >>> [m.expr for m in result.top_models(k=-1)]
-            [['X_1'], ['X_0']]
         """
         if k is None:
             k = self.top_k
@@ -558,66 +511,70 @@ class EvalResult:
 
     @property
     def min_error(self) -> float:
-        """Lowest finite error across all models.
+        """Lowest finite error across all models of the run.
 
-        If no error is finite, the error of the top-ranked model (see
-        [top_models][SRToolkit.utils.types.EvalResult.top_models]); this is ``+inf`` for results
-        produced by the evaluator. ``NaN`` if no model was evaluated.
+        ``+inf`` if every model failed, ``nan`` if no model was evaluated.
         """
         ranking = self._ranking()
-        return self.all_models[ranking[0]].error if ranking else float("nan")
+        if not ranking:
+            return float("nan")
+        error = self.all_models[ranking[0]].error
+        return error if math.isfinite(error) else float("inf")
 
     @property
     def best_expr(self) -> str:
-        """Tokens of the best model joined without a separator (e.g. ``"C*X_0"``). Empty if no expression was evaluated."""
+        """Tokens of ``top_models(1)[0]`` joined without a separator (e.g. ``"C*X_0"``).
+
+        If every model failed, this is still the top-ranked failed model. Empty if no model was evaluated.
+        """
         ranking = self._ranking()
         return "".join(self.all_models[ranking[0]].expr) if ranking else ""
 
     @property
     def success(self) -> bool:
-        """Whether ``min_error < success_threshold``. ``False`` if no threshold is set or it is ``nan``."""
+        """Whether ``min_error < success_threshold``; ``False`` if no threshold is set."""
         return self.success_threshold is not None and bool(self.min_error < self.success_threshold)
 
     def best_so_far(self) -> list[tuple[int, int]]:
-        """Return the incumbent history: each call in the trace where the best error strictly improved.
+        """Return the counted calls at which the best error strictly improved (the incumbent history).
 
         Failed models (non-finite error) never become the incumbent. Only a strictly lower error
-        changes the incumbent, so after a tie broken by length the last entry need not be
-        ``top_models(1)[0]``. With a ``summary``, read from ``summary.incumbents``, which also
-        holds each model.
+        counts, so after a tie broken by length the last entry need not be ``top_models(1)[0]``.
 
         Returns:
             A list of ``(call_number, model_index)`` pairs, where ``call_number`` is 1-based and
-            ``model_index`` indexes into ``all_models`` (with a ``summary``, into the full run's
-            models, as in its checkpoint). Empty if no model was scored successfully.
+            ``model_index`` indexes into ``all_models``; with a ``summary``, it indexes the full
+            run's models, as in its checkpoint. Empty if no model was scored successfully.
+
+        See Also:
+            - [calls_to_threshold][SRToolkit.utils.types.EvalResult.calls_to_threshold]: calls to reach a threshold.
+            - [best_error_within][SRToolkit.utils.types.EvalResult.best_error_within]: best error per budget.
 
         Examples:
-            >>> failed = ModelResult(["X_1", "X_0"], float("inf"), status="invalid")
-            >>> models = [ModelResult(["X_0"], 0.5), failed, ModelResult(["C"], 0.1)]
-            >>> result = EvalResult(all_models=models, trace=[1, 0, 0, 2], approach_name="")
+            >>> models = [ModelResult(["X_0"], 0.5), ModelResult(["X_1"], 0.7), ModelResult(["C"], 0.1)]
+            >>> result = EvalResult(all_models=models, trace=[0, 1, 0, 2], approach_name="")
             >>> result.best_so_far()
-            [(2, 0), (4, 2)]
+            [(1, 0), (4, 2)]
         """
         return [(call, index) for call, index, _ in self._incumbents()]
 
     def calls_to_threshold(self, threshold: float | None = None) -> int | None:
         """Return the number of calls needed to first reach an error below ``threshold``.
 
-        With a ``summary``, read from ``summary.incumbents`` (the same answer).
-
         Args:
             threshold: Error threshold. Defaults to ``success_threshold``.
 
         Returns:
-            The 1-based call number at which an expression with a finite error strictly below
-            ``threshold`` was first requested, or ``None`` if that never happened (always for a
-            ``nan`` threshold). Failed models (non-finite error) never count. When aggregating
-            over runs, treat
-            ``None`` as censored at ``evaluation_calls`` rather than dropping the run (see
-            [evaluator][SRToolkit.evaluation.evaluator]).
+            The 1-based call number at which a model with an error strictly below ``threshold`` was
+            first requested, or ``None`` if that never happened. When aggregating over runs, treat
+            ``None`` as censored, not missing (see [Evaluation trace][SRToolkit.evaluation.evaluator]).
 
         Raises:
             ValueError: If ``threshold`` is not given and ``success_threshold`` is ``None``.
+
+        See Also:
+            - [best_so_far][SRToolkit.utils.types.EvalResult.best_so_far]: calls where the best error improved.
+            - [best_error_within][SRToolkit.utils.types.EvalResult.best_error_within]: best error per budget.
 
         Examples:
             >>> models = [ModelResult(["X_0"], 0.5), ModelResult(["C"], 0.01)]
@@ -635,29 +592,24 @@ class EvalResult:
     def best_error_within(self, budgets: Sequence[int]) -> np.ndarray:
         """Return the best error found within each of the given numbers of counted calls.
 
-        With a ``summary``, read from ``summary.incumbents`` (the same answer).
-
-        A budget larger than ``evaluation_calls`` gets the run's final best error. This is exact
-        for a run that reached ``success_threshold``, but only an upper bound for a run that
-        stopped early for another reason (see [evaluator][SRToolkit.evaluation.evaluator]).
-        Keep budgets at or below the experiment's ``max_evaluations``.
-
         Args:
-            budgets: Numbers of calls, as ``int`` or numpy integers. Non-integers have undefined
-                behaviour.
+            budgets: Numbers of calls.
 
         Returns:
-            Array of shape ``(len(budgets),)``, in the order of ``budgets``, with the best finite
-            error within each budget.
-            ``NaN`` where no model had been scored successfully yet, including every budget
-            ``<= 0``.
+            Array of shape ``(len(budgets),)`` with the best finite error within each budget, in the
+            order of ``budgets``; ``nan`` where no model had been scored successfully yet. A budget
+            beyond ``evaluation_calls`` gets the final best error, which is only an upper bound for
+            a run that stopped early (see [Evaluation trace][SRToolkit.evaluation.evaluator]).
+
+        See Also:
+            - [best_so_far][SRToolkit.utils.types.EvalResult.best_so_far]: calls where the best error improved.
+            - [calls_to_threshold][SRToolkit.utils.types.EvalResult.calls_to_threshold]: calls to reach a threshold.
 
         Examples:
-            >>> failed = ModelResult(["X_0", "X_1"], float("inf"), status="invalid")
-            >>> models = [failed, ModelResult(["X_1"], 0.5), ModelResult(["C"], 0.1)]
-            >>> result = EvalResult(all_models=models, trace=[0, 1, 2], approach_name="")
-            >>> result.best_error_within([1, 2, 3, 10])
-            array([nan, 0.5, 0.1, 0.1])
+            >>> models = [ModelResult(["X_1"], 0.5), ModelResult(["C"], 0.1)]
+            >>> result = EvalResult(all_models=models, trace=[0, 0, 1], approach_name="")
+            >>> result.best_error_within([1, 3])
+            array([0.5, 0.1])
         """
         incumbents = self._incumbents()
         calls = [call for call, _, _ in incumbents]
@@ -671,11 +623,9 @@ class EvalResult:
     def status_counts(self, per: Literal["unique", "call"] = "unique") -> dict[str, int]:
         """Return the number of models with each [Status][SRToolkit.utils.types.Status].
 
-        With a ``summary``, its stored counts.
-
         Args:
-            per: ``"unique"`` counts each model (an expression with its specs) once; ``"call"`` counts every
-                counted call in the trace, cache hits included.
+            per: ``"unique"`` counts each model (an expression with its specs) once; ``"call"``
+                counts every counted call in the trace, cache hits included.
 
         Returns:
             A dictionary with one entry per status in the order of
@@ -683,6 +633,9 @@ class EvalResult:
 
         Raises:
             ValueError: If ``per`` is not ``"unique"`` or ``"call"``.
+
+        See Also:
+            - [Status][SRToolkit.utils.types.Status]: what each status means.
 
         Examples:
             >>> models = [ModelResult(["X_0"], 0.5), ModelResult(["X_0", "X_1"], float("inf"), status="invalid")]
@@ -705,19 +658,16 @@ class EvalResult:
     def pareto_front(self) -> list[ModelResult]:
         """Return the models on the error-complexity Pareto front, shortest first.
 
-        Complexity is the number of tokens (``len(model.expr)``). Failed models (non-finite error)
-        are excluded. Of the models of each length, the one with the lowest error is taken (the
-        first evaluated on ties); it is on the front if its error is strictly lower than that of
-        every shorter model on it. So errors strictly decrease along the front, and its last model
-        is ``top_models(1)[0]`` whenever that has a finite error. With a ``summary``, read from
-        ``summary.pareto_front``. The returned objects are the stored ones, not copies.
+        Complexity is the number of tokens (``len(model.expr)``); failed models (non-finite error)
+        are excluded. Each model on the front is the best of its length (the first evaluated on
+        ties) and has a strictly lower error than every shorter one, so its last model is
+        ``top_models(1)[0]`` whenever that has a finite error.
 
         Returns:
             The models on the front, by increasing length. Empty if no model has a finite error.
 
-        Raises:
-            ValueError: If the result has a ``summary`` without a front (written before fronts were
-                recorded).
+        See Also:
+            - [top_models][SRToolkit.utils.types.EvalResult.top_models]: the best models by error alone.
 
         Examples:
             >>> models = [ModelResult(["X_0"], 0.5), ModelResult(["X_1"], 0.7), ModelResult(["C", "*", "X_0"], 0.1)]
@@ -726,8 +676,6 @@ class EvalResult:
             ['X_0', 'C*X_0']
         """
         if self.summary is not None:
-            if self.summary.pareto_front is None:
-                raise ValueError("[EvalResult.pareto_front] The summary of this result has no Pareto front.")
             return list(self.summary.pareto_front)
         best: dict[int, ModelResult] = {}  # per length, the first model with the lowest finite error
         for model in self.all_models:
@@ -743,24 +691,26 @@ class EvalResult:
     def open_checkpoint(self, path: "str | os.PathLike | None" = None) -> "ModelStore":
         """Open the run's checkpoint read-only, to reach all its models.
 
-        Its ``models`` and ``trace`` are read-only sequences that read from the file on demand, so
-        a run of any length can be gone through without loading it (see
-        [ModelStore][SRToolkit.evaluation.model_store.ModelStore]). Close it when done.
+        Its ``models`` and ``trace`` read from the file on demand, so a run of any length can be
+        gone through without loading it. Close it when done.
 
         Args:
             path: Where the checkpoint is now, if it was moved. Defaults to the path in
-                ``checkpoint``. The fingerprint is checked either way.
+                ``checkpoint``.
 
         Returns:
             The checkpoint, opened with ``mode="read"``.
 
         Raises:
-            ValueError: If ``checkpoint`` is ``None``; if the file is a checkpoint of another run
-                (its fingerprint differs from the one in ``checkpoint``; the message names the
-                differing parts), which includes the run after an
-                [extension][SRToolkit.dataset.dataset.Dataset.extend_run] that changed its
-                limits; if it is not a checkpoint, or one of another format version.
-            FileNotFoundError: If no file exists at the path; the message gives the path.
+            ValueError: If ``checkpoint`` is ``None``, or the file is not this run's checkpoint,
+                e.g. after an [extension][SRToolkit.dataset.dataset.Dataset.extend_run] that
+                changed its limits; the message names the settings that differ.
+            FileNotFoundError: If no file exists at the path.
+
+        See Also:
+            - [ModelStore][SRToolkit.evaluation.model_store.ModelStore]: the returned store.
+            - [Results.from_checkpoint][SRToolkit.evaluation.results.Results.from_checkpoint]: load a
+              checkpoint as results.
         """
         # Imported here: model_store imports this module.
         from SRToolkit.evaluation.model_store import ModelStore
@@ -792,17 +742,15 @@ class EvalResult:
     def add_augmentation(self, name: str, data: dict[str, Any], aug_type: str) -> None:
         """Attach augmentation data produced by a [ResultAugmenter][SRToolkit.evaluation.results.ResultAugmenter].
 
-        A shallow copy of ``data`` is stored in [augmentations][SRToolkit.utils.types.EvalResult] with
-        ``"_type"`` set to ``aug_type``. The caller's dict is not modified, but nested values are
-        shared with it. If ``name`` is already taken, the first free key among ``name_1``,
-        ``name_2``, … is used instead, so existing data is never overwritten.
+        ``data`` is stored in [augmentations][SRToolkit.utils.types.EvalResult] under ``name``, with
+        ``"_type"`` set to ``aug_type``. If ``name`` is taken, the first free key among ``name_1``,
+        ``name_2``, … is used, so existing data is never overwritten.
 
         Args:
             name: Key under which the augmentation is stored.
             data: Augmentation data. Its values must be ones that can be saved (see
-                [serialization][SRToolkit.utils.serialization]); otherwise
-                [to_dict][SRToolkit.utils.types.EvalResult.to_dict] raises ``TypeError``. A
-                ``"_type"`` key in it is replaced in the stored copy.
+                [serialization][SRToolkit.utils.serialization]), or
+                [to_dict][SRToolkit.utils.types.EvalResult.to_dict] raises ``TypeError``.
             aug_type: Augmenter class name, stored under ``"_type"``.
 
         Examples:
@@ -816,28 +764,21 @@ class EvalResult:
     def to_dict(self) -> dict:
         """Return a JSON-safe dictionary of this evaluation result.
 
-        The dictionary can be passed to ``json.dump``. After a JSON round trip,
-        [from_dict][SRToolkit.utils.types.EvalResult.from_dict] restores every field exactly
-        (including ``metadata``, ``augmentations`` and each model, see
-        [ModelResult.to_dict][SRToolkit.utils.types.ModelResult.to_dict]), as guaranteed by
-        [serialization][SRToolkit.utils.serialization]. The one exception is that numpy scalars come
-        back as Python scalars.
-
         Returns:
-            A dictionary with ``"format_version": 4`` and one entry per field
-            (``default_constant`` as its ``to_dict``, ``summary`` as a dictionary of its fields
-            with each model as its ``to_dict``, each ``None`` if not set). It also holds the
-            derived summaries ``min_error``, ``best_expr``, ``success``, ``num_evaluated``,
-            ``evaluation_calls`` and ``status_counts`` (per model), for reading the file
-            directly (with a ``summary``, the counts are its own). ``from_dict`` ignores them.
-            ``min_error`` is ``nan`` for a result without
-            models, which ``json`` writes as the non-standard token ``NaN``.
+            A dictionary that ``json.dump`` can write, with ``"format_version": 4`` and one entry
+            per field; [from_dict][SRToolkit.utils.types.EvalResult.from_dict] restores the result
+            from it. It also holds the derived summaries ``min_error``, ``best_expr``,
+            ``success``, ``num_evaluated``, ``evaluation_calls`` and ``status_counts``, for reading
+            the file directly. ``min_error`` is ``nan`` for a result without models, which
+            ``json`` writes as the non-standard token ``NaN``.
 
         Raises:
-            TypeError: If ``metadata``, ``augmentations``, ``limits`` or ``skips`` contain a value that cannot be saved,
-                or a model's ``to_dict`` raises (see
-                [ModelResult.to_dict][SRToolkit.utils.types.ModelResult.to_dict]). The
-                message gives its full path, e.g. ``all_models[3].ranking_data['z']``.
+            TypeError: If a field holds a value that cannot be saved (see
+                [serialization][SRToolkit.utils.serialization]); the message gives its path, e.g.
+                ``all_models[3].ranking_data['z']``.
+
+        See Also:
+            - [EvalResult.from_dict][SRToolkit.utils.types.EvalResult.from_dict]: load the result again.
 
         Examples:
             >>> result = EvalResult(all_models=[ModelResult(["X_0"], 0.05)], trace=[0, 0], approach_name="MyApproach")
@@ -856,11 +797,9 @@ class EvalResult:
                 ],
                 "status_counts": dict(self.summary.status_counts),
                 "call_status_counts": dict(self.summary.call_status_counts),
-                "pareto_front": (
-                    None
-                    if self.summary.pareto_front is None
-                    else [m._to_dict(f"summary.pareto_front[{i}].") for i, m in enumerate(self.summary.pareto_front)]
-                ),
+                "pareto_front": [
+                    m._to_dict(f"summary.pareto_front[{i}].") for i, m in enumerate(self.summary.pareto_front)
+                ],
             }
         return {
             "format_version": 4,
@@ -893,26 +832,22 @@ class EvalResult:
 
     @classmethod
     def from_dict(cls, data: dict) -> "EvalResult":
-        """Reconstruct an [EvalResult][SRToolkit.utils.types.EvalResult] from the output of [to_dict][SRToolkit.utils.types.EvalResult.to_dict].
+        """Rebuild an evaluation result from the output of [to_dict][SRToolkit.utils.types.EvalResult.to_dict].
 
         Args:
-            data: Dictionary produced by [to_dict][SRToolkit.utils.types.EvalResult.to_dict],
-                possibly after a JSON round trip, of format 4, 3 (written before summaries and
-                checkpoint references; ``summary`` and ``checkpoint`` load as ``None``) or 2
-                (written before specs were recorded; ``default_constant`` and each model's
-                ``free_constants`` load as ``None`` too). A missing ``stop_reason``, or a missing
-                field of a saved ``summary`` that has a default, loads as ``None``; missing
-                ``limits`` and ``skips`` load as ``[]`` and ``{}``. Unknown keys are
-                ignored; other malformed input has undefined behaviour.
+            data: Dictionary produced by ``to_dict``, possibly after a JSON round trip.
 
         Returns:
-            The reconstructed [EvalResult][SRToolkit.utils.types.EvalResult].
+            The reconstructed result.
 
         Raises:
-            ValueError: If ``format_version`` is missing (results saved before the evaluation trace
-                was recorded) or not ``2``, ``3`` or ``4``, or if a model cannot be loaded (see
+            ValueError: If ``format_version`` is not ``4`` (saved by another SRToolkit version),
+                ``data`` lacks a required field (the message names it), or a model cannot be loaded (see
                 [ModelResult.from_dict][SRToolkit.utils.types.ModelResult.from_dict]).
             ImportError: If the prior of a saved spec cannot be imported.
+
+        See Also:
+            - [EvalResult.to_dict][SRToolkit.utils.types.EvalResult.to_dict]: save the result.
 
         Examples:
             >>> result = EvalResult(all_models=[ModelResult(["X_0"], 0.05)], trace=[0], approach_name="MyApproach")
@@ -920,28 +855,25 @@ class EvalResult:
             'X_0'
         """
         fmt = data.get("format_version")
-        if fmt not in (2, 3, 4):
+        if fmt != 4:
             if fmt is None:
                 raise ValueError(
                     "[EvalResult.from_dict] These results were saved by an older SRToolkit version, without "
                     "an evaluation trace, and cannot be loaded. Rerun the experiment; with ExperimentGrid, "
                     "delete the old result files first, since existing files count as completed jobs."
                 )
-            raise ValueError(f"[EvalResult.from_dict] Unsupported format_version: {fmt!r}. Expected 2, 3 or 4.")
+            raise ValueError(f"[EvalResult.from_dict] Unsupported format_version: {fmt!r}. Expected 4.")
         # Imported here: free_constants imports symbol_library, which imports this module.
         from .free_constants import Constant
 
-        default = data.get("default_constant")
-        summary = data.get("summary")
+        _check_fields(data, cls, "EvalResult.from_dict")
+        default = data["default_constant"]
+        summary = data["summary"]
         if summary is not None:
-            # A field with a default may be missing (saved before it existed): it loads as None.
-            values = {
-                f.name: summary.get(f.name) if f.default is not dataclasses.MISSING else summary[f.name]
-                for f in dataclasses.fields(RunSummary)
-            }
+            _check_fields(summary, RunSummary, "EvalResult.from_dict")
+            values = {f.name: summary[f.name] for f in dataclasses.fields(RunSummary)}
             values["incumbents"] = [(call, index, ModelResult.from_dict(m)) for call, index, m in values["incumbents"]]
-            if values["pareto_front"] is not None:
-                values["pareto_front"] = [ModelResult.from_dict(m) for m in values["pareto_front"]]
+            values["pareto_front"] = [ModelResult.from_dict(m) for m in values["pareto_front"]]
             summary = RunSummary(**values)
         return cls(
             all_models=[ModelResult.from_dict(m) for m in data["all_models"]],
@@ -954,9 +886,9 @@ class EvalResult:
             wall_time=data["wall_time"],
             augmentations=_from_json_safe(data["augmentations"]),
             default_constant=None if default is None else Constant.from_dict(_from_json_safe(default)),
-            stop_reason=data.get("stop_reason"),
+            stop_reason=data["stop_reason"],
             summary=summary,
-            checkpoint=_from_json_safe(data.get("checkpoint")),
-            limits=_from_json_safe(data.get("limits", [])),
-            skips=_from_json_safe(data.get("skips", {})),
+            checkpoint=_from_json_safe(data["checkpoint"]),
+            limits=_from_json_safe(data["limits"]),
+            skips=_from_json_safe(data["skips"]),
         )

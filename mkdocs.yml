@@ -101,6 +101,8 @@ plugins:
             extensions:
               - griffe_inherited_docstrings
             docstring_style: google
+            docstring_options:
+              returns_multiple_items: false # a wrapped Returns line is one value, not several
             docstring_section_style: list # tables squeeze descriptions on narrow screens
             merge_init_into_class: true
             show_if_no_docstring: false
