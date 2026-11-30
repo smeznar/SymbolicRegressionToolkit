@@ -97,7 +97,7 @@ from SRToolkit.utils.expression_compiler import compile_expr
 from SRToolkit.utils.expression_constraints import ExpressionConstraint, _set_up_copy
 from SRToolkit.utils.free_constants import Constant, _ground_truth_parameters
 from SRToolkit.utils.grammar.grammar import Grammar
-from SRToolkit.utils.serialization import _from_json_safe, _to_json_safe
+from SRToolkit.utils.serialization import from_json_safe, to_json_safe
 from SRToolkit.utils.settings import Settings
 from SRToolkit.utils.types import EvalResult
 
@@ -868,11 +868,11 @@ class Dataset:
         elif isinstance(callbacks, list):
             callbacks = CallbackDispatcher(callbacks=callbacks) if callbacks else None
         # Raises TypeError for a config that cannot be saved, before anything is changed.
-        configs = _to_json_safe([cb.to_dict() for cb in (callbacks.get_callbacks() if callbacks else [])], "callbacks")
+        configs = to_json_safe([cb.to_dict() for cb in (callbacks.get_callbacks() if callbacks else [])], "callbacks")
         store = ModelStore(checkpoint, "read")
         try:
             seed = store.get_header("seed")
-            last = _from_json_safe(store.get_header("limits"))[-1]
+            last = from_json_safe(store.get_header("limits"))[-1]
             saved = store.get_header("fingerprint", {})
             calls = len(store.trace)
         finally:
@@ -910,13 +910,13 @@ class Dataset:
         unchanged = (last["max_evaluations"], last["success_threshold"]) == (
             dataset.max_evaluations,
             probe.success_threshold,
-        ) and (last["callbacks"] is None or _to_json_safe(last["callbacks"], "callbacks") == configs)
+        ) and (last["callbacks"] is None or to_json_safe(last["callbacks"], "callbacks") == configs)
         if not unchanged:
             # Reopen the run with the new limits: the new fingerprint, a limit segment starting at the
             # snapshot, and no stop reason, so the resume below rewinds it to the snapshot.
             store = ModelStore(checkpoint, "resume")
             try:
-                limits = _from_json_safe(store.get_header("limits"))
+                limits = from_json_safe(store.get_header("limits"))
                 limits.append(
                     {
                         "calls": 0 if store.snapshot is None else store.snapshot.num_calls,
@@ -927,7 +927,7 @@ class Dataset:
                     }
                 )
                 store.set_header("fingerprint", fingerprint)
-                store.set_header("limits", _to_json_safe(limits, "limits"))
+                store.set_header("limits", to_json_safe(limits, "limits"))
                 store.set_header("stop_reason", None)
                 store.commit()
             finally:

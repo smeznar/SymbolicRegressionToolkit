@@ -146,6 +146,10 @@ class Sampler(ABC):
 
         The returned dict **must** include ``"sampler_class"`` set to the
         fully-qualified class path of this sampler.
+
+        See Also:
+            - [to_json_safe][SRToolkit.utils.serialization.to_json_safe]: encode arrays and tuples
+              among the parameters.
         """
 
     def describe(self) -> str:

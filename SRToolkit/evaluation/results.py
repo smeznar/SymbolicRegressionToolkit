@@ -20,7 +20,7 @@ import numpy as np
 
 from SRToolkit.bundle._relocate import _import_class
 from SRToolkit.utils.free_constants import Constant
-from SRToolkit.utils.serialization import _from_json_safe
+from SRToolkit.utils.serialization import from_json_safe
 from SRToolkit.utils.types import EvalResult, ModelResult, RunSummary
 
 # Above this many models, add_results warns that the results may not fit in memory or a loadable file.
@@ -79,6 +79,10 @@ class ResultAugmenter(ABC):
 
         Returns:
             A dictionary containing the necessary information to recreate the augmenter.
+
+        See Also:
+            - [to_json_safe][SRToolkit.utils.serialization.to_json_safe]: encode arrays and tuples
+              in the dictionary.
         """
 
     @classmethod
@@ -703,11 +707,11 @@ class Results:
                     top_k,
                     saved.get("success_threshold"),
                     approach_name,
-                    _from_json_safe(saved.get("metadata")),
+                    from_json_safe(saved.get("metadata")),
                     None if default_constant is None else Constant.from_dict(default_constant),
                     store.get_header("stop_reason", "interrupted"),
                     summary,
-                    _from_json_safe(store.get_header("limits", [])),
+                    from_json_safe(store.get_header("limits", [])),
                     store.get_header("skips", {}),
                 )
                 results.results[-1].wall_time = store.get_header("wall_time")

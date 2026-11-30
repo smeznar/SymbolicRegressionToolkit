@@ -316,7 +316,7 @@ from SRToolkit.utils.expression_tree import ExpressionParseError
 from SRToolkit.utils.free_constants import Constant, _spec_key
 from SRToolkit.utils.grammar.grammar import Grammar
 from SRToolkit.utils.measures import REGRESSION_METRICS
-from SRToolkit.utils.serialization import _from_json_safe, _to_json_safe
+from SRToolkit.utils.serialization import from_json_safe, to_json_safe
 from SRToolkit.utils.settings import EvaluatorSettings, Settings
 from SRToolkit.utils.symbol_library import SymbolLibrary
 from SRToolkit.utils.types import CheckResult, ModelResult, Status
@@ -408,7 +408,7 @@ _STORED_FORM_CACHE_SIZE = 100_000
 def _fingerprint_hash(value: Any, name: str) -> str:
     # Hash of a fingerprint part: arrays by their bytes, objects with to_dict through it.
     def encode(obj: Any) -> Any:
-        return obj.to_dict() if hasattr(obj, "to_dict") else _to_json_safe(obj, name)
+        return obj.to_dict() if hasattr(obj, "to_dict") else to_json_safe(obj, name)
 
     if isinstance(value, np.ndarray):
         array = np.ascontiguousarray(value)
@@ -848,7 +848,7 @@ class Evaluator:
                     f"[Evaluator] Cannot resume {os.fspath(checkpoint)!r}: these parameters differ from the "
                     f"saved run: {', '.join(changed)}.{hint}"
                 )
-            self.limits = _from_json_safe(self._store.get_header("limits"))
+            self.limits = from_json_safe(self._store.get_header("limits"))
             self.resumed_from = self._store.snapshot
             if self.resumed_from is not None:
                 self._callback_states = self.resumed_from.callbacks
@@ -870,7 +870,7 @@ class Evaluator:
         else:
             self._store.set_header("fingerprint", fingerprint)
             self._store.set_header("seed", None if seed is None else int(seed))
-            self._store.set_header("limits", _to_json_safe(self.limits, "limits"))
+            self._store.set_header("limits", to_json_safe(self.limits, "limits"))
         self._store.set_header("results", self._results_header())
         if self.stop_reason is None:
             # Limits the run already meets (e.g. after an extension that did not raise them).
@@ -917,7 +917,7 @@ class Evaluator:
         # What Results.from_checkpoint needs besides the models and trace.
         return {
             "success_threshold": self.success_threshold,
-            "metadata": _to_json_safe(self.metadata, "metadata"),
+            "metadata": to_json_safe(self.metadata, "metadata"),
             "default_constant": self.default_constant.to_dict(),
         }
 
@@ -1102,7 +1102,7 @@ class Evaluator:
         # saved raises here, at the start, also without a checkpoint (results are saved with their
         # limits).
         configs = [cb.to_dict() for cb in self._callbacks.get_callbacks()]
-        saved = _to_json_safe(configs, "callbacks")
+        saved = to_json_safe(configs, "callbacks")
         if self._callback_states is not None:
             self._callbacks.set_state(self._callback_states)
             self._callback_states = None
@@ -1110,9 +1110,9 @@ class Evaluator:
         if segment["callbacks"] is None:
             if self.checkpoint is not None:
                 recorded = [*self.limits[:-1], {**segment, "callbacks": configs}]
-                self._store.set_header("limits", _to_json_safe(recorded, "limits"))
+                self._store.set_header("limits", to_json_safe(recorded, "limits"))
             segment["callbacks"] = configs
-        elif saved != _to_json_safe(segment["callbacks"], "callbacks"):
+        elif saved != to_json_safe(segment["callbacks"], "callbacks"):
             warnings.warn(
                 "[Evaluator] The callbacks differ from those this part of the run started with; "
                 "change limits with Dataset.extend_run.",

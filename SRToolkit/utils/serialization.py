@@ -8,9 +8,26 @@ augmentation data, ranking data or an approach config must be one of the values 
 nested as deeply as you like; anything else makes ``to_dict`` raise a ``TypeError`` that names the
 value's type and its location, starting from the field name (e.g. ``augmentations[2]``).
 
-Internally, ``_to_json_safe`` encodes a value into JSON-compatible Python objects before
-``json.dump``, and ``_from_json_safe`` decodes it after ``json.load``. The encoded form appears in
-saved files, so changing it affects existing results.
+[to_json_safe][SRToolkit.utils.serialization.to_json_safe] encodes a value into JSON-compatible
+Python objects before ``json.dump``, and [from_json_safe][SRToolkit.utils.serialization.from_json_safe]
+decodes it after ``json.load``. The encoded form appears in saved files, so it does not change
+between versions.
+
+**In your own ``to_dict`` / ``from_dict``.** A custom constraint, sampler or result augmenter whose
+config holds arrays, tuples or non-string dict keys encodes them with ``to_json_safe`` and decodes
+them with ``from_json_safe``, e.g. in an
+[ExpressionConstraint][SRToolkit.utils.expression_constraints.ExpressionConstraint]:
+
+```python
+from SRToolkit.utils import from_json_safe, to_json_safe
+
+def to_dict(self) -> dict:
+    return {**super().to_dict(), "points": to_json_safe(self.points, "points")}
+
+@classmethod
+def from_dict(cls, d: dict) -> "MyConstraint":
+    return cls(from_json_safe(d["points"]))
+```
 
 **Encoding.**
 
@@ -41,7 +58,7 @@ saved files, so changing it affects existing results.
   ``Infinity``; strict JSON parsers reject them.
 
 **Round-trip guarantee.** For every supported ``x``, ``y =
-_from_json_safe(json.loads(json.dumps(_to_json_safe(x))))`` equals ``x``: containers equal
+from_json_safe(json.loads(json.dumps(to_json_safe(x))))`` equals ``x``: containers equal
 element-wise with ``nan`` matching ``nan``, arrays with equal dtype and shape, and leaves of the same
 type (``type(y) is type(x)``; ``True`` does not come back as ``1``). Two exceptions:
 
@@ -60,7 +77,7 @@ from typing import Any
 import numpy as np
 
 
-def _to_json_safe(obj: Any, path: str = "obj") -> Any:
+def to_json_safe(obj: Any, path: str = "obj") -> Any:
     """Encode ``obj`` into JSON-compatible Python objects, losslessly.
 
     Follows the encoding table in the [module docstring][SRToolkit.utils.serialization]. Never
@@ -80,14 +97,14 @@ def _to_json_safe(obj: Any, path: str = "obj") -> Any:
             and location (e.g. ``augmentations[2]``).
 
     Examples:
-        >>> _to_json_safe({"n": np.int64(3), "w": np.array([1.0, 2.0])})
+        >>> to_json_safe({"n": np.int64(3), "w": np.array([1.0, 2.0])})
         {'n': 3, 'w': {'__ndarray__': True, 'dtype': 'float64', 'shape': [2], 'data': [1.0, 2.0]}}
     """
     return _encode(obj, path)
 
 
-def _from_json_safe(obj: Any) -> Any:
-    """Decode a value produced by [_to_json_safe][SRToolkit.utils.serialization._to_json_safe].
+def from_json_safe(obj: Any) -> Any:
+    """Decode a value produced by [to_json_safe][SRToolkit.utils.serialization.to_json_safe].
 
     Restores arrays, tuples and non-str-keyed dicts from their markers (see the
     [module docstring][SRToolkit.utils.serialization]); never mutates ``obj``.
@@ -101,7 +118,7 @@ def _from_json_safe(obj: Any) -> Any:
     Examples:
         >>> import json
         >>> x = {"shape": (2, 3), "w": np.zeros(2, dtype=np.float32)}
-        >>> y = _from_json_safe(json.loads(json.dumps(_to_json_safe(x))))
+        >>> y = from_json_safe(json.loads(json.dumps(to_json_safe(x))))
         >>> y["shape"], y["w"].dtype
         ((2, 3), dtype('float32'))
     """
@@ -124,7 +141,7 @@ def _unsupported(obj: Any, path: str) -> TypeError:
         name = f"ndarray of dtype {obj.dtype}"
     else:
         name = type(obj).__name__
-    return TypeError(f"[_to_json_safe] Unsupported type {name} at {path}.")
+    return TypeError(f"[to_json_safe] Unsupported type {name} at {path}.")
 
 
 def _encode_scalar(obj: Any) -> Any:
@@ -150,7 +167,7 @@ def _encode_key(key: Any, path: str) -> Any:
         return {"__tuple__": [_encode_key(k, path) for k in key]}
     out = _encode_scalar(key)
     if out is _NO:
-        raise TypeError(f"[_to_json_safe] Unsupported type {type(key).__name__} for dict key at {path}.")
+        raise TypeError(f"[to_json_safe] Unsupported type {type(key).__name__} for dict key at {path}.")
     return out
 
 

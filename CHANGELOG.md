@@ -1,4 +1,7 @@
 ### SymbolicRegressionToolkit (unreleased)
+- `to_json_safe` and `from_json_safe` (`SRToolkit.utils`, defined in `SRToolkit.utils.serialization`) are public: use them in the `to_dict` / `from_dict` of a custom constraint, sampler or result augmenter whose config holds arrays, tuples or non-string dict keys. They encode values exactly as SRToolkit's own results and configs do.
+- `Unit` raises `ValueError` for a predefined unit name in `custom_units` (e.g. `custom_units=["T"]`); it used to mean the predefined unit (the tesla), not a new dimension. `Unit.from_dict` still reads predefined names as predefined.
+- `UnitRule.from_dict` raises `ValueError` for a `kind` that is not a string (it raised `TypeError`).
 - `EvalResult.from_dict` loads only `format_version` 4, and both `from_dict` methods raise a `ValueError` naming the missing fields for data saved by another SRToolkit version (earlier development versions wrote formats 2 and 3, or left out fields such as `stop_reason`, `limits`, `skips` or `advisory_violations`). `RunSummary.pareto_front` is required.
 - `EvalResult.min_error` is `+inf` when every model failed, also when their errors are `nan`; it returned `nan`.
 - `EvalResult.top_models`, `min_error`, `best_expr` and `success` follow changes to `all_models` made after they were first read; a model replaced in place was ignored.

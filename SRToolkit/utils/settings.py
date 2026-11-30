@@ -58,7 +58,7 @@ import numpy as np
 
 from SRToolkit.bundle._relocate import _auto_bind, _import_class
 from SRToolkit.utils.expression_simplifier import DefaultRules, SimplificationRules, _check_fold_mode
-from SRToolkit.utils.serialization import _from_json_safe, _to_json_safe
+from SRToolkit.utils.serialization import from_json_safe, to_json_safe
 
 _S = TypeVar("_S", bound="SettingsSection")
 
@@ -115,7 +115,7 @@ class SettingsSection:
         codec = f.metadata.get("codec")
         if codec is not None and value is not None:
             return value.to_dict()
-        return _to_json_safe(value, f"{self.name}.{f.name}")
+        return to_json_safe(value, f"{self.name}.{f.name}")
 
     def changed(self) -> dict[str, Any]:
         """Return the fields whose values differ from their defaults, as ``{field: value}``.
@@ -165,7 +165,7 @@ class SettingsSection:
         values = {}
         for k, v in data.items():
             codec = fields[k].metadata.get("codec")
-            values[k] = codec.from_dict(v) if codec is not None and v is not None else _from_json_safe(v)
+            values[k] = codec.from_dict(v) if codec is not None and v is not None else from_json_safe(v)
         return cls(**values)
 
 

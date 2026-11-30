@@ -150,7 +150,7 @@ from ..bundle._relocate import _auto_bind, _import_class
 from .expression import Expression, _as_expression
 from .expression_compiler import compile_expr
 from .expression_tree import Node, _constant_indices, is_float
-from .serialization import _from_json_safe, _to_json_safe
+from .serialization import from_json_safe, to_json_safe
 from .symbol_library import SymbolLibrary
 from .types import LIT, VAR, CheckResult, ModelResult
 from .units import Unit, UnitRule
@@ -403,6 +403,10 @@ class ExpressionConstraint:
         Returns:
             A dictionary with the key ``"constraint_class"`` (the fully qualified class path) and
             the constructor arguments.
+
+        See Also:
+            - [to_json_safe][SRToolkit.utils.serialization.to_json_safe]: encode arrays and tuples
+              among the arguments.
 
         Examples:
             >>> MaxConstants(4).to_dict()
@@ -1298,9 +1302,9 @@ class OutputBounds(ExpressionConstraint):
         """
         return {
             **super().to_dict(),
-            "points": _to_json_safe(self.points, "points"),
-            "lower": _to_json_safe(self.lower, "lower"),
-            "upper": _to_json_safe(self.upper, "upper"),
+            "points": to_json_safe(self.points, "points"),
+            "lower": to_json_safe(self.lower, "lower"),
+            "upper": to_json_safe(self.upper, "upper"),
         }
 
     @classmethod
@@ -1317,7 +1321,7 @@ class OutputBounds(ExpressionConstraint):
             KeyError: If a key is missing.
             ValueError: If the values are invalid.
         """
-        return cls(_from_json_safe(d["points"]), _from_json_safe(d["lower"]), _from_json_safe(d["upper"]))
+        return cls(from_json_safe(d["points"]), from_json_safe(d["lower"]), from_json_safe(d["upper"]))
 
 
 def _check_unit_types(

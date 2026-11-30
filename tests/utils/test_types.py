@@ -325,7 +325,7 @@ class TestSpecSharedBehaviour:
         with pytest.raises(TypeError, match=rf" at {re.escape(path)}\.$"):
             make().to_dict()
 
-    # Reason: regression (spec dicts were written without _to_json_safe, so a prior with numpy-integer
+    # Reason: regression (spec dicts were written without to_json_safe, so a prior with numpy-integer
     # bounds made the results unsavable as JSON).
     def test_specs_with_numpy_scalars_save_as_json(self):
         spec = Constant(label="C_0", prior=UniformSampling(np.int64(0), np.int64(5)), bounds=(0.0, 5.0))

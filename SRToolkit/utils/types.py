@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Any, Literal, get_args
 
 import numpy as np
 
-from .serialization import _from_json_safe, _to_json_safe
+from .serialization import from_json_safe, to_json_safe
 
 if TYPE_CHECKING:
     # Imported for annotations only: free_constants imports symbol_library, which imports this module.
@@ -242,19 +242,19 @@ class ModelResult:
         return {
             "expr": self.expr,
             "error": float(self.error),
-            "parameters": _to_json_safe(self.parameters, f"{prefix}parameters"),
-            "ranking_data": _to_json_safe(self.ranking_data, f"{prefix}ranking_data"),
-            "augmentations": _to_json_safe(self.augmentations, f"{prefix}augmentations"),
+            "parameters": to_json_safe(self.parameters, f"{prefix}parameters"),
+            "ranking_data": to_json_safe(self.ranking_data, f"{prefix}ranking_data"),
+            "augmentations": to_json_safe(self.augmentations, f"{prefix}augmentations"),
             "status": self.status,
             "status_detail": self.status_detail,
             "advisory_violations": [
-                _to_json_safe(dataclasses.asdict(r), f"{prefix}advisory_violations[{i}]")
+                to_json_safe(dataclasses.asdict(r), f"{prefix}advisory_violations[{i}]")
                 for i, r in enumerate(self.advisory_violations)
             ],
             "free_constants": (
                 None
                 if self.free_constants is None
-                else _to_json_safe([c.to_dict() for c in self.free_constants], f"{prefix}free_constants")
+                else to_json_safe([c.to_dict() for c in self.free_constants], f"{prefix}free_constants")
             ),
         }
 
@@ -292,13 +292,13 @@ class ModelResult:
         return cls(
             expr=data["expr"],
             error=data["error"],
-            parameters=_from_json_safe(data["parameters"]),
-            ranking_data=_from_json_safe(data["ranking_data"]),
-            augmentations=_from_json_safe(data["augmentations"]),
+            parameters=from_json_safe(data["parameters"]),
+            ranking_data=from_json_safe(data["ranking_data"]),
+            augmentations=from_json_safe(data["augmentations"]),
             status=data["status"],
             status_detail=data["status_detail"],
             advisory_violations=[CheckResult(**r) for r in data["advisory_violations"]],
-            free_constants=None if specs is None else tuple(Constant.from_dict(c) for c in _from_json_safe(specs)),
+            free_constants=None if specs is None else tuple(Constant.from_dict(c) for c in from_json_safe(specs)),
         )
 
 
@@ -813,21 +813,21 @@ class EvalResult:
             "dataset_name": self.dataset_name,
             "success_threshold": None if self.success_threshold is None else float(self.success_threshold),
             "top_k": int(self.top_k),
-            "metadata": _to_json_safe(self.metadata, "metadata"),
+            "metadata": to_json_safe(self.metadata, "metadata"),
             "wall_time": None if self.wall_time is None else float(self.wall_time),
             "stop_reason": self.stop_reason,
-            "augmentations": _to_json_safe(self.augmentations, "augmentations"),
+            "augmentations": to_json_safe(self.augmentations, "augmentations"),
             "trace": [int(i) for i in self.trace],
             "all_models": [m._to_dict(f"all_models[{i}].") for i, m in enumerate(self.all_models)],
             "default_constant": (
                 None
                 if self.default_constant is None
-                else _to_json_safe(self.default_constant.to_dict(), "default_constant")
+                else to_json_safe(self.default_constant.to_dict(), "default_constant")
             ),
             "summary": summary,
-            "checkpoint": _to_json_safe(self.checkpoint, "checkpoint"),
-            "limits": _to_json_safe(self.limits, "limits"),
-            "skips": _to_json_safe(self.skips, "skips"),
+            "checkpoint": to_json_safe(self.checkpoint, "checkpoint"),
+            "limits": to_json_safe(self.limits, "limits"),
+            "skips": to_json_safe(self.skips, "skips"),
         }
 
     @classmethod
@@ -882,13 +882,13 @@ class EvalResult:
             success_threshold=data["success_threshold"],
             top_k=data["top_k"],
             dataset_name=data["dataset_name"],
-            metadata=_from_json_safe(data["metadata"]),
+            metadata=from_json_safe(data["metadata"]),
             wall_time=data["wall_time"],
-            augmentations=_from_json_safe(data["augmentations"]),
-            default_constant=None if default is None else Constant.from_dict(_from_json_safe(default)),
+            augmentations=from_json_safe(data["augmentations"]),
+            default_constant=None if default is None else Constant.from_dict(from_json_safe(default)),
             stop_reason=data["stop_reason"],
             summary=summary,
-            checkpoint=_from_json_safe(data["checkpoint"]),
-            limits=_from_json_safe(data["limits"]),
-            skips=_from_json_safe(data["skips"]),
+            checkpoint=from_json_safe(data["checkpoint"]),
+            limits=from_json_safe(data["limits"]),
+            skips=from_json_safe(data["skips"]),
         )

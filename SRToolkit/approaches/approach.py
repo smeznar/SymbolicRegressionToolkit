@@ -190,7 +190,7 @@ from SRToolkit.evaluation import Evaluator
 from SRToolkit.evaluation.model_store import _restore_rngs
 from SRToolkit.utils.expression import Expression
 from SRToolkit.utils.expression_constraints import ExpressionConstraint
-from SRToolkit.utils.serialization import _from_json_safe, _to_json_safe
+from SRToolkit.utils.serialization import from_json_safe, to_json_safe
 
 if TYPE_CHECKING:
     # Imported for annotations only: SRToolkit.dataset imports this module.
@@ -319,7 +319,7 @@ class Approach(ABC):
                 )
             value = getattr(self, param)
             d[param] = value.to_dict() if hasattr(value, "to_dict") and not isinstance(value, type) else value
-        return _to_json_safe(d, cls.__name__)
+        return to_json_safe(d, cls.__name__)
 
     @property
     def adaptation_scope(self) -> str:
@@ -683,7 +683,7 @@ class Approach(ABC):
             ('ProGED', False)
         """
         if cls is Approach:
-            d = _from_json_safe(_auto_bind(d))
+            d = from_json_safe(_auto_bind(d))
             # cls is Approach here, so the class it dispatches to is an _A.
             return cast(_A, _import_class(d["approach_class"], "approach", Approach).from_dict(d))
         params = _init_params(cls)

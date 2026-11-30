@@ -9,12 +9,12 @@ import pytest
 from hypothesis import given, settings
 from strategies import serializable_values
 
-from SRToolkit.utils.serialization import _from_json_safe, _to_json_safe
+from SRToolkit.utils.serialization import from_json_safe, to_json_safe
 
 
 def _rt(x):
     """The documented round trip: encode, JSON dump/load, decode."""
-    return _from_json_safe(json.loads(json.dumps(_to_json_safe(x))))
+    return from_json_safe(json.loads(json.dumps(to_json_safe(x))))
 
 
 def assert_identical(actual, expected, ordered_keys=True):
@@ -248,10 +248,10 @@ class TestRoundTrip:
     @settings(max_examples=50)
     @given(serializable_values())
     def test_round_trip_property(self, x):
-        enc = _to_json_safe(x)
+        enc = to_json_safe(x)
         # Returns contract: JSON-native, so a JSON round trip of the encoded form changes nothing.
         assert_identical(json.loads(json.dumps(enc)), enc)
-        assert_identical(_from_json_safe(json.loads(json.dumps(enc))), x)
+        assert_identical(from_json_safe(json.loads(json.dumps(enc))), x)
 
 
 class TestToJsonSafe:
@@ -283,7 +283,7 @@ class TestToJsonSafe:
         ids=["int8-2d", "0-d-scalar-data", "nan-inf-floats", "object-ragged"],
     )
     def test_array_marker_format(self, x, expected):
-        assert_identical(_to_json_safe(x), expected, ordered_keys=False)
+        assert_identical(to_json_safe(x), expected, ordered_keys=False)
 
     @pytest.mark.parametrize(
         ("x", "expected"),
@@ -296,7 +296,7 @@ class TestToJsonSafe:
         ids=["tuple", "mixed-and-tuple-keys", "reserved-key-escaped", "str-keyed-dict-plain"],
     )
     def test_container_marker_format(self, x, expected):
-        assert_identical(_to_json_safe(x), expected)
+        assert_identical(to_json_safe(x), expected)
 
     @pytest.mark.parametrize(
         ("x", "expected"),
@@ -310,7 +310,7 @@ class TestToJsonSafe:
     )
     def test_numpy_scalars_encode_to_exact_python_types(self, x, expected):
         # A JSON round trip cannot see np.float64/np.str_ left in place (they subclass float/str).
-        assert_identical(_to_json_safe(x), expected)
+        assert_identical(to_json_safe(x), expected)
 
     # Detail (decided 2026-11-30, moved out of the docstring): the location is ``path`` followed by
     # ``[repr(key)]`` per dict value, ``[i]`` per list/tuple element and ``[i, j]`` per object-array
@@ -357,7 +357,7 @@ class TestToJsonSafe:
     )
     def test_unsupported_value_raises_type_error_with_location(self, x, type_name, location):
         with pytest.raises(TypeError) as excinfo:
-            _to_json_safe(x)
+            to_json_safe(x)
         assert type_name in str(excinfo.value)
         assert location in str(excinfo.value)
 
@@ -382,7 +382,7 @@ class TestToJsonSafe:
     )
     def test_path_prefixes_error_location(self, x, path, location):
         with pytest.raises(TypeError) as excinfo:
-            _to_json_safe(x, path)
+            to_json_safe(x, path)
         assert location in str(excinfo.value)
         # The default name must not leak in at any nesting level (type names here avoid "obj").
         assert "obj" not in str(excinfo.value)
@@ -396,7 +396,7 @@ class TestToJsonSafe:
             "o": _obj_array([[1]], (1,)),
         }
         snapshot = copy.deepcopy(x)
-        out = _to_json_safe(x)
+        out = to_json_safe(x)
         assert_identical(x, snapshot)
         assert out is not x
         assert out["l"] is not x["l"]
@@ -419,7 +419,7 @@ class TestFromJsonSafe:
         ids=["int-matrix", "empty", "recognised-by-key-presence"],
     )
     def test_legacy_marker_decodes_with_numpy_defaults(self, marker, expected):
-        assert_identical(_from_json_safe(marker), expected)
+        assert_identical(from_json_safe(marker), expected)
 
     @pytest.mark.parametrize(
         "obj",
@@ -433,7 +433,7 @@ class TestFromJsonSafe:
     def test_marker_without_data_raises_key_error(self, obj):
         """Detail (decided 2026-11-30, removed from the docstring): a marker without "data" raises KeyError."""
         with pytest.raises(KeyError, match="data"):
-            _from_json_safe(obj)
+            from_json_safe(obj)
 
     @pytest.mark.parametrize(
         "obj",
@@ -443,7 +443,7 @@ class TestFromJsonSafe:
         ids=["int", "none", "tuple-not-decoded"],
     )
     def test_non_container_values_returned_unchanged(self, obj):
-        assert _from_json_safe(obj) is obj
+        assert from_json_safe(obj) is obj
 
     def test_does_not_mutate_input_and_returns_new_containers(self):
         enc = {
@@ -453,7 +453,7 @@ class TestFromJsonSafe:
             "l": [[1]],
         }
         snapshot = copy.deepcopy(enc)
-        out = _from_json_safe(enc)
+        out = from_json_safe(enc)
         assert enc == snapshot
         assert out is not enc
         assert out["l"] is not enc["l"]

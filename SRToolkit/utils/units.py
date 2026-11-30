@@ -12,10 +12,10 @@ entropy = u.J / u.K
 u.J == u.kg * u.m**2 / u.s**2  # True: derived units are products of base units
 ```
 
-A misspelled name (``u.meter``) is an ``AttributeError``. The predefined units are the seven SI base
-units ``m``, ``kg``, ``s``, ``A``, ``K``, ``mol``, ``cd`` and the derived units ``N``, ``J``,
-``W``, ``Pa``, ``Hz``, ``C`` (coulomb), ``V``, ``Ohm``, ``F``, ``T``. A unit is a dimension, not a
-scale, so there are no prefixes: a kilometre has the unit ``m``. State the scale of the data in the
+The predefined units are the seven SI base units ``m``, ``kg``, ``s``, ``A``, ``K``, ``mol``,
+``cd`` and the derived units ``N``, ``J``, ``W``, ``Pa``, ``Hz``, ``C`` (coulomb), ``V``, ``Ohm``,
+``F``, ``T``. A unit is a dimension, not a scale, so there are no prefixes: a kilometre has the unit
+``m``. State the scale of the data in the
 variable's [VariableInfo][SRToolkit.dataset.background_knowledge.VariableInfo] description instead,
 e.g. ``VariableInfo("d", "distance in km", u.m)``. Checks such as
 [ConsistentUnits][SRToolkit.utils.expression_constraints.ConsistentUnits] treat km and m alike; a
@@ -37,12 +37,12 @@ rate == BIT / u.s  # True
 
 ``custom_units`` declares new base dimensions. A unit made of existing ones is built with arithmetic
 instead, e.g. a litre is ``u.m**3``: ``Unit({"L": 1}, custom_units=["L"])`` would be a new dimension
-that does not match ``m^3``.
+that does not match ``m^3``. A custom name must not be a predefined one: ``custom_units=["T"]`` for
+temperature is an error, as ``T`` is the tesla.
 
 ## Saving and reading
 
-[to_dict][SRToolkit.utils.units.Unit.to_dict] writes a unit as ``{dimension: exponent}`` over base
-dimensions, with the exponents as strings (``{"m": "1", "s": "-1"}``), and
+[to_dict][SRToolkit.utils.units.Unit.to_dict] writes a unit as a JSON-safe dictionary and
 [from_dict][SRToolkit.utils.units.Unit.from_dict] rebuilds it without confirmation: a saved unit
 was valid when it was made. ``str`` is for reading only: ``"kg m^2 s^-2"``, ``"m^(1/2)"``, and
 ``"1"`` for the dimensionless unit ``Unit()``. ``str``, ``to_dict`` and
@@ -97,7 +97,11 @@ _DERIVED_UNITS: dict[str, dict[str, int]] = {
 
 
 def _parse_exponent(value: int | str | Fraction, where: str) -> Fraction:
-    # Exponent of a saved unit or rule: int, Fraction or a string Fraction accepts (not a float).
+    """Return a saved exponent as a Fraction: an int, a Fraction, or a string that Fraction parses.
+
+    Raises:
+        ValueError: If ``value`` is anything else, e.g. a ``float``.
+    """
     if isinstance(value, (int, Fraction)) and not isinstance(value, bool):
         return Fraction(value)
     if isinstance(value, str):
@@ -112,27 +116,28 @@ def _parse_exponent(value: int | str | Fraction, where: str) -> Fraction:
 class Unit:
     """A physical unit: base dimensions with rational exponents.
 
-    Immutable (assigning an attribute raises ``AttributeError``) and hashable; units can be copied
-    and pickled. Two units are equal when they have the same base dimensions with the same
-    exponents, however they were built.
+    Immutable and hashable. Two units are equal when they have the same base dimensions with the
+    same exponents, however they were built.
 
     Args:
         units: Exponents by unit name, e.g. ``{"m": 1, "s": -1}``. A name is a predefined unit
             (see the module docstring; a derived unit such as ``"J"`` stands for its base
-            dimensions) or a name in ``custom_units``. Exponents are ``int`` or ``Fraction``; zero
-            exponents are dropped. ``None`` (the default) gives the dimensionless unit.
-        custom_units: Names of custom base dimensions that ``units`` may use, e.g. ``["bit"]``; a
-            single string is one name. Each must be a valid Python identifier. A predefined name
-            always means the predefined unit.
+            dimensions) or a name in ``custom_units``. Exponents are ``int`` or ``Fraction``.
+            ``None`` (the default) gives the dimensionless unit.
+        custom_units: Names of new base dimensions that ``units`` may use, e.g. ``["bit"]``. Each
+            must be a valid Python identifier and not a predefined name.
 
     Raises:
-        ValueError: If a name in ``units`` is neither predefined nor in ``custom_units`` (the
-            message names it and lists the predefined units), or a name in ``custom_units`` is not
-            a valid Python identifier.
+        ValueError: If a name in ``units`` is neither predefined nor in ``custom_units``, or a name
+            in ``custom_units`` is predefined or not a valid Python identifier.
         TypeError: If an exponent is not an ``int`` or a ``Fraction``.
 
+    See Also:
+        - [VariableInfo][SRToolkit.dataset.background_knowledge.VariableInfo]: attaches a unit to a
+          variable.
+        - [UnitRule][SRToolkit.utils.units.UnitRule]: how symbols combine units.
+
     Examples:
-        >>> from fractions import Fraction
         >>> from SRToolkit.utils import units as u
         >>> v = Unit({"m": 1, "s": -1})
         >>> v == u.m / u.s
@@ -141,8 +146,6 @@ class Unit:
         'K^-1 kg m^2 s^-2'
         >>> str(Unit({"bit": 1, "s": -1}, custom_units=["bit"]))
         'bit s^-1'
-        >>> str(u.m ** Fraction(1, 2))
-        'm^(1/2)'
     """
 
     _dims: tuple[tuple[str, Fraction], ...]
@@ -152,6 +155,11 @@ class Unit:
         invalid = sorted((n for n in custom if not (isinstance(n, str) and n.isidentifier())), key=repr)
         if invalid:
             raise ValueError(f"Unit: custom unit names must be valid Python identifiers, got {invalid}.")
+        predefined = sorted(n for n in custom if n in _BASE_UNITS or n in _DERIVED_UNITS)
+        if predefined:
+            raise ValueError(
+                f"Unit: {', '.join(predefined)} is a predefined unit and cannot be a custom one; pick another name."
+            )
         dims: dict[str, Fraction] = {}
         for name, exponent in (units or {}).items():
             if not isinstance(exponent, (int, Fraction)) or isinstance(exponent, bool):
@@ -171,9 +179,19 @@ class Unit:
                 dims[dim] = dims.get(dim, Fraction(0)) + Fraction(exponent) * k
         object.__setattr__(self, "_dims", tuple(sorted((name, exp) for name, exp in dims.items() if exp != 0)))
 
+    @classmethod
+    def _from_dims(cls, dims: Mapping[str, Fraction]) -> Unit:
+        """Build a unit from base-dimension exponents that are already valid (no name checks)."""
+        unit = object.__new__(cls)
+        object.__setattr__(unit, "_dims", tuple(sorted((name, exp) for name, exp in dims.items() if exp != 0)))
+        return unit
+
     @property
     def dimensions(self) -> Mapping[str, Fraction]:
-        """The non-zero exponents by dimension name, read-only, in name order; empty if dimensionless."""
+        """The non-zero ``Fraction`` exponents by dimension name, in name order; empty if dimensionless.
+
+        The mapping is read-only: assigning to it raises ``TypeError``.
+        """
         return MappingProxyType(dict(self._dims))
 
     def __mul__(self, other: Unit) -> Unit:
@@ -190,7 +208,7 @@ class Unit:
         dims = dict(self._dims)
         for name, exp in other._dims:
             dims[name] = dims.get(name, Fraction(0)) + exp
-        return Unit(dims, custom_units=dims)
+        return Unit._from_dims(dims)
 
     def __truediv__(self, other: Unit) -> Unit:
         """Return the quotient of two units: the exponents of ``other`` are subtracted.
@@ -209,7 +227,7 @@ class Unit:
         """Return the unit raised to a rational power: every exponent is multiplied by it.
 
         Args:
-            exponent: An ``int`` or a ``Fraction``. ``0`` gives the dimensionless unit.
+            exponent: An ``int`` or a ``Fraction``.
 
         Returns:
             The power.
@@ -219,18 +237,13 @@ class Unit:
         """
         if not isinstance(exponent, (int, Fraction)) or isinstance(exponent, bool):
             raise TypeError(f"Unit: the power must be an int or a Fraction, got {type(exponent).__name__}.")
-        dims = {name: exp * exponent for name, exp in self._dims}
-        return Unit(dims, custom_units=dims)
+        return Unit._from_dims({name: exp * exponent for name, exp in self._dims})
 
     def __str__(self) -> str:
         """Return the unit as text: ``"1"`` if dimensionless, otherwise the factors in name order.
 
-        A factor is ``<name>`` for exponent 1, ``<name>^<k>`` for another integer (``s^-2``) and
-        ``<name>^(<p>/<q>)`` for a fraction, the sign inside the brackets (``m^(-1/2)``), separated
-        by single spaces.
-
         Returns:
-            The text, e.g. ``"kg m^2 s^-2"``.
+            The text, e.g. ``"kg m^2 s^-2"`` or ``"m^(1/2)"``.
         """
         if not self._dims:
             return "1"
@@ -266,14 +279,14 @@ class Unit:
 
     @classmethod
     def from_dict(cls, d: Mapping[str, int | str | Fraction]) -> Unit:
-        """Rebuild a unit from the output of ``to_dict``.
+        """Rebuild a unit from the output of [to_dict][SRToolkit.utils.units.Unit.to_dict].
 
         Every name is accepted without confirmation (a saved unit was valid when it was made): a
         predefined name means the predefined unit, any other valid Python identifier a custom one.
-        Exponents may be ``int``, ``Fraction`` or strings such as ``"-2"`` and ``"1/2"``.
 
         Args:
-            d: A mapping from unit name to exponent.
+            d: Exponents by unit name, as ``int``, ``Fraction`` or strings such as ``"-2"`` and
+                ``"1/2"``.
 
         Returns:
             The unit.
@@ -283,7 +296,8 @@ class Unit:
                 a string that is not a number.
         """
         exponents = {name: _parse_exponent(value, "Unit.from_dict") for name, value in d.items()}
-        return cls(exponents, custom_units=exponents)
+        custom = [name for name in exponents if name not in _BASE_UNITS and name not in _DERIVED_UNITS]
+        return cls(exponents, custom_units=custom)
 
 
 # Predefined units, named by their SI symbols.
@@ -327,16 +341,15 @@ T = Unit({"T": 1})
 class UnitRule:
     """How an operator or function combines the units of its arguments.
 
-    Immutable (assigning an attribute raises ``AttributeError``) and hashable; rules can be copied
-    and pickled, and are compared by kind and exponent. Use the class attributes
-    and [power][SRToolkit.utils.units.UnitRule.power]; the constructor is not part of the API.
+    Immutable and hashable. Use the class attributes and
+    [power][SRToolkit.utils.units.UnitRule.power]; the constructor is not part of the API.
 
     | Rule | Arity | Result | Conflict when |
     |---|---|---|---|
     | ``SAME`` | 1 or 2 | the arguments' unit | with two arguments, their units differ |
     | ``MULTIPLY`` | 2 | product of the units | never |
     | ``DIVIDE`` | 2 | left unit divided by right unit | never |
-    | ``EXPONENT`` | 2 | if the exponent is a single number token (defined in [ConsistentUnits][SRToolkit.utils.expression_constraints.ConsistentUnits]), the base unit to that power; otherwise dimensionless | the exponent is not a number token and the base or the exponent is not dimensionless |
+    | ``EXPONENT`` | 2 | if the exponent is a single number token, the base unit to that power; otherwise dimensionless | the exponent is not a number token and the base or the exponent is not dimensionless |
     | ``power(k)`` | 1 | the argument's unit to the power ``k`` | never |
     | ``DIMENSIONLESS`` | 1 or 2 | dimensionless | an argument is not dimensionless |
 
@@ -346,21 +359,26 @@ class UnitRule:
     [SymbolLibrary.default_symbols][SRToolkit.utils.symbol_library.SymbolLibrary.default_symbols].
 
     Attributes:
-        SAME: Arguments must share a unit, which the result has (``+``, ``floor``).
-        MULTIPLY: The result's unit is the product of the arguments' units (``*``).
-        DIVIDE: The result's unit is the left unit divided by the right one (``/``).
-        EXPONENT: A number exponent scales the base's unit; otherwise both must be dimensionless
-            (``^``).
-        DIMENSIONLESS: Arguments must be dimensionless, and so is the result (``sin``, ``exp``).
+        SAME: The rule of ``+``, ``-``, ``u-``, ``floor``, ``ceil``.
+        MULTIPLY: The rule of ``*``.
+        DIVIDE: The rule of ``/``.
+        EXPONENT: The rule of ``^``.
+        DIMENSIONLESS: The rule of the other functions, e.g. ``sin``, ``exp``, ``log``.
         kind: The rule's name: ``"same"``, ``"multiply"``, ``"divide"``, ``"exponent"``,
             ``"power"`` or ``"dimensionless"``.
         exponent: ``k`` as a ``Fraction`` for ``power(k)``, otherwise ``None``.
 
+    See Also:
+        - [SymbolLibrary.add_symbol][SRToolkit.utils.symbol_library.SymbolLibrary.add_symbol]: gives
+          a custom symbol its rule.
+        - [ConsistentUnits][SRToolkit.utils.expression_constraints.ConsistentUnits]: checks an
+          expression against the rules.
+
     Examples:
-        >>> UnitRule.power(2).exponent
-        Fraction(2, 1)
         >>> UnitRule.SAME.arities
         (1, 2)
+        >>> UnitRule.power(2)
+        UnitRule.power(2)
     """
 
     SAME: ClassVar[UnitRule]
@@ -401,21 +419,18 @@ class UnitRule:
 
         Examples:
             >>> from fractions import Fraction
-            >>> UnitRule.power(Fraction(1, 2)) == UnitRule.power(Fraction(2, 4))
-            True
+            >>> UnitRule.power(Fraction(1, 3))  # cube root
+            UnitRule.power(Fraction(1, 3))
         """
         if not isinstance(k, (int, Fraction)) or isinstance(k, bool):
             raise TypeError(f"UnitRule.power: the power must be an int or a Fraction, got {type(k).__name__}.")
         return cls("power", Fraction(k))
 
     def __repr__(self) -> str:
-        """Return the expression that builds the rule, e.g. ``UnitRule.SAME``.
-
-        A power is ``UnitRule.power(<k>)`` for an integer ``k`` and
-        ``UnitRule.power(Fraction(<p>, <q>))`` otherwise.
+        """Return the expression that builds the rule.
 
         Returns:
-            The representation, e.g. ``"UnitRule.power(2)"`` or
+            The representation, e.g. ``"UnitRule.SAME"``, ``"UnitRule.power(2)"`` or
             ``"UnitRule.power(Fraction(1, 2))"``.
         """
         if self.exponent is None:
@@ -436,9 +451,7 @@ class UnitRule:
 
     @classmethod
     def from_dict(cls, d: Mapping[str, int | str | Fraction]) -> UnitRule:
-        """Rebuild a rule from the output of ``to_dict``.
-
-        Other keys are ignored.
+        """Rebuild a rule from the output of [to_dict][SRToolkit.utils.units.UnitRule.to_dict].
 
         Args:
             d: A dictionary with the key ``"kind"``, and ``"exponent"`` for ``"power"``, read as in
@@ -448,14 +461,14 @@ class UnitRule:
             The rule.
 
         Raises:
-            ValueError: If ``"kind"`` is missing or not one of the rules' names, or a power's
+            ValueError: If ``"kind"`` is missing or not one of the ``kind`` values, or a power's
                 exponent is missing or invalid.
         """
         kind = d.get("kind")
-        if kind not in cls._ARITIES:
+        if not isinstance(kind, str) or kind not in cls._ARITIES:
             raise ValueError(f"UnitRule.from_dict: unknown kind {kind!r}; expected one of {', '.join(cls._ARITIES)}.")
         if kind != "power":
-            return cls(str(kind))
+            return cls(kind)
         if "exponent" not in d:
             raise ValueError("UnitRule.from_dict: a power rule needs an 'exponent'.")
         return cls("power", _parse_exponent(d["exponent"], "UnitRule.from_dict"))

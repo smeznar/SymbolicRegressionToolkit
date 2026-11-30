@@ -28,7 +28,8 @@ Modules:
     measures: Distance and similarity measures: edit distance, tree edit distance,
         and Behavior-aware Expression Distance (BED).
     serialization: Which values can be saved in results and configs, and how they are stored as
-        JSON.
+        JSON ([to_json_safe][SRToolkit.utils.serialization.to_json_safe],
+        [from_json_safe][SRToolkit.utils.serialization.from_json_safe]).
     settings: The settings of a run, as named sections —
         [Settings][SRToolkit.utils.settings.Settings] and the built-in sections.
     units: Physical units ([Unit][SRToolkit.utils.units.Unit]) and how symbols combine them
@@ -93,6 +94,7 @@ from .measures import (
     rmse,
     tree_edit_distance,
 )
+from .serialization import from_json_safe, to_json_safe
 from .settings import (
     BEDSettings,
     EstimationSettings,
@@ -204,4 +206,6 @@ __all__ = [
     "ModelResult",
     "Status",
     "STATUSES",
+    "to_json_safe",
+    "from_json_safe",
 ]
