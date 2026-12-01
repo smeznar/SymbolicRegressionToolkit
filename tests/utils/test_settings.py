@@ -5,7 +5,6 @@ import json
 import pickle
 import sys
 from dataclasses import dataclass
-from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -581,7 +580,7 @@ def installed_section_bundle(tmp_path, monkeypatch):
     The source module is not importable afterwards, so only a bound path resolves.
     """
     monkeypatch.setattr(_store, "bundles_root", lambda: tmp_path / "store" / "srtk_bundles")
-    monkeypatch.setattr(sys, "path", sys.path.copy())
+    monkeypatch.setattr(sys, "path", [str(tmp_path / "store"), *sys.path])  # as import SRToolkit does
     src = tmp_path / "src" / "bundled_section.py"
     src.parent.mkdir()
     src.write_text(
@@ -594,8 +593,7 @@ def installed_section_bundle(tmp_path, monkeypatch):
     )
     out = tmp_path / "bundled-1.0.0.srtk"
     pack(files=[str(src)], out_path=out, name="settings_bundle", version="1.0.0")
-    with patch("SRToolkit.bundle._install._confirm", return_value=True):
-        install(out)
+    install(out, yes=True)
     return "settings_bundle"
 
 

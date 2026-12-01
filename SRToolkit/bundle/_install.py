@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import importlib
 import importlib.metadata
 import json
+import os
+import shlex
 import shutil
 import tempfile
 import zipfile
@@ -18,7 +21,7 @@ from ._manifest import BundleManifest
 
 def _confirm(prompt: str) -> bool:
     try:
-        return input(f"{prompt} [y/N] ").strip().lower() == "y"
+        return input(f"{prompt} [y/N] ").strip().lower() in ("y", "yes")
     except (EOFError, KeyboardInterrupt):
         return False
 
@@ -33,114 +36,122 @@ def _check_srtk_version(required: str) -> None:
 
 
 def _check_deps(python_deps: list[str]) -> list[str]:
-    """Return the subset of ``python_deps`` that cannot be imported."""
+    """Return the entries of ``python_deps`` that are not installed, or installed in a version they exclude."""
     missing = []
     for spec in python_deps:
-        pkg_name = Requirement(spec).name
+        req = Requirement(spec)
         try:
-            importlib.metadata.version(pkg_name)
+            installed = importlib.metadata.version(req.name)
         except importlib.metadata.PackageNotFoundError:
+            missing.append(spec)
+            continue
+        if not req.specifier.contains(installed, prereleases=True):
             missing.append(spec)
     return missing
 
 
-def read_manifest(srtk_path: Path) -> BundleManifest:
-    """Read a ``.srtk`` bundle's manifest without installing it.
+def read_manifest(srtk_path: str | os.PathLike) -> BundleManifest:
+    """Read the manifest of a ``.srtk`` bundle without installing it.
 
-    Reads only the ``manifest.json`` entry from the archive — the bundle's source files
-    are not extracted, no checksums are verified, and the global bundle store is not
-    touched. Use this to inspect a not-yet-installed bundle's ``name`` / ``version`` /
-    ``import_prefix`` (e.g. to match referenced class paths against a bundle a user
-    supplied to [share.save][SRToolkit.share.save]).
+    Nothing is installed and no checksums are verified.
 
     Args:
-        srtk_path: Path to the ``.srtk`` archive.
+        srtk_path: Path to the ``.srtk`` file.
 
     Returns:
-        The bundle's [BundleManifest][SRToolkit.bundle._manifest.BundleManifest].
+        The bundle's [BundleManifest][SRToolkit.bundle.BundleManifest] (name,
+        version, import prefix, dependencies, ...).
 
     Raises:
         FileNotFoundError: If ``srtk_path`` does not exist.
-        ValueError: If the archive is not a valid bundle (no ``manifest.json``).
+        ValueError: If the file is not a valid ``.srtk`` bundle (not a zip, or no manifest).
+
+    See Also:
+        - [install][SRToolkit.bundle.install]: install the bundle.
     """
     srtk_path = Path(srtk_path)
     if not srtk_path.is_file():
         raise FileNotFoundError(f"No bundle archive at {str(srtk_path)!r}.")
     try:
         with zipfile.ZipFile(srtk_path) as zf:
-            raw = zf.read("manifest.json")
-    except KeyError as exc:
-        raise ValueError(f"{str(srtk_path)!r} is not a valid .srtk bundle (no manifest.json).") from exc
-    return BundleManifest.from_dict(json.loads(raw.decode("utf-8")))
+            return BundleManifest.from_dict(json.loads(zf.read("manifest.json").decode("utf-8")))
+    except (zipfile.BadZipFile, KeyError, ValueError) as exc:  # not a zip / no manifest / bad manifest
+        raise ValueError(f"{str(srtk_path)!r} is not a valid .srtk bundle: {exc}") from None
 
 
-def _extract_and_verify(srtk_path: Path, tmp_dir: Path) -> BundleManifest:
-    with zipfile.ZipFile(srtk_path) as zf:
-        zf.extractall(tmp_dir)
-    manifest = BundleManifest.from_dict(json.loads((tmp_dir / "manifest.json").read_text(encoding="utf-8")))
-    manifest.verify(tmp_dir)
-    _check_srtk_version(manifest.srtk_min_version)
-    return manifest
+def install(srtk_path: str | os.PathLike, yes: bool = False) -> bool:
+    """Install a ``.srtk`` bundle on this machine so its classes can be imported.
 
-
-def install(srtk_path: Path) -> None:
-    """Install a ``.srtk`` bundle onto this machine.
-
-    Steps:
-
-    1. Unzip to a temporary directory and load the manifest.
-    2. Verify per-file checksums declared in the manifest.
-    3. Check the required ``SRToolkit`` version.
-    4. Check Python dependencies — list missing ones and suggest a ``pip install``
-       command; the user decides whether to continue.
-    5. Prompt the user to confirm that arbitrary user code will be executable.
-    6. Copy ``src/`` to the managed bundle directory.
-    7. Register the bundle in the local index.
+    The file checksums and the required ``SRToolkit`` version are checked first. Then
+    the user is asked to confirm, since the bundle contains code that runs when loaded;
+    if declared ``python_deps`` are missing, they are printed with a ``pip install``
+    command and the user is asked whether to continue. Only ``y`` or ``yes`` (any case)
+    continues; any other answer, or end of input (no terminal, e.g. CI), cancels the
+    install. Installing a name and version that is already installed replaces it.
+    Afterwards the classes import as ``<import_prefix>.<module>.<Class>``.
 
     Args:
-        srtk_path: Path to a ``.srtk`` bundle file produced by
-            [pack][SRToolkit.bundle.pack].
+        srtk_path: Path to a ``.srtk`` file made by [pack][SRToolkit.bundle.pack].
+        yes: Answer "yes" to the prompts, for scripts and CI.
+
+    Returns:
+        ``True`` if the bundle was installed, ``False`` if the user cancelled.
 
     Raises:
-        ValueError: On checksum mismatch.
-        RuntimeError: If the installed SRToolkit is too old.
+        FileNotFoundError: If ``srtk_path`` does not exist.
+        ValueError: If the file is not a valid ``.srtk`` bundle, a listed file is missing
+            or its checksum does not match, or a bundle whose name differs only in ``-``
+            versus ``_`` (e.g. ``my-b`` and ``my_b``) is installed.
+        RuntimeError: If the installed ``SRToolkit`` is older than the bundle requires.
+
+    See Also:
+        - [pack][SRToolkit.bundle.pack]: create a ``.srtk`` file.
+        - [uninstall][SRToolkit.bundle.uninstall]: remove an installed bundle.
+        - [list_installed][SRToolkit.bundle.list_installed]: see what is installed.
     """
-    srtk_path = Path(srtk_path)
+    manifest = read_manifest(srtk_path)
     with tempfile.TemporaryDirectory() as tmp:
         tmp_dir = Path(tmp)
-        manifest = _extract_and_verify(srtk_path, tmp_dir)
+        with zipfile.ZipFile(srtk_path) as zf:
+            zf.extractall(tmp_dir)
+        manifest.verify(tmp_dir)
+        _check_srtk_version(manifest.srtk_min_version)
+        install_name = manifest.name.replace("-", "_")
+        for entry in _store.all_entries():
+            if entry["name"] != manifest.name and entry["name"].replace("-", "_") == install_name:
+                raise ValueError(
+                    f"Bundle {manifest.name!r} would share its install directory with the installed "
+                    f"bundle {entry['name']!r}; uninstall that one first."
+                )
 
         missing_deps = _check_deps(manifest.python_deps)
         if missing_deps:
             print(f"Bundle '{manifest.name}' declares missing dependencies:")
             for dep in missing_deps:
                 print(f"  {dep}")
-            print(f"\nInstall them with:\n  pip install {' '.join(missing_deps)}\n")
-            if not _confirm("Continue installation without them?"):
+            print(f"\nInstall them with:\n  pip install {' '.join(shlex.quote(d) for d in missing_deps)}\n")
+            if not yes and not _confirm("Continue installation without them?"):
                 print("Installation cancelled.")
-                return
+                return False
 
         print(
             f"\nBundle '{manifest.name}' v{manifest.version}"
             + (f" by {manifest.author!r}" if manifest.author else "")
             + " contains user-defined code that will run when loaded."
         )
-        if not _confirm("Install?"):
+        if not yes and not _confirm("Install?"):
             print("Installation cancelled.")
-            return
+            return False
 
         install_path = _store.bundle_path(manifest.name, manifest.version)
         if install_path.exists():
             shutil.rmtree(install_path)
-        install_path.mkdir(parents=True)
+        shutil.copytree(tmp_dir / "src", install_path)
 
-        src_tmp = tmp_dir / "src"
-        if src_tmp.exists():
-            shutil.copytree(src_tmp, install_path, dirs_exist_ok=True)
-
-        _store.register(manifest, install_path)
-        _store.enable_bundle_imports()
-        print(f"Installed '{manifest.name}' v{manifest.version} → {install_path}")
+    _store.register(manifest, install_path)
+    importlib.invalidate_caches()  # the import system may have cached the store as empty
+    print(f"Installed '{manifest.name}' v{manifest.version} -> {install_path}")
+    return True
 
 
 def uninstall(name: str, version: str | None = None) -> None:
@@ -148,7 +159,14 @@ def uninstall(name: str, version: str | None = None) -> None:
 
     Args:
         name: Bundle name.
-        version: Version to remove. If ``None``, removes the latest installed version.
+        version: Version to remove. If ``None``, only the latest installed version (PEP 440
+            order) is removed.
+
+    Raises:
+        KeyError: If the bundle, or the requested version, is not installed.
+
+    See Also:
+        - [list_installed][SRToolkit.bundle.list_installed]: the names and versions you can remove.
     """
     entry = _store.lookup(name, version)
     install_path = Path(entry["path"])
@@ -158,28 +176,33 @@ def uninstall(name: str, version: str | None = None) -> None:
     print(f"Uninstalled '{entry['name']}' v{entry['version']}")
 
 
-def list_installed() -> list:
-    """Return a list of all installed bundle index entries.
+def list_installed() -> list[dict]:
+    """Return the bundles installed on this machine.
 
-    Each entry is a dict with keys ``name``, ``version``, ``author``,
-    ``srtk_min_version``, ``python_deps``, ``path``, and ``import_prefix``.
+    Returns:
+        One dict per installed bundle, sorted by name, then by version (PEP 440 order),
+        with keys ``name``, ``version``, ``author``, ``srtk_min_version``,
+        ``python_deps``, ``path`` (install directory, a ``str``) and ``import_prefix``.
+        Empty if nothing is installed.
+
+    See Also:
+        - [uninstall][SRToolkit.bundle.uninstall]: remove a listed bundle.
+        - [read_manifest][SRToolkit.bundle.read_manifest]: metadata of a ``.srtk`` file that is not installed.
     """
     return _store.all_entries()
 
 
 def _repack(name: str, version: str | None, out_path: Path) -> Path:
-    """Rebuild a ``.srtk`` archive from an already-installed bundle.
+    """Rebuild a ``.srtk`` file from an installed bundle (the original is not kept at install).
 
-    The original ``.srtk`` is not retained at install time, so re-shipping a bundle's code
-    (e.g. from [share.save][SRToolkit.share.save]) means
-    reconstructing it from the installed source files plus the index metadata. Keeping the
-    install-layout details (which files to include, which manifest fields to carry) here
-    means callers don't reach into bundle internals.
+    Packs every installed ``.py`` file except ``__init__.py`` and carries over ``author``,
+    ``python_deps`` and ``srtk_min_version``.
 
     Args:
         name: Installed bundle name.
-        version: Version to re-pack. ``None`` selects the latest installed.
-        out_path: Destination ``.srtk`` path (parent directories are created).
+        version: Version to repack. ``None`` selects the latest installed.
+        out_path: Destination ``.srtk`` path, overwritten if it exists (parent
+            directories are created).
 
     Returns:
         ``out_path``.
@@ -192,7 +215,7 @@ def _repack(name: str, version: str | None, out_path: Path) -> Path:
 
     entry = _store.lookup(name, version)
     src_dir = Path(entry["path"])
-    py_files = [p for p in src_dir.glob("*.py") if p.name != "__init__.py"]
+    py_files = sorted(p for p in src_dir.glob("*.py") if p.name != "__init__.py")
     if not py_files:
         raise ValueError(f"Installed bundle {name!r} has no source files at {src_dir}.")
     out_path = Path(out_path)
@@ -202,8 +225,8 @@ def _repack(name: str, version: str | None, out_path: Path) -> Path:
         out_path=out_path,
         name=entry["name"],
         version=entry["version"],
-        author=entry.get("author", ""),
-        python_deps=entry.get("python_deps", []),
-        srtk_min_version=entry.get("srtk_min_version", ""),
+        author=entry["author"],
+        python_deps=entry["python_deps"],
+        srtk_min_version=entry["srtk_min_version"],
     )
     return out_path

@@ -1,8 +1,9 @@
-"""Utilities for rewriting ``*_class`` dotted paths in serialized configs."""
+"""Rewrite and resolve the ``*_class`` paths of serialized configs against installed bundles."""
 
 from __future__ import annotations
 
 import ast
+import copy
 import importlib
 import os
 import zipfile
@@ -14,18 +15,19 @@ from . import _store
 
 
 def bundle_class_index(srtk_path: str | os.PathLike) -> dict[str, list[str]]:
-    """Return ``{class_name: [module_stem, ...]}`` for a ``.srtk`` without installing it.
+    """Return ``{class_name: [module_stem, ...]}`` for the top-level classes in a ``.srtk`` file's sources.
 
-    Reads the bundle's ``src/*.py`` entries straight from the archive and parses them
-    with ``ast`` (no source is extracted, imported, or executed). Mirrors
-    [_scan_classes][SRToolkit.bundle._relocate._scan_classes] — the same index
-    [bind_config][SRToolkit.bundle.bind_config] resolves against at load time — so a
-    caller can tell which classes a supplied bundle provides before shipping it.
+    Only top-level ``src/`` files count; the stems are in archive order and ``__init__.py`` is skipped. Nothing is imported or
+    executed, and files that do not parse are skipped.
+
+    Raises:
+        FileNotFoundError: If ``srtk_path`` does not exist.
+        zipfile.BadZipFile: If ``srtk_path`` is not a zip file.
     """
     index: dict[str, list[str]] = {}
     with zipfile.ZipFile(srtk_path) as zf:
         for entry in zf.namelist():
-            if not entry.startswith("src/") or not entry.endswith(".py"):
+            if not entry.startswith("src/") or not entry.endswith(".py") or entry.count("/") != 1:
                 continue
             stem = Path(entry).stem
             if stem == "__init__":
@@ -41,15 +43,14 @@ def bundle_class_index(srtk_path: str | os.PathLike) -> dict[str, list[str]]:
 
 
 def _scan_classes(base_dir_path: Path) -> dict[str, list[str]]:
-    """Scan ``base_dir_path`` and return a mapping ``class_name -> [module_stem, ...]``.
+    """Map each top-level class name in the ``.py`` files of ``base_dir_path`` to the stems defining it.
 
-    Bundles use a flat ``src/`` layout, so only the top-level directory is read
-    and each module is identified by its file stem. Uses ``ast`` to find
-    top-level class definitions without importing the files.
+    Returns:
+        ``{class_name: [module_stem, ...]}``, found with ``ast`` without importing the files.
     """
     index: dict[str, list[str]] = {}
     root = Path(base_dir_path).resolve()
-    for file_path in root.iterdir():
+    for file_path in sorted(root.iterdir()):
         if file_path.suffix != ".py" or file_path.name == "__init__.py":
             continue
         try:
@@ -64,21 +65,29 @@ def _scan_classes(base_dir_path: Path) -> dict[str, list[str]]:
 
 
 def _rewrite_one(class_path: str, base_dir: str, index: dict[str, list[str]]) -> str:
-    if class_path.startswith("SRToolkit."):
+    if class_path.startswith("SRToolkit.") or "." not in class_path:
         return class_path
-    if "." not in class_path:
-        raise ValueError(f"Class path {class_path!r} is not fully qualified.")
     original_module, cls_name = class_path.rsplit(".", 1)
     candidates = index.get(cls_name)
     if not candidates:
         raise LookupError(f"Class {cls_name!r} (from {class_path!r}) not found under bundle directory.")
     original_stem = original_module.rsplit(".", 1)[-1]
-    chosen = next((c for c in candidates if c == original_stem), candidates[0])
+    if original_stem in candidates:
+        chosen = original_stem
+    elif len(candidates) == 1:
+        chosen = candidates[0]
+    else:
+        raise LookupError(
+            f"Class {cls_name!r} (from {class_path!r}) is defined in several bundle files "
+            f"({', '.join(c + '.py' for c in candidates)}); name the module in the class path."
+        )
     return f"{base_dir}.{chosen}.{cls_name}"
 
 
 def _walk(obj: Any, base_dir: str, index: dict[str, list[str]]) -> Any:
     if isinstance(obj, dict):
+        if "_bundle" in obj:  # bound by its own from_dict
+            return copy.deepcopy(obj)
         return {
             k: (
                 _rewrite_one(v, base_dir, index)
@@ -92,54 +101,12 @@ def _walk(obj: Any, base_dir: str, index: dict[str, list[str]]) -> Any:
     return obj
 
 
-def _relocate_class_paths(
-    config: dict,
-    base_dir: str,
-    base_dir_path: str | os.PathLike,
-) -> dict:
-    """Rewrite every ``*_class`` dotted path in ``config`` to live under ``base_dir``.
-
-    Low-level helper used by [bind_config][SRToolkit.bundle.bind_config]. Walks
-    ``config`` recursively and, for every dict value whose key ends in ``_class``,
-    replaces the module portion with ``base_dir`` plus the stem of the file
-    (under ``base_dir_path``) that defines a matching top-level class.
-
-    Resolution rules:
-
-    - If exactly one file under ``base_dir_path`` defines a class with the given
-      name, that file's stem is used.
-    - If multiple files match, the one whose stem equals the last segment of the
-      original module path is preferred; otherwise the first match wins.
-    - Paths already starting with ``SRToolkit.`` are treated as built-in and left
-      unchanged.
-
-    Discovery is done via ``ast`` parsing — no user code is imported or executed.
-
-    Args:
-        config: JSON-style configuration dictionary, potentially nested.
-        base_dir: Importable dotted prefix the rewritten paths should sit under
-            (e.g. ``"srtk_bundles.alice_bed_approach_0_2_1"``).
-        base_dir_path: On-disk location corresponding to ``base_dir``.
-
-    Returns:
-        A new dictionary with rewritten ``*_class`` references. ``config`` is not
-        modified.
-
-    Raises:
-        LookupError: If a referenced class name cannot be found under
-            ``base_dir_path``.
-        ValueError: If a ``*_class`` value is not a fully-qualified dotted path.
-    """
-    index = _scan_classes(Path(base_dir_path))
-    return _walk(config, base_dir, index)
-
-
 def _class_refs(obj: Any, notes: tuple = ()) -> Iterator[tuple[str, tuple[tuple[str, str | None], ...]]]:
-    """Yield each ``*_class`` path in ``obj`` with the ``(_bundle, _version)`` annotations around it.
+    """Yield every string under a ``*_class`` key in ``obj`` with the ``(_bundle, _version)`` pairs around it.
 
-    The annotations are those of the dicts that hold the path or contain it, outermost first
-    (``_version`` is ``None`` when missing); [bind_config][SRToolkit.bundle.bind_config] on any of
-    those dicts relocates the path.
+    Built-in ``SRToolkit.`` paths and dotless aliases are yielded too. The pairs come from
+    the dicts with a truthy ``_bundle`` that hold or contain the path, outermost first
+    (``_version`` is ``None`` when missing).
     """
     if isinstance(obj, list):
         for v in obj:
@@ -155,7 +122,7 @@ def _class_refs(obj: Any, notes: tuple = ()) -> Iterator[tuple[str, tuple[tuple[
 
 
 def _auto_bind(config: dict) -> dict:
-    """Return bind_config(config) if ``_bundle`` metadata is present, else config unchanged."""
+    """Return ``bind_config(config)`` if ``config`` has a top-level ``_bundle`` key, else ``config`` itself (not copied)."""
     if "_bundle" not in config:
         return config
     return bind_config(config)
@@ -210,41 +177,35 @@ def bind_config(
     bundle_name: str | None = None,
     version: str | None = None,
 ) -> dict:
-    """Rewrite ``*_class`` paths in ``config`` to point at an installed bundle.
+    """Rewrite the ``*_class`` paths in ``config`` to point at an installed bundle.
 
-    Looks up ``bundle_name`` in the local bundle index and rewrites every
-    ``*_class`` value so that it resolves to the installed copy's import prefix.
-    Paths already starting with ``SRToolkit.`` are left unchanged.
-
-    If ``bundle_name`` is not provided, the ``_bundle`` and ``_version`` keys
-    embedded in the config by [pack][SRToolkit.bundle.pack] are used as
-    fallbacks. This allows calling ``bind_config(config)`` directly when the
-    config was annotated at pack time.
-
-    This is the recipient-side complement to [pack][SRToolkit.bundle.pack] for configs:
-    the author shares the ``.srtk`` file (code) and an annotated ``.srtk.json``
-    config; the recipient installs the bundle once and then calls ``bind_config``
-    to make the config usable on their machine.
+    Each class is found by its **name** among the bundle's top-level classes, so the
+    author's package layout does not matter. Built-in paths (``SRToolkit.``) and aliases
+    without a dot are left unchanged. A nested dict with its own ``_bundle`` key is left
+    for its own ``from_dict`` to bind. ``from_dict`` calls this automatically when
+    ``config`` has a ``_bundle`` key; call it yourself for a config without one.
 
     Args:
-        config: JSON-style configuration dictionary, optionally containing
-            ``_bundle`` and ``_version`` metadata added by ``pack``.
-        bundle_name: Name of an installed bundle. If ``None``, ``config["_bundle"]``
-            is used.
-        version: Version to bind against. If ``None``, ``config["_version"]`` is
-            tried first, then the latest installed version.
+        config: JSON-style config, optionally with the ``_bundle`` and ``_version`` keys
+            added by [pack][SRToolkit.bundle.pack].
+        bundle_name: Name of an installed bundle. If ``None``, ``config["_bundle"]`` is used.
+        version: Version to bind to. If ``None``, ``config["_version"]`` is used when
+            ``bundle_name`` is ``None`` or equals ``config["_bundle"]``; otherwise the
+            latest installed version (PEP 440 order).
 
     Returns:
-        A new dictionary with rewritten ``*_class`` references ready for use
-        with ``from_dict`` dispatchers. ``config`` is not modified and ``_bundle``/
-        ``_version`` metadata keys are stripped from the result.
+        A new dict with rewritten paths and without the top-level ``_bundle`` and
+        ``_version`` keys. ``config`` is not modified.
 
     Raises:
-        ValueError: If ``bundle_name`` is not provided and ``config`` has no
-            ``_bundle`` key.
-        KeyError: If the bundle (or requested version) is not installed.
-        LookupError: If a ``*_class`` value references a class that cannot be
-            found in the installed bundle.
+        ValueError: If ``bundle_name`` is ``None`` and ``config`` has no ``_bundle`` key.
+        KeyError: If the bundle, or the requested version, is not installed.
+        LookupError: If a class is not found in the bundle, or several of its files define
+            it and none has the module name of the original path.
+
+    See Also:
+        - [install][SRToolkit.bundle.install]: the bundle must be installed first.
+        - [pack][SRToolkit.bundle.pack]: ``configs=`` adds the keys that make binding automatic.
     """
     resolved_name = bundle_name or config.get("_bundle")
     if not resolved_name:
@@ -252,10 +213,9 @@ def bind_config(
             "bundle_name must be provided or the config must contain a '_bundle' key "
             "(added automatically by pack(..., configs=[...]))."
         )
-    resolved_version = version or config.get("_version")
+    if version is None and resolved_name == config.get("_bundle"):
+        version = config.get("_version")
 
-    entry = _store.lookup(resolved_name, resolved_version)
-    _store.enable_bundle_imports()
-
+    entry = _store.lookup(resolved_name, version)
     stripped = {k: v for k, v in config.items() if k not in ("_bundle", "_version")}
-    return _relocate_class_paths(stripped, entry["import_prefix"], entry["path"])
+    return _walk(stripped, entry["import_prefix"], _scan_classes(Path(entry["path"])))

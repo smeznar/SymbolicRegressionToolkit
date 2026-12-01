@@ -15,15 +15,11 @@ The dataset cache management utilities (list, gc, dataset_path, refresh) live in
 [data_cache][SRToolkit.dataset.data_cache].
 """
 
-import sys as _sys
-
 from . import approaches, bundle, dataset, evaluation, experiments, utils
 from . import share as share  # public submodule: SRToolkit.share.save / load
-from .bundle._store import bundles_root as _bundles_root
+from .bundle._store import enable_bundle_imports as _enable_bundle_imports
 
-_bundles_parent = str(_bundles_root().parent)
-if _bundles_parent not in _sys.path:
-    _sys.path.insert(0, _bundles_parent)
+_enable_bundle_imports()  # installed bundles import as srtk_bundles.*
 
 __version__ = "1.6.0"
 __license__ = "GPL-3.0 License"

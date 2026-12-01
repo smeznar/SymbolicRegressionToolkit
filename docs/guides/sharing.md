@@ -112,8 +112,7 @@ config = bind_config(raw, "meznar-gp", version="0.1.0")
 ### Using bundle code directly
 
 ```python
-from SRToolkit.bundle import enable_bundle_imports
-enable_bundle_imports()   # only needed in a fresh Python session
+import SRToolkit   # makes installed bundles importable as srtk_bundles.*
 
 from srtk_bundles.meznar_gp_0_1_0.approach import MyApproach
 approach = MyApproach(...)
@@ -127,7 +126,7 @@ from SRToolkit.bundle import list_installed, uninstall
 for entry in list_installed():
     print(entry["name"], entry["version"], entry["author"])
 
-uninstall("meznar-gp", version="0.1.0")   # version omitted → latest by semver
+uninstall("meznar-gp", version="0.1.0")   # version omitted → latest (PEP 440 order)
 ```
 
 ### Writing shareable custom classes

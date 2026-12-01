@@ -1,70 +1,73 @@
-"""Bundle sharing utilities for the Symbolic Regression Toolkit.
+"""Pack, install and use bundles of custom Python code.
 
-Provides tools for packing, installing, and using bundles of user-defined Python
-code as ``.srtk`` archives. Bundles contain **code only** — configs (the settings
-a user chose) are intentionally separate so they can be shared, versioned, and
-tweaked independently of the implementation.
+A bundle is a ``.srtk`` file: a zip of your ``.py`` files (an approach, a sampler, a
+constraint, ...) plus a manifest with the name, version, dependencies and file checksums.
+It carries code only; configs travel separately as JSON. Once installed, a bundle's
+classes import as ``srtk_bundles.<name>_<version>.<module>.<Class>`` (``-`` and ``.``
+replaced by ``_``), which ``import SRToolkit`` makes importable. A config written on the
+author's machine names classes by the author's paths (``my_approach.approach.MyGP``);
+binding rewrites them to the installed paths.
 
-## Workflow
+To ship code, configs and data in one archive, use [share.save][SRToolkit.share.save] and
+[share.load][SRToolkit.share.load] instead; they install the bundles on load.
 
-**Author side** — pack the code:
+## Lifecycle
+
+**Author**: pack the code and annotate the configs that use it:
 
 ```python
 from SRToolkit.bundle import pack
 
 pack(
     files=["my_approach/approach.py", "my_approach/ops.py"],
-    out_path="meznar_gp.srtk",
-    name="meznar-gp",
+    out_path="alice_gp.srtk",
+    name="alice-gp",
     version="0.1.0",
-    author="meznar",
     python_deps=["torch>=2.0"],
+    configs=["benchmark.json"],  # writes benchmark.srtk.json
 )
 ```
 
-Share the ``.srtk`` file and a plain JSON config separately.
+Share ``alice_gp.srtk`` and ``benchmark.srtk.json``.
 
-**Recipient side** — install and use:
+**Recipient**: install the bundle once, then load the config:
 
 ```python
-import json
 from SRToolkit.bundle import install
+from SRToolkit.dataset import Benchmark
 
-install("meznar_gp.srtk")   # one-time, interactive
-
-raw = json.load(open("meznar_settings.srtk.json"))  # config shared separately
-# The config is annotated with _bundle/_version by pack(..., configs=[...]),
-# so it can be passed straight to any project `from_dict` consumer
-# (Dataset, Sampler, the experiment grid, ...) — they call bind_config
-# internally to repoint every *_class path at the installed bundle.
-benchmark = Benchmark.from_dict(raw)
+install("alice_gp.srtk")  # asks for confirmation
+benchmark = Benchmark.from_dict("benchmark.srtk.json")
 ```
 
-If the config was *not* annotated by ``pack`` (no ``_bundle`` key), bind it
-explicitly first, passing the bundle name:
+Every ``from_dict`` binds a config that carries a ``_bundle`` key. For a config without
+one, call ``bind_config(raw, "alice-gp")`` first. Binding finds each class by its **name**
+among the bundle's top-level classes, so the author's package layout does not matter.
 
-```python
-from SRToolkit.bundle import bind_config
+## Writing bundle code
 
-config = bind_config(raw, "meznar-gp")
-```
+Files are installed flat, as sibling modules named by their basenames, so:
 
-**Listing and removing**:
+- basenames must be unique;
+- files import each other relatively (``from .ops import f``), not through the author's
+  package;
+- only top-level classes can be bound to.
+
+## Managing installed bundles
 
 ```python
 from SRToolkit.bundle import list_installed, uninstall
 
 for entry in list_installed():
     print(entry["name"], entry["version"])
-
-uninstall("meznar-gp", version="0.1.0")
+uninstall("alice-gp", version="0.1.0")
 ```
 """
 
 from ._install import install, list_installed, read_manifest, uninstall
+from ._manifest import BundleManifest
 from ._pack import pack
 from ._relocate import bind_config
-from ._store import enable_bundle_imports
 
 __all__ = [
     "pack",
@@ -73,5 +76,5 @@ __all__ = [
     "list_installed",
     "read_manifest",
     "bind_config",
-    "enable_bundle_imports",
+    "BundleManifest",
 ]

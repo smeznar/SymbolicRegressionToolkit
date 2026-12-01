@@ -47,9 +47,9 @@ _BUNDLE = "custom_ap_bundle"
 @pytest.fixture(autouse=True)
 def _isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(data_cache, "data_root", lambda: tmp_path / "sender")
-    # Installed bundles import as ``srtk_bundles.*`` from the store's parent, which install adds to sys.path.
+    # Installed bundles import as ``srtk_bundles.*`` from the store's parent (import SRToolkit adds it).
     monkeypatch.setattr(_store, "bundles_root", lambda: tmp_path / "store" / "srtk_bundles")
-    monkeypatch.setattr(sys, "path", sys.path.copy())
+    monkeypatch.setattr(sys, "path", [str(tmp_path / "store"), *sys.path])
     (tmp_path / "cwd").mkdir()
     monkeypatch.chdir(tmp_path / "cwd")
 
@@ -122,8 +122,7 @@ def custom(tmp_path):
 
 
 def _install(path):
-    with patch("SRToolkit.bundle._install._confirm", return_value=True):
-        install(path)
+    install(path, yes=True)
 
 
 def _installed():
@@ -553,7 +552,7 @@ class TestSaveCode:
             obj = _grid(tmp_path, datasets=[ds])
         first = share.save(obj, tmp_path / "first.zip", bundles=[custom.srtk()])
         custom.forget()
-        with patch("SRToolkit.bundle._install._confirm", return_value=True):
+        with patch("builtins.input", return_value="y"):
             loaded = share.load(
                 first, install_bundles=True, **({"results_dir": tmp_path / "r"} if kind == "grid" else {})
             )
@@ -591,8 +590,8 @@ class TestSaveCode:
         source = _config(out)["datasets"]["e"]["data_source"]
         assert "_bundle" not in source and "_version" not in source
 
-    @pytest.mark.parametrize("strict", [False, True])
-    def test_class_nested_in_another_bundles_config(self, tmp_path, strict):
+    def test_class_nested_in_another_bundles_config(self, tmp_path):
+        """A class nested in another bundle's config ships both, no warning. (regression)"""
         bundles = []
         for module, cls in [("outer_mod", "Outer"), ("inner_mod", "Inner")]:
             src = tmp_path / f"{module}.py"
@@ -602,12 +601,32 @@ class TestSaveCode:
         ds = _array_ds()
         ds.data_source = _NestingSource()  # outer_mod.Outer's config nests inner_mod.Inner, from another bundle
 
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            out = share.save(ds, tmp_path / "ds.zip", data="none", bundles=bundles, strict=True)
+
+        assert {"bundles/outer_mod_1.0.0.srtk", "bundles/inner_mod_1.0.0.srtk"} <= _names(out)
+        source = _config(out)["data_source"]
+        assert (source["_bundle"], source["parts"][0]["_bundle"]) == ("outer_mod", "inner_mod")
+
+    @pytest.mark.parametrize("strict", [False, True])
+    def test_two_bundles_classes_in_one_config_conflict(self, tmp_path, strict):
+        """Classes of two bundles in one dict: warns (strict: raises). (clause)"""
+        bundles = []
+        for module, cls in [("outer_mod", "Outer"), ("inner_mod", "Inner")]:
+            src = tmp_path / f"{module}.py"
+            src.write_text(f"class {cls}:\n    pass\n")
+            bundles.append(tmp_path / f"{module}.srtk")
+            pack(files=[src], out_path=bundles[-1], name=module, version="1.0.0")
+        ds = _array_ds()
+        ds.data_source = _NestingSource(flat=True)  # one dict names outer_mod.Outer and inner_mod.Inner
+
         context = pytest.raises(ValueError) if strict else pytest.warns(UserWarning)
         with context as caught:
             share.save(ds, tmp_path / "ds.zip", data="none", bundles=bundles, strict=strict)
 
         messages = [str(caught.value)] if strict else [str(w.message) for w in caught]
-        assert any("another bundle" in m and "inner_mod.Inner" in m and "outer_mod.Outer" not in m for m in messages)
+        assert any("another bundle" in m and "outer_mod.Outer" in m and "inner_mod.Inner" not in m for m in messages)
 
     def test_uncovered_class_warns_and_ships_no_bundle(self, tmp_path, custom):
         with pytest.warns(UserWarning, match=custom.ap_path):
@@ -631,7 +650,12 @@ class TestSaveCode:
 class _NestingSource(DataSource):
     """A data source whose config names a class from one module and nests a class from another."""
 
+    def __init__(self, flat=False):
+        self.flat = flat
+
     def to_dict(self):
+        if self.flat:
+            return {"source_class": "outer_mod.Outer", "thing_class": "inner_mod.Inner"}
         return {"source_class": "outer_mod.Outer", "parts": [{"thing_class": "inner_mod.Inner"}]}
 
     @classmethod
@@ -850,7 +874,7 @@ class TestLoad:
         out = share.save(grid, tmp_path / "g.zip", bundles=[custom.srtk("1.2.0")])
         custom.forget()
 
-        with patch("SRToolkit.bundle._install._confirm", return_value=confirm):
+        with patch("builtins.input", return_value="y" if confirm else "n"):
             with pytest.warns(UserWarning, match=r"custom_ap_bundle(.|\n)*install_bundles=True"):
                 share.load(out, install_bundles=install_bundles, results_dir=tmp_path / "r")
 
@@ -861,7 +885,7 @@ class TestLoad:
         out = share.save(_grid(tmp_path, approaches=[custom.CustomAp()]), tmp_path / "g.zip", bundles=[custom.srtk()])
         custom.forget()
 
-        with patch("SRToolkit.bundle._install._confirm", return_value=True):
+        with patch("builtins.input", return_value="y"):
             loaded = share.load(out, install_bundles=True, results_dir=tmp_path / "r")
 
         assert (_BUNDLE, "1.2.0") in _installed()
@@ -873,7 +897,7 @@ class TestLoad:
         out = share.save(_grid(tmp_path, approaches=[custom.CustomAp()]), tmp_path / "g.zip", bundles=[custom.srtk()])
         custom.forget()
 
-        with patch("SRToolkit.bundle._install._confirm", side_effect=AssertionError("install prompted again")):
+        with patch("builtins.input", side_effect=AssertionError("install prompted again")):
             share.load(out, install_bundles=True, results_dir=tmp_path / "r")
 
         assert not [w for w in recwarn if "install_bundles=True" in str(w.message)]

@@ -7,6 +7,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 
+def _install_name(name: str, version: str) -> str:
+    """Return ``<name>_<version>`` with ``-`` and ``.`` replaced by ``_``: the install directory and import name."""
+    return f"{name}_{version}".replace("-", "_").replace(".", "_")
+
+
 def _sha256(path: Path) -> str:
     h = hashlib.sha256()
     h.update(path.read_bytes())
@@ -15,6 +20,21 @@ def _sha256(path: Path) -> str:
 
 @dataclass
 class BundleManifest:
+    """Metadata of a ``.srtk`` bundle, stored as ``manifest.json`` in the archive.
+
+    Attributes:
+        name: Bundle name.
+        version: PEP 440 version string.
+        author: Author identifier, ``""`` if not given.
+        srtk_min_version: Minimum ``SRToolkit`` version, ``""`` for no minimum.
+        python_deps: PEP 508 dependency specifiers, e.g. ``["torch>=2.0"]``.
+        files: ``{path: sha256 hex digest}`` of every packed file, with paths relative to the
+            archive root, e.g. ``src/approach.py``.
+
+    See Also:
+        - [read_manifest][SRToolkit.bundle.read_manifest]: read the manifest of a ``.srtk`` file.
+    """
+
     name: str
     version: str
     author: str = ""
@@ -23,15 +43,12 @@ class BundleManifest:
     files: dict[str, str] = field(default_factory=dict)
 
     @property
-    def version_slug(self) -> str:
-        return self.version.replace(".", "_").replace("-", "_")
-
-    @property
     def import_prefix(self) -> str:
-        safe_name = self.name.replace("-", "_")
-        return f"srtk_bundles.{safe_name}_{self.version_slug}"
+        """Import path of the installed bundle: ``srtk_bundles.<name>_<version>``, ``-`` and ``.`` replaced by ``_``."""
+        return f"srtk_bundles.{_install_name(self.name, self.version)}"
 
     def to_dict(self) -> dict:
+        """Return the manifest as a JSON-serializable dict."""
         return {
             "name": self.name,
             "version": self.version,
@@ -43,21 +60,31 @@ class BundleManifest:
 
     @classmethod
     def from_dict(cls, d: dict) -> "BundleManifest":
-        return cls(
-            name=d["name"],
-            version=d["version"],
-            author=d.get("author", ""),
-            srtk_min_version=d.get("srtk_min_version", ""),
-            python_deps=d.get("python_deps", []),
-            files=d.get("files", {}),
-        )
+        """Return a manifest built from a dict produced by [to_dict][SRToolkit.bundle.BundleManifest.to_dict].
+
+        Raises:
+            ValueError: If ``d`` is not a dict or lacks one of the manifest's keys.
+        """
+        keys = ("name", "version", "author", "srtk_min_version", "python_deps", "files")
+        missing = [k for k in keys if not isinstance(d, dict) or k not in d]
+        if missing:
+            raise ValueError(f"Bundle manifest is missing {', '.join(missing)}.")
+        return cls(**{k: d[k] for k in keys})
 
     def verify(self, extracted_dir: Path) -> None:
-        """Raise ValueError if any declared file is missing or has a wrong checksum."""
+        """Check that every file listed in ``files`` exists under ``extracted_dir`` with its checksum.
+
+        Args:
+            extracted_dir: Directory the archive was extracted to; the ``files`` paths are
+                resolved against it.
+
+        Raises:
+            ValueError: If a listed file is missing or its checksum does not match.
+        """
         for rel, expected in self.files.items():
             p = extracted_dir / rel
             if not p.exists():
                 raise ValueError(f"Bundle file missing: {rel}")
             actual = _sha256(p)
             if actual != expected:
-                raise ValueError(f"Checksum mismatch for {rel}: expected {expected[:12]}…, got {actual[:12]}…")
+                raise ValueError(f"Checksum mismatch for {rel}: expected {expected[:12]}..., got {actual[:12]}...")

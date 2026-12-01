@@ -1,7 +1,9 @@
 """Check the test maps in ``tests/maps/`` and write dated copies to ``notes/test_maps/``.
 
 A test map (``tests/maps/<dotted.module>.md``) says, per public function, what its tests check. Each
-``## `` heading names one or more functions of the module (``SymbolLibrary.add_symbol``); each bullet
+``## `` heading names one or more functions of the module (``SymbolLibrary.add_symbol``; for a package,
+the names in its ``__all__``; a heading ending in a note in brackets, ``_repack (internal)``, is not
+checked against the public names); each bullet
 ends with ``→`` and the tests that check it, without the ``test_`` prefix (``add_symbol_invalid_raises``,
 or one parametrized case: ``add_symbol_invalid_raises[bad-type]``, each in backticks). The line
 ``Tests: <path in backticks>`` names the test file. See CONTRIBUTING.md, "Writing tests".
@@ -52,6 +54,35 @@ def blame_dates(path: Path) -> dict[int, date]:
 def span_date(dates: dict[int, date], spans: list[tuple[int, int]]) -> date:
     """Newest date over line ranges; UNCOMMITTED for lines git does not know."""
     return max(dates.get(n, UNCOMMITTED) for s, e in spans for n in range(s, e + 1))
+
+
+def module_spans(map_file: Path) -> tuple[Path, dict[str, list[tuple[Path, int, int]]]] | None:
+    """The module a map is for, and each public name's ``(file, start, end)`` ranges; None if missing.
+
+    For a package (``SRToolkit.bundle``), the public names are those in ``__init__.py``'s ``__all__``
+    (and their methods), wherever in the package's files they are defined.
+    """
+    base = ROOT / map_file.stem.replace(".", "/")
+    if base.with_suffix(".py").exists():
+        file = base.with_suffix(".py")
+        return file, {n: [(file, a, b) for a, b in r] for n, r in code_spans(file).items()}
+    init = base / "__init__.py"
+    if not init.exists():
+        return None
+    exported = next(
+        (
+            set(ast.literal_eval(node.value))
+            for node in ast.parse(init.read_text()).body
+            if isinstance(node, ast.Assign) and any(getattr(t, "id", "") == "__all__" for t in node.targets)
+        ),
+        set(),
+    )
+    spans: dict[str, list[tuple[Path, int, int]]] = {}
+    for file in sorted(base.glob("*.py")):
+        for name, ranges in code_spans(file).items():
+            if name.split(".")[0] in exported:
+                spans.setdefault(name, []).extend((file, a, b) for a, b in ranges)
+    return base, spans
 
 
 def show(d: date) -> str:
@@ -119,11 +150,11 @@ def tests_of(test_file: Path) -> tuple[dict[str, tuple[tuple[int, int], set[str]
 def check(map_file: Path) -> tuple[str, list[str], int, int]:
     """Return (dated copy, problems, number of tests, number of stale sections) for one map."""
     text = map_file.read_text()
-    module = ROOT / (map_file.stem.replace(".", "/") + ".py")
+    found = module_spans(map_file)
     named = re.search(r"^Tests: `([^`]+)`", text, re.M)
     problems = []
-    if not module.exists():
-        problems.append(f"no module {module.relative_to(ROOT)}")
+    if found is None:
+        problems.append(f"no module or package {map_file.stem}")
     if not named or not (ROOT / named.group(1)).exists():
         return text, [*problems, "no 'Tests:' line naming an existing test file"], 0, 0
     test_file = ROOT / named.group(1)
@@ -131,15 +162,16 @@ def check(map_file: Path) -> tuple[str, list[str], int, int]:
     problems += [
         f"test_{t} is defined more than once; rename one so the map can tell them apart" for t in sorted(duplicates)
     ]
-    spans = code_spans(module) if module.exists() else {}
+    spans = found[1] if found else {}
     test_dates = blame_dates(test_file)
-    code_dates = blame_dates(module) if module.exists() else {}
+    code_dates = {f: blame_dates(f) for f in {f for ranges in spans.values() for f, _, _ in ranges}}
 
     sections = re.split(r"^(## .*)$", text, flags=re.M)
     out, referenced, covered, n_stale = [sections[0]], set(), set(), 0
     for heading, body in zip(sections[1::2], sections[2::2]):
         title = heading[3:].strip()
-        names = [n.strip() for n in title.split(",")]
+        noted = re.fullmatch(r"(.*?)\s*\(([^()]*)\)", title)  # "_repack (internal)": not checked
+        names = [n.strip() for n in (noted.group(1) if noted else title).split(",")]
         covered |= set(names)
         section_tests = set()
         for line in body.splitlines():
@@ -154,12 +186,12 @@ def check(map_file: Path) -> tuple[str, list[str], int, int]:
                     problems.append(f"{title}: test_{name} has no case '{case}'")
                 referenced.add(name)
                 section_tests.add(name)
-        if spans:
+        if spans and not noted:
             problems += [f"{title}: '{n}' is not a public name of the module" for n in names if n not in spans]
         dated = heading
-        known = [s for n in names for s in spans.get(n, [])]
+        known = [r for n in names for r in spans.get(n, [])]
         if known and section_tests:
-            code_date = span_date(code_dates, known)
+            code_date = max(span_date(code_dates[f], [(a, b)]) for f, a, b in known)
             test_date = max(span_date(test_dates, [tests[t][0]]) for t in section_tests)
             dated += f" · code {show(code_date)} · tests {show(test_date)}"
             if code_date > test_date:

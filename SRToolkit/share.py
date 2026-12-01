@@ -301,20 +301,23 @@ def save(
                 if strict:
                     raise ValueError(message)
                 warnings.warn(message, stacklevel=2)
-            # bind_config on an annotated dict relocates every class inside it, so a class nested in a
-            # dict annotated with another bundle (or uncovered) cannot load on the other end.
+            # bind_config relocates the classes of an annotated dict up to the next dict with its own
+            # _bundle, so a class whose nearest annotation names another bundle cannot load on the other
+            # end: an uncovered class nested in an annotated dict, or two bundles' classes in one dict.
             annotated = _annotate_bundles(recipe, class_to_bundle)
             conflicts = sorted(
                 {
                     class_path
                     for class_path, notes in _class_refs(annotated)
                     if not class_path.startswith("SRToolkit.")
-                    and any(n != class_to_bundle.get(class_path) for n in notes)
+                    and "." in class_path
+                    and notes
+                    and notes[-1] != class_to_bundle.get(class_path)
                 }
             )
             if conflicts:
                 message = (
-                    "[share.save] These custom classes sit inside a config whose class comes from another bundle, "
+                    "[share.save] These custom classes sit in a config annotated with another bundle, "
                     "so they cannot load on the other end:\n  - "
                     + "\n  - ".join(conflicts)
                     + "\nPut the classes one config uses into one bundle."
@@ -490,13 +493,14 @@ def load(
         installed = {(e["name"], e["version"]) for e in list_installed()}
         missing = [b for b in manifest["bundles"] if (b["name"], b["version"]) not in installed]
         if missing and install_bundles:
+            declined = []
             with tempfile.TemporaryDirectory() as tmp:
                 for b in missing:
                     bundle_path = Path(tmp) / Path(b["file"]).name
                     bundle_path.write_bytes(zf.read(b["file"]))
-                    install(bundle_path)
-            installed = {(e["name"], e["version"]) for e in list_installed()}
-            missing = [b for b in missing if (b["name"], b["version"]) not in installed]
+                    if not install(bundle_path):
+                        declined.append(b)
+            missing = declined
         if missing:
             warnings.warn(
                 "[share.load] The archive's code bundles are not installed, so their classes cannot be used:\n  - "
