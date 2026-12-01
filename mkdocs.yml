@@ -198,8 +198,8 @@ nav:
       - experiments:
           - references/experiments/index.md
           - experiment_grid: references/experiments/experiment_grid.md
-      - bundle:
-          - references/bundle/index.md
-      - share: references/share.md
+      - sharing:
+          - bundle: references/bundle.md
+          - share: references/share.md
   - Citations: citations.md
   - Changelog: changelog.md
