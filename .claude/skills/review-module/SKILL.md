@@ -73,4 +73,8 @@ the user has to make.
    and show them for approval.
 3. Update `notes/quality_review.md`: tick the module (`[x]`, also for a `[~]` re-review) with a one-line result (tests, bugs fixed, mutation
    score). Move findings that belong to other modules next to those modules' checklist items.
-4. Report: what changed, the bugs fixed, behaviour changes, and anything left open.
+4. Update the test map `tests/maps/<dotted.module>.md` for the bug fixes (new tests, decisions about
+   untested behaviour) and run `python scripts/test_view.py tests/maps/<dotted.module>.md`: it must
+   report 0 problems. Check that every test has its one-line docstring (CONTRIBUTING.md, "Writing tests").
+5. Report: what changed, the bugs fixed, behaviour changes, anything left open, and the path of the
+   module's test map.

@@ -3591,7 +3591,13 @@ class TestCheckpoints:
             ({"max_evaluations": 7}, "max_evaluations"),  # S6: no unmarked extended runs
             ({"success_threshold": 0.5}, "success_threshold"),
             # One sampler per variable of the default library the run uses.
-            ({"samplers": [UniformSampling(0.0, 1.0)] * SymbolLibrary.get_or_default().num_variables}, "samplers"),
+            (
+                {
+                    "samplers": [UniformSampling(0.0, 1.0)]
+                    * len(SymbolLibrary.get_or_default().get_symbols_of_type("var"))
+                },
+                "samplers",
+            ),
             # The same default spec, so only the bounds differ.
             ({"default_constant": uniform_default((-5, 5)), "constant_bounds": (-1.0, 1.0)}, "constant_bounds"),
             (

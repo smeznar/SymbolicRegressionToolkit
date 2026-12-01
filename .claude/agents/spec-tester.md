@@ -227,6 +227,19 @@ worth less than no test.
 ## Test conventions
 
 - Test file mirrors the module path: `SRToolkit/a/b.py` maps to `tests/a/test_b.py`. Group by class per function/class.
+- Within each class, order tests by reason: **clause** first (the typical, documented behaviour), then
+  **boundary** / **implied**, then the invalid-input (error) tables, then **detail** / **regression**.
+  The top of a class reads like documentation, the bottom is the fine print. Write tests in this order
+  in Phase 2, and keep it when merging in Phase 6.
+- Each test has a one-line docstring (at most ~70 characters) stating the expected behaviour and
+  ending with its reason, e.g. `"""A re-added var keeps its column. (regression)"""`. No review codes
+  (G3, S7, bug 5) in tests or maps. Parametrized cases get short descriptive `ids`.
+- Test map: in Phase 6, after applying the audit, write or update `tests/maps/<dotted.module>.md`
+  in the format of CONTRIBUTING.md ("Writing tests"; example: `tests/maps/SRToolkit.utils.symbol_library.md`).
+  Record in "Not tested, on purpose" the decisions the review made about untested behaviour
+  (accepted mutation survivors, behaviour decided as not enforced). Run
+  `python scripts/test_view.py tests/maps/<dotted.module>.md`; it must report 0 problems. Whenever
+  you add, rename or delete a test in a later phase, update the map in the same step.
 - Test names describe a behaviour: `test_bed_is_symmetric`, `test_rmse_scales_linearly_with_target`.
 - Public API first; a private helper only under the Phase 3 rule.
 - Assertions: `np.testing.assert_allclose` / `pytest.approx` for floats; `pytest.raises(SpecificError, match="...")`.

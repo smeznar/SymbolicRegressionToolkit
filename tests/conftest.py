@@ -7,7 +7,7 @@ from unittest.mock import patch
 import pytest
 from hypothesis import HealthCheck, settings
 
-from SRToolkit.utils.symbol_library import SymbolLibrary
+from SRToolkit.utils.symbol_library import SymbolLibrary, _active_stack
 
 # mutmut runs pytest in its own process and calls the same tests repeatedly (stats, clean run, each
 # mutant). Under mutmut, use fixed examples (so a mutant is killed or not deterministically), no
@@ -41,10 +41,13 @@ def fit_starts():
 
 @pytest.fixture(autouse=True)
 def _reset_default_symbol_library():
-    """Clear the module-level default SymbolLibrary before and after every test."""
+    """Clear the default SymbolLibrary around every test, and fail a test that leaves a with block active."""
     SymbolLibrary.set_default(None)
     yield
     SymbolLibrary.set_default(None)
+    leftover = _active_stack.get()
+    _active_stack.set(())
+    assert not leftover, f"test left {len(leftover)} SymbolLibrary with block(s) active"
 
 
 @pytest.fixture

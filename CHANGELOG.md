@@ -1,4 +1,9 @@
 ### SymbolicRegressionToolkit (unreleased)
+- `SymbolLibrary` can be used in nested `with` blocks of the same library and in `with` blocks in several threads at once; leaving the outer block raised `RuntimeError` and left the library active.
+- `SymbolLibrary.add_symbol` keeps the column of a variable that is added again (it moved to the next unused column of `X`). **Breaking:** the `num_variables` attribute is private; saved libraries keep their `"num_variables"` key and load as before.
+- The default LaTeX of a custom variable or named constant whose token contains `_` is a subscript (`x_1` gives `x_{1}`); it was the invalid `\text{x_1}`. The other defaults for these types are `\text{x}` instead of `\text{{x}}`.
+- `SymbolLibrary` raises `ValueError` instead of silently accepting a negative `num_variables`, a `const_symbol` that is empty, a predefined token or a variable (`const_symbol="+"` replaced the `+` operator with the free constant), an unknown type in `get_symbols_of_type`, `python_str=None` in `add_symbol` for anything other than a variable, and, in `from_dict`, a symbol saved under another token's key or a `"type"` other than `"SymbolLibrary"`.
+- `SymbolLibrary.get` returns `None` for any token that is not a string; an unhashable one raised `TypeError`.
 - `to_json_safe` and `from_json_safe` (`SRToolkit.utils`, defined in `SRToolkit.utils.serialization`) are public: use them in the `to_dict` / `from_dict` of a custom constraint, sampler or result augmenter whose config holds arrays, tuples or non-string dict keys. They encode values exactly as SRToolkit's own results and configs do.
 - `Unit` raises `ValueError` for a predefined unit name in `custom_units` (e.g. `custom_units=["T"]`); it used to mean the predefined unit (the tesla), not a new dimension. `Unit.from_dict` still reads predefined names as predefined.
 - `UnitRule.from_dict` raises `ValueError` for a `kind` that is not a string (it raised `TypeError`).

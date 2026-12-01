@@ -361,7 +361,7 @@ class TestNodeToLatex:
         lib.add_symbol("X_0", "var", 5, "X[:, 0]")
         lib.add_symbol("X_1", "var", 5, "X[:, 1]")
         node = Node("+", right=Node("X_0"), left=Node("X_1"))
-        assert node.to_latex(lib) == r"$\text{{X_1}} \text{+} \text{{X_0}}$"
+        assert node.to_latex(lib) == r"$X_{1} \text{+} X_{0}$"
 
 
 class TestFreeParameters:
@@ -516,6 +516,21 @@ class TestContextManagerFallback:
     def test_tokens_to_tree_no_active_context_raises(self):
         with pytest.raises(RuntimeError, match="No active SymbolLibrary"):
             tokens_to_tree(["X_0", "+", "1"])
+
+    def test_basic_context_manager(self):
+        sl = SymbolLibrary.default_symbols(num_variables=2)
+        with sl:
+            tree_implicit = tokens_to_tree(["X_0", "+", "X_1"])
+        tree_explicit = tokens_to_tree(["X_0", "+", "X_1"], sl)
+        assert len(tree_implicit) == len(tree_explicit)
+        assert tree_implicit.symbol == tree_explicit.symbol
+
+    def test_explicit_parameter_takes_precedence_over_context(self):
+        context_sl = SymbolLibrary.default_symbols(num_variables=1)
+        explicit_sl = SymbolLibrary.default_symbols(num_variables=3)
+        with context_sl:
+            tree = tokens_to_tree(["X_0", "+", "X_2"], explicit_sl)
+        assert tree.symbol == "+"
 
     def test_node_to_latex_uses_active_context(self):
         sl = SymbolLibrary.default_symbols(num_variables=1)

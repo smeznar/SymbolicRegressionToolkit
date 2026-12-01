@@ -150,6 +150,20 @@ Tests check what the code is **supposed** to do, not what it currently does. The
   - **detail**: a behaviour the docstring leaves out on purpose because users rarely meet it (e.g. how `nan` entries are handled), whose intended form the maintainer has confirmed. The test's docstring or comment states the decision;
   - **regression**: a specific bug that was fixed.
 
+  Group tests by the function or class they test, and within each group order them by reason: clause first, then boundary and implied, then invalid inputs, then detail and regression. The start of each group then shows typical use, and the rare cases follow.
+
+  Give each test a one-line docstring of at most about 70 characters stating the expected behaviour, ending with its reason: `"""A re-added var keeps its column. (regression)"""`. Give parametrized cases short descriptive `ids`.
+
+- Each reviewed module has a **test map**, `tests/maps/<dotted.module>.md`: per public function, what its tests check, so a reader can see at a glance what is and isn't covered. Start it with `# <dotted.module>` and ``Tests: `tests/<path>/test_<module>.py` ``, then one `## Class.method` section per public function (several closely tied ones may share a heading, comma-separated). Inside a section, use these subsections in this order, leaving out empty ones:
+  - **Behaviour**: what the docstring promises.
+  - **Guarantees**: implied contracts (inputs not mutated, consistency between functions).
+  - **Edge cases**: boundaries and rare cases.
+  - **Raises**: one bullet per exception type, the type first.
+  - **Regressions**: fixed bugs, saying what used to go wrong.
+  - **Not tested, on purpose**: known behaviour without a dedicated test, with the reason in brackets: `(wording)`, `(decided: ...)`, or `(covered)` followed by the test that covers it.
+
+  One behaviour per bullet, at most about 80 characters, ending with `→` and the tests that check it, without the `test_` prefix: ``→ `add_symbol_invalid_raises` ``, or one case: ``→ `add_symbol_invalid_raises[bad-type]` ``. `python scripts/test_view.py` checks every map (each test referenced, each reference real, each public function with a section) and writes copies to `notes/test_maps/` that add to each heading the dates its code and newest test last changed, with ⚠ when the code changed after its tests.
+
   A test without one of these reasons does not belong. Implied behaviour that a typical user should rely on explicitly belongs in the docstring; rare details stay in the tests. Use the strongest one or two oracles per behaviour, parametrized tables for edge cases and invalid inputs, and one `xfail` per distinct bug. Tests that kill no mutant the others miss, and are not the only test for their reason, should be merged or deleted.
 - Coverage finds untested code; mutation testing shows whether tested code is actually checked. Always run mutmut with a worker cap and a memory limit, because each worker imports the full scientific stack:
 

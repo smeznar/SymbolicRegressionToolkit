@@ -1,17 +1,18 @@
 """The token vocabulary of symbolic expressions.
 
 A [SymbolLibrary][SRToolkit.utils.symbol_library.SymbolLibrary] maps each token to a
-[Symbol][SRToolkit.utils.symbol_library.Symbol] holding its properties: type, precedence, NumPy
-and LaTeX templates, Cython dispatch ID and [UnitRule][SRToolkit.utils.units.UnitRule].
+[Symbol][SRToolkit.utils.symbol_library.Symbol] holding its properties: type, precedence, the
+Python code it compiles to (e.g. ``np.sin({})``) and its LaTeX template, Cython dispatch ID and
+[UnitRule][SRToolkit.utils.units.UnitRule].
 [SymbolLibrary.default_symbols][SRToolkit.utils.symbol_library.SymbolLibrary.default_symbols]
-lists the predefined tokens.
+lists the predefined tokens. Pick tokens with ``SymbolLibrary([...], num_variables)`` and add custom
+ones with [add_symbol][SRToolkit.utils.symbol_library.SymbolLibrary.add_symbol].
 
 **Symbol types.**
 
 - ``"op"``: binary operator (e.g. ``+``, ``*``).
 - ``"fn"``: unary function (e.g. ``sin``, ``sqrt``), prefix or postfix (``^2``).
-- ``"lit"``: named constant, a symbol with a fixed value (e.g. ``pi``, ``e``). Elsewhere in the
-  toolkit "named constant" always means a ``"lit"`` symbol.
+- ``"lit"``: named constant, a symbol with a fixed value (e.g. ``pi``, ``e``).
 - ``"const"``: the free constant, whose value is fitted during parameter estimation.
 - ``"var"``: input variable, a column of the data array ``X``.
 
@@ -21,15 +22,15 @@ parameter. The library also knows the *labelled constants* ``<s>_<n>``, ``n`` on
 (``C_0``, ``C_17``): all occurrences of one labelled constant are one parameter. The label is the
 whole token, so ``C_1`` and ``C_01`` are different parameters. Labelled constants are not entries
 of ``symbols``; [get][SRToolkit.utils.symbol_library.SymbolLibrary.get] returns the symbol of
-``s`` for them. Free constants, bare or labelled, are parameters of an expression; a known value
-that belongs to the task and has a name of its own (e.g. ``g``) is a named constant (``"lit"``)
-instead.
+``s`` for them. A known value with a name of its own (e.g. ``g``) is a named constant (``"lit"``),
+not a parameter.
 
 **Active library.** Functions that take an optional library use the active one: the innermost
-``with library:`` block, else the default set by
+``with library:`` block (blocks can be nested, also with the same library), else the default set by
 [set_default][SRToolkit.utils.symbol_library.SymbolLibrary.set_default] (see
 [get_active][SRToolkit.utils.symbol_library.SymbolLibrary.get_active] and
-[get_or_default][SRToolkit.utils.symbol_library.SymbolLibrary.get_or_default]).
+[get_or_default][SRToolkit.utils.symbol_library.SymbolLibrary.get_or_default]). A ``with`` block
+applies only to the current thread or asyncio task; the default set by ``set_default`` is global.
 """
 
 import importlib
@@ -77,18 +78,17 @@ class Symbol:
         type: ``"op"``, ``"fn"``, ``"lit"``, ``"const"`` or ``"var"`` (see the
             [module docstring][SRToolkit.utils.symbol_library]).
         precedence: For ``"op"``, the binding strength, ``>= 0``: ``OP_ADDITIVE`` (100),
-            ``OP_MULTIPLICATIVE`` (200), ``OP_POWER`` (300) or a custom value. For ``"fn"``, a
-            positive value (``FN_PREFIX``, 1000) makes a prefix function and zero or a negative
-            value (``FN_POSTFIX``, -1000) a postfix one. ``LEAF`` (1000) for the other types.
-        python_str: Python expression template used in compiled callables, e.g. ``"np.sin({})"``.
-            ``{}`` (or ``{0}``, ``{1}``) placeholders take the arguments as source text, so a
+            ``OP_MULTIPLICATIVE`` (200), ``OP_POWER`` (300) or a custom value. For ``"fn"``,
+            ``FN_PREFIX`` for a prefix function or ``FN_POSTFIX`` for a postfix one (in general,
+            positive for prefix, zero or negative for postfix). Must be ``LEAF`` for ``"var"``,
+            ``"lit"`` and ``"const"``.
+        python_str: Python code the token compiles to, e.g. ``"np.sin({})"``.
+            ``{}`` (or ``{0}``, ``{1}``) placeholders take the operands as source text, so a
             repeated or embedded argument should be bracketed. It may use NumPy as ``np`` and the
             library's ``modules``.
         latex_str: LaTeX ``str.format`` template (literal braces doubled) with ``{}`` placeholders
-            for the arguments. ``""`` generates a default, shown here rendered: ``a \text{tok} b``
-            for an ``"op"``, ``\text{tok} a`` for a ``"fn"``, ``tok_{n}`` for the ``"const"``
-            (``n`` the constant's number; ``{tok}_{n}`` if ``tok`` contains ``_``), and
-            ``\text{tok}`` otherwise.
+            for the arguments; for ``"var"`` and ``"lit"``, plain LaTeX used as is (e.g. ``X_{0}``).
+            ``""`` generates a plain default; give one for anything shown to users.
         cython_id: Dispatch ID of the Cython evaluator; ``-1`` means no C implementation
             (evaluated through a Python callable).
         unit_rule: How an ``"op"`` or ``"fn"`` combines the physical units of its arguments
@@ -99,8 +99,7 @@ class Symbol:
 
     Raises:
         ValueError: If ``type`` is invalid, an ``"op"`` has a negative ``precedence``, or
-            ``unit_rule`` is given for a type other than ``"op"`` and ``"fn"`` or does not accept
-            the symbol's number of arguments (2 for ``"op"``, 1 for ``"fn"``).
+            ``unit_rule`` does not fit the type (given for a leaf, or wrong number of arguments).
         TypeError: If ``unit_rule`` is not a [UnitRule][SRToolkit.utils.units.UnitRule] or ``None``.
 
     Examples:
@@ -134,8 +133,11 @@ class Symbol:
                 latex_str = r"\text{{" + self.token + r"}} {}"
             elif self.type == "const":
                 latex_str = ("{{" + self.token + "}}" if "_" in self.token else self.token) + "_{{{}}}"
+            elif "_" in self.token:  # "var" and "lit" use latex_str as is, not as a template
+                base, _, sub = self.token.partition("_")
+                latex_str = base + "_{" + sub + "}"
             else:
-                latex_str = r"\text{{" + self.token + r"}}"
+                latex_str = r"\text{" + self.token + "}"
             object.__setattr__(self, "latex_str", latex_str)
 
         rule = self.unit_rule
@@ -155,9 +157,8 @@ class Symbol:
         """Serialize the symbol to a JSON-safe dictionary.
 
         Returns:
-            The keys ``symbol`` (the token), ``type``, ``precedence``, ``np_fn`` (``python_str``), ``latex_str``,
-            ``cython_id`` and, for ``"op"`` and ``"fn"``, ``unit_rule`` as
-            [UnitRule.to_dict][SRToolkit.utils.units.UnitRule.to_dict].
+            The keys ``symbol`` (the token), ``type``, ``precedence``, ``np_fn`` (``python_str``),
+            ``latex_str``, ``cython_id`` and, for ``"op"`` and ``"fn"``, ``unit_rule``.
         """
         d: dict[str, Any] = {
             "symbol": self.token,
@@ -177,17 +178,13 @@ class Symbol:
 
         Args:
             d: Dictionary with the keys of [to_dict][SRToolkit.utils.symbol_library.Symbol.to_dict].
-                ``cython_id`` may be missing (``-1``) and ``unit_rule`` missing or ``None`` (the
-                default rule).
 
         Returns:
             The reconstructed symbol.
 
         Raises:
-            KeyError: If any other key is missing.
-            ValueError: If the symbol is invalid (see [Symbol][SRToolkit.utils.symbol_library.Symbol])
-                or so is the saved unit rule (see
-                [UnitRule.from_dict][SRToolkit.utils.units.UnitRule.from_dict]).
+            KeyError: If a required key is missing.
+            ValueError: If the symbol or its unit rule is invalid.
         """
         rule = d.get("unit_rule")
         return Symbol(
@@ -233,22 +230,25 @@ _DEFAULT_SYMBOLS: tuple[Symbol, ...] = (
     Symbol("e", "lit", LEAF, "np.e", r"e"),
 )
 
-_active_sl: ContextVar["SymbolLibrary"] = ContextVar("active_symbol_library")
+# Libraries of the enclosing with blocks, innermost last; per thread / asyncio task.
+_active_stack: ContextVar[tuple["SymbolLibrary", ...]] = ContextVar("active_symbol_libraries", default=())
 _default_sl: "SymbolLibrary | None" = None
 
 
 class SymbolLibrary:
     r"""Registry of the tokens of symbolic expressions and their properties.
 
-    The toolkit uses it to parse, compile, display and generate expressions. Symbols can be selected from the predefined set (see
-    [default_symbols][SRToolkit.utils.symbol_library.SymbolLibrary.default_symbols]) and added with
-    [add_symbol][SRToolkit.utils.symbol_library.SymbolLibrary.add_symbol]. A library can be used as
-    a context manager to make it the active library (see the
+    The toolkit uses it to parse, compile, display and generate expressions. Symbols are selected
+    from the predefined set and added with
+    [add_symbol][SRToolkit.utils.symbol_library.SymbolLibrary.add_symbol]. A ``with library:``
+    block makes it the active library; blocks can be nested (see the
     [module docstring][SRToolkit.utils.symbol_library]).
 
     Args:
         symbols: Predefined tokens to include. ``None`` adds none besides the variables and the
-            free constant.
+            free constant. The library keeps the order of the
+            [default_symbols][SRToolkit.utils.symbol_library.SymbolLibrary.default_symbols]
+            catalogue, not the listed one.
         num_variables: Number of variables, ``X_0`` through ``X_{num_variables-1}``, reading the
             columns of ``X`` in order.
         modules: Modules that ``python_str`` templates of custom symbols may use, as alias → module
@@ -259,14 +259,17 @@ class SymbolLibrary:
     Attributes:
         symbols: Mapping from token to its [Symbol][SRToolkit.utils.symbol_library.Symbol], in
             insertion order. Change it only through ``add_symbol`` and ``remove_symbol``.
-        modules: Mapping from alias to module path (a copy of the argument; ``{}`` for ``None``).
-        num_variables: Column of ``X`` given to the next ``"var"`` added without ``python_str``.
-            Raised by one on every ``"var"`` added, never lowered.
+        modules: Mapping from alias to module path (``{}`` for ``None``).
 
     Raises:
-        ValueError: If ``symbols`` contains a token that is not predefined, or ``modules`` uses
-            the alias ``"np"``.
+        ValueError: If ``symbols`` contains a token that is not predefined, ``num_variables`` is
+            negative, ``const_symbol`` is empty, a predefined token or a variable, or ``modules``
+            uses the alias ``"np"``.
         ImportError: If a module in ``modules`` cannot be imported.
+
+    See Also:
+        - [default_symbols][SRToolkit.utils.symbol_library.SymbolLibrary.default_symbols]: the
+          predefined tokens.
 
     Examples:
         >>> library = SymbolLibrary(["+", "*", "sin"], num_variables=2)
@@ -291,20 +294,43 @@ class SymbolLibrary:
             raise ValueError("The alias 'np' is reserved for NumPy and cannot be used in modules.")
         self.module_namespace()
 
-        self._constant_symbol: str | None = None
-        if symbols is None and num_variables == 0:
-            self.symbols: dict[str, Symbol] = dict()
-            self.num_variables = 0
-            if const_symbol is not None:
-                self._add_constant(const_symbol)
-        else:
-            selected = SymbolLibrary.from_symbol_list(symbols or [], num_variables, const_symbol)
-            self.symbols = selected.symbols
-            self._constant_symbol = selected._constant_symbol
-            self.num_variables = num_variables
+        if num_variables < 0:
+            raise ValueError(f"num_variables must be >= 0, got {num_variables}.")
+        variables = [f"X_{i}" for i in range(num_variables)]
+        predefined = {s.token for s in _DEFAULT_SYMBOLS}
+        if const_symbol is not None and (not const_symbol or const_symbol in predefined or const_symbol in variables):
+            raise ValueError(
+                f"const_symbol {const_symbol!r} must be a non-empty token that is not predefined or a variable; "
+                "use None for a library without a free constant."
+            )
+        unknown = [s for s in symbols or [] if s not in predefined and s not in variables and s != const_symbol]
+        if unknown:
+            if any(re.fullmatch(r"X_\d+", s) for s in unknown):
+                hint = (
+                    f"Only variables X_0..X_{num_variables - 1} exist; increase num_variables."
+                    if num_variables
+                    else "The library has no variables (num_variables=0); increase num_variables."
+                )
+            elif "C" in unknown:
+                hint = f"The free constant is named by const_symbol (here {const_symbol!r})."
+            else:
+                hint = (
+                    "Build expressions such as 'X/(C + X)' from tokens ('/', '+', 'C', variables), "
+                    "restrict their shape with a custom Grammar, or add custom tokens with add_symbol."
+                )
+            raise ValueError(
+                f"Unknown symbols {unknown}: only default tokens are accepted "
+                f"(see SymbolLibrary.default_symbols). {hint}"
+            )
 
-    def _add_constant(self, name: str) -> None:
-        self.add_symbol(name, "const", LEAF, "np.full(X.shape[0], C[{}])")
+        selected = set(symbols or [])
+        self.symbols: dict[str, Symbol] = {s.token: s for s in _DEFAULT_SYMBOLS if s.token in selected}
+        self._constant_symbol: str | None = None
+        self._num_variables = 0
+        if const_symbol is not None:
+            self.add_symbol(const_symbol, "const", LEAF, "np.full(X.shape[0], C[{}])")
+        for i, token in enumerate(variables):
+            self.add_symbol(token, "var", LEAF, f"X[:, {i}]", f"X_{{{i}}}")
 
     def add_symbol(
         self,
@@ -316,36 +342,35 @@ class SymbolLibrary:
         cython_id: int = -1,
         unit_rule: UnitRule | None = None,
     ):
-        r"""Add a token to the library, replacing any symbol with the same token.
+        r"""Add a token to the library.
 
-        The arguments are the fields of [Symbol][SRToolkit.utils.symbol_library.Symbol], which
-        documents them. Predefined symbols (see
-        [default_symbols][SRToolkit.utils.symbol_library.SymbolLibrary.default_symbols]) are
-        faster than custom ones: they have C implementations for the Cython evaluator, while
-        custom symbols are evaluated through Python callables.
+        A symbol with the same token is replaced and keeps its position. The arguments are the
+        fields of [Symbol][SRToolkit.utils.symbol_library.Symbol], which documents them; only the
+        differences are listed here. Custom symbols are evaluated through Python callables, so they
+        are slower than the predefined ones.
 
         Args:
             symbol: Token to register.
             symbol_type: ``"op"``, ``"fn"``, ``"lit"``, ``"const"`` or ``"var"``.
-            precedence: Precedence (see [Symbol][SRToolkit.utils.symbol_library.Symbol]).
-            python_str: Python expression template (see [Symbol][SRToolkit.utils.symbol_library.Symbol]).
-                For a ``"var"``, ``None`` or ``""`` gives ``"X[:, i]"`` with ``i`` the library's
-                ``num_variables``.
-            latex_str: LaTeX template; ``None`` or ``""`` generates the default for the type.
-            cython_id: Dispatch ID of the Cython evaluator; ``-1`` evaluates through a Python
-                callable. To keep a predefined symbol's acceleration, pass
-                ``SymbolLibrary.default_symbols()[token].cython_id``.
+            precedence: Precedence; ``LEAF`` for ``"var"``, ``"lit"`` and ``"const"``.
+            python_str: Python code the token compiles to. For a ``"var"``, ``None`` or ``""`` reads
+                the next unused column of ``X``, or keeps the column of a var being replaced.
+            latex_str: LaTeX template; ``None`` or ``""`` generates a default.
+            cython_id: Dispatch ID of the Cython evaluator. To keep a predefined symbol's
+                acceleration, pass ``SymbolLibrary.default_symbols()[token].cython_id``.
             unit_rule: Unit rule of an ``"op"`` or ``"fn"``, e.g. ``UnitRule.power(Fraction(1, 3))``
-                for a cube root. ``None`` gives the predefined rule for the token and type,
-                otherwise ``UnitRule.DIMENSIONLESS``, so give a custom symbol that accepts
-                physical units its rule.
+                for a cube root. A custom symbol defaults to ``UnitRule.DIMENSIONLESS``, so give
+                its rule if it accepts physical units.
 
         Raises:
-            ValueError: If the symbol is invalid (see [Symbol][SRToolkit.utils.symbol_library.Symbol]),
-                or ``symbol_type`` is ``"const"`` and the library has a free constant with another
-                token, or ``symbol`` is the free constant and ``symbol_type`` is not ``"const"``.
+            ValueError: If the symbol is invalid, ``python_str`` is ``None`` for a type other than
+                ``"var"``, or it would give the library a second free constant, or it redefines the
+                free constant as another type.
             TypeError: If ``unit_rule`` is not a [UnitRule][SRToolkit.utils.units.UnitRule] or
                 ``None``.
+
+        See Also:
+            - [UnitRule][SRToolkit.utils.units.UnitRule]: unit rules for custom symbols.
 
         Examples:
             >>> library = SymbolLibrary(["+"], num_variables=1)
@@ -355,8 +380,12 @@ class SymbolLibrary:
             >>> f(np.array([[1.0], [3.0]]), None)
             array([0.5 , 0.75])
         """
+        existing = self.symbols.get(symbol)
+        new_var = symbol_type == "var" and (existing is None or existing.type != "var")
         if symbol_type == "var" and not python_str:
-            python_str = f"X[:, {self.num_variables}]"
+            python_str = f"X[:, {self._num_variables}]" if new_var else existing.python_str  # type: ignore[union-attr]
+        if python_str is None:
+            raise ValueError(f"Symbol '{symbol}' of type '{symbol_type}' needs a python_str.")
         new = Symbol(symbol, symbol_type, precedence, python_str, latex_str or "", cython_id, unit_rule)
         if symbol_type == "const" and self.constant_symbol not in (None, symbol):
             raise ValueError(
@@ -368,8 +397,8 @@ class SymbolLibrary:
                 f"Cannot redefine '{symbol}' as '{symbol_type}': it is the library's free constant. Call "
                 f"remove_symbol('{symbol}') first, or build the library with const_symbol=None or another name."
             )
-        if symbol_type == "var":
-            self.num_variables += 1
+        if new_var:
+            self._num_variables += 1
         self.symbols[symbol] = new
         if symbol_type == "const":
             self._constant_symbol = symbol
@@ -377,20 +406,19 @@ class SymbolLibrary:
     def remove_symbol(self, symbol: str):
         """Remove a token from the library.
 
-        Examples:
-            >>> library = SymbolLibrary(const_symbol=None)
-            >>> library.add_symbol("x", "var", 0, "x")
-            >>> len(library.symbols)
-            1
-            >>> library.remove_symbol("x")
-            >>> len(library.symbols)
-            0
+        Removing the free constant leaves the library without one (``constant_symbol`` is ``None``).
 
         Args:
-            symbol: Token string to remove.
+            symbol: Token to remove.
 
         Raises:
-            KeyError: If ``symbol`` is not present in the library.
+            KeyError: If ``symbol`` is not in the library.
+
+        Examples:
+            >>> library = SymbolLibrary.default_symbols(1)
+            >>> library.remove_symbol("sin")
+            >>> "sin" in library
+            False
         """
         del self.symbols[symbol]
         if symbol == self._constant_symbol:
@@ -415,8 +443,7 @@ class SymbolLibrary:
         Returns:
             The symbol registered for ``token``; otherwise, for a labelled constant of the free
             constant (see the [module docstring][SRToolkit.utils.symbol_library]), the free
-            constant's symbol; otherwise ``None`` (brackets, numbers, unknown names). A registered
-            token wins, so a ``"lit"`` named ``C_1`` is returned as itself.
+            constant's symbol; otherwise ``None`` (brackets, numbers, unknown names).
 
         Examples:
             >>> library = SymbolLibrary.default_symbols(1)
@@ -427,8 +454,10 @@ class SymbolLibrary:
             >>> print(library.get("("))
             None
         """
+        if not isinstance(token, str):
+            return None
         symbol = self.symbols.get(token)
-        if symbol is not None or not isinstance(token, str):
+        if symbol is not None:
             return symbol
         base, _, label = token.rpartition("_")
         symbol = self.symbols.get(base)
@@ -440,10 +469,7 @@ class SymbolLibrary:
         """Return the [Symbol][SRToolkit.utils.symbol_library.Symbol] of a token, or raise if there is none.
 
         Args:
-            token: Token to look up.
-
-        Returns:
-            The symbol that [get][SRToolkit.utils.symbol_library.SymbolLibrary.get] returns.
+            token: Token to look up, as in [get][SRToolkit.utils.symbol_library.SymbolLibrary.get].
 
         Raises:
             KeyError: If [get][SRToolkit.utils.symbol_library.SymbolLibrary.get] returns ``None``.
@@ -465,10 +491,13 @@ class SymbolLibrary:
             >>> "X_0" in library, "C_3" in library, "(" in library
             (True, True, False)
         """
-        return isinstance(token, str) and self.get(token) is not None
+        return self.get(token) is not None  # type: ignore[arg-type]
 
     def __iter__(self) -> Iterator[str]:
         """Iterate over the registered tokens, in insertion order.
+
+        Returns:
+            An iterator over the tokens.
 
         Examples:
             >>> list(SymbolLibrary(["+"], 1))
@@ -485,10 +514,15 @@ class SymbolLibrary:
         Returns:
             The matching tokens; empty if there are none.
 
+        Raises:
+            ValueError: If ``symbol_type`` is not a valid symbol type.
+
         Examples:
             >>> SymbolLibrary(["+", "sin"], num_variables=2).get_symbols_of_type("var")
             ['X_0', 'X_1']
         """
+        if symbol_type not in VALID_SYMBOL_TYPES:
+            raise ValueError(f"Invalid symbol type '{symbol_type}'. Must be one of: {sorted(VALID_SYMBOL_TYPES)}")
         return [token for token, s in self.symbols.items() if s.type == symbol_type]
 
     def module_namespace(self) -> dict[str, Any]:
@@ -501,6 +535,10 @@ class SymbolLibrary:
         Raises:
             ImportError: If a module in ``modules`` cannot be imported.
 
+        See Also:
+            - [compile_expr][SRToolkit.utils.expression_compiler.compile_expr]: compiles expressions
+              with these names.
+
         Examples:
             >>> sorted(SymbolLibrary(modules={"m": "math"}).module_namespace())
             ['m', 'np']
@@ -510,18 +548,14 @@ class SymbolLibrary:
     def symbols2index(self) -> dict[str, int]:
         """Return a mapping from each token to its index in insertion order.
 
-        Examples:
-            >>> library = SymbolLibrary(const_symbol=None)
-            >>> library.add_symbol("x", "var", 0, "x")
-            >>> library.add_symbol("y", "var", 0, "y")
-            >>> print(library.symbols2index())
-            {'x': 0, 'y': 1}
-            >>> library.remove_symbol("x")
-            >>> print(library.symbols2index())
-            {'y': 0}
+        Indices change when symbols are added or removed.
 
         Returns:
-            Dict mapping each token string to its zero-based position in the library.
+            Dict mapping each token to its zero-based position in the library.
+
+        Examples:
+            >>> SymbolLibrary(["+", "sin"], num_variables=1).symbols2index()
+            {'+': 0, 'sin': 1, 'C': 2, 'X_0': 3}
         """
         return {s: i for i, s in enumerate(self.symbols.keys())}
 
@@ -529,63 +563,35 @@ class SymbolLibrary:
     def from_symbol_list(
         symbols: list[str], num_variables: int = 25, const_symbol: str | None = "C"
     ) -> "SymbolLibrary":
-        """Create a [SymbolLibrary][SRToolkit.utils.symbol_library.SymbolLibrary] containing only the specified subset of default symbols.
+        """Return a library with the listed predefined tokens, the variables and the free constant.
 
-        The supported token names are those defined in [default_symbols][SRToolkit.utils.symbol_library.SymbolLibrary.default_symbols].
-        The free constant is always included (listing it is allowed); ``const_symbol=None`` leaves
-        it out.
-
-        Examples:
-            >>> library = SymbolLibrary.from_symbol_list(["+", "*"], num_variables=2)
-            >>> library.symbols.keys()
-            dict_keys(['+', '*', 'C', 'X_0', 'X_1'])
-            >>> SymbolLibrary.from_symbol_list(["+"], num_variables=1, const_symbol=None).symbols.keys()
-            dict_keys(['+', 'X_0'])
+        The library keeps the order of the
+        [default_symbols][SRToolkit.utils.symbol_library.SymbolLibrary.default_symbols] catalogue,
+        not the listed one.
 
         Args:
-            symbols: Token strings to include.
-            num_variables: Number of variable tokens (``X_0`` through ``X_{num_variables-1}``).
-                Default is ``25``.
-            const_symbol: Name of the free constant, as in
-                [SymbolLibrary][SRToolkit.utils.symbol_library.SymbolLibrary].
+            symbols: Predefined tokens to include (see
+                [default_symbols][SRToolkit.utils.symbol_library.SymbolLibrary.default_symbols]).
+            num_variables: Number of variables, ``X_0`` through ``X_{num_variables-1}``.
+            const_symbol: Token of the free constant; ``None`` for a library without one.
 
         Returns:
-            A [SymbolLibrary][SRToolkit.utils.symbol_library.SymbolLibrary] restricted to the requested symbols, the variables
-            and the free constant.
+            A new library.
 
         Raises:
-            ValueError: If ``symbols`` contains a name that is not in the default set (``C`` is
-                not when ``const_symbol`` names another constant or is ``None``), such as a
-                whole expression like ``"x/(a + x)"``. Expressions are built from tokens
-                (``/``, ``+``, ``C``, variables), their shape can be restricted with a custom
-                [Grammar][SRToolkit.utils.grammar.Grammar], and custom tokens are added with
-                [add_symbol][SRToolkit.utils.symbol_library.SymbolLibrary.add_symbol].
+            ValueError: If ``symbols`` contains a token that is not predefined, such as a whole
+                expression (the message suggests alternatives), ``num_variables`` is negative, or
+                ``const_symbol`` is empty, a predefined token or a variable.
+
+        See Also:
+            - [default_symbols][SRToolkit.utils.symbol_library.SymbolLibrary.default_symbols]: all
+              predefined tokens.
+
+        Examples:
+            >>> SymbolLibrary.from_symbol_list(["*", "+"], num_variables=2).symbols.keys()
+            dict_keys(['+', '*', 'C', 'X_0', 'X_1'])
         """
-        sl = SymbolLibrary.default_symbols(num_variables, const_symbol)
-        unknown = [s for s in symbols if s not in sl.symbols]
-        if unknown:
-            if any(re.fullmatch(r"X_\d+", s) for s in unknown):
-                hint = f"Only variables X_0..X_{num_variables - 1} exist; increase num_variables."
-            elif "C" in unknown:
-                hint = f"The free constant is named by const_symbol (here {const_symbol!r})."
-            else:
-                hint = (
-                    "Build expressions such as 'X/(C + X)' from tokens ('/', '+', 'C', variables), "
-                    "restrict their shape with a custom Grammar, or add custom tokens with add_symbol."
-                )
-            raise ValueError(
-                f"Unknown symbols {unknown}: only default tokens are accepted "
-                f"(see SymbolLibrary.default_symbols). {hint}"
-            )
-
-        symbols = symbols + [f"X_{i}" for i in range(num_variables)] + ([const_symbol] if const_symbol else [])
-
-        all_symbols = list(sl.symbols.keys())
-        for symbol in all_symbols:
-            if symbol not in symbols:
-                sl.remove_symbol(symbol)
-
-        return sl
+        return SymbolLibrary(symbols, num_variables, const_symbol=const_symbol)
 
     @staticmethod
     def default_symbols(num_variables: int = 25, const_symbol: str | None = "C") -> "SymbolLibrary":
@@ -593,7 +599,8 @@ class SymbolLibrary:
 
         The predefined tokens:
 
-        - **Operators** (``"op"``): ``+``, ``-``, ``*``, ``/``, ``^``.
+        - **Operators** (``"op"``): ``+``, ``-`` (``OP_ADDITIVE``), ``*``, ``/``
+          (``OP_MULTIPLICATIVE``), ``^`` (``OP_POWER``).
         - **Functions** (``"fn"``): ``u-`` (negation), ``sqrt``, ``sin``, ``cos``, ``exp``, ``tan``,
           ``arcsin``, ``arccos``, ``arctan``, ``sinh``, ``cosh``, ``tanh``, ``floor``, ``ceil``,
           ``ln``, ``log`` (base 10), and the postfix ``^-1``, ``^2``, ``^3``, ``^4``, ``^5``.
@@ -612,82 +619,93 @@ class SymbolLibrary:
             const_symbol: Token of the free constant; ``None`` for a library without one.
 
         Returns:
-            A new library with the symbols listed above.
+            A new library with the symbols listed above, in this order.
+
+        Raises:
+            ValueError: If ``num_variables`` is negative or ``const_symbol`` is empty, a predefined
+                token or a variable.
+
+        See Also:
+            - [from_symbol_list][SRToolkit.utils.symbol_library.SymbolLibrary.from_symbol_list]: a
+              library with a subset of these tokens.
 
         Examples:
             >>> len(SymbolLibrary.default_symbols(num_variables=2))
             31
         """
-        sl = SymbolLibrary(const_symbol=None)
-        sl.symbols = {s.token: s for s in _DEFAULT_SYMBOLS}
-        if const_symbol is not None:
-            sl._add_constant(const_symbol)
-        for i in range(num_variables):
-            sl.add_symbol(f"X_{i}", "var", LEAF, f"X[:, {i}]", f"X_{{{i}}}")
-        return sl
+        return SymbolLibrary([s.token for s in _DEFAULT_SYMBOLS], num_variables, const_symbol=const_symbol)
 
     def __enter__(self) -> "SymbolLibrary":
-        self._token = _active_sl.set(self)
+        """Make this library the active one until the ``with`` block ends.
+
+        Returns:
+            This library.
+        """
+        _active_stack.set((*_active_stack.get(), self))
         return self
 
     def __exit__(self, *args) -> None:
-        _active_sl.reset(self._token)
+        """Restore the library that was active before the ``with`` block."""
+        _active_stack.set(_active_stack.get()[:-1])
 
     @staticmethod
     def get_active() -> "SymbolLibrary":
-        """Return the currently active [SymbolLibrary][SRToolkit.utils.symbol_library.SymbolLibrary].
-
-        Checks, in order: (1) the context manager stack, (2) the module-level default set via
-        [set_default][SRToolkit.utils.symbol_library.SymbolLibrary.set_default].
+        """Return the active library (see the [module docstring][SRToolkit.utils.symbol_library]).
 
         Returns:
-            The active [SymbolLibrary][SRToolkit.utils.symbol_library.SymbolLibrary] instance.
+            The library of the innermost ``with`` block, else the default set by ``set_default``.
 
         Raises:
             RuntimeError: If no library is active and no default has been set.
+
+        See Also:
+            - [get_or_default][SRToolkit.utils.symbol_library.SymbolLibrary.get_or_default]: falls
+              back to the predefined symbols instead of raising.
+            - [set_default][SRToolkit.utils.symbol_library.SymbolLibrary.set_default]: set the
+              fallback library.
         """
-        try:
-            return _active_sl.get()
-        except LookupError:
-            if _default_sl is not None:
-                return _default_sl
-            raise RuntimeError(
-                "No active SymbolLibrary. Either pass one explicitly, use "
-                "'with SymbolLibrary(...) as sl:', or call SymbolLibrary.set_default(sl)."
-            )
+        stack = _active_stack.get()
+        if stack:
+            return stack[-1]
+        if _default_sl is not None:
+            return _default_sl
+        raise RuntimeError(
+            "No active SymbolLibrary. Either pass one explicitly, use "
+            "'with SymbolLibrary(...) as sl:', or call SymbolLibrary.set_default(sl)."
+        )
 
     @staticmethod
     def get_or_default() -> "SymbolLibrary":
-        """Return the active [SymbolLibrary][SRToolkit.utils.symbol_library.SymbolLibrary], falling back to
-        [default_symbols][SRToolkit.utils.symbol_library.SymbolLibrary.default_symbols] when nothing is active.
-
-        Checks, in order: (1) the context manager stack, (2) the module-level default set via
-        [set_default][SRToolkit.utils.symbol_library.SymbolLibrary.set_default], (3) a freshly
-        constructed default library.
+        """Return the active library, or all predefined symbols if none is active.
 
         Returns:
-            The active or default [SymbolLibrary][SRToolkit.utils.symbol_library.SymbolLibrary] instance.
+            The library [get_active][SRToolkit.utils.symbol_library.SymbolLibrary.get_active]
+            returns; if there is none, a new
+            [default_symbols()][SRToolkit.utils.symbol_library.SymbolLibrary.default_symbols]
+            library (25 variables) on each call, so changes to it are not kept.
+
+        See Also:
+            - [get_active][SRToolkit.utils.symbol_library.SymbolLibrary.get_active]: raises
+              instead of falling back.
         """
         try:
-            return _active_sl.get()
-        except LookupError:
-            if _default_sl is not None:
-                return _default_sl
+            return SymbolLibrary.get_active()
+        except RuntimeError:
             return SymbolLibrary.default_symbols()
 
     @staticmethod
     def set_default(sl: "SymbolLibrary | None") -> None:
-        """Set (or clear) a module-level default [SymbolLibrary][SRToolkit.utils.symbol_library.SymbolLibrary].
+        """Set the library used when no ``with`` block is active.
 
-        The default is used as a fallback by [get_active][SRToolkit.utils.symbol_library.SymbolLibrary.get_active]
-        and [get_or_default][SRToolkit.utils.symbol_library.SymbolLibrary.get_or_default] when no context manager
-        is active. It is module-global (not per-thread or per-task) and intended for scripts and
-        notebooks where a single library is used throughout a session.
-
-        Pass ``None`` to clear the default.
+        The default is global (shared by all threads), meant for scripts and notebooks that use
+        one library throughout.
 
         Args:
-            sl: Library to set as the module-level default, or ``None`` to clear it.
+            sl: Library to use as the default, or ``None`` to clear it.
+
+        See Also:
+            - [get_active][SRToolkit.utils.symbol_library.SymbolLibrary.get_active]: return the
+              active library.
         """
         global _default_sl
         _default_sl = sl
@@ -698,8 +716,8 @@ class SymbolLibrary:
         Returns:
             A dictionary for [from_dict][SRToolkit.utils.symbol_library.SymbolLibrary.from_dict]
             with the keys ``format_version`` (``1``), ``type`` (``"SymbolLibrary"``), ``symbols``
-            (token → [Symbol.to_dict][SRToolkit.utils.symbol_library.Symbol.to_dict], in insertion
-            order), ``modules`` and ``num_variables``.
+            (token → [Symbol.to_dict][SRToolkit.utils.symbol_library.Symbol.to_dict]), ``modules``
+            and ``num_variables``.
 
         Examples:
             >>> d = SymbolLibrary.from_symbol_list(["+"], num_variables=1).to_dict()
@@ -711,17 +729,12 @@ class SymbolLibrary:
             "type": "SymbolLibrary",
             "symbols": {token: s.to_dict() for token, s in self.symbols.items()},
             "modules": dict(self.modules),
-            "num_variables": self.num_variables,
+            "num_variables": self._num_variables,
         }
 
     @staticmethod
     def from_dict(d: dict) -> "SymbolLibrary":
         """Reconstruct a [SymbolLibrary][SRToolkit.utils.symbol_library.SymbolLibrary] from its dictionary form.
-
-        A missing ``format_version`` means ``1``. A dictionary saved before ``modules`` existed has
-        a ``"preamble"`` of import lines instead; it is read only if ``modules`` is missing or
-        ``None``, and may contain only ``import numpy as np``, which is dropped (NumPy is always
-        available).
 
         Args:
             d: Dictionary with the keys of
@@ -731,17 +744,16 @@ class SymbolLibrary:
             The reconstructed library.
 
         Raises:
-            KeyError: If ``symbols`` or ``num_variables`` is missing.
-            ValueError: If ``format_version`` is not ``1``, the library has more than one
-                ``"const"`` symbol, a symbol is invalid (see
-                [Symbol.from_dict][SRToolkit.utils.symbol_library.Symbol.from_dict]), ``modules``
-                uses the alias ``"np"``, or a ``"preamble"`` line is not ``import numpy as np``.
+            KeyError: If a required key is missing.
+            ValueError: If ``format_version`` is not ``1`` or the saved library is invalid.
             ImportError: If a module in ``modules`` cannot be imported.
         """
         if d.get("format_version", 1) != 1:
             raise ValueError(
                 f"[SymbolLibrary.from_dict] Unsupported format_version: {d.get('format_version')!r}. Expected 1."
             )
+        if d.get("type", "SymbolLibrary") != "SymbolLibrary":
+            raise ValueError(f"[SymbolLibrary.from_dict] Expected type 'SymbolLibrary', got {d['type']!r}.")
         modules = d.get("modules")
         if modules is None:
             other = [line for line in d.get("preamble", []) if line.strip() != "import numpy as np"]
@@ -752,45 +764,33 @@ class SymbolLibrary:
                 )
             modules = {}
         symbols = {token: Symbol.from_dict(entry) for token, entry in d["symbols"].items()}
+        mismatched = [token for token, s in symbols.items() if s.token != token]
+        if mismatched:
+            raise ValueError(f"[SymbolLibrary.from_dict] Symbols saved under another token's key: {mismatched}.")
         consts = [token for token, s in symbols.items() if s.type == "const"]
         if len(consts) > 1:
             raise ValueError(f"[SymbolLibrary.from_dict] At most one free constant is allowed, got {consts}.")
         sl = SymbolLibrary(modules=modules, const_symbol=None)
         sl.symbols = symbols
         sl._constant_symbol = consts[0] if consts else None
-        sl.num_variables = d["num_variables"]
+        sl._num_variables = d["num_variables"]
         return sl
 
     def __len__(self) -> int:
-        """Return the number of symbols currently in the library.
+        """Return the number of registered tokens.
 
         Examples:
-             >>> library = SymbolLibrary.default_symbols(5)
-             >>> len(library)
-             34
-             >>> library.add_symbol("a", "lit", 5, "a", "a")
-             >>> len(library)
-             35
-
-        Returns:
-            Number of tokens registered in the library.
+            >>> len(SymbolLibrary(["+", "sin"], num_variables=2))
+            5
         """
         return len(self.symbols)
 
     def __str__(self) -> str:
-        r"""Return a comma-separated string of all registered token strings.
+        """Return the registered tokens joined by ``", "``, in insertion order.
 
         Examples:
-            >>> library = SymbolLibrary(const_symbol=None)
-            >>> library.add_symbol("x", "var", 0, "x", "x")
-            >>> str(library)
-            'x'
-            >>> library.add_symbol("sin", "fn", 5, "np.sin({})", r"\sin {}")
-            >>> str(library)
-            'x, sin'
-
-        Returns:
-            All token names joined by ``", "``, in insertion order.
+            >>> str(SymbolLibrary(["+", "sin"], num_variables=1))
+            '+, sin, C, X_0'
         """
         return ", ".join(self.symbols.keys())
 
@@ -798,9 +798,8 @@ class SymbolLibrary:
         """Return a copy of the library that can be changed independently of the original.
 
         Returns:
-            A new [SymbolLibrary][SRToolkit.utils.symbol_library.SymbolLibrary] with its own
-            ``symbols`` and ``modules`` (the [Symbol][SRToolkit.utils.symbol_library.Symbol]
-            records are immutable and shared).
+            A new [SymbolLibrary][SRToolkit.utils.symbol_library.SymbolLibrary] with the same
+            symbols.
 
         Examples:
             >>> import copy
@@ -813,8 +812,9 @@ class SymbolLibrary:
         sl = SymbolLibrary(modules=self.modules, const_symbol=None)
         sl.symbols = dict(self.symbols)
         sl._constant_symbol = self._constant_symbol
-        sl.num_variables = self.num_variables
+        sl._num_variables = self._num_variables
         return sl
 
     def __deepcopy__(self, memo=None) -> "SymbolLibrary":
+        """Return an independent copy of the library, as ``copy.copy`` does."""
         return self.__copy__()
