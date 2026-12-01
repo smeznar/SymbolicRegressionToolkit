@@ -89,7 +89,7 @@ class TestUnitConstructor:
         [
             ({"meter": 1}, (), ValueError, r"(?s)(?=.*meter)(?=.*kg)(?=.*Ohm)"),
             ({"bit": 1}, (), ValueError, "bit"),
-            ({"m": 1}, [1, "a b"], ValueError, "a b"),
+            ({"m": 1}, [1], ValueError, "1"),
             ({"m": 1}, ["my unit"], ValueError, "my unit"),
             ({"m": 1}, ["1bit"], ValueError, "1bit"),
             ({"m": 0.5}, (), TypeError, RATIONAL_ONLY),

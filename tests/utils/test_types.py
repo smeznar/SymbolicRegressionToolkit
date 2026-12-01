@@ -59,10 +59,6 @@ SPECS = (
 )
 
 
-def json_round_trip(obj):
-    return type(obj).from_dict(json.loads(json.dumps(obj.to_dict())))
-
-
 # Helpers for the saved-form path table and the compact-result tests.
 
 
@@ -365,7 +361,7 @@ class TestSpecSharedBehaviour:
             (R([], [], success_threshold=np.float64(0.1)), lambda r: r.success_threshold, float, 0.1),
             (R([], [], skips={"evaluated": np.int64(2)}), lambda r: r.skips["evaluated"], int, 2),
         ],
-        ids=["MR-error", "MR-ranking_data", "ER-wall_time", "ER-skips", "ER-trace", "ER-top_k", "ER-success_threshold"],
+        ids=["MR-error", "MR-ranking_data", "ER-wall_time", "ER-trace", "ER-top_k", "ER-success_threshold", "ER-skips"],
     )
     def test_numpy_scalars_come_back_as_python_scalars(self, obj, get, expected_type, expected):
         """Detail: numpy scalars are saved as, and load back as, Python scalars."""

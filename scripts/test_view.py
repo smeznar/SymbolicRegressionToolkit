@@ -84,9 +84,10 @@ def code_spans(module: Path) -> dict[str, list[tuple[int, int]]]:
     return spans
 
 
-def tests_of(test_file: Path) -> dict[str, tuple[tuple[int, int], set[str] | None]]:
-    """Each test (name without ``test_``) with its line range and its case ids (None if unknown)."""
-    found = {}
+def tests_of(test_file: Path) -> tuple[dict[str, tuple[tuple[int, int], set[str] | None]], set[str]]:
+    """Each test (name without ``test_``) with its line range and case ids (None if unknown), and the
+    names defined more than once (in different classes), which a map can't tell apart."""
+    found, duplicates = {}, set()
     for node in ast.walk(ast.parse(test_file.read_text())):
         if not (isinstance(node, ast.FunctionDef) and node.name.startswith("test_")):
             continue
@@ -108,8 +109,11 @@ def tests_of(test_file: Path) -> dict[str, tuple[tuple[int, int], set[str] | Non
                 ids = None  # generated or default ids: cases can't be checked
                 break
         start = min([d.lineno for d in node.decorator_list] + [node.lineno])
-        found[node.name.removeprefix("test_")] = ((start, node.end_lineno), ids)
-    return found
+        name = node.name.removeprefix("test_")
+        if name in found:
+            duplicates.add(name)
+        found[name] = ((start, node.end_lineno), ids)
+    return found, duplicates
 
 
 def check(map_file: Path) -> tuple[str, list[str], int, int]:
@@ -123,7 +127,10 @@ def check(map_file: Path) -> tuple[str, list[str], int, int]:
     if not named or not (ROOT / named.group(1)).exists():
         return text, [*problems, "no 'Tests:' line naming an existing test file"], 0, 0
     test_file = ROOT / named.group(1)
-    tests = tests_of(test_file)
+    tests, duplicates = tests_of(test_file)
+    problems += [
+        f"test_{t} is defined more than once; rename one so the map can tell them apart" for t in sorted(duplicates)
+    ]
     spans = code_spans(module) if module.exists() else {}
     test_dates = blame_dates(test_file)
     code_dates = blame_dates(module) if module.exists() else {}
@@ -187,7 +194,7 @@ def main() -> int:
             rel = f.relative_to(ROOT / "tests")
             name = ".".join(("SRToolkit", *rel.parent.parts, rel.stem.removeprefix("test_")))
             if name not in mapped:
-                rows.append((0, 0, name, len(tests_of(f)), f"{rel} (no map yet)"))
+                rows.append((0, 0, name, len(tests_of(f)[0]), f"{rel} (no map yet)"))
         rows.sort(key=lambda r: (-r[0], -r[1], "no map" in r[4], r[2]))
         index = [
             "# Test maps",

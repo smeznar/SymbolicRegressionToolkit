@@ -387,7 +387,7 @@ class TestToJsonSafe:
         # The default name must not leak in at any nesting level (type names here avoid "obj").
         assert "obj" not in str(excinfo.value)
 
-    def test_does_not_mutate_input_and_returns_new_containers(self):
+    def test_encode_does_not_mutate_input_and_returns_new_containers(self):
         x = {
             "l": [1, [2]],
             "t": (1, [3]),
@@ -445,7 +445,7 @@ class TestFromJsonSafe:
     def test_non_container_values_returned_unchanged(self, obj):
         assert from_json_safe(obj) is obj
 
-    def test_does_not_mutate_input_and_returns_new_containers(self):
+    def test_decode_does_not_mutate_input_and_returns_new_containers(self):
         enc = {
             "d": {"__dict__": [[1, [1, 2]]]},
             "t": {"__tuple__": [[1]]},
