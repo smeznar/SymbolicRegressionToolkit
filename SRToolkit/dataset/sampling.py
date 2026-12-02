@@ -1,4 +1,39 @@
-"""Sampling strategies for variable generation in symbolic regression benchmarks."""
+"""Samplers: one-dimensional distributions for drawing input data and constants.
+
+A [Sampler][SRToolkit.dataset.sampling.Sampler] is the input distribution of a variable
+([Dataset.from_samplers][SRToolkit.dataset.dataset.Dataset.from_samplers],
+[Benchmark.add_dataset][SRToolkit.dataset.benchmark.Benchmark.add_dataset]) or the prior of a free
+constant ([Constant][SRToolkit.utils.free_constants.Constant]). The built-ins are:
+
+- [UniformSampling][SRToolkit.dataset.sampling.UniformSampling]: uniform on an interval, the usual
+  choice.
+- [LogUniformSampling][SRToolkit.dataset.sampling.LogUniformSampling]: log-uniform, for quantities
+  spanning orders of magnitude.
+- [IntegerUniformSampling][SRToolkit.dataset.sampling.IntegerUniformSampling]: uniform on a range
+  of integers, e.g. counts or quantum numbers.
+
+With ``mirror=True`` each also samples the negated interval, each half with probability ½:
+``UniformSampling(1, 5, mirror=True)`` draws from ``[-5, -1] ∪ [1, 5]``. The log-uniform and
+mirrored sampling follow the SRSD benchmark ([Matsubara et al., 2024][cite-srsd-feynman];
+github.com/omron-sinicx/srsd-benchmark), whose datasets
+[SRSD_Feynman][SRToolkit.dataset.srsd_feynman.SRSD_Feynman] reproduces.
+
+``sampler(n, rng)`` draws ``n`` values. Pass a ``numpy.random.Generator`` for reproducible draws;
+without one, NumPy's global random state is used. [ppf][SRToolkit.dataset.sampling.Sampler.ppf]
+maps values in ``[0, 1)`` through the inverse CDF, turning stratified points (e.g. Latin Hypercube)
+into samples.
+
+## Custom samplers
+
+Subclass [Sampler][SRToolkit.dataset.sampling.Sampler] and implement ``__call__``,
+[to_dict][SRToolkit.dataset.sampling.Sampler.to_dict] and
+[from_dict][SRToolkit.dataset.sampling.Sampler.from_dict], and optionally
+[ppf][SRToolkit.dataset.sampling.Sampler.ppf] and
+[describe][SRToolkit.dataset.sampling.Sampler.describe]. ``to_dict`` stores the fully-qualified
+path of the class under ``"sampler_class"``, so
+[Sampler.from_dict][SRToolkit.dataset.sampling.Sampler.from_dict] loads any sampler, built-in or
+custom, and a saved dataset keeps its samplers.
+"""
 
 from abc import ABC, abstractmethod
 
@@ -7,8 +42,11 @@ import numpy as np
 from SRToolkit.bundle._relocate import _auto_bind, _import_class
 
 
-def _check_mirror(min_value, max_value, mirror: bool, name: str) -> None:
-    """Raise if ``min_value > max_value``, or if ``mirror`` is set and ``min_value < 0``."""
+def _check_bounds(min_value, max_value, mirror: bool, name: str) -> None:
+    """Raise if a bound is not finite, ``min_value > max_value``, or ``mirror`` is set and ``min_value < 0``."""
+    for arg, value in (("min_value", min_value), ("max_value", max_value)):
+        if not np.isfinite(value):
+            raise ValueError(f"[{name}] {arg} must be finite (got {value}).")
     if min_value > max_value:
         raise ValueError(f"[{name}] min_value ({min_value}) is greater than max_value ({max_value}).")
     if mirror and min_value < 0:
@@ -17,6 +55,7 @@ def _check_mirror(min_value, max_value, mirror: bool, name: str) -> None:
         )
 
 
+# Mirrored draw adapted from the SRSD benchmark's sampling (omron-sinicx/srsd-benchmark, MIT).
 def _draw(sample_size: int, draw, mirror: bool, rng) -> np.ndarray:
     """Draw ``sample_size`` values with ``draw(n)``, negating each with probability ½ when ``mirror`` is set."""
     if not mirror:
@@ -87,47 +126,48 @@ def _sample_finite(samplers, n: int, target, context: str) -> tuple[np.ndarray, 
 
 
 class Sampler(ABC):
-    """Abstract base class for variable samplers.
+    """A one-dimensional distribution to draw a variable's values or a constant's prior from.
 
-    Concrete subclasses must implement ``__call__``,
-    [to_dict][SRToolkit.dataset.sampling.Sampler.to_dict], and
-    [from_dict][SRToolkit.dataset.sampling.Sampler.from_dict], and may implement
-    [ppf][SRToolkit.dataset.sampling.Sampler.ppf]. The dictionary produced by
-    [to_dict][SRToolkit.dataset.sampling.Sampler.to_dict] must include a ``"sampler_class"``
-    key holding the fully-qualified class path (e.g.
-    ``"SRToolkit.dataset.sampling.UniformSampling"``), so that
-    [Sampler.from_dict][SRToolkit.dataset.sampling.Sampler.from_dict] can reconstruct any
-    subclass — including user-defined ones — via ``importlib`` without a central registry.
+    Two samplers are equal, and hash equally, when their
+    [to_dict][SRToolkit.dataset.sampling.Sampler.to_dict] are equal, so a sampler loaded from its
+    dictionary equals the original. The module docstring explains how to write a custom sampler.
 
-    Two samplers are equal when their [to_dict][SRToolkit.dataset.sampling.Sampler.to_dict] are
-    equal, so a sampler loaded from its dictionary equals the original. Samplers are hashable, and
-    equal samplers hash equally.
+    See Also:
+        - [Dataset.from_samplers][SRToolkit.dataset.dataset.Dataset.from_samplers]: build a dataset
+          from samplers and a ground truth.
+        - [Constant][SRToolkit.utils.free_constants.Constant]: use a sampler as the prior of a free
+          constant.
     """
 
     def __eq__(self, other: object) -> bool:
+        """Return whether ``other`` is a sampler with the same ``to_dict``."""
         if not isinstance(other, Sampler):
             return NotImplemented
         return self.to_dict() == other.to_dict()
 
     def __hash__(self) -> int:
+        """Hash by class, consistent with ``__eq__``."""
         # Equal samplers have equal to_dict, so the same "sampler_class".
         return hash(self.to_dict()["sampler_class"])
 
     @abstractmethod
     def __call__(self, sample_size: int, rng: np.random.Generator | None = None) -> np.ndarray:
-        """Draw ``sample_size`` samples and return them as a 1-D numpy array.
+        """Draw ``sample_size`` values.
 
         Args:
-            sample_size: Number of samples.
-            rng: Generator to draw from. If ``None``, draws from NumPy's global random state.
+            sample_size: Number of values to draw.
+            rng: Generator to draw from. If ``None``, NumPy's global random state is used.
+
+        Returns:
+            Array of shape ``(sample_size,)``.
         """
 
     def ppf(self, u: np.ndarray) -> np.ndarray:
-        """Map values ``u`` in ``[0, 1)`` to samples through the inverse CDF.
+        """Map values ``u`` in ``[0, 1)`` through the inverse CDF.
 
-        Pushing uniform (or stratified, e.g. Latin Hypercube) values through ``ppf`` gives samples
-        from this sampler's distribution. Optional: the base implementation raises, and callers fall
-        back to ``__call__``.
+        Pushing uniform or stratified (e.g. Latin Hypercube) values through ``ppf`` gives samples
+        from this distribution. Optional: samplers without it are drawn with ``__call__`` instead
+        (no stratification).
 
         Args:
             u: Values in ``[0, 1)``.
@@ -137,15 +177,20 @@ class Sampler(ABC):
 
         Raises:
             NotImplementedError: If the sampler does not implement it.
+
+        See Also:
+            - [create_behavior_matrix][SRToolkit.utils.measures.create_behavior_matrix]: draws
+              constants through ``ppf``.
         """
         raise NotImplementedError(f"{type(self).__name__}.ppf is not implemented.")
 
     @abstractmethod
     def to_dict(self) -> dict:
-        """Serialize this sampler to a JSON-compatible dictionary.
+        """Return the sampler as a JSON-compatible dictionary.
 
-        The returned dict **must** include ``"sampler_class"`` set to the
-        fully-qualified class path of this sampler.
+        Returns:
+            The sampler's parameters, plus ``"sampler_class"``: the fully-qualified path of the
+            sampler's own class (e.g. ``"SRToolkit.dataset.sampling.UniformSampling"``).
 
         See Also:
             - [to_json_safe][SRToolkit.utils.serialization.to_json_safe]: encode arrays and tuples
@@ -153,13 +198,12 @@ class Sampler(ABC):
         """
 
     def describe(self) -> str:
-        """Return a short phrase saying what the sampler draws, for people and LLM prompts.
+        """Return a short phrase saying what the sampler draws, e.g. ``"uniform on [1, 5]"``.
 
         [BackgroundKnowledge.describe][SRToolkit.dataset.background_knowledge.BackgroundKnowledge.describe]
-        lists it under "Input distribution". The base implementation renders
-        ``ClassName(key=repr(value), ...)`` from
-        [to_dict][SRToolkit.dataset.sampling.Sampler.to_dict] without ``"sampler_class"``; the
-        built-ins return a phrase such as ``"uniform on [1, 5]"``.
+        lists it under "Input distribution", for people and LLM prompts. Defaults to
+        ``ClassName(key=value, ...)`` from [to_dict][SRToolkit.dataset.sampling.Sampler.to_dict],
+        without ``"sampler_class"``; override it in a custom sampler.
 
         Returns:
             The phrase.
@@ -169,27 +213,27 @@ class Sampler(ABC):
 
     @classmethod
     def from_dict(cls, d: dict) -> "Sampler":
-        """Reconstruct a sampler from a dictionary produced by
-        [to_dict][SRToolkit.dataset.sampling.Sampler.to_dict].
+        """Rebuild a sampler from the output of [to_dict][SRToolkit.dataset.sampling.Sampler.to_dict].
 
-        When called on the base [Sampler][SRToolkit.dataset.sampling.Sampler] class,
-        dispatches to the concrete subclass named by the ``"sampler_class"`` key using
-        ``importlib`` — both built-in and user-defined subclasses round-trip without a
-        central registry. When called on a concrete subclass, that subclass must override
-        this method.
+        Called on [Sampler][SRToolkit.dataset.sampling.Sampler], it builds the class named by
+        ``"sampler_class"``, built-in or custom. A subclass must override it.
 
         Args:
-            d: Dictionary with a ``"sampler_class"`` key (fully-qualified class path, e.g.
-                ``"SRToolkit.dataset.sampling.UniformSampling"``) and the sampler's parameters.
+            d: Dictionary from [to_dict][SRToolkit.dataset.sampling.Sampler.to_dict].
 
         Returns:
-            A reconstructed [Sampler][SRToolkit.dataset.sampling.Sampler] instance.
+            The sampler, equal to the one saved.
 
         Raises:
-            KeyError: If ``"sampler_class"`` is missing from ``d`` (dispatch path).
-            ImportError: If the class cannot be imported (dispatch path).
-            TypeError: If the class is not a Sampler subclass (dispatch path).
-            NotImplementedError: If called on a subclass that has not overridden this method.
+            ImportError: If the class cannot be imported, e.g. a bundle class whose bundle is not
+                installed.
+            TypeError: If ``"sampler_class"`` names a class that is not a sampler.
+            NotImplementedError: If called on a subclass that does not override it.
+
+        Examples:
+            >>> d = UniformSampling(1, 5).to_dict()
+            >>> Sampler.from_dict(d) == UniformSampling(1, 5)
+            True
         """
         if cls is Sampler:
             d = _auto_bind(d)
@@ -199,25 +243,34 @@ class Sampler(ABC):
 
 
 class LogUniformSampling(Sampler):
-    """Log-uniform sampler: ``log10(|x|)`` is uniform, the sign is that of the bounds.
+    """Log-uniform sampler on ``[min_value, max_value]``: ``log10(|x|)`` is uniform.
 
-    Samples ``[min_value, max_value]`` with a log-uniform magnitude. Both bounds must be nonzero and
-    of the same sign; negative bounds (e.g. ``(-10, -0.1)``) give negative samples. With
-    ``mirror=True`` (positive bounds only), each sample is negated with probability ½, so the
-    support is ``[-max_value, -min_value] ∪ [min_value, max_value]``.
+    For quantities spanning orders of magnitude. Both bounds must be nonzero and of the same sign;
+    negative bounds (e.g. ``(-10, -0.1)``) give negative samples. With ``mirror=True`` (positive
+    bounds only), each sample is negated with probability ½, so the support is
+    ``[-max_value, -min_value] ∪ [min_value, max_value]``.
 
     Args:
         min_value: Lower bound.
         max_value: Upper bound.
         mirror: If ``True``, also sample the negated interval.
 
+    Attributes:
+        min_value: Lower bound, as given.
+        max_value: Upper bound, as given.
+        mirror: Whether the negated interval is also sampled.
+
     Raises:
         ValueError: If a bound is zero, the bounds differ in sign, ``min_value > max_value``, or
             ``mirror`` is ``True`` with negative bounds.
+
+    Examples:
+        >>> LogUniformSampling(0.1, 10, mirror=True).describe()
+        'log-uniform on [-10, -0.1] ∪ [0.1, 10]'
     """
 
     def __init__(self, min_value: float, max_value: float, mirror: bool = False):
-        _check_mirror(min_value, max_value, mirror, "LogUniformSampling")
+        _check_bounds(min_value, max_value, mirror, "LogUniformSampling")
         if min_value == 0 or max_value == 0 or (min_value < 0) != (max_value < 0):
             raise ValueError(
                 f"[LogUniformSampling] Bounds must be nonzero and of the same sign (got {min_value}, {max_value})."
@@ -230,6 +283,15 @@ class LogUniformSampling(Sampler):
         self._log_low, self._log_high = np.log10(sorted((abs(min_value), abs(max_value))))
 
     def __call__(self, sample_size: int, rng: np.random.Generator | None = None) -> np.ndarray:
+        """Draw ``sample_size`` values.
+
+        Args:
+            sample_size: Number of values to draw.
+            rng: Generator to draw from. If ``None``, NumPy's global random state is used.
+
+        Returns:
+            Array of shape ``(sample_size,)``.
+        """
         src = np.random if rng is None else rng
 
         def draw(n):
@@ -239,13 +301,14 @@ class LogUniformSampling(Sampler):
         return _draw(sample_size, draw, self.mirror, rng)
 
     def ppf(self, u: np.ndarray) -> np.ndarray:
-        """Map ``u`` in ``[0, 1)`` to samples: ``u = 0`` gives ``min_value`` (or ``-max_value`` with ``mirror``).
+        """Return the inverse CDF at ``u`` (see [Sampler.ppf][SRToolkit.dataset.sampling.Sampler.ppf]).
 
         Args:
             u: Values in ``[0, 1)``.
 
         Returns:
-            Samples of the same shape as ``u``.
+            Samples of the same shape as ``u``; ``u = 0`` gives ``min_value`` (``-max_value`` with
+            ``mirror``).
         """
 
         def ppf(v):
@@ -264,9 +327,14 @@ class LogUniformSampling(Sampler):
         return "log-uniform on " + _intervals(self.min_value, self.max_value, self.mirror)
 
     def to_dict(self) -> dict:
-        """Serialize this sampler to a JSON-compatible dictionary."""
+        """Return the sampler as a JSON-compatible dictionary.
+
+        Returns:
+            ``"sampler_class"`` (path of the sampler's own class), ``"min_value"``,
+            ``"max_value"`` and ``"mirror"``.
+        """
         return {
-            "sampler_class": "SRToolkit.dataset.sampling.LogUniformSampling",
+            "sampler_class": f"{type(self).__module__}.{type(self).__qualname__}",
             "min_value": self.min_value,
             "max_value": self.max_value,
             "mirror": self.mirror,
@@ -274,14 +342,14 @@ class LogUniformSampling(Sampler):
 
     @classmethod
     def from_dict(cls, d: dict) -> "LogUniformSampling":
-        """Deserialize a [LogUniformSampling][SRToolkit.dataset.sampling.LogUniformSampling] from a dictionary produced by
-        [to_dict][SRToolkit.dataset.sampling.LogUniformSampling.to_dict].
+        """Rebuild the sampler from [to_dict][SRToolkit.dataset.sampling.LogUniformSampling.to_dict] output.
 
         Args:
-            d: The serialized sampler (``min_value``, ``max_value``, ``mirror``).
+            d: Dictionary with the keys ``"min_value"``, ``"max_value"`` and ``"mirror"``, all
+                required.
 
         Returns:
-            The reconstructed sampler.
+            The sampler.
         """
         return cls(d["min_value"], d["max_value"], d["mirror"])
 
@@ -289,37 +357,60 @@ class LogUniformSampling(Sampler):
 class UniformSampling(Sampler):
     """Uniform sampler on ``[min_value, max_value]``.
 
-    The interval may contain zero (e.g. ``(-2, 5)``). With ``mirror=True`` (``min_value >= 0``
-    only), each sample is negated with probability ½, so the support is
-    ``[-max_value, -min_value] ∪ [min_value, max_value]``.
+    With ``mirror=True`` (``min_value >= 0`` only), each sample is negated with probability ½, so
+    the support is ``[-max_value, -min_value] ∪ [min_value, max_value]``.
 
     Args:
         min_value: Lower bound.
         max_value: Upper bound.
         mirror: If ``True``, also sample the negated interval.
 
+    Attributes:
+        min_value: Lower bound, as given.
+        max_value: Upper bound, as given.
+        mirror: Whether the negated interval is also sampled.
+
     Raises:
         ValueError: If ``min_value > max_value``, or ``mirror`` is ``True`` and ``min_value < 0``.
+
+    Examples:
+        >>> import numpy as np
+        >>> sampler = UniformSampling(1, 5)
+        >>> sampler(3, rng=np.random.default_rng(0))
+        array([3.54784675, 2.07914686, 1.1638941 ])
+        >>> sampler.describe()
+        'uniform on [1, 5]'
     """
 
     def __init__(self, min_value: float, max_value: float, mirror: bool = False):
-        _check_mirror(min_value, max_value, mirror, "UniformSampling")
+        _check_bounds(min_value, max_value, mirror, "UniformSampling")
         self.min_value = min_value
         self.max_value = max_value
         self.mirror = mirror
 
     def __call__(self, sample_size: int, rng: np.random.Generator | None = None) -> np.ndarray:
+        """Draw ``sample_size`` values.
+
+        Args:
+            sample_size: Number of values to draw.
+            rng: Generator to draw from. If ``None``, NumPy's global random state is used.
+
+        Returns:
+            Array of shape ``(sample_size,)``.
+        """
         src = np.random if rng is None else rng
         return _draw(sample_size, lambda n: src.uniform(self.min_value, self.max_value, size=n), self.mirror, rng)
 
     def ppf(self, u: np.ndarray) -> np.ndarray:
-        """Map ``u`` in ``[0, 1)`` to ``min_value + u * (max_value - min_value)`` (halved per side with ``mirror``).
+        """Return the inverse CDF at ``u`` (see [Sampler.ppf][SRToolkit.dataset.sampling.Sampler.ppf]).
 
         Args:
             u: Values in ``[0, 1)``.
 
         Returns:
-            Samples of the same shape as ``u``.
+            ``min_value + u * (max_value - min_value)``, of the same shape as ``u``. With
+            ``mirror``, ``u < 0.5`` maps onto the negated interval and ``u >= 0.5`` onto the interval,
+            in increasing order: ``u = 0`` gives ``-max_value`` and ``u = 0.5`` gives ``min_value``.
         """
         low, high = self.min_value, self.max_value
         return _mirror_ppf(u, lambda v: low + v * (high - low), self.mirror)
@@ -327,17 +418,20 @@ class UniformSampling(Sampler):
     def describe(self) -> str:
         """Return ``"uniform on <intervals>"``, e.g. ``"uniform on [-5, -1] ∪ [1, 5]"``.
 
-        A mirrored interval starting at ``0`` is written as one interval (``"uniform on [-5, 5]"``).
-
         Returns:
             The phrase.
         """
         return "uniform on " + _intervals(self.min_value, self.max_value, self.mirror)
 
     def to_dict(self) -> dict:
-        """Serialize this sampler to a JSON-compatible dictionary."""
+        """Return the sampler as a JSON-compatible dictionary.
+
+        Returns:
+            ``"sampler_class"`` (path of the sampler's own class), ``"min_value"``,
+            ``"max_value"`` and ``"mirror"``.
+        """
         return {
-            "sampler_class": "SRToolkit.dataset.sampling.UniformSampling",
+            "sampler_class": f"{type(self).__module__}.{type(self).__qualname__}",
             "min_value": self.min_value,
             "max_value": self.max_value,
             "mirror": self.mirror,
@@ -345,14 +439,14 @@ class UniformSampling(Sampler):
 
     @classmethod
     def from_dict(cls, d: dict) -> "UniformSampling":
-        """Deserialize a [UniformSampling][SRToolkit.dataset.sampling.UniformSampling] from a dictionary produced by
-        [to_dict][SRToolkit.dataset.sampling.UniformSampling.to_dict].
+        """Rebuild the sampler from [to_dict][SRToolkit.dataset.sampling.UniformSampling.to_dict] output.
 
         Args:
-            d: The serialized sampler (``min_value``, ``max_value``, ``mirror``).
+            d: Dictionary with the keys ``"min_value"``, ``"max_value"`` and ``"mirror"``, all
+                required.
 
         Returns:
-            The reconstructed sampler.
+            The sampler.
         """
         return cls(d["min_value"], d["max_value"], d["mirror"])
 
@@ -360,21 +454,30 @@ class UniformSampling(Sampler):
 class IntegerUniformSampling(Sampler):
     """Uniform sampler on the integers ``min_value, ..., max_value`` (both included).
 
-    The range may contain zero. With ``mirror=True`` (``min_value >= 1`` only, so that ``0`` is not
-    drawn from both halves), each sample is negated with probability ½.
+    With ``mirror=True`` (``min_value >= 1`` only, so that ``0`` is not drawn from both halves),
+    each sample is negated with probability ½.
 
     Args:
-        min_value: Lower bound.
-        max_value: Upper bound.
+        min_value: Lower bound, an integer.
+        max_value: Upper bound, an integer.
         mirror: If ``True``, also sample the negated range.
 
+    Attributes:
+        min_value: Lower bound, as ``int``.
+        max_value: Upper bound, as ``int``.
+        mirror: Whether the negated range is also sampled.
+
     Raises:
-        ValueError: If ``min_value > max_value``, or ``mirror`` is ``True`` and ``min_value < 1``.
+        ValueError: If a bound is not integral, ``min_value > max_value``, or ``mirror`` is
+            ``True`` and ``min_value < 1``.
     """
 
     def __init__(self, min_value: int, max_value: int, mirror: bool = False):
+        _check_bounds(min_value, max_value, mirror, "IntegerUniformSampling")
+        for arg, value in (("min_value", min_value), ("max_value", max_value)):
+            if value != int(value):
+                raise ValueError(f"[IntegerUniformSampling] {arg} must be an integer (got {value}).")
         min_value, max_value = int(min_value), int(max_value)
-        _check_mirror(min_value, max_value, mirror, "IntegerUniformSampling")
         if mirror and min_value == 0:
             raise ValueError(
                 "[IntegerUniformSampling] mirror=True requires min_value >= 1 (got 0); 0 would be drawn from both halves."
@@ -384,23 +487,37 @@ class IntegerUniformSampling(Sampler):
         self.mirror = mirror
 
     def __call__(self, sample_size: int, rng: np.random.Generator | None = None) -> np.ndarray:
+        """Draw ``sample_size`` values.
+
+        Args:
+            sample_size: Number of values to draw.
+            rng: Generator to draw from. If ``None``, NumPy's global random state is used.
+
+        Returns:
+            Integer array of shape ``(sample_size,)``.
+        """
         integers = np.random.randint if rng is None else rng.integers  # both exclude the upper bound
         return _draw(sample_size, lambda n: integers(self.min_value, self.max_value + 1, size=n), self.mirror, rng)
 
     def ppf(self, u: np.ndarray) -> np.ndarray:
-        """Map ``u`` in ``[0, 1)`` to ``floor(min_value + u * (max_value - min_value + 1))`` (halved per side with ``mirror``).
+        """Return the inverse CDF at ``u`` (see [Sampler.ppf][SRToolkit.dataset.sampling.Sampler.ppf]).
 
         Args:
             u: Values in ``[0, 1)``.
 
         Returns:
-            Integer samples (``int64``) of the same shape as ``u``.
+            ``floor(min_value + u * (max_value - min_value + 1))`` as ``int64``, of the same shape
+            as ``u``. With ``mirror``, ``u < 0.5`` maps onto the negated range, in increasing order:
+            ``u = 0`` gives ``-max_value`` and ``u = 0.5`` gives ``min_value``.
         """
+        u = np.asarray(u, dtype=float)
         low, high = self.min_value, self.max_value
-        # The clip keeps u -> 1 (reached by the mirrored half at u = 0) at max_value.
-        return _mirror_ppf(u, lambda v: np.minimum(np.floor(low + v * (high - low + 1)), high), self.mirror).astype(
-            np.int64
-        )
+        n = high - low + 1
+        if not self.mirror:
+            return low + np.minimum(np.floor(n * u), n - 1).astype(np.int64)
+        # Index k into the 2n sorted values -high..-low, low..high; the clip keeps u -> 1 at max_value.
+        k = np.minimum(np.floor(2 * n * u), 2 * n - 1).astype(np.int64)
+        return np.where(k < n, k - high, low + k - n)
 
     def describe(self) -> str:
         """Return ``"integers from <a> to <b>, uniform"``.
@@ -415,9 +532,14 @@ class IntegerUniformSampling(Sampler):
         return "integers " + (f"from {-high} to {-low} and " if self.mirror else "") + span + ", uniform"
 
     def to_dict(self) -> dict:
-        """Serialize this sampler to a JSON-compatible dictionary."""
+        """Return the sampler as a JSON-compatible dictionary.
+
+        Returns:
+            ``"sampler_class"`` (path of the sampler's own class), ``"min_value"``,
+            ``"max_value"`` and ``"mirror"``.
+        """
         return {
-            "sampler_class": "SRToolkit.dataset.sampling.IntegerUniformSampling",
+            "sampler_class": f"{type(self).__module__}.{type(self).__qualname__}",
             "min_value": self.min_value,
             "max_value": self.max_value,
             "mirror": self.mirror,
@@ -425,13 +547,13 @@ class IntegerUniformSampling(Sampler):
 
     @classmethod
     def from_dict(cls, d: dict) -> "IntegerUniformSampling":
-        """Deserialize a [IntegerUniformSampling][SRToolkit.dataset.sampling.IntegerUniformSampling] from a dictionary produced by
-        [to_dict][SRToolkit.dataset.sampling.IntegerUniformSampling.to_dict].
+        """Rebuild the sampler from [to_dict][SRToolkit.dataset.sampling.IntegerUniformSampling.to_dict] output.
 
         Args:
-            d: The serialized sampler (``min_value``, ``max_value``, ``mirror``).
+            d: Dictionary with the keys ``"min_value"``, ``"max_value"`` and ``"mirror"``, all
+                required.
 
         Returns:
-            The reconstructed sampler.
+            The sampler.
         """
         return cls(d["min_value"], d["max_value"], d["mirror"])

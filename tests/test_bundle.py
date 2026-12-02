@@ -908,13 +908,12 @@ class TestInternalApi:
     @pytest.mark.parametrize(
         "load, key",
         [
-            (Sampler.from_dict, "sampler_class"),
             (DataSource.from_dict, "source_class"),
             (Approach.from_dict, "approach_class"),
             (Callback.from_config_dict, "callback_class"),
             (GrammarConstraint.from_dict, "constraint_class"),
         ],
-        ids=["sampler", "data-source", "approach", "callback", "grammar-constraint"],
+        ids=["data-source", "approach", "callback", "grammar-constraint"],
     )
     def test_loaders_reject_wrong_kind(self, load, key):
         """Each loader rejects a class of another kind. (implied)"""

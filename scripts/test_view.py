@@ -128,8 +128,8 @@ def tests_of(test_file: Path) -> tuple[dict[str, tuple[tuple[int, int], set[str]
                 continue
             listed = [kw.value for kw in deco.keywords if kw.arg == "ids"]
             values = deco.args[1] if len(deco.args) > 1 else None
-            if listed and isinstance(listed[0], ast.List):
-                ids |= {str(ast.literal_eval(e)) for e in listed[0].elts}
+            if listed and isinstance(listed[0], ast.List) and all(isinstance(e, ast.Constant) for e in listed[0].elts):
+                ids |= {str(e.value) for e in listed[0].elts}
             elif (
                 not listed
                 and isinstance(values, ast.List)

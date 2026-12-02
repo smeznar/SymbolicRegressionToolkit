@@ -171,6 +171,8 @@ Tests check what the code is **supposed** to do, not what it currently does. The
   systemd-run --user --scope -p MemoryMax=8G -p MemorySwapMax=0 mutmut run --max-children 4 "SRToolkit.utils.measures*"
   ```
 
+  Construct the object inside the test when its constructor logic is under test: mutmut imports the test module once, so objects built in a `parametrize` list exist before a mutant is switched on, and constructor mutants look like survivors.
+
 ## Submitting a pull request
 
 1. Push your branch to your fork:
