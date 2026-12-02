@@ -12,14 +12,19 @@ appearance, as listed by
 [Expression.parameter_labels][SRToolkit.utils.expression.Expression.parameter_labels].
 
 A [Constant][SRToolkit.utils.free_constants.Constant] describes how one labelled constant is
-treated; an [Expression][SRToolkit.utils.expression.Expression] carries the specs of its labelled
-constants. A spec gives the prior its starting points (and BED samples) are drawn from, the hard
-bounds of the fit, an optional value, and whether that value is fixed instead of fitted. Specs
-address constants by label, so to specify a constant write it labelled (``C_0`` instead of ``C``).
+treated: the prior its starting points (and BED samples) are drawn from, the hard bounds of the
+fit, an optional value, and whether that value is fixed instead of fitted. An
+[Expression][SRToolkit.utils.expression.Expression] carries the specs of its labelled constants;
+specs address constants by label, so to specify a constant write it labelled (``C_0``, not ``C``):
+
+    >>> from SRToolkit.utils import Expression
+    >>> g = Constant(label="C_0", value=9.81, fixed=True)
+    >>> expr = Expression(["C_0", "*", "X_0"], free_constants=[g])
+
 A bare ``C``, and a labelled constant without a spec, use the **default spec**: a ``Constant``
-template (no label) that applies to every parameter without a spec of its own. A spec's unset ``prior`` or ``bounds``
-are also taken from it, so a fit is unbounded only when infinite bounds are given explicitly. A
-dataset's default spec is
+template (no label) that applies to every parameter without a spec of its own. A spec's unset
+``prior`` or ``bounds`` are also taken from it, so a fit is unbounded only when infinite bounds are
+given explicitly. A dataset's default spec is
 [BackgroundKnowledge.default_constant][SRToolkit.dataset.background_knowledge.BackgroundKnowledge];
 [uniform_default][SRToolkit.utils.free_constants.uniform_default] builds the usual one, a uniform
 prior on a constant range with that range as bounds.
@@ -53,31 +58,24 @@ if TYPE_CHECKING:
 class Constant:
     """Specification of one free constant.
 
-    A spec with a ``label`` applies to every occurrence of that labelled constant in an expression.
-    A spec without one is a **template**. A template used as the default spec (applied to every
-    parameter that has no spec of its own, see
-    [uniform_default][SRToolkit.utils.free_constants.uniform_default]) must set ``prior`` and
-    ``bounds`` and leave ``value`` and ``fixed`` unset.
+    A spec with a ``label`` applies to every occurrence of that labelled constant in an expression;
+    a spec without one is a template, e.g. the default spec (see
+    [Expression.resolve][SRToolkit.utils.expression.Expression.resolve]). Specs are immutable and
+    compare and hash by value, with ``bounds`` and ``value`` normalised to floats and priors
+    compared by sampler equality, so ``Constant(bounds=(0, 1)) == Constant(bounds=[0.0, 1.0])``.
 
     Args:
-        label: The labelled-constant token the spec applies to, e.g. ``"C_5"``. ``None`` makes the
-            spec a template. Whether the label occurs in an expression is checked when an
-            [Expression][SRToolkit.utils.expression.Expression] is built; a token the
-            symbol library registers as a symbol (e.g. a named constant ``C_1``) is never a
-            labelled constant.
+        label: The labelled constant the spec applies to, e.g. ``"C_5"``; ``None`` makes it a
+            template.
         prior: Distribution that starting points and BED samples are drawn from. ``None``: the
-            default spec's prior, filled in by
-            [Expression.resolve][SRToolkit.utils.expression.Expression.resolve].
-        bounds: Hard ``(lower, upper)`` bounds of the fit: a pair of real numbers (length-2 sequence
-            or array) with ``lower < upper``. Either end may be infinite; ``(-inf, inf)`` fits
-            without bounds. ``None``: the default spec's bounds, filled in by
-            [Expression.resolve][SRToolkit.utils.expression.Expression.resolve].
+            default spec's prior.
+        bounds: Hard ``(lower, upper)`` bounds of the fit: a pair (tuple, list or array) with
+            ``lower < upper``. Either end may be infinite; ``(-inf, inf)`` fits without bounds. ``None``: the default spec's bounds.
         value: The constant's value: used as is when ``fixed``, otherwise the first starting point
-            of the fit, which must lie in the closed interval ``bounds`` (checked against inherited
-            bounds by [Expression.resolve][SRToolkit.utils.expression.Expression.resolve]).
-            ``None`` draws the starting point from the prior.
-        fixed: If ``True``, the constant is not fitted and ``value`` is used as is, whatever the
-            bounds (it must still be finite).
+            of the fit, which must lie in the closed interval ``bounds``. ``None`` draws the
+            starting point from the prior.
+        fixed: If ``True``, the constant is not fitted and ``value`` is used as is; ``prior`` and
+            ``bounds`` are then unused.
 
     Attributes:
         label: As given.
@@ -87,13 +85,14 @@ class Constant:
         fixed: As given.
 
     Raises:
-        TypeError: If ``label`` is not ``None`` or a string, ``prior`` is not ``None`` or a
-            [Sampler][SRToolkit.dataset.sampling.Sampler], ``bounds`` is not ``None`` or a
-            pair of real numbers, ``value`` is not ``None`` or a real number, or
-            ``fixed`` is not a ``bool`` (``bool`` is not accepted as a number).
-        ValueError: If ``bounds`` contains ``nan`` or does not satisfy ``lower < upper``,
-            ``value`` is not finite, ``fixed`` is ``True`` without a ``value``, or ``fixed`` is
-            ``False`` and ``value`` lies outside ``bounds``.
+        TypeError: If an argument has the wrong type (``bool`` is not accepted as a number).
+        ValueError: If ``bounds`` do not satisfy ``lower < upper``, ``value`` is not finite or,
+            unless ``fixed``, lies outside ``bounds``, or ``fixed=True`` has no ``value``.
+
+    See Also:
+        - [uniform_default][SRToolkit.utils.free_constants.uniform_default]: the usual default spec.
+        - [Expression.resolve][SRToolkit.utils.expression.Expression.resolve]: the complete spec of
+          each parameter.
 
     Examples:
         >>> from SRToolkit.dataset import UniformSampling
@@ -111,6 +110,12 @@ class Constant:
     fixed: bool = False
 
     def __post_init__(self) -> None:
+        """Validate the fields and normalise ``bounds`` and ``value`` to floats.
+
+        Raises:
+            TypeError: As for [Constant][SRToolkit.utils.free_constants.Constant].
+            ValueError: As for [Constant][SRToolkit.utils.free_constants.Constant].
+        """
         # Imported here: SRToolkit.dataset imports this package.
         from SRToolkit.dataset.sampling import Sampler
 
@@ -150,8 +155,8 @@ class Constant:
         """Return a JSON-safe dict of the spec.
 
         The prior is stored with its [to_dict][SRToolkit.dataset.sampling.Sampler.to_dict] and the
-        bounds as a ``[lower, upper]`` list; infinite bounds stay ``float`` infinities (see
-        [serialization][SRToolkit.utils.serialization]).
+        bounds as a ``[lower, upper]`` list; infinite bounds stay floats, see
+        [serialization][SRToolkit.utils.serialization].
 
         Returns:
             A dict with the keys ``"label"``, ``"prior"``, ``"bounds"``, ``"value"`` and
@@ -178,26 +183,27 @@ class Constant:
                 ignored.
 
         Returns:
-            The spec, with the same ``to_dict`` as the one that was saved.
+            A spec equal to the one that was saved.
 
         Raises:
-            KeyError: If a key of ``to_dict`` is missing from ``d``.
-            ImportError: If the prior's sampler class cannot be imported.
-            TypeError: If a value has the wrong type (see
-                [Constant][SRToolkit.utils.free_constants.Constant]).
-            ValueError: If the values are invalid (see
-                [Constant][SRToolkit.utils.free_constants.Constant]).
+            ValueError: If a key of ``to_dict`` is missing (the message names it), or as for
+                [Constant][SRToolkit.utils.free_constants.Constant].
+            TypeError: As for [Constant][SRToolkit.utils.free_constants.Constant].
 
         Examples:
             >>> from SRToolkit.dataset import UniformSampling
             >>> c = Constant(label="C_0", prior=UniformSampling(0.0, 2.0), bounds=(0.0, float("inf")))
-            >>> Constant.from_dict(c.to_dict()).to_dict() == c.to_dict()
+            >>> Constant.from_dict(c.to_dict()) == c
             True
         """
         # Imported here: SRToolkit.dataset imports this package.
         from SRToolkit.dataset.sampling import Sampler
 
-        label, prior, bounds, value, fixed = d["label"], d["prior"], d["bounds"], d["value"], d["fixed"]
+        keys = ("label", "prior", "bounds", "value", "fixed")
+        missing = [k for k in keys if k not in d]
+        if missing:
+            raise ValueError(f"Constant.from_dict: the dict lacks the key(s) {', '.join(missing)}.")
+        label, prior, bounds, value, fixed = (d[k] for k in keys)
         return cls(
             label=label,
             prior=None if prior is None else Sampler.from_dict(prior),
@@ -211,18 +217,21 @@ def uniform_default(constant_bounds: tuple[float, float]) -> Constant:
     """Return the default spec with a uniform prior on, and bounds of, a constant range.
 
     Args:
-        constant_bounds: The ``(lower, upper)`` range, as in
-            [BackgroundKnowledge.constant_bounds][SRToolkit.dataset.background_knowledge.BackgroundKnowledge]:
-            a pair of finite real numbers (length-2 sequence or array) with ``lower < upper``.
+        constant_bounds: The finite ``(lower, upper)`` range, with ``lower < upper``, as in
+            [BackgroundKnowledge.constant_bounds][SRToolkit.dataset.background_knowledge.BackgroundKnowledge].
 
     Returns:
-        A new template (``label=None``) with prior ``UniformSampling(lower, upper)`` (not mirrored)
-        and bounds ``(lower, upper)`` as ``float``s.
+        A new template (``label=None``) with prior ``UniformSampling(lower, upper)`` and bounds
+        ``(lower, upper)``.
 
     Raises:
-        TypeError: If ``constant_bounds`` is not a pair of real numbers (``bool`` is
-            not accepted as a number).
+        TypeError: If ``constant_bounds`` is not a pair of real numbers.
         ValueError: If ``constant_bounds`` is not finite or does not satisfy ``lower < upper``.
+
+    See Also:
+        - [Constant][SRToolkit.utils.free_constants.Constant]: per-constant specs.
+        - [BackgroundKnowledge][SRToolkit.dataset.background_knowledge.BackgroundKnowledge]: where
+          the default spec of a dataset is set (``constant_bounds``, ``default_constant``).
 
     Examples:
         >>> uniform_default((-5.0, 5.0)).bounds
@@ -231,7 +240,12 @@ def uniform_default(constant_bounds: tuple[float, float]) -> Constant:
     # Imported here: SRToolkit.dataset imports this package.
     from SRToolkit.dataset.sampling import UniformSampling
 
-    template = Constant(bounds=constant_bounds)
+    try:
+        template = Constant(bounds=constant_bounds)
+    except TypeError:
+        raise TypeError(f"'constant_bounds' must be a pair of real numbers, got {constant_bounds!r}.") from None
+    except ValueError:
+        raise ValueError(f"'constant_bounds' must satisfy lower < upper, got {constant_bounds!r}.") from None
     if template.bounds is None:
         raise TypeError("'constant_bounds' must be a pair of real numbers, got None.")
     lower, upper = template.bounds
@@ -241,7 +255,11 @@ def uniform_default(constant_bounds: tuple[float, float]) -> Constant:
 
 
 def _check_default_constant(default_constant: Constant) -> None:
-    """Raise ``ValueError`` unless ``default_constant`` is a template with a prior and bounds and no label, value or fixed."""
+    """Check that ``default_constant`` is a complete template.
+
+    Raises:
+        ValueError: If it has a label, a value or ``fixed=True``, or lacks a prior or bounds.
+    """
     d = default_constant
     if d.label is not None or d.value is not None or d.fixed or d.prior is None or d.bounds is None:
         raise ValueError(
@@ -249,7 +267,7 @@ def _check_default_constant(default_constant: Constant) -> None:
         )
 
 
-def _specs_by_label(free_constants: Sequence[Constant] | None, labels: Sequence[str | None]) -> dict[str, Constant]:
+def _specs_by_label(free_constants: Sequence[Constant], labels: Sequence[str | None]) -> dict[str, Constant]:
     """Return the specs by label.
 
     Raises:
@@ -257,7 +275,7 @@ def _specs_by_label(free_constants: Sequence[Constant] | None, labels: Sequence[
             ``labels`` (the parameter labels of the expression).
     """
     specs: dict[str, Constant] = {}
-    for spec in free_constants or ():
+    for spec in free_constants:
         if spec.label is None:
             raise ValueError(f"Every spec in 'free_constants' needs a label, got {spec!r}.")
         if spec.label in specs:
@@ -311,7 +329,7 @@ def _spec_key(free_constants: Sequence[Constant] | None) -> str:
 
     if not free_constants:
         return ""
-    # to_dict holds exactly the score-affecting fields; a descriptive field added later (D28)
+    # to_dict holds exactly the score-affecting fields; a descriptive field added to to_dict later
     # must be dropped here.
     specs = sorted(free_constants, key=lambda c: c.label or "")
     return json.dumps([as_floats(c.to_dict()) for c in specs], sort_keys=True, separators=(",", ":"))
