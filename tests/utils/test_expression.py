@@ -66,7 +66,7 @@ class TestExpression:
             SymbolLibrary.set_default(None)
 
     def test_from_tree_writes_tokens_and_copies_tree(self):
-        tree = Node("*", Node("+", Node("X_1"), Node("X_0")), Node("C"))
+        tree = Node("*", left=Node("C"), right=Node("+", left=Node("X_0"), right=Node("X_1")))
         expr = Expression.from_tree(tree, self.sl)
         assert list(expr.tokens) == tree.to_list(self.sl)
         assert expr.tree is not tree
@@ -76,12 +76,12 @@ class TestExpression:
         assert expr.tree.to_list(self.sl) == list(expr.tokens)
 
     def test_from_tree_writes_tokens_with_the_library(self):
-        expr = Expression.from_tree(Node("^2", None, Node("X_0")), self.sl)
+        expr = Expression.from_tree(Node("^2", left=Node("X_0")), self.sl)
         assert expr.tokens == ("X_0", "^2")
         assert expr.parses and expr.tree.symbol == "^2"
 
     @pytest.mark.parametrize(
-        "tree", [Node("+", None, Node("X_0")), Node("sin", Node("X_0"), None)], ids=["op-one-operand", "fn-right-child"]
+        "tree", [Node("+", left=Node("X_0")), Node("sin", right=Node("X_0"))], ids=["op-one-operand", "fn-right-child"]
     )
     def test_from_malformed_tree_is_like_its_tokens(self, tree):
         expr = Expression.from_tree(tree, self.sl)
@@ -90,7 +90,7 @@ class TestExpression:
 
     def test_from_tree_with_unknown_symbol_raises_parse_error(self):
         with pytest.raises(ExpressionParseError):
-            Expression.from_tree(Node("+", Node("X_0"), Node("zz")), self.sl)
+            Expression.from_tree(Node("+", left=Node("zz"), right=Node("X_0")), self.sl)
 
     @pytest.mark.parametrize("tree", [["X_0"], "X_0", None], ids=["list", "str", "none"])
     def test_from_tree_with_non_node_raises(self, tree):
@@ -197,7 +197,7 @@ class TestExpression:
         assert repr(expr) == "Expression(['X_0', '+', 'C'])"
 
     def test_pickle_keeps_tokens_and_library(self):
-        expr = Expression.from_tree(Node("+", Node("X_0"), Node("C")), self.sl)
+        expr = Expression.from_tree(Node("+", left=Node("C"), right=Node("X_0")), self.sl)
         expr.tree
         copied = pickle.loads(pickle.dumps(expr))
         assert copied == expr
@@ -263,7 +263,7 @@ class TestExpressionSpecs:
             Expression(malformed, self.sl, [self.h])
 
     def test_from_tree_keeps_and_checks_specs(self):
-        tree = Node("*", Node("X_0"), Node("C_0"))
+        tree = Node("*", left=Node("C_0"), right=Node("X_0"))
         assert Expression.from_tree(tree, self.sl, [self.g]).free_constants == (self.g,)
         with pytest.raises(ValueError):
             Expression.from_tree(tree, self.sl, [self.h])

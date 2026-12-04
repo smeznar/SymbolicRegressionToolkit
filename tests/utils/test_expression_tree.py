@@ -1,11 +1,11 @@
-import re
+import warnings
 from copy import copy
 
-import numpy as np
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
+from strategies import expression_trees
 
-from SRToolkit.utils.expression import Expression
-from SRToolkit.utils.expression_compiler import compile_expr
 from SRToolkit.utils.expression_tree import (
     ExpressionParseError,
     Node,
@@ -15,553 +15,569 @@ from SRToolkit.utils.expression_tree import (
 from SRToolkit.utils.symbol_library import SymbolLibrary
 
 
+def leaf(symbol):
+    return Node(symbol)
+
+
+def op(symbol, left, right):
+    return Node(symbol, left=left, right=right)
+
+
+def fn(symbol, operand):
+    return Node(symbol, left=operand)
+
+
+X0, X1, X2 = leaf("X_0"), leaf("X_1"), leaf("X_2")
+
+
+def prefix(tree):
+    return tree.to_list(notation="prefix")
+
+
+def recorded_warnings(call):
+    """Run ``call`` with every warning recorded; return (result, warnings)."""
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        result = call()
+    return result, caught
+
+
+@pytest.fixture
+def sl():
+    return SymbolLibrary.default_symbols(num_variables=3)
+
+
+class TestExpressionParseError:
+    def test_parse_error_is_a_value_error(self):
+        """ExpressionParseError is a ValueError, so except ValueError works. (implied)"""
+        assert issubclass(ExpressionParseError, ValueError)
+
+
+class TestNode:
+    def test_node_stores_symbol_and_children(self):
+        """Node keeps symbol, left and right; a leaf has no children. (clause)"""
+        a, b = Node("X_0"), Node("1")
+        node = Node("+", left=a, right=b)
+        assert (node.symbol, node.left, node.right) == ("+", a, b)
+        assert Node("X_0").left is None and Node("X_0").right is None
+
+    def test_node_children_are_keyword_only(self):
+        """Positional children raise TypeError. (clause)"""
+        with pytest.raises(TypeError):
+            Node("+", Node("X_0"), Node("1"))
+
+
+class TestNodeToList:
+    @pytest.mark.parametrize(
+        "tree, pre, post",
+        [
+            (op("-", op("-", X0, X1), X2), "- - X_0 X_1 X_2", "X_0 X_1 - X_2 -"),
+            (op("-", X0, op("-", X1, X2)), "- X_0 - X_1 X_2", "X_0 X_1 X_2 - -"),
+            (fn("^2", X0), "^2 X_0", "X_0 ^2"),
+        ],
+        ids=["left-nested", "right-nested", "postfix-fn"],
+    )
+    def test_to_list_prefix_and_postfix(self, tree, pre, post):
+        """Prefix/postfix keep operand order and need no library. (clause)"""
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            assert tree.to_list(notation="prefix") == pre.split()
+            assert tree.to_list(notation="postfix") == post.split()
+
+    @pytest.mark.parametrize(
+        "tree, infix",
+        [
+            (op("+", X0, op("+", X1, X2)), "X_0 + ( X_1 + X_2 )"),
+            (op("-", X0, op("-", X1, X2)), "X_0 - ( X_1 - X_2 )"),
+            (op("*", op("+", X0, X1), X2), "( X_0 + X_1 ) * X_2"),
+            (op("*", op("+", X0, op("*", X1, X2)), X2), "( X_0 + X_1 * X_2 ) * X_2"),
+            (op("+", X0, op("*", X1, X2)), "X_0 + X_1 * X_2"),
+            (op("/", X0, op("*", X1, X2)), "X_0 / ( X_1 * X_2 )"),
+            (op("^", op("^", X0, X1), X2), "( X_0 ^ X_1 ) ^ X_2"),
+            (op("^", X0, op("^", X1, X2)), "X_0 ^ ( X_1 ^ X_2 )"),
+            (op("^", leaf("-2"), X0), "( -2 ) ^ X_0"),
+            (fn("sin", op("+", X0, X1)), "sin ( X_0 + X_1 )"),
+            (fn("^2", X0), "X_0 ^2"),
+            (fn("^2", op("+", X0, X1)), "( X_0 + X_1 ) ^2"),
+            (fn("^2", op("^", X0, X1)), "( X_0 ^ X_1 ) ^2"),
+            (op("*", fn("u-", X0), X1), "u- ( X_0 ) * X_1"),
+        ],
+        ids=[
+            "right-equal-add",
+            "right-equal-sub",
+            "left-lower",
+            "left-lower-nested",
+            "right-higher",
+            "right-equal-div",
+            "left-nested-power",
+            "right-nested-power",
+            "negative-base",
+            "prefix-fn",
+            "postfix-fn-leaf",
+            "postfix-fn-sum",
+            "postfix-fn-power",
+            "prefix-fn-in-op",
+        ],
+    )
+    def test_to_list_infix_writes_only_needed_brackets(self, sl, tree, infix):
+        """Infix: only needed brackets, plus a ^ or negative base of ^. (clause)"""
+        assert tree.to_list(sl) == infix.split()
+
+    @pytest.mark.parametrize(
+        "tree, infix",
+        [
+            (op("+", op("+", X0, X1), X2), "X_0 + X_1 + X_2"),
+            (op("-", op("-", X0, X1), X2), "X_0 - X_1 - X_2"),
+            (op("/", op("*", X0, X1), X2), "X_0 * X_1 / X_2"),
+        ],
+        ids=["add", "sub", "mul-div"],
+    )
+    def test_to_list_infix_omits_brackets_on_equal_precedence_left(self, sl, tree, infix):
+        """An equal-precedence left operand is not bracketed. (clause)"""
+        assert tree.to_list(sl) == infix.split()
+
+    @given(tree=expression_trees(), notation=st.sampled_from(["infix", "prefix", "postfix"]))
+    def test_to_list_round_trips_through_tokens_to_tree(self, tree, notation):
+        """tokens_to_tree parses to_list output back into the same tree. (clause)"""
+        library = SymbolLibrary.default_symbols(num_variables=2)
+        tokens = tree.to_list(library, notation=notation)
+        assert prefix(tokens_to_tree(tokens, library, notation=notation)) == prefix(tree)
+
+    @pytest.mark.parametrize("activation", ["with", "set_default"])
+    def test_to_list_uses_active_library(self, sl, activation):
+        """None uses the active library, without a warning. (clause)"""
+        tree = op("+", X0, op("*", X1, X2))
+        if activation == "with":
+            with sl:
+                result, caught = recorded_warnings(tree.to_list)
+        else:
+            SymbolLibrary.set_default(sl)
+            result, caught = recorded_warnings(tree.to_list)
+        assert result == "X_0 + X_1 * X_2".split()
+        assert not [w for w in caught if issubclass(w.category, UserWarning)]
+
+    @pytest.mark.parametrize(
+        "tree, infix",
+        [
+            (op("+", X0, op("*", X1, X2)), "X_0 + ( X_1 * X_2 )"),
+            (op("+", op("*", X0, X1), X2), "( X_0 * X_1 ) + X_2"),
+            (op("+", X0, leaf("1")), "X_0 + 1"),
+            (fn("sin", X0), "sin ( X_0 )"),
+            (fn("^2", X0), "( X_0 ) ^2"),
+        ],
+        ids=["right-compound", "left-compound", "leaves", "prefix-fn", "postfix-fn"],
+    )
+    def test_to_list_without_library_warns_and_brackets_compound_operands(self, tree, infix):
+        """No library: UserWarning; compound operands, fn operands bracketed. (clause)"""
+        with pytest.warns(UserWarning):
+            assert tree.to_list() == infix.split()
+
+    def test_to_list_warns_once_per_call(self):
+        """Without a library, one call issues exactly one UserWarning. (implied)"""
+        tree = op("+", X0, op("*", X1, fn("sin", X2)))
+        _, caught = recorded_warnings(tree.to_list)
+        assert len([w for w in caught if issubclass(w.category, UserWarning)]) == 1
+
+    def test_to_list_infix_unknown_symbol_raises(self, sl):
+        """Infix with a symbol not in the library raises. (clause)"""
+        with pytest.raises(ExpressionParseError, match="foo"):
+            op("+", X0, leaf("foo")).to_list(sl)
+
+    def test_to_list_bad_notation_raises_value_error(self, sl):
+        """An unknown notation raises ValueError naming it. (clause)"""
+        with pytest.raises(ValueError, match="notation"):
+            op("+", X0, X1).to_list(sl, notation="polish")
+
+    def test_to_list_prefix_postfix_do_not_check_symbols(self):
+        """Prefix/postfix write unknown symbols unchecked (accepted). (detail)"""
+        tree = fn("foo", X0)
+        assert tree.to_list(notation="prefix") == ["foo", "X_0"]
+        assert tree.to_list(notation="postfix") == ["X_0", "foo"]
+
+
+class TestNodeToLatex:
+    @pytest.mark.parametrize(
+        "tree, latex",
+        [
+            (op("+", X0, X1), r"$X_{0} + X_{1}$"),
+            (fn("sin", X0), r"$\sin X_{0}$"),
+            (op("/", X0, X1), r"$\frac{X_{0}}{X_{1}}$"),
+            (fn("^2", X0), r"$X_{0}^2$"),
+            (fn("u-", X0), r"$- X_{0}$"),
+            (leaf("pi"), r"$\pi$"),
+        ],
+        ids=["op", "prefix-fn", "frac", "postfix-fn", "unary-minus", "literal"],
+    )
+    def test_to_latex_renders_symbols(self, sl, tree, latex):
+        """Each symbol uses its latex_str; var/lit LaTeX is used as is. (clause)"""
+        assert tree.to_latex(sl) == latex
+
+    @pytest.mark.parametrize(
+        "const, tree, latex",
+        [
+            ("C", leaf("C"), r"$C_{0}$"),
+            ("C", leaf("C_5"), r"$C_{5}$"),
+            ("C", op("+", leaf("C"), leaf("C")), r"$C_{0} + C_{1}$"),
+            ("C", op("+", leaf("C"), leaf("C_0")), r"$C_{1} + C_{0}$"),
+            ("C", op("+", op("+", leaf("C_1"), leaf("C")), leaf("C")), r"$C_{1} + C_{0} + C_{2}$"),
+            ("C", op("+", op("+", leaf("C_1"), leaf("C")), leaf("C_1")), r"$C_{1} + C_{0} + C_{1}$"),
+            ("K_a", op("+", leaf("K_a_0"), leaf("K_a")), r"${K_a}_{0} + {K_a}_{1}$"),
+        ],
+        ids=[
+            "bare",
+            "label",
+            "two-bare",
+            "bare-before-label",
+            "bare-around-label",
+            "repeated-label",
+            "constant-name-with-underscore",
+        ],
+    )
+    def test_to_latex_numbers_constants(self, const, tree, latex):
+        """Labels keep their number; bare constants get the lowest free ones. (clause)"""
+        library = SymbolLibrary.default_symbols(3, const_symbol=const)
+        assert tree.to_latex(library) == latex
+
+    @pytest.mark.parametrize(
+        "tree, latex",
+        [
+            (op("*", op("+", X0, X1), X2), r"$(X_{0} + X_{1}) \cdot X_{2}$"),
+            (op("-", X0, op("-", X1, X2)), r"$X_{0} - (X_{1} - X_{2})$"),
+            (op("^", op("^", X0, X1), X2), r"$(X_{0}^{X_{1}})^{X_{2}}$"),
+            (op("+", op("+", X0, X1), X2), r"$X_{0} + X_{1} + X_{2}$"),
+            (op("/", op("+", X0, X1), op("-", X1, X2)), r"$\frac{X_{0} + X_{1}}{X_{1} - X_{2}}$"),
+            (op("*", X0, fn("^2", X1)), r"$X_{0} \cdot X_{1}^2$"),
+            (op("-", leaf("-2"), leaf("2")), r"$-2 - 2$"),
+            (fn("sin", op("+", X0, X1)), r"$\sin (X_{0} + X_{1})$"),
+            (fn("^2", fn("sin", X0)), r"$(\sin X_{0})^2$"),
+            (fn("sin", leaf("-2")), r"$\sin (-2)$"),
+            (fn("sin", leaf("2")), r"$\sin 2$"),
+            (fn("sin", leaf("pi")), r"$\sin \pi$"),
+            (fn("sin", leaf("C")), r"$\sin C_{0}$"),
+            (fn("sqrt", op("+", X0, X1)), r"$\sqrt {X_{0} + X_{1}}$"),
+            (op("^", leaf("-2"), X0), r"$(-2)^{X_{0}}$"),
+            (op("-", X0, leaf("-2")), r"$X_{0} - (-2)$"),
+            (op("^", fn("sin", X0), leaf("2")), r"$(\sin X_{0})^{2}$"),
+            (op("^", fn("u-", X0), leaf("2")), r"$(- X_{0})^{2}$"),
+            pytest.param(op("-", X0, fn("u-", X1)), r"$X_{0} - (- X_{1})$"),
+        ],
+        ids=[
+            "left-lower",
+            "right-equal",
+            "left-nested-power",
+            "left-equal",
+            "inside-frac",
+            "postfix-fn-operand",
+            "only-right-negative",
+            "fn-compound-operand",
+            "fn-operand-of-postfix",
+            "fn-negative-operand",
+            "fn-number-operand",
+            "fn-literal-operand",
+            "fn-constant-operand",
+            "fn-operand-in-braces",
+            "negative-base",
+            "negative-right-operand",
+            "fn-base",
+            "unary-minus-base",
+            "unary-minus-right-operand",
+        ],
+    )
+    def test_to_latex_brackets(self, sl, tree, latex):
+        """Brackets as in infix to_list; fn operands, bases, negatives too. (clause)"""
+        assert tree.to_latex(sl) == latex
+
+    def test_to_latex_with_library_does_not_warn(self, sl):
+        """An explicit library and no active one: no warning. (implied)"""
+        _, caught = recorded_warnings(lambda: op("+", op("*", leaf("C"), X0), leaf("C_0")).to_latex(sl))
+        assert caught == []
+
+    def test_to_latex_uses_active_library(self, sl):
+        """None uses the active library. (clause)"""
+        with sl:
+            assert op("+", leaf("1"), X0).to_latex() == r"$1 + X_{0}$"
+
+    def test_to_latex_without_library_raises(self):
+        """No library given or active raises RuntimeError. (clause)"""
+        with pytest.raises(RuntimeError, match="SymbolLibrary"):
+            op("+", leaf("1"), X0).to_latex()
+
+    def test_to_latex_unknown_symbol_raises(self, sl):
+        """A symbol not in the library raises ExpressionParseError. (clause)"""
+        with pytest.raises(ExpressionParseError, match="foo"):
+            op("+", X0, leaf("foo")).to_latex(sl)
+
+    @pytest.mark.parametrize("number", ["1.5", "1e-3", "inf", "-2"])
+    def test_to_latex_prints_numbers_verbatim(self, sl, number):
+        """Numeric leaves are printed as written (accepted). (detail)"""
+        assert leaf(number).to_latex(sl) == f"${number}$"
+
+
+class TestNodeSize:
+    @pytest.mark.parametrize(
+        "tree, height, size",
+        [
+            (X0, 1, 1),
+            (op("+", X0, leaf("1")), 2, 3),
+            (fn("sin", op("+", X0, X1)), 3, 4),
+            (op("+", X0, op("*", X1, fn("sin", X2))), 4, 6),
+            (op("+", op("*", fn("sin", X2), X1), X0), 4, 6),
+        ],
+        ids=["leaf", "op", "fn-over-op", "right-deep", "left-deep"],
+    )
+    def test_height_and_len(self, tree, height, size):
+        """Height is the longest root-leaf path; len counts all nodes. (clause)"""
+        assert tree.height() == height
+        assert len(tree) == size
+
+
+class TestNodeStr:
+    def test_str_joins_infix_tokens(self, sl):
+        """str joins infix tokens: active library, else brackets all. (clause)"""
+        tree = op("+", X0, op("*", X1, X2))
+        with sl:
+            assert str(tree) == "X_0+X_1*X_2"
+        assert str(tree) == "X_0+(X_1*X_2)"
+
+    def test_str_never_warns(self):
+        """str issues no warning without a library. (clause)"""
+        _, caught = recorded_warnings(lambda: str(op("+", X0, op("*", X1, X2))))
+        assert caught == []
+
+
+class TestNodeCopy:
+    def test_copy_is_independent(self):
+        """A copy has the same tokens; changing it leaves the original. (clause)"""
+        original = op("+", leaf("X_0"), op("*", leaf("X_1"), leaf("X_2")))
+        duplicate = copy(original)
+        assert prefix(duplicate) == ["+", "X_0", "*", "X_1", "X_2"]
+        duplicate.right.left.symbol = "C"
+        duplicate.left = None
+        assert prefix(original) == ["+", "X_0", "*", "X_1", "X_2"]
+
+
+class TestIsFloat:
+    @pytest.mark.parametrize(
+        "element, expected",
+        [
+            ("1.5", True),
+            (2, True),
+            (1.0, True),
+            ("1", True),
+            ("-2", True),
+            ("1e-3", True),
+            ("inf", True),
+            ("nan", True),
+            ("X_0", False),
+            ("C", False),
+            ("", False),
+            ("+", False),
+        ],
+        ids=[
+            "str-float",
+            "int",
+            "float",
+            "str-int",
+            "negative",
+            "exponent",
+            "inf",
+            "nan",
+            "var",
+            "const",
+            "empty",
+            "op",
+        ],
+    )
+    def test_is_float(self, element, expected):
+        """True exactly when float(element) succeeds. (clause)"""
+        assert is_float(element) is expected
+
+    @pytest.mark.parametrize(
+        "element, expected",
+        [(None, False), ([1.0], False), (1j, False), (True, True)],
+        ids=["none", "list", "complex", "bool"],
+    )
+    def test_is_float_non_string_values(self, element, expected):
+        """None, lists, complex give False; bool gives True (accepted). (detail)"""
+        assert is_float(element) is expected
+
+
 class TestTokensToTree:
-    def setup_method(self):
-        self.sl = SymbolLibrary.default_symbols(num_variables=3)
+    @pytest.mark.parametrize(
+        "infix, pre",
+        [
+            ("X_0 + X_1 * X_2", "+ X_0 * X_1 X_2"),
+            ("( X_0 + X_1 ) * X_2", "* + X_0 X_1 X_2"),
+            ("X_0 - X_1 - X_2", "- - X_0 X_1 X_2"),
+            ("X_0 ^ X_1 ^ X_2", "^ ^ X_0 X_1 X_2"),
+            ("u- X_0 * X_1", "* u- X_0 X_1"),
+            ("u- X_0 ^ 2", "^ u- X_0 2"),
+            ("u- X_0 ^2", "u- ^2 X_0"),
+            ("sin X_0 + X_1", "+ sin X_0 X_1"),
+            ("sin ( X_0 ) ^2", "^2 sin X_0"),
+            ("( X_0 + X_1 ) ^2", "^2 + X_0 X_1"),
+            ("( ( X_0 ) )", "X_0"),
+            ("1.5 * -2", "* 1.5 -2"),
+            ("1e-3 + inf", "+ 1e-3 inf"),
+            ("C + C_3", "+ C C_3"),
+            ("2 * pi", "* 2 pi"),
+        ],
+        ids=[
+            "precedence",
+            "brackets",
+            "left-assoc",
+            "power-left-assoc",
+            "prefix-fn-binds-tight",
+            "prefix-fn-before-power",
+            "postfix-fn-binds-tighter",
+            "prefix-fn-no-brackets",
+            "postfix-fn-on-call",
+            "postfix-fn-on-group",
+            "redundant-brackets",
+            "negative-number",
+            "exponent-and-inf",
+            "constant-label",
+            "literal-operand",
+        ],
+    )
+    def test_infix_follows_conventions(self, sl, infix, pre):
+        """Infix parses by the module-docstring conventions. (clause)"""
+        assert prefix(tokens_to_tree(infix.split(), sl)) == pre.split()
+
+    def test_function_fixity_follows_precedence_sign(self, sl):
+        """Precedence 1 is prefix, 0 postfix, in parsing and writing. (boundary)"""
+        sl.add_symbol("f", "fn", 1, "np.sin({})")
+        sl.add_symbol("g", "fn", 0, "np.cos({})")
+        assert prefix(tokens_to_tree(["f", "(", "X_0", ")"], sl)) == ["f", "X_0"]
+        assert prefix(tokens_to_tree(["X_0", "g"], sl)) == ["g", "X_0"]
+        assert fn("f", X0).to_list(sl) == ["f", "(", "X_0", ")"]
+        assert fn("g", X0).to_list(sl) == ["X_0", "g"]
+        # Binds more tightly than any binary operator, whatever its precedence value.
+        assert prefix(tokens_to_tree(["f", "X_0", "*", "X_1"], sl)) == ["*", "f", "X_0", "X_1"]
+
+    @pytest.mark.parametrize(
+        "tokens, notation, pre",
+        [
+            ("( X_0 - X_1 ) - X_2", "infix", "- - X_0 X_1 X_2"),
+            ("- - X_0 X_1 X_2", "prefix", "- - X_0 X_1 X_2"),
+            ("X_0 X_1 - X_2 -", "postfix", "- - X_0 X_1 X_2"),
+            ("sin X_0", "prefix", "sin X_0"),
+            ("X_0 sin", "postfix", "sin X_0"),
+            ("* pi X_0", "prefix", "* pi X_0"),
+        ],
+        ids=["infix", "prefix", "postfix", "prefix-fn", "postfix-fn", "literal"],
+    )
+    def test_notations_parse_to_same_tree(self, sl, tokens, notation, pre):
+        """One expression in each notation parses to the same tree. (clause)"""
+        assert prefix(tokens_to_tree(tokens.split(), sl, notation=notation)) == pre.split()
+
+    def test_uses_active_library(self, sl):
+        """None uses the active library. (clause)"""
+        with sl:
+            tree = tokens_to_tree(["X_0", "+", "X_1", "*", "X_2"])
+        assert prefix(tree) == ["+", "X_0", "*", "X_1", "X_2"]
+
+    def test_explicit_parameter_takes_precedence_over_context(self):
+        """An explicit library beats the active one. (clause)"""
+        context_sl = SymbolLibrary.default_symbols(num_variables=1)
+        explicit_sl = SymbolLibrary.default_symbols(num_variables=3)
+        with context_sl:
+            tree = tokens_to_tree(["X_0", "+", "X_2"], explicit_sl)
+        assert prefix(tree) == ["+", "X_0", "X_2"]
+
+    def test_tokens_to_tree_no_active_context_raises(self):
+        """No library given or active raises RuntimeError. (clause)"""
+        with pytest.raises(RuntimeError, match="No active SymbolLibrary"):
+            tokens_to_tree(["X_0", "+", "1"])
+
+    @pytest.mark.parametrize(
+        "tokens, notation",
+        [
+            (["X_0", "+", "sin", "(", "X_1", ")"], "infix"),
+            (["+", "X_0", "sin", "X_1"], "prefix"),
+            (["X_0", "X_1", "sin", "+"], "postfix"),
+        ],
+        ids=["infix", "prefix", "postfix"],
+    )
+    def test_tokens_not_mutated(self, sl, tokens, notation):
+        """The input token list is left unchanged. (implied)"""
+        before = list(tokens)
+        tokens_to_tree(tokens, sl, notation=notation)
+        assert tokens == before
 
     @pytest.mark.parametrize(
         "tokens, match",
         [
-            ("X_0+1", "must be a list of token strings"),
-            (("X_0", "+", "1"), "must be a list of token strings"),
-            (["X_0", "+", 1.5], r"Write numbers as strings, e\.g\. '1\.5'"),
+            ("X_0+1", "^tokens must be a list of token strings, got str"),
+            (("X_0", "+", "1"), "^tokens must be a list of token strings, got tuple"),
+            (["X_0", "+", 1.5], r"^tokens must .* \(float\)\. Write numbers as strings, e\.g\. '1\.5'"),
             (["X_0", "+", 2], r"Write numbers as strings, e\.g\. '2'"),
             (["X_0", "*", None], r"contains None \(NoneType\)\.$"),
         ],
         ids=["string", "tuple", "float-token", "int-token", "none-token"],
     )
-    def test_non_string_tokens_raise_type_error(self, tokens, match):
-        # Reason: clause (Raises TypeError unless tokens is a list of strings; numbers are written as strings).
+    def test_non_string_tokens_raise_type_error(self, sl, tokens, match):
+        """Non-list or non-string tokens raise TypeError. (clause, detail)"""
         with pytest.raises(TypeError, match=match):
-            tokens_to_tree(tokens, self.sl)
-
-    def test_simple_binary_op(self):
-        tree = tokens_to_tree(["X_0", "+", "X_1"], self.sl)
-        assert tree.symbol == "+"
-        assert len(tree) == 3
-
-    def test_operator_precedence(self):
-        # X_0 + X_1 * X_2 → + at root, * as right child
-        tree = tokens_to_tree(["X_0", "+", "X_1", "*", "X_2"], self.sl)
-        assert tree.symbol == "+"
-        assert tree.right.symbol == "*"
-
-    def test_prefix_fn(self):
-        tree = tokens_to_tree(["sin", "(", "X_0", ")"], self.sl)
-        assert tree.symbol == "sin"
-        assert len(tree) == 2
-
-    def test_postfix_fn(self):
-        tree = tokens_to_tree(["X_0", "^2"], self.sl)
-        assert tree.symbol == "^2"
-        assert tree.left.symbol == "X_0"
-
-    def test_float_token_treated_as_leaf(self):
-        tree = tokens_to_tree(["X_0", "+", "1.5"], self.sl)
-        assert tree.symbol == "+"
-        assert len(tree) == 3
-
-    def test_fn_applied_after_closing_paren(self):
-        # tan(X_1 - 5.2) exercises the fn-on-close-paren branch
-        tokens = ["(", "X_0", "+", "tan", "(", "X_1", "-", "5.2", ")", ")"]
-        tree = tokens_to_tree(tokens, self.sl)
-        assert tree.symbol == "+"
-        assert tree.right.symbol == "tan"
-
-    def test_op_pops_higher_precedence_op_from_stack(self):
-        # X_0 * X_1 + X_2: when + arrives, * is popped (line 371)
-        tree = tokens_to_tree(["X_0", "*", "X_1", "+", "X_2"], self.sl)
-        assert tree.symbol == "+"
-        assert tree.left.symbol == "*"
-
-    def test_fn_on_stack_popped_by_lower_precedence_op(self):
-        # sin X_0 + X_1 (no parens): when + arrives, sin is popped from operator stack (lines 368-369)
-        tree = tokens_to_tree(["sin", "X_0", "+", "X_1"], self.sl)
-        assert tree.symbol == "+"
-        assert tree.left.symbol == "sin"
-
-    def test_fn_popped_in_closing_while_loop(self):
-        # (sin X_0): paren comes before fn, so sin sits above ( on the stack
-        # and is popped by the while-loop fn branch when ) is encountered (line 381)
-        tree = tokens_to_tree(["(", "sin", "X_0", ")"], self.sl)
-        assert tree.symbol == "sin"
-        assert tree.left.symbol == "X_0"
-
-    def test_postfix_fn_on_subexpression(self):
-        # (X_0 + X_1)^2: ^2 wraps the compound node already on the output stack
-        tree = tokens_to_tree(["(", "X_0", "+", "X_1", ")", "^2"], self.sl)
-        assert tree.symbol == "^2"
-        assert tree.left.symbol == "+"
-        assert len(tree) == 4
-
-    def test_const_token_treated_as_leaf(self):
-        tree = tokens_to_tree(["C", "+", "X_0"], self.sl)
-        assert tree.symbol == "+"
-        assert len(tree) == 3
-
-    def test_invalid_token_raises(self):
-        with pytest.raises(Exception, match="Invalid symbol"):
-            tokens_to_tree(["X_0", "???", "X_1"], self.sl)
-
-    def test_malformed_expression_raises(self):
-        # Two leaves with no operator produce disconnected output nodes
-        with pytest.raises(Exception, match="Error while parsing"):
-            tokens_to_tree(["X_0", "X_1"], self.sl)
+            tokens_to_tree(tokens, sl)
 
     @pytest.mark.parametrize(
-        "tokens, reason",
+        "tokens, notation, match",
         [
-            ("( X_0 + X_1", "unclosed '('"),
-            ("( ( X_0", "unclosed '('"),
-            ("X_0 + X_1 )", "unmatched ')'"),
-            (") X_0 (", "missing operand before ')'"),
-            ("( ) X_0", "missing operand before ')'"),
-            ("X_0 + ( )", "missing operand before ')'"),
-            ("X_0 ( ) + X_1", "'(' cannot follow an operand"),
-            ("X_0 X_1", "operand 'X_1' cannot follow an operand"),
-            ("X_0 sin ( X_1 )", "function 'sin' cannot follow an operand"),
-            ("^2 X_0", "function '^2' is missing an operand"),
-            ("+ X_0", "operator '+' is missing an operand"),
-            ("X_0 +", "missing operand at the end"),
-            ("sin", "missing operand at the end"),
-            ("", "the expression is empty"),
-        ],
-    )
-    def test_malformed_infix_raises_parse_error(self, tokens, reason):
-        with pytest.raises(ExpressionParseError, match=re.escape(reason)):
-            tokens_to_tree(tokens.split(), self.sl)
-
-    def test_parse_error_is_value_error(self):
-        with pytest.raises(ValueError):
-            tokens_to_tree(["X_0", "???"], self.sl)
-
-    @pytest.mark.parametrize("notation", ["prefix", "postfix"])
-    def test_prefix_postfix_errors_are_parse_errors(self, notation):
-        with pytest.raises(ExpressionParseError):
-            tokens_to_tree(["X_0", "X_1"], self.sl, notation=notation)
-        with pytest.raises(ExpressionParseError):
-            tokens_to_tree(["+"], self.sl, notation=notation)
-
-    def test_prefix_fn_without_brackets_binds_to_next_operand(self):
-        # u- X_0 * X_1 is (-X_0) * X_1, as in the bundled Feynman ground truths
-        tree = tokens_to_tree(["u-", "X_0", "*", "X_1"], self.sl)
-        assert tree.symbol == "*"
-        assert tree.left.symbol == "u-"
-        # A postfix function binds tighter: u- X_0 ^2 is -(X_0^2)
-        tree = tokens_to_tree(["u-", "X_0", "^2"], self.sl)
-        assert tree.symbol == "u-"
-        assert tree.left.symbol == "^2"
-
-    def test_redundant_brackets_accepted(self):
-        tree = tokens_to_tree(["(", "(", "X_0", ")", ")", "+", "(", "X_1", ")"], self.sl)
-        assert tree.to_list(self.sl) == ["X_0", "+", "X_1"]
-
-    def test_round_trip_of_to_list(self):
-        tokens = ["sin", "(", "X_0", ")", "*", "cos", "(", "X_1", "+", "C", ")", "-", "2.5", "/", "X_0", "^", "X_2"]
-        tree = tokens_to_tree(tokens, self.sl)
-        assert tokens_to_tree(tree.to_list(self.sl), self.sl).to_list(self.sl) == tree.to_list(self.sl)
-
-    @pytest.mark.parametrize("notation", ["infix", "prefix", "postfix"])
-    def test_nan_literal_rejected(self, notation):
-        tokens = {"infix": ["X_0", "+", "nan"], "prefix": ["+", "X_0", "nan"], "postfix": ["X_0", "nan", "+"]}
-        with pytest.raises(ExpressionParseError, match="'nan' is not a number"):
-            tokens_to_tree(tokens[notation], self.sl, notation=notation)
-
-    def test_infinite_literals_accepted(self):
-        tree = tokens_to_tree(["X_0", "^", "-inf"], self.sl)
-        assert tree.right.symbol == "-inf"
-
-    def test_left_associative_power(self):
-        tree = tokens_to_tree(["X_0", "^", "X_1", "^", "X_2"], self.sl)
-        assert tree.left.symbol == "^"
-
-    def test_postfix_detected_by_precedence(self):
-        # A postfix function whose name does not start with "^"
-        self.sl.add_symbol("!", "fn", -1000, "{}", "{}!")
-        tree = tokens_to_tree(["X_0", "!", "+", "X_1"], self.sl)
-        assert tree.symbol == "+"
-        assert tree.left.symbol == "!"
-        assert tree.to_list(self.sl) == ["X_0", "!", "+", "X_1"]
-
-    def test_prefix_fn_binds_tightly_whatever_its_precedence(self):
-        # sin registered with precedence 5, below every operator
-        self.sl.add_symbol("f", "fn", 5, "np.sin({})", r"f {}")
-        tree = tokens_to_tree(["f", "X_0", "+", "X_1"], self.sl)
-        assert tree.symbol == "+"
-        assert tree.left.symbol == "f"
-
-
-class TestNodeInit:
-    def test_stores_symbol_and_children(self):
-        left = Node("X_0")
-        right = Node("1")
-        node = Node("+", right=right, left=left)
-        assert node.symbol == "+"
-        assert node.left is left
-        assert node.right is right
-
-    def test_default_children_are_none(self):
-        node = Node("X_0")
-        assert node.left is None
-        assert node.right is None
-
-
-class TestNodeToList:
-    def setup_method(self):
-        self.sl = SymbolLibrary.default_symbols(num_variables=3)
-
-    def test_prefix_notation(self):
-        node = Node("+", right=Node("X_0"), left=Node("X_1"))
-        assert node.to_list(notation="prefix") == ["+", "X_1", "X_0"]
-
-    def test_postfix_notation(self):
-        node = Node("+", right=Node("X_0"), left=Node("X_1"))
-        assert node.to_list(notation="postfix") == ["X_1", "X_0", "+"]
-
-    def test_infix_numeric_leaf_regression(self):
-        # Regression: a leaf holding a number (not a string) crashed the symbol lookup.
-        node = Node("+", left=Node(2.0), right=Node("X_0"))
-        assert node.to_list(self.sl) == [2.0, "+", "X_0"]
-
-    def test_invalid_notation_raises(self):
-        with pytest.raises(Exception, match="Invalid notation"):
-            Node("X_0").to_list(notation="rpn")
-
-    def test_infix_no_library_leaf(self):
-        with pytest.warns(UserWarning):
-            result = Node("X_0").to_list()
-        assert result == ["X_0"]
-
-    def test_infix_no_library_unary_hat(self):
-        node = Node("^2", right=None, left=Node("X_0"))
-        with pytest.warns(UserWarning):
-            result = node.to_list()
-        assert result == ["(", "X_0", ")", "^2"]
-
-    def test_infix_no_library_unary_other(self):
-        node = Node("sin", right=None, left=Node("X_0"))
-        with pytest.warns(UserWarning):
-            result = node.to_list()
-        assert result == ["sin", "(", "X_0", ")"]
-
-    def test_infix_no_library_binary_wraps_complex_children(self):
-        inner = Node("+", right=Node("X_0"), left=Node("X_1"))
-        outer = Node("*", right=inner, left=Node("X_2"))
-        with pytest.warns(UserWarning):
-            result = outer.to_list()
-        assert result == ["X_2", "*", "(", "X_1", "+", "X_0", ")"]
-
-    def test_infix_with_library_float_and_leaf_tokens(self):
-        assert Node("1.5").to_list(self.sl) == ["1.5"]
-        assert Node("X_0").to_list(self.sl) == ["X_0"]
-        assert Node("C").to_list(self.sl) == ["C"]
-        assert Node("pi").to_list(self.sl) == ["pi"]
-
-    def test_infix_with_library_fn_positive_precedence(self):
-        node = Node("sin", right=None, left=Node("X_0"))
-        assert node.to_list(self.sl) == ["sin", "(", "X_0", ")"]
-
-    def test_infix_with_library_fn_negative_precedence(self):
-        assert Node("^2", right=None, left=Node("X_0")).to_list(self.sl) == ["X_0", "^2"]
-        inner = Node("+", right=Node("X_0"), left=Node("X_1"))
-        node = Node("^2", right=None, left=inner)
-        assert node.to_list(self.sl) == ["(", "X_1", "+", "X_0", ")", "^2"]
-
-    def test_infix_no_library_binary_wraps_complex_left_child(self):
-        inner = Node("+", right=Node("X_0"), left=Node("X_1"))
-        outer = Node("*", right=Node("X_2"), left=inner)
-        with pytest.warns(UserWarning):
-            result = outer.to_list()
-        assert result == ["(", "X_1", "+", "X_0", ")", "*", "X_2"]
-
-    def test_infix_with_library_op_parenthesises_lower_precedence_children(self):
-        # right child lower precedence → right wrapped
-        inner = Node("+", right=Node("X_0"), left=Node("X_1"))
-        outer = Node("*", right=inner, left=Node("X_2"))
-        assert outer.to_list(self.sl) == ["X_2", "*", "(", "X_1", "+", "X_0", ")"]
-
-    def test_infix_with_library_op_parenthesises_lower_precedence_left_child(self):
-        # left child lower precedence → left wrapped
-        inner = Node("+", right=Node("X_0"), left=Node("X_1"))
-        outer = Node("*", right=Node("X_2"), left=inner)
-        assert outer.to_list(self.sl) == ["(", "X_1", "+", "X_0", ")", "*", "X_2"]
-
-    def test_infix_with_library_invalid_symbol_raises(self):
-        with pytest.raises(ExpressionParseError, match="Invalid symbol type"):
-            Node("unknown_sym").to_list(self.sl)
-
-
-class TestNodeToLatex:
-    def setup_method(self):
-        self.sl = SymbolLibrary.default_symbols(num_variables=3)
-
-    def test_float_node(self):
-        assert Node("1.5").to_latex(self.sl) == "$1.5$"
-
-    def test_var_and_lit(self):
-        assert Node("X_0").to_latex(self.sl) == "$X_{0}$"
-        assert Node("pi").to_latex(self.sl) == r"$\pi$"
-
-    def test_const_indexed(self):
-        assert Node("C").to_latex(self.sl) == "$C_{0}$"
-
-    def test_multiple_consts_increment_counter(self):
-        node = Node("+", right=Node("C"), left=Node("C"))
-        assert node.to_latex(self.sl) == "$C_{0} + C_{1}$"
-
-    def test_fn_wraps_fn_or_op_left_child(self):
-        # fn with op child → extra parens
-        inner = Node("+", right=Node("X_0"), left=Node("X_1"))
-        assert Node("sin", None, inner).to_latex(self.sl) == r"$\sin (X_{1} + X_{0})$"
-        # fn with simple (var) child → no extra parens
-        assert Node("sin", None, Node("X_0")).to_latex(self.sl) == r"$\sin X_{0}$"
-
-    def test_op_wraps_lower_precedence_children(self):
-        # left child lower precedence → left wrapped
-        inner = Node("+", right=Node("X_0"), left=Node("X_1"))
-        node = Node("*", right=Node("X_2"), left=inner)
-        assert node.to_latex(self.sl) == r"$(X_{1} + X_{0}) \cdot X_{2}$"
-        # right child lower precedence → right wrapped
-        node2 = Node("*", right=inner, left=Node("X_2"))
-        assert node2.to_latex(self.sl) == r"$X_{2} \cdot (X_{1} + X_{0})$"
-
-    @pytest.mark.parametrize(
-        "tokens, latex",
-        [
-            # equal precedence on the right is bracketed; on the left it is not
-            ("X_0 - ( X_1 + X_2 )", r"$X_{0} - (X_{1} + X_{2})$"),
-            ("X_0 - ( X_1 - X_2 )", r"$X_{0} - (X_{1} - X_{2})$"),
-            ("X_0 - X_1 - X_2", r"$X_{0} - X_{1} - X_{2}$"),
-            # a non-atomic base of a superscript is bracketed
-            ("( X_0 ^ X_1 ) ^ X_2", r"$(X_{0}^{X_{1}})^{X_{2}}$"),
-            ("u- X_0 ^ 2", r"$(- X_{0})^{2}$"),
-            ("sin ( X_0 ) ^ 2", r"$(\sin X_{0})^{2}$"),
-            ("( X_0 ^2 ) ^ X_1", r"$(X_{0}^2)^{X_{1}}$"),
-            ("-1.5 ^ 2", r"$(-1.5)^{2}$"),
-            ("u- X_0 ^2", r"$- (X_{0}^2)$"),
-            # operands the template groups in braces are not bracketed
-            ("X_0 ^ ( X_1 ^ X_2 )", r"$X_{0}^{X_{1}^{X_{2}}}$"),
-            ("X_0 / ( X_1 * X_2 )", r"$\frac{X_{0}}{X_{1} \cdot X_{2}}$"),
-            ("sqrt ( X_0 + X_1 )", r"$\sqrt {X_{0} + X_{1}}$"),
-            ("exp ( X_0 * X_1 )", r"$e^{X_{0} \cdot X_{1}}$"),
-            # a negative number on the right of an operator
-            ("X_0 - -1.5", r"$X_{0} - (-1.5)$"),
-        ],
-    )
-    def test_brackets(self, tokens, latex):
-        assert tokens_to_tree(tokens.split(), self.sl).to_latex(self.sl) == latex
-
-    def test_invalid_symbol_raises(self):
-        with pytest.raises(ExpressionParseError, match="Invalid symbol type"):
-            Node("unknown").to_latex(self.sl)
-
-    def test_to_latex_with_auto_generated_templates(self):
-        lib = SymbolLibrary()
-        lib.add_symbol("+", "op", 0, "{} + {}")
-        lib.add_symbol("X_0", "var", 5, "X[:, 0]")
-        lib.add_symbol("X_1", "var", 5, "X[:, 1]")
-        node = Node("+", right=Node("X_0"), left=Node("X_1"))
-        assert node.to_latex(lib) == r"$X_{1} \text{+} X_{0}$"
-
-
-class TestFreeParameters:
-    @pytest.mark.parametrize("notation", ["prefix", "postfix"])
-    def test_labels_parse_in_every_notation(self, notation):
-        sl = SymbolLibrary.default_symbols(2)
-        tree = tokens_to_tree(["C_0", "*", "X_0", "-", "C", "/", "C_0"], sl)
-        assert str(tokens_to_tree(tree.to_list(sl, notation), sl, notation)) == str(tree)
-
-    @pytest.mark.parametrize(
-        "const, tokens, latex",
-        [
-            ("C", ["C_0", "*", "X_0", "+", "C"], r"$C_{0} \cdot X_{0} + C_{1}$"),
-            ("C", ["C", "+", "C_0", "+", "C"], r"$C_{1} + C_{0} + C_{2}$"),
-            ("C", ["C_7", "*", "C_7"], r"$C_{7} \cdot C_{7}$"),
-            ("C", ["C_00", "+", "C"], r"$C_{00} + C_{0}$"),
-            ("K_a", ["K_a_0", "+", "K_a"], r"${K_a}_{0} + {K_a}_{1}$"),  # braced: no double subscript
+            ("X_0 + foo", "infix", "foo"),
+            ("X_0 +", "infix", "missing operand at the end"),
+            ("X_0 X_1", "infix", "cannot follow an operand"),
+            ("( X_0", "infix", "unclosed"),
+            ("X_0 )", "infix", "unmatched"),
+            ("( )", "infix", "missing operand before"),
+            ("", "infix", "the expression is empty"),
+            pytest.param("", "prefix", "the expression is empty"),
+            ("", "postfix", None),
+            ("+ X_0", "prefix", "missing an operand"),
+            ("+ X_0 X_1 X_2", "prefix", None),
+            pytest.param("X_0 X_1 X_2 +", "postfix", "operands left over"),
+            ("X_0 + nan", "infix", "'nan' is not a number"),
+            ("+ X_0 nan", "prefix", "'nan' is not a number"),
+            ("X_0 nan +", "postfix", "'nan' is not a number"),
+            ("X_0 ( X_1 )", "infix", "cannot follow an operand"),
+            ("^2 X_0", "infix", "missing an operand"),
+            ("X_0 sin X_1", "infix", "cannot follow an operand"),
+            ("* X_0", "infix", "missing an operand"),
+            ("sin", "prefix", "missing an operand"),
+            ("+ X_0 foo", "prefix", "foo"),
+            ("X_0 + X_1 )", "infix", "unmatched"),
         ],
         ids=[
-            "bare-skips-label",
-            "bare-numbered-around-label",
-            "label-repeated",
-            "leading-zeros-verbatim",
-            "constant-name-with-underscore",
+            "unknown-token",
+            "missing-operand",
+            "adjacent-operands",
+            "unclosed-bracket",
+            "unopened-bracket",
+            "empty-brackets",
+            "empty-infix",
+            "empty-prefix",
+            "empty-postfix",
+            "prefix-missing-operand",
+            "prefix-leftover",
+            "postfix-leftover",
+            "nan-infix",
+            "nan-prefix",
+            "nan-postfix",
+            "bracket-after-operand",
+            "postfix-fn-without-operand",
+            "prefix-fn-after-operand",
+            "operator-without-left-operand",
+            "prefix-fn-without-operand",
+            "prefix-unknown-token",
+            "unopened-bracket-after-operator",
         ],
     )
-    def test_latex_shows_labels_and_numbers_bare_constants_around_them(self, const, tokens, latex):
-        sl = SymbolLibrary.default_symbols(2, const_symbol=const)
-        assert tokens_to_tree(tokens, sl).to_latex(sl) == latex
+    def test_malformed_tokens_raise_parse_error(self, sl, tokens, notation, match):
+        """Malformed tokens raise ExpressionParseError naming the problem. (detail)"""
+        with pytest.raises(ExpressionParseError, match=match):
+            tokens_to_tree(tokens.split(), sl, notation=notation)
 
-    def test_renamed_constant_end_to_end(self):
-        # Parameters: K (0), K_1 (1); LaTeX numbers the bare K around the label's 1.
-        sl = SymbolLibrary.default_symbols(2, const_symbol="K")
-        tree = tokens_to_tree(["K", "*", "X_0", "+", "K_1", "*", "X_1", "+", "K_1"], sl)
-        X = np.array([[1.0, 2.0], [3.0, -4.0]])
-        np.testing.assert_allclose(
-            compile_expr(Expression.from_tree(tree, sl))(X, np.array([2.0, 10.0])), [32.0, -24.0]
-        )
-        assert tree.to_latex(sl) == r"$K_{0} \cdot X_{0} + K_{1} \cdot X_{1} + K_{1}$"
-
-
-class TestNodeHeight:
-    def test_single_leaf_has_height_one(self):
-        assert Node("X_0").height() == 1
-
-    def test_binary_op_depth_two(self):
-        assert Node("+", Node("1"), Node("X_0")).height() == 2
-
-    def test_returns_max_branch_height(self):
-        # left branch is deeper: +(*(X_0, X_1), X_2) → height 3
-        inner = Node("*", Node("X_0"), Node("X_1"))
-        assert Node("+", Node("X_2"), inner).height() == 3
-
-    def test_unary_fn_depth(self):
-        assert Node("sin", None, Node("X_0")).height() == 2
-
-
-class TestNodeLen:
-    def test_single_leaf(self):
-        assert len(Node("X_0")) == 1
-
-    def test_binary_op_three_nodes(self):
-        assert len(Node("+", Node("1"), Node("X_0"))) == 3
-
-    def test_deeper_tree_counts_all_nodes(self):
-        # +(*(X_0, X_1), X_2) → 5 nodes
-        inner = Node("*", Node("X_0"), Node("X_1"))
-        assert len(Node("+", Node("X_2"), inner)) == 5
-
-
-class TestNodeStr:
-    def test_single_leaf(self):
-        with pytest.warns(UserWarning):
-            assert str(Node("X_0")) == "X_0"
-
-    def test_binary_op_single_token_children(self):
-        # Both children are single tokens → no extra parens
-        with pytest.warns(UserWarning):
-            assert str(Node("+", Node("1"), Node("X_0"))) == "X_0+1"
-
-    def test_nested_wraps_multi_token_child(self):
-        # Inner node produces multiple tokens → gets wrapped in parens
-        inner = Node("+", Node("X_0"), Node("X_1"))
-        with pytest.warns(UserWarning):
-            result = str(Node("*", Node("X_2"), inner))
-        assert result == "(X_1+X_0)*X_2"
-
-
-class TestNodeCopy:
-    def test_copy_is_deep(self):
-        original = Node("+", right=Node("X_0"), left=Node("1"))
-        copied = copy(original)
-        # Mutate the copy's left child symbol
-        copied.left.symbol = "X_9"
-        assert original.left.symbol == "1"
-
-    def test_copy_has_same_structure(self):
-        original = Node("+", right=Node("X_0"), left=Node("1"))
-        copied = copy(original)
-        assert copied.symbol == "+"
-        assert copied.left.symbol == "1"
-        assert copied.right.symbol == "X_0"
-
-    def test_copy_is_not_same_object(self):
-        original = Node("X_0")
-        assert copy(original) is not original
-
-
-class TestNodeToListContextFallback:
-    def setup_method(self):
-        SymbolLibrary.set_default(None)
-
-    def teardown_method(self):
-        SymbolLibrary.set_default(None)
-
-    def test_to_list_uses_active_context_no_warning(self, recwarn):
-        sl = SymbolLibrary.default_symbols(num_variables=1)
-        node = Node("sin", None, Node("X_0"))
-        with sl:
-            result = node.to_list()
-        assert result == ["sin", "(", "X_0", ")"]
-        user_warnings = [w for w in recwarn.list if issubclass(w.category, UserWarning)]
-        assert len(user_warnings) == 0
-
-    def test_to_list_uses_default_no_warning(self, recwarn):
-        sl = SymbolLibrary.default_symbols(num_variables=1)
-        SymbolLibrary.set_default(sl)
-        node = Node("sin", None, Node("X_0"))
-        result = node.to_list()
-        assert result == ["sin", "(", "X_0", ")"]
-        user_warnings = [w for w in recwarn.list if issubclass(w.category, UserWarning)]
-        assert len(user_warnings) == 0
-
-    def test_to_list_warns_when_no_context_or_default(self):
-        node = Node("sin", None, Node("X_0"))
-        with pytest.warns(UserWarning):
-            result = node.to_list()
-        # crude fallback: prefix fn wrapped in parens
-        assert result == ["sin", "(", "X_0", ")"]
-
-    def test_str_node_uses_context_no_warning(self, recwarn):
-        sl = SymbolLibrary.default_symbols(num_variables=1)
-        node = Node("+", Node("1"), Node("X_0"))
-        with sl:
-            result = str(node)
-        assert result == "X_0+1"
-        user_warnings = [w for w in recwarn.list if issubclass(w.category, UserWarning)]
-        assert len(user_warnings) == 0
-
-
-class TestContextManagerFallback:
-    def test_tokens_to_tree_no_active_context_raises(self):
-        with pytest.raises(RuntimeError, match="No active SymbolLibrary"):
-            tokens_to_tree(["X_0", "+", "1"])
-
-    def test_basic_context_manager(self):
-        sl = SymbolLibrary.default_symbols(num_variables=2)
-        with sl:
-            tree_implicit = tokens_to_tree(["X_0", "+", "X_1"])
-        tree_explicit = tokens_to_tree(["X_0", "+", "X_1"], sl)
-        assert len(tree_implicit) == len(tree_explicit)
-        assert tree_implicit.symbol == tree_explicit.symbol
-
-    def test_explicit_parameter_takes_precedence_over_context(self):
-        context_sl = SymbolLibrary.default_symbols(num_variables=1)
-        explicit_sl = SymbolLibrary.default_symbols(num_variables=3)
-        with context_sl:
-            tree = tokens_to_tree(["X_0", "+", "X_2"], explicit_sl)
-        assert tree.symbol == "+"
-
-    def test_node_to_latex_uses_active_context(self):
-        sl = SymbolLibrary.default_symbols(num_variables=1)
-        node = Node("+", right=Node("X_0"), left=Node("1"))
-        with sl:
-            result = node.to_latex()
-        assert result == "$1 + X_{0}$"
-
-    def test_node_to_latex_no_active_context_raises(self):
-        node = Node("+", right=Node("X_0"), left=Node("1"))
-        with pytest.raises(RuntimeError, match="No active SymbolLibrary"):
-            node.to_latex()
-
-
-class TestIsFloat:
-    def test_returns_false_for_none(self):
-        assert is_float(None) is False
-
-    def test_returns_true_for_numeric_values(self):
-        assert is_float(1) is True
-        assert is_float(1.5) is True
-        assert is_float("1") is True
-        assert is_float("1.0") is True
-        assert is_float("-2.5") is True
-
-    def test_returns_false_for_non_numeric_strings(self):
-        assert is_float("hello") is False
-        assert is_float("+") is False
-        assert is_float("X_0") is False
-
-    @pytest.mark.parametrize("value", [[1], object(), 1 + 2j], ids=["list", "object", "complex"])
-    def test_returns_false_for_unconvertible_types(self, value):
-        # regression: float() raises TypeError for these, which is_float let through.
-        assert is_float(value) is False
+    def test_bad_notation_raises_value_error(self, sl):
+        """An unknown notation raises ValueError naming it. (clause)"""
+        with pytest.raises(ValueError, match="notation"):
+            tokens_to_tree(["X_0"], sl, notation="polish")

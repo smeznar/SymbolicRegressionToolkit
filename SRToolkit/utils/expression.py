@@ -160,9 +160,9 @@ class Expression:
             ValueError: As for the constructor.
 
         Examples:
-            >>> tree = Node("+", Node("X_0"), Node("1"))
+            >>> tree = Node("+", left=Node("X_0"), right=Node("1"))
             >>> Expression.from_tree(tree, SymbolLibrary.default_symbols(1)).tokens
-            ('1', '+', 'X_0')
+            ('X_0', '+', '1')
         """
         if not isinstance(tree, Node):
             raise TypeError(f"tree must be a Node, got {type(tree).__name__}.")

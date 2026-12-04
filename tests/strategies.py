@@ -14,6 +14,7 @@ from hypothesis.extra import numpy as hnp
 
 from SRToolkit.approaches.approach import Approach
 from SRToolkit.evaluation.callbacks import Callback
+from SRToolkit.utils.expression_tree import Node
 
 # --- Expressions -----------------------------------------------------------------------------
 
@@ -50,6 +51,28 @@ def labelled_infix_expressions(draw, max_leaves: int = 6):
     """
     tokens = draw(infix_expressions(max_leaves))
     return [draw(st.sampled_from(EXPR_CONSTANT_LABELS)) if t == "C" else t for t in tokens]
+
+
+TREE_LEAVES = ["X_0", "X_1", "C", "C_1", "1", "2.5", "-2"]
+TREE_BINARY = ["+", "-", "*", "/", "^"]
+TREE_UNARY = ["sin", "u-", "^2"]
+
+
+def expression_trees(max_leaves: int = 6):
+    """Expression trees (``Node``) over the default symbol library, built with keyword children.
+
+    Leaves are ``X_0``, ``X_1``, ``C``, ``C_1``, ``1``, ``2.5`` and ``-2``; operators
+    ``+ - * / ^``; functions ``sin`` and ``u-`` (prefix) and ``^2`` (postfix).
+    """
+
+    def extend(children):
+        binary = st.tuples(st.sampled_from(TREE_BINARY), children, children).map(
+            lambda t: Node(t[0], left=t[1], right=t[2])
+        )
+        unary = st.tuples(st.sampled_from(TREE_UNARY), children).map(lambda t: Node(t[0], left=t[1]))
+        return binary | unary
+
+    return st.recursive(st.sampled_from(TREE_LEAVES).map(Node), extend, max_leaves=max_leaves)
 
 
 # --- Behavior matrices -----------------------------------------------------------------------

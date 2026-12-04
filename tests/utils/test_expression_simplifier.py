@@ -581,7 +581,7 @@ class TestFold:
     def test_modes_with_specs(self, spec):
         expr = _t("C_1 * C * X_0 + C_2 * C * X_1")
         out, specs = _fold(Expression(expr, _SL, [spec]), mode="keep")
-        assert _tree(out) == "(C_1*C)*X_0+C*X_1"
+        assert _tree(out) == "C_1*C*X_0+C*X_1"
         assert specs == (spec,)
         out, specs = _fold(Expression(expr, _SL, [spec]), mode="default")
         assert "".join(out) == "C*X_0+C*X_1"
@@ -664,7 +664,7 @@ class TestSimplifyFold:
     def test_fold_aware_finds_shorter(self):
         assert _s("( C / sin ( X_0 ) ) * C", fold="keep") == "C/sin(X_0)"
         assert _tree(_simplify(_t("( C / sin ( X_0 ) ) * C"), _SL, fold="keep", fold_aware=False)[0]) == (
-            "(C/sin(X_0))*C"
+            "C/sin(X_0)*C"
         )
 
     # Reason: clause (fold_aware "Ignored with fold='none'"): on this expression the two extractions

@@ -1,10 +1,39 @@
 """Expression trees and conversions between token lists, trees and LaTeX.
 
 [Node][SRToolkit.utils.expression_tree.Node] is a binary expression tree, built from tokens by
-[tokens_to_tree][SRToolkit.utils.expression_tree.tokens_to_tree]. Functions elsewhere accept an
+[tokens_to_tree][SRToolkit.utils.expression_tree.tokens_to_tree] and written back out by
+[Node.to_list][SRToolkit.utils.expression_tree.Node.to_list]. Functions elsewhere accept an
 expression as a token list or an [Expression][SRToolkit.utils.expression.Expression], which
 parses its tokens into a tree once; wrap a tree with
 [Expression.from_tree][SRToolkit.utils.expression.Expression.from_tree] to pass it to them.
+
+**Notations.** A token list is in one of three notations. For ``(X_0 - X_1) - X_2``:
+
+- infix: ``( X_0 - X_1 ) - X_2``, the usual written form, with brackets;
+- prefix: ``- - X_0 X_1 X_2``, each operator before its operands;
+- postfix: ``X_0 X_1 - X_2 -``, each operator after its operands.
+
+Operands keep their left-to-right order in all three, so postfix is not reversed prefix.
+
+**Infix conventions**, some of which differ from usual mathematical notation:
+
+- A function with positive precedence is written before its operand (``sin ( X_0 )``), one with
+  zero or negative precedence after it (``X_0 ^2``).
+- A prefix function written without brackets applies to the operand that follows it, more
+  tightly than any binary operator: ``u- X_0 * X_1`` is ``(-X_0) * X_1``, and ``u- X_0 ^ 2`` is
+  ``(-X_0)^2``, not ``-(X_0^2)`` as in mathematics. A postfix function binds more tightly still:
+  ``u- X_0 ^2`` is ``-(X_0^2)``, and it applies to a whole bracketed call: ``sin ( X_0 ) ^2`` is
+  ``(sin X_0)^2``.
+- Binary operators are left-associative, ``^`` included: ``X_0 ^ X_1 ^ X_2`` is
+  ``(X_0^X_1)^X_2``, whereas mathematics reads it as ``X_0^(X_1^X_2)``. Write brackets where
+  these conventions differ from what you mean.
+- Numbers are any token ``float()`` accepts (``1.5``, ``-2``, ``1e-3``, ``inf``), except ``nan``.
+
+When writing infix, ``Node.to_list`` adds only the brackets needed to read the tokens back into
+the same tree, plus those around a ``^`` or a negative number as the base of ``^``
+(``( X_0 ^ X_1 ) ^ X_2``, ``( -2 ) ^ X_0``), which a reader would otherwise take as
+``X_0 ^ ( X_1 ^ X_2 )`` and ``-(2 ^ X_0)``. A prefix function always brackets its operand
+(``sin ( X_0 )``).
 """
 
 import itertools
@@ -20,12 +49,13 @@ from SRToolkit.utils.symbol_library import SymbolLibrary
 
 
 class ExpressionParseError(ValueError):
-    """Raised by [tokens_to_tree][SRToolkit.utils.expression_tree.tokens_to_tree] when a token list
-    is not a well-formed expression: an unknown token, a missing operand, two adjacent operands,
-    or unbalanced or empty brackets.
+    """Raised when tokens or a tree do not form a valid expression.
 
-    [Evaluator][SRToolkit.evaluation.evaluator.Evaluator] marks expressions that raise it
-    as ``invalid``.
+    [tokens_to_tree][SRToolkit.utils.expression_tree.tokens_to_tree] raises it for a malformed
+    token list; [Node.to_list][SRToolkit.utils.expression_tree.Node.to_list] and
+    [Node.to_latex][SRToolkit.utils.expression_tree.Node.to_latex] for a symbol missing from the
+    library. [Evaluator][SRToolkit.evaluation.evaluator.Evaluator] marks such expressions as
+    ``invalid``.
 
     Examples:
         >>> try:
@@ -37,173 +67,161 @@ class ExpressionParseError(ValueError):
 
 
 class Node:
-    def __init__(self, symbol: str, right: "Node | None" = None, left: "Node | None" = None) -> None:
-        """A node in a binary expression tree.
+    """A node of a binary expression tree; a node with its descendants is an expression.
 
-        - Binary operators (``"op"``) set both ``left`` and ``right``.
-        - Unary functions (``"fn"``) set only ``left``; ``right`` is ``None``.
-        - Leaves (variables, free constants, named constants, numeric values) have both children as ``None``.
+    A binary operator (``"op"``) has both children, a function (``"fn"``) only ``left``, and a
+    leaf (variable, constant or number) neither. The children are keyword-only.
 
-        Examples:
-            >>> node = Node("+", Node("x"), Node("1"))
-            >>> len(node)
-            3
+    Args:
+        symbol: The token at this node, e.g. ``"+"``, ``"sin"``, ``"X_0"`` or ``"1.5"``.
+        left: Left operand of an operator, or the operand of a function.
+        right: Right operand of an operator.
 
-        Warning:
-            The second positional argument is ``right``, not ``left``. When passing
-            children positionally (e.g. ``Node("+", Node("a"), Node("b"))``),
-            ``Node("a")`` becomes the ``right`` child and ``Node("b")`` the ``left``.
-            Use keyword arguments to avoid confusion: ``Node("+", right=Node("a"), left=Node("b"))``.
+    Attributes:
+        symbol: The token at this node.
+        left: Left child, or ``None``.
+        right: Right child, or ``None``.
 
-        Args:
-            symbol: Token string stored at this node.
-            right: Right operand (binary operators only).
-            left: Left operand (operators and unary functions).
-        """
+    Examples:
+        >>> node = Node("-", left=Node("X_0"), right=Node("1"))
+        >>> node.to_list(SymbolLibrary.default_symbols())
+        ['X_0', '-', '1']
+    """
+
+    def __init__(self, symbol: str, *, left: "Node | None" = None, right: "Node | None" = None) -> None:
         self.symbol = symbol
         self.right = right
         self.left = left
 
     def to_list(self, symbol_library: SymbolLibrary | None = None, notation: str = "infix") -> list[str]:
-        """Transforms the tree rooted at this node into a list of tokens.
+        """Return the tree rooted at this node as a list of tokens.
 
-        Examples:
-            >>> node = Node("+", Node("X_0"), Node("1"))
-            >>> node.to_list(symbol_library=SymbolLibrary.default_symbols())
-            ['1', '+', 'X_0']
-            >>> node.to_list(notation="postfix")
-            ['1', 'X_0', '+']
-            >>> node.to_list(notation="prefix")
-            ['+', '1', 'X_0']
-            >>> node = Node("+", Node("*", Node("X_0"), Node("X_1")), Node("1"))
-            >>> node.to_list(symbol_library=SymbolLibrary.default_symbols())
-            ['1', '+', 'X_1', '*', 'X_0']
-            >>> node.to_list(notation="infix")
-            ['1', '+', '(', 'X_1', '*', 'X_0', ')']
-            >>> node = Node("sin", None, Node("X_0"))
-            >>> node.to_list(symbol_library=SymbolLibrary.default_symbols())
-            ['sin', '(', 'X_0', ')']
-            >>> node = Node("^2", None, Node("X_0"))
-            >>> node.to_list(symbol_library=SymbolLibrary.default_symbols())
-            ['X_0', '^2']
-            >>> node.to_list()
-            ['(', 'X_0', ')', '^2']
-            >>> node = Node("*", Node("*", Node("X_0"), Node("X_0")),  Node("X_0"))
-            >>> node.to_list(symbol_library=SymbolLibrary.default_symbols(),notation="infix")
-            ['X_0', '*', '(', 'X_0', '*', 'X_0', ')']
+        See the module docstring for the three notations and the brackets written in infix.
 
         Args:
-            symbol_library: Symbol library used to determine token types and precedences
-                during infix reconstruction. If ``None`` with ``"infix"`` notation, a
-                ``UserWarning`` is issued and the output may contain redundant parentheses.
-            notation: Output notation: ``"infix"``, ``"prefix"``, or ``"postfix"``.
-                Default ``"infix"``.
+            symbol_library: Library giving the symbols' types and precedences, needed for infix.
+                ``None`` uses the active library; if there is none, a ``UserWarning`` is issued,
+                every compound operand of a binary operator is bracketed and a function always
+                brackets its operand (``( X_0 ) ^2``).
+            notation: ``"infix"``, ``"prefix"`` or ``"postfix"``.
 
         Returns:
-            Token list representing the subtree rooted at this node.
+            The tokens of the expression, which
+            [tokens_to_tree][SRToolkit.utils.expression_tree.tokens_to_tree] parses back into the
+            same tree.
 
         Raises:
-            Exception: If ``notation`` is not one of the accepted values.
-            ExpressionParseError: If, in infix notation with a library (given or active), a symbol of
-                the tree is neither a number nor in the library.
+            ValueError: If ``notation`` is not one of the accepted values.
+            ExpressionParseError: If, in infix, a symbol is neither a number nor in the library.
+
+        See Also:
+            - [tokens_to_tree][SRToolkit.utils.expression_tree.tokens_to_tree]: the inverse,
+              tokens to tree.
+
+        Examples:
+            >>> node = Node("-", left=Node("X_0"), right=Node("sin", left=Node("X_1")))
+            >>> node.to_list(SymbolLibrary.default_symbols())
+            ['X_0', '-', 'sin', '(', 'X_1', ')']
+            >>> node.to_list(notation="prefix")
+            ['-', 'X_0', 'sin', 'X_1']
+            >>> node.to_list(notation="postfix")
+            ['X_0', 'X_1', 'sin', '-']
         """
-        # if symbol_library is None:
-        #     symbol_library = SymbolLibrary.default_symbols()
-
-        left = [] if self.left is None else self.left.to_list(symbol_library, notation)
-        right = [] if self.right is None else self.right.to_list(symbol_library, notation)
-
-        if notation == "prefix":
-            return [self.symbol] + left + right
-
-        elif notation == "postfix":
-            return left + right + [self.symbol]
-
-        elif notation == "infix" and symbol_library is None:
+        if notation in ("prefix", "postfix"):
+            left = [] if self.left is None else self.left.to_list(notation=notation)
+            right = [] if self.right is None else self.right.to_list(notation=notation)
+            return [self.symbol] + left + right if notation == "prefix" else left + right + [self.symbol]
+        if notation != "infix":
+            raise ValueError(f"notation must be 'infix', 'prefix' or 'postfix', got {notation!r}.")
+        if symbol_library is None:
             try:
                 symbol_library = SymbolLibrary.get_active()
             except RuntimeError:
-                pass
+                warnings.warn(
+                    "Symbol library not provided. Generated expression may contain unnecessary parentheses and"
+                    " have other issues.",
+                    stacklevel=2,
+                )
+        return self._infix(symbol_library)
 
-        if notation == "infix" and symbol_library is None:
-            warnings.warn(
-                "Symbol library not provided. Generated expression may contain unnecessary parentheses and"
-                " have other issues."
-            )
+    def _infix(self, symbol_library: SymbolLibrary | None) -> list[str]:
+        # Infix tokens; with no library, every compound operand and every function operand is bracketed.
+        left = [] if self.left is None else self.left._infix(symbol_library)
+        right = [] if self.right is None else self.right._infix(symbol_library)
+
+        if symbol_library is None:
             if self.left is None and self.right is None:
                 return [self.symbol]
-            if self.right is None and self.left is not None:
+            if self.right is None:
                 if self.symbol[0] == "^":
                     return ["("] + left + [")", self.symbol]
-                else:
-                    return [self.symbol, "("] + left + [")"]
-            else:
-                if len(left) > 1:
-                    left = ["("] + left + [")"]
-                if len(right) > 1:
-                    right = ["("] + right + [")"]
-                return left + [self.symbol] + right
+                return [self.symbol, "("] + left + [")"]
+            if len(left) > 1:
+                left = ["("] + left + [")"]
+            if len(right) > 1:
+                right = ["("] + right + [")"]
+            return left + [self.symbol] + right
 
-        if notation == "infix":
-            assert symbol_library is not None, "[Node.to_list] parameter symbol_library should be of type SymbolLibrary"
-            if is_float(self.symbol):
-                return [self.symbol]
-            symbol = symbol_library.get(self.symbol)
-            if symbol is None:
-                raise ExpressionParseError(f"Invalid symbol type for symbol {self.symbol}.")
-            if symbol.type in ["var", "const", "lit"]:
-                return [self.symbol]
-            elif symbol.type == "fn":
-                if symbol.precedence > 0:
-                    return [self.symbol, "("] + left + [")"]
-                else:
-                    if len(left) > 1:
-                        left = ["("] + left + [")"]
-                    return left + [self.symbol]
-            elif symbol.type == "op":
-                left_child = None if self.left is None else symbol_library.get(self.left.symbol)
-                if left_child is not None and -1 < left_child.precedence <= symbol.precedence:
+        if is_float(self.symbol):
+            return [self.symbol]
+        symbol = symbol_library.get(self.symbol)
+        if symbol is None:
+            raise ExpressionParseError(f"Invalid symbol type for symbol {self.symbol}.")
+        if symbol.type == "fn":
+            if symbol.precedence > 0:
+                return [self.symbol, "("] + left + [")"]
+            if len(left) > 1:
+                left = ["("] + left + [")"]
+            return left + [self.symbol]
+        if symbol.type == "op":
+            # Operators are left-associative, so only a right operand of equal precedence needs
+            # brackets. A ^ or a negative number as the base of ^ gets them too, because readers
+            # take a ^ b ^ c as a ^ (b ^ c) and -2 ^ x as -(2 ^ x).
+            left_child = None if self.left is None else symbol_library.get(self.left.symbol)
+            if left_child is not None and -1 < left_child.precedence <= symbol.precedence:
+                if left_child.precedence < symbol.precedence or self.symbol == "^":
                     left = ["("] + left + [")"]
-                right_child = None if self.right is None else symbol_library.get(self.right.symbol)
-                if right_child is not None and -1 < right_child.precedence <= symbol.precedence:
-                    right = ["("] + right + [")"]
-                return left + [self.symbol] + right
-            else:
-                raise ExpressionParseError(f"Invalid symbol type for symbol {self.symbol}.")
-        else:
-            raise Exception(
-                "Invalid notation selected. Use 'infix', 'prefix', 'postfix', or leave blank (defaults to 'infix')."
-            )
+            elif self.symbol == "^" and len(left) == 1 and is_float(left[0]) and left[0].startswith("-"):
+                left = ["("] + left + [")"]
+            right_child = None if self.right is None else symbol_library.get(self.right.symbol)
+            if right_child is not None and -1 < right_child.precedence <= symbol.precedence:
+                right = ["("] + right + [")"]
+            return left + [self.symbol] + right
+        return [self.symbol]
 
     def to_latex(self, symbol_library: SymbolLibrary | None = None) -> str:
         r"""Return the tree rooted at this node as a LaTeX string.
 
-        A labelled constant shows its label's digits as written (``C_5`` → ``C_{5}``), and bare
-        constants get, in order of appearance, the lowest numbers that no labelled constant in the
-        expression uses, so the numbers are not parameter indices.
-
-        Examples:
-            >>> node = Node("+", right=Node("*", right=Node("X_0"), left=Node("X_1")), left=Node("1"))
-            >>> print(node.to_latex(symbol_library=SymbolLibrary.default_symbols()))
-            $1 + X_{1} \cdot X_{0}$
-            >>> node = Node("sin", None, Node("X_0"))
-            >>> print(node.to_latex(symbol_library=SymbolLibrary.default_symbols()))
-            $\sin X_{0}$
-            >>> node = Node("+", right=Node("C_0"), left=Node("*", right=Node("X_0"), left=Node("C")))
-            >>> print(node.to_latex(symbol_library=SymbolLibrary.default_symbols()))
-            $C_{1} \cdot X_{0} + C_{0}$
+        A labelled constant shows its label's number (``C_5`` gives ``C_{5}``); bare constants
+        get, in order of appearance, the lowest numbers no label uses, so the numbers are not
+        parameter indices. Brackets are plain ``(...)``. Operator operands are bracketed as in infix
+        [to_list][SRToolkit.utils.expression_tree.Node.to_list], and also when negative as a right
+        operand (``X_{0} - (-2)``). A base, and a function's operand, are bracketed unless they are
+        a single symbol or a non-negative number (``(\sin X_{0})^{2}``, ``\sin X_{0}``). An operand the
+        template already wraps in braces is not bracketed (``\sqrt {X_{0} + X_{1}}``).
 
         Args:
-            symbol_library: Symbol library providing LaTeX templates for each token.
-                If None, falls back to the currently active library set via
-                'with SymbolLibrary(...) as sl:'. Defaults to None.
+            symbol_library: Library giving each symbol's LaTeX (its ``latex_str``). ``None`` uses
+                the active library.
 
         Returns:
             A LaTeX string of the form ``$...$``.
 
         Raises:
-            ExpressionParseError: If the tree contains a token whose type cannot be resolved in
-                ``symbol_library``.
+            ExpressionParseError: If a symbol is neither a number nor in the library.
+            RuntimeError: If ``symbol_library`` is ``None`` and no library is active.
+
+        See Also:
+            - [Expression.to_latex][SRToolkit.utils.expression.Expression.to_latex]: the same,
+              cached on an expression.
+
+        Examples:
+            >>> node = Node("+", left=Node("1"), right=Node("*", left=Node("X_1"), right=Node("X_0")))
+            >>> print(node.to_latex(SymbolLibrary.default_symbols()))
+            $1 + X_{1} \cdot X_{0}$
+            >>> node = Node("+", left=Node("*", left=Node("C"), right=Node("X_0")), right=Node("C_0"))
+            >>> print(node.to_latex(SymbolLibrary.default_symbols()))
+            $C_{1} \cdot X_{0} + C_{0}$
         """
         if symbol_library is None:
             symbol_library = SymbolLibrary.get_active()
@@ -216,10 +234,9 @@ class Node:
         right = "" if self.right is None else self.right.__to_latex_rec(symbol_library, bare_numbers)
 
         if is_float(self.symbol):
-            return str(self.symbol)
-        symbol = symbol_library.get(self.symbol)
-        if symbol is None:
-            raise ExpressionParseError(f"Invalid symbol type for symbol {self.symbol}.")
+            return self.symbol
+        # to_latex's to_list pre-pass (in _parameter_labels) has already rejected unknown symbols.
+        symbol = symbol_library[self.symbol]
         if symbol.type == "const":
             # A labelled constant shows its label's number, a bare one the next unused number.
             labelled = self.symbol not in symbol_library.symbols
@@ -233,21 +250,19 @@ class Node:
             if self.left is not None and not grouped and not _is_latex_atom(self.left, symbol_library):
                 left = f"({left})"
             return template.format(left)
-        elif symbol.type == "op":
-            template = symbol.latex_str
-            placeholders = _latex_placeholders(template) + ((False, False),) * 2
-            precedence = symbol.precedence
-            if self.left is not None and self._latex_needs_brackets(
-                self.left, placeholders[0], precedence, False, symbol_library
-            ):
-                left = f"({left})"
-            if self.right is not None and self._latex_needs_brackets(
-                self.right, placeholders[1], precedence, True, symbol_library
-            ):
-                right = f"({right})"
-            return template.format(left, right)
-        else:
-            raise ExpressionParseError(f"Invalid symbol type for symbol {self.symbol}.")
+        # An operator.
+        template = symbol.latex_str
+        placeholders = _latex_placeholders(template) + ((False, False),) * 2
+        precedence = symbol.precedence
+        if self.left is not None and self._latex_needs_brackets(
+            self.left, placeholders[0], precedence, False, symbol_library
+        ):
+            left = f"({left})"
+        if self.right is not None and self._latex_needs_brackets(
+            self.right, placeholders[1], precedence, True, symbol_library
+        ):
+            right = f"({right})"
+        return template.format(left, right)
 
     @staticmethod
     def _latex_needs_brackets(
@@ -264,8 +279,9 @@ class Node:
         if is_base:
             # Anything but an atom must be bracketed as the base of a super- or subscript.
             return not _is_latex_atom(child, symbol_library)
-        if is_float(child.symbol):
-            return is_right and str(child.symbol).startswith("-")
+        if is_float(child.symbol) or child.symbol == "u-":
+            # Only a negative right operand is bracketed: X_{0} - (-2), X_{0} - (- X_{1}).
+            return is_right and (child.symbol == "u-" or child.symbol.startswith("-"))
         child_symbol = symbol_library.get(child.symbol)
         if child_symbol is None or child_symbol.type != "op":
             return False
@@ -275,17 +291,14 @@ class Node:
         return child_precedence < precedence or (is_right and child_precedence == precedence)
 
     def height(self) -> int:
-        """Return the height of the subtree rooted at this node.
-
-        A single-node tree has height 1.
-
-        Examples:
-            >>> node = Node("+", Node("x"), Node("1"))
-            >>> node.height()
-            2
+        """Return the height of the tree rooted at this node.
 
         Returns:
-            Height of the subtree.
+            The number of nodes on the longest path from this node to a leaf; 1 for a leaf.
+
+        Examples:
+            >>> Node("+", left=Node("X_0"), right=Node("1")).height()
+            2
         """
         return 1 + max(
             (self.left.height() if self.left is not None else 0),
@@ -293,48 +306,38 @@ class Node:
         )
 
     def __len__(self) -> int:
-        """Return the number of nodes in the subtree rooted at this node.
-
-        Examples:
-            >>> node = Node("+", Node("x"), Node("1"))
-            >>> len(node)
-            3
+        """Return the number of nodes in the tree rooted at this node.
 
         Returns:
-            Total node count of the subtree.
+            The node count, including this node.
+
+        Examples:
+            >>> len(Node("+", left=Node("X_0"), right=Node("1")))
+            3
         """
         return 1 + (len(self.left) if self.left is not None else 0) + (len(self.right) if self.right is not None else 0)
 
     def __str__(self) -> str:
-        """Return the expression as a concatenated string using default infix notation that may contain redundant parentheses.
+        """Return the infix tokens of the expression joined without spaces.
+
+        Uses the active library if there is one; otherwise brackets as
+        [to_list][SRToolkit.utils.expression_tree.Node.to_list] does without a library. Never warns.
 
         Examples:
-            >>> node = Node("+", Node("x"), Node("1"))
-            >>> str(node)
-            '1+x'
-
-        Returns:
-            Concatenated token string with no spaces.
+            >>> str(Node("+", left=Node("X_0"), right=Node("1")))
+            'X_0+1'
         """
-        return "".join(self.to_list())
+        try:
+            symbol_library = SymbolLibrary.get_active()
+        except RuntimeError:
+            symbol_library = None
+        return "".join(self._infix(symbol_library))
 
     def __copy__(self) -> "Node":
-        """Return a deep copy of the subtree rooted at this node.
-
-        Examples:
-            >>> node = Node("+", Node("X_0"), Node("1"))
-            >>> new_node = copy(node)
-            >>> node.to_list(symbol_library=SymbolLibrary.default_symbols())
-            ['1', '+', 'X_0']
-            >>> new_node.to_list(symbol_library=SymbolLibrary.default_symbols())
-            ['1', '+', 'X_0']
-            >>> node == node
-            True
-            >>> node == new_node
-            False
+        """Return a deep copy of the tree rooted at this node.
 
         Returns:
-            An independent copy of the subtree.
+            An independent copy: changing it leaves the original untouched.
         """
         if self.left is not None:
             left = copy(self.left)
@@ -367,36 +370,29 @@ def _latex_placeholders(template: str) -> tuple[tuple[bool, bool], ...]:
 
 def _is_latex_atom(node: Node, symbol_library: SymbolLibrary) -> bool:
     if is_float(node.symbol):
-        return not str(node.symbol).startswith("-")
+        return not node.symbol.startswith("-")
     symbol = symbol_library.get(node.symbol)
     return symbol is not None and symbol.type in ["var", "const", "lit"]
 
 
 def is_float(element: Any) -> bool:
-    """Return ``True`` if ``element`` can be interpreted as a floating-point number.
-
-    Examples:
-        >>> is_float(1.0)
-        True
-        >>> is_float("1.0")
-        True
-        >>> is_float("1")
-        True
-        >>> is_float(None)
-        False
-        >>> is_float("hello")
-        False
+    """Return whether ``element`` is a number, such as a numeric literal token.
 
     Args:
-        element: Value to test.
+        element: The value to test, usually a token.
 
     Returns:
-        ``True`` if ``float(element)`` succeeds, ``False`` otherwise (including ``None`` and values
-        ``float`` cannot convert, such as lists or complex numbers). Numeric strings and ``bool``
-        count as floats.
+        ``True`` if ``float(element)`` succeeds, so numeric strings such as ``"1e-3"`` and
+        ``"nan"`` count; ``False`` otherwise. Note that ``tokens_to_tree`` rejects ``nan`` tokens.
+
+    Examples:
+        >>> is_float("1.5")
+        True
+        >>> is_float(2)
+        True
+        >>> is_float("X_0")
+        False
     """
-    if element is None:
-        return False
     try:
         float(element)
         return True
@@ -408,8 +404,7 @@ def _check_tokens(tokens: Any, name: str) -> None:
     """Raise ``TypeError`` unless ``tokens`` is a list of strings, naming the parameter ``name``.
 
     Raises:
-        TypeError: If ``tokens`` is not a list, or contains an element that is not a string. For a
-            number, the message suggests writing it as a string.
+        TypeError: If ``tokens`` is not a list of strings.
     """
     if not isinstance(tokens, list):
         raise TypeError(f"{name} must be a list of token strings, got {type(tokens).__name__}.")
@@ -426,11 +421,10 @@ def _check_tokens(tokens: Any, name: str) -> None:
 def _constant_indices(tokens: list[str], symbol_library: SymbolLibrary) -> list[int]:
     """Return the parameter index of each free constant in ``tokens``, in token order.
 
-    Parameters are numbered by first appearance: every bare constant (a registered ``"const"``
-    symbol, e.g. ``C``) is a new parameter, a labelled constant (``C_5``) gets one at its first
-    occurrence and keeps it. Operands keep their order in infix, prefix and postfix, so the
-    numbering is the same in every notation. The single definition of the order, shared by the
-    compiler and ``_parameter_labels``.
+    Parameters are numbered by first appearance: each bare constant (``C``) is a new parameter, a
+    labelled constant (``C_5``) gets one at its first occurrence and keeps it. The numbering is
+    the same in every notation. The single definition of the order, shared by the compiler and
+    ``_parameter_labels``.
     """
     slots: dict[str, int] = {}
     indices: list[int] = []
@@ -468,97 +462,66 @@ def _parameter_labels(expr: "list[str] | Node", symbol_library: SymbolLibrary) -
     return labels
 
 
-def tokens_to_tree(tokens: list[str], sl: SymbolLibrary | None = None, notation: str = "infix") -> Node:
+def tokens_to_tree(tokens: list[str], symbol_library: SymbolLibrary | None = None, notation: str = "infix") -> Node:
     """Parse a token list into an expression tree.
 
-    Infix token lists are parsed with the shunting-yard algorithm; prefix and
-    postfix lists are parsed with a single stack pass using the arity implied by
-    each token's type (``"op"`` is binary, ``"fn"`` is unary, and variables,
-    free constants, named constants and numbers are leaves). This is the inverse of
-    [Node.to_list][SRToolkit.utils.expression_tree.Node.to_list], so a tree
-    survives a round trip through any of the three notations.
-
-    Examples:
-        >>> tree = tokens_to_tree(["(", "X_0", "+", "X_1", ")"], SymbolLibrary.default_symbols())
-        >>> len(tree)
-        3
-        >>> tree = tokens_to_tree(["+", "1", "X_0"], SymbolLibrary.default_symbols(), notation="prefix")
-        >>> tree.to_list(SymbolLibrary.default_symbols())
-        ['1', '+', 'X_0']
-        >>> tree = tokens_to_tree(["X_0", "X_1", "*", "1", "+"], SymbolLibrary.default_symbols(), notation="postfix")
-        >>> tree.to_list(SymbolLibrary.default_symbols())
-        ['X_0', '*', 'X_1', '+', '1']
-        >>> tree = tokens_to_tree(["sin", "X_0"], SymbolLibrary.default_symbols(), notation="prefix")
-        >>> tree.to_list(SymbolLibrary.default_symbols())
-        ['sin', '(', 'X_0', ')']
-
-    Infix conventions, some of which differ from usual mathematical notation:
-
-    - A function with positive precedence is prefix (``sin ( X_0 )``); one with zero or negative
-      precedence is postfix (``X_0 ^2``), as in
-      [Node.to_list][SRToolkit.utils.expression_tree.Node.to_list].
-    - A prefix function written without brackets applies to the operand that follows it, more
-      tightly than any binary operator: ``u- X_0 * X_1`` is ``(-X_0) * X_1``, and ``u- X_0 ^ 2``
-      is ``(-X_0)^2``, not ``-(X_0^2)`` as in mathematics. A postfix function binds more tightly
-      still: ``u- X_0 ^2`` is ``-(X_0^2)``.
-    - Binary operators are left-associative, ``^`` included: ``X_0 ^ X_1 ^ X_2`` is
-      ``(X_0^X_1)^X_2``, whereas mathematics reads it as ``X_0^(X_1^X_2)``.
-    - Numbers are any token ``float()`` accepts (``1.5``, ``-2``, ``1e-3``, ``inf``), except
-      ``nan``.
-
-    Write brackets where these conventions differ from what you mean.
+    Infix follows the conventions in the
+    [module docstring][SRToolkit.utils.expression_tree], some of which differ from usual
+    mathematical notation (``^`` is left-associative, for one).
 
     Args:
-        tokens: Token list in the notation given by ``notation``.
-        sl: Symbol library used to resolve token types and precedences. If None,
-            falls back to the currently active library set via
-            'with SymbolLibrary(...) as sl:'. Defaults to None.
-        notation: Notation of ``tokens``: ``"infix"``, ``"prefix"``, or
-            ``"postfix"``. Default ``"infix"``.
+        tokens: The tokens of the expression, numbers included as strings (``"1.5"``).
+        symbol_library: Library giving the symbols' types and precedences. ``None`` uses the
+            active library.
+        notation: Notation of ``tokens``: ``"infix"``, ``"prefix"`` or ``"postfix"``.
 
     Returns:
-        Root [Node][SRToolkit.utils.expression_tree.Node] of the parsed expression tree.
+        The root [Node][SRToolkit.utils.expression_tree.Node] of the tree.
 
     Raises:
-        TypeError: If ``tokens`` is not a list of strings. Numbers must be written as strings
-            (``"1.5"``, not ``1.5``).
-        ExpressionParseError: If a token is absent from ``sl``, or if the expression is not
-            well-formed (e.g. an operator lacks operands, brackets are unbalanced or empty, or
-            tokens remain unconsumed).
-        Exception: If ``notation`` is not one of the accepted values.
+        TypeError: If ``tokens`` is not a list of strings.
+        ExpressionParseError: If a token is not in the library, or the tokens are not a
+            well-formed expression (a missing operand, unbalanced brackets, ...).
+        ValueError: If ``notation`` is not one of the accepted values.
+        RuntimeError: If ``symbol_library`` is ``None`` and no library is active.
+
+    See Also:
+        - [Node.to_list][SRToolkit.utils.expression_tree.Node.to_list]: the inverse, tree to
+          tokens.
+        - [Expression][SRToolkit.utils.expression.Expression]: parses once and caches the tree.
+
+    Examples:
+        >>> sl = SymbolLibrary.default_symbols()
+        >>> tokens_to_tree(["X_0", "-", "sin", "(", "X_1", ")"], sl).to_list(notation="prefix")
+        ['-', 'X_0', 'sin', 'X_1']
+        >>> tokens_to_tree(["-", "X_0", "1"], sl, notation="prefix").to_list(sl)
+        ['X_0', '-', '1']
+        >>> tokens_to_tree(["X_0", "1", "-"], sl, notation="postfix").to_list(sl)
+        ['X_0', '-', '1']
     """
     _check_tokens(tokens, "tokens")
-    if sl is None:
-        sl = SymbolLibrary.get_active()
+    if symbol_library is None:
+        symbol_library = SymbolLibrary.get_active()
 
     if notation == "infix":
-        return _infix_to_tree(tokens, sl)
+        return _infix_to_tree(tokens, symbol_library)
     elif notation in ("prefix", "postfix"):
-        return _prefix_postfix_to_tree(tokens, sl, notation)
+        return _prefix_postfix_to_tree(tokens, symbol_library, notation)
     else:
-        raise Exception(
-            "Invalid notation selected. Use 'infix', 'prefix', 'postfix', or leave blank (defaults to 'infix')."
-        )
+        raise ValueError(f"notation must be 'infix', 'prefix' or 'postfix', got {notation!r}.")
 
 
 def _infix_to_tree(tokens: list[str], sl: SymbolLibrary) -> Node:
-    """Parse an infix token list into an expression tree using the shunting-yard algorithm.
+    """Parse infix tokens with the shunting-yard algorithm, rejecting malformed input.
 
-    The parser tracks whether an operand or an operator comes next, so malformed input is
-    rejected rather than silently repaired: brackets must be balanced and non-empty, and an
-    operand cannot directly follow another operand. See
-    [tokens_to_tree][SRToolkit.utils.expression_tree.tokens_to_tree] for the conventions.
-
-    Args:
-        tokens: Token list in infix notation.
-        sl: Symbol library used to resolve token types and precedences.
+    Tracks whether an operand or an operator comes next, so malformed input is rejected rather
+    than silently repaired.
 
     Returns:
-        Root [Node][SRToolkit.utils.expression_tree.Node] of the parsed expression tree.
+        The root of the tree.
 
     Raises:
-        ExpressionParseError: If a token is absent from ``sl``, or if the expression is not
-            well-formed.
+        ExpressionParseError: If a token is unknown or the tokens are malformed.
     """
     expr_str = "".join(tokens)
 
@@ -645,34 +608,18 @@ def _infix_to_tree(tokens: list[str], sl: SymbolLibrary) -> Node:
 
 
 def _prefix_postfix_to_tree(tokens: list[str], sl: SymbolLibrary, notation: str) -> Node:
-    """Parse a prefix or postfix token list into an expression tree with a single stack pass.
+    """Parse prefix or postfix tokens with one stack pass.
 
-    Prefix and postfix are *mirror images* of each other, not reverses: operands keep
-    their left-to-right order in both notations and only the operator moves, so postfix
-    is **not** ``reversed(prefix)`` (e.g. ``(X_0 - X_1) - X_2`` is ``- - X_0 X_1 X_2`` in
-    prefix but ``X_0 X_1 - X_2 -`` in postfix). The single pass handles both by flipping
-    two things together:
-
-    * **scan direction** — prefix is scanned right-to-left, postfix left-to-right, so that
-      a token's operands have always been pushed by the time the token is reached;
-    * **operand pop-order** — for a binary operator, prefix pops ``left`` then ``right``
-      while postfix pops ``right`` then ``left``.
-
-    That operand-order flip is what keeps non-commutative operators (``-``, ``/``, ``^``)
-    correct; reversing the token list alone would silently swap their operands.
-
-    Args:
-        tokens: Token list in prefix or postfix notation.
-        sl: Symbol library used to resolve token types.
-        notation: Either ``"prefix"`` or ``"postfix"``.
+    Prefix is scanned right-to-left and postfix left-to-right, and a binary operator pops its
+    operands in the opposite order (prefix: left then right; postfix: right then left). Both flips
+    are needed because operands keep their order in both notations: postfix is not reversed
+    prefix, and reversing alone would swap the operands of ``-``, ``/`` and ``^``.
 
     Returns:
-        Root [Node][SRToolkit.utils.expression_tree.Node] of the parsed expression tree.
+        The root of the tree.
 
     Raises:
-        ExpressionParseError: If a token is absent from ``sl``, or if the expression is
-            syntactically invalid (an operator/function without enough operands, or
-            more than one subtree left on the stack at the end).
+        ExpressionParseError: If a token is unknown or the tokens are malformed.
     """
     expr_str = "".join(tokens)
     out_stack: list[Node] = []
@@ -708,5 +655,6 @@ def _prefix_postfix_to_tree(tokens: list[str], sl: SymbolLibrary, notation: str)
                 f'Invalid symbol "{token}" in expression {expr_str}. Did you add token "{token}" to the symbol library?'
             )
     if len(out_stack) != 1:
-        raise ExpressionParseError(f"Error while parsing expression {expr_str}.")
+        reason = "the expression is empty" if len(tokens) == 0 else "operands left over"
+        raise ExpressionParseError(f"Error while parsing expression {expr_str}: {reason}.")
     return out_stack[0]
