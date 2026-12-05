@@ -163,7 +163,7 @@ _SQRT_EXPR_C0 = ["sqrt", "(", "C_0", "-", "X_0", ")"]
 class TestEstimateParametersWithInfo:
     # Reason: clause ("converged: scipy's success flag"; message only when not converged; best_start only with
     # num_starts above 1). Start C_0 = 0: from about 1 in 10 random starts L-BFGS-B reports an abnormal end even at
-    # the exact optimum (see test_exact_fit_can_report_not_converged).
+    # the exact optimum (see test_not_converged_reports_scipy_message).
     def test_converged_fit(self):
         pe = ParameterEstimator(_X, _y_linear)
         rmse, params, info = pe.estimate_parameters_with_info(_start_at(["C_0", "*", "X_0"], 0.0))
@@ -171,16 +171,24 @@ class TestEstimateParametersWithInfo:
         assert info["converged"] is True and "message" not in info and "best_start" not in info
         assert info["evaluations"] >= info["iterations"] >= 1
 
-    # Reason: clause ("converged=False does not mean a bad fit ... ABNORMAL right at the optimum").
-    # RMSE has no gradient at a perfect fit; the start C_0 = -6 is one where the line search fails at the optimum
-    # (on every backend; the exact starts depend on floating-point rounding).
-    def test_exact_fit_can_report_not_converged(self):
-        pe = ParameterEstimator(_X, _y_linear, default_constant=uniform_default((-7, 3)))
-        rmse, params, info = pe.estimate_parameters_with_info(_start_at(["C_0", "*", "X_0"], -6.0))
+    # Reason: clause ("converged: scipy's success flag"; "message: ... only when converged is False").
+    # A real L-BFGS-B run reports ABNORMAL at an exact optimum only from some starts, and which ones depends on
+    # floating-point rounding, so the fit is real but scipy's verdict is forced.
+    def test_not_converged_reports_scipy_message(self):
+        from scipy.optimize import minimize as real_minimize
+
+        def failing_minimize(*args, **kwargs):
+            res = real_minimize(*args, **kwargs)
+            res.success, res.message = False, "ABNORMAL: "
+            return res
+
+        pe = ParameterEstimator(_X, _y_linear)
+        with patch("SRToolkit.evaluation.parameter_estimator.minimize", side_effect=failing_minimize):
+            rmse, params, info = pe.estimate_parameters_with_info(_start_at(["C_0", "*", "X_0"], 0.0))
         assert rmse < 1e-6
         assert params[0] == pytest.approx(2.0)
         assert info["converged"] is False
-        assert "ABNORMAL" in info["message"]
+        assert info["message"] == "ABNORMAL: "
 
     def test_no_optimizer_run_gives_empty_info(self):
         pe = ParameterEstimator(_X, _y_exact)

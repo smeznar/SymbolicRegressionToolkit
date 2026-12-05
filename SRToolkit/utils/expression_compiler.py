@@ -295,6 +295,7 @@ def _compile(
     if X0 is not None:
         X0 = _checked_X(X0, num_columns)
         num_rows = X0.shape[0]
+    if X0 is not None and evaluator is not None:
         # Evaluate each constant-free subtree on X0 once; it becomes a CACHED leaf.
         no_constants = np.empty(0)
         reduced: list[_Instruction] = []
