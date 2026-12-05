@@ -7,8 +7,7 @@ expression used several times is parsed once. [canonicalise][SRToolkit.utils.exp
 rewrites how an expression's constants are written.
 
 A function given an ``Expression`` and ``symbol_library=None`` uses the expression's own library; a
-function given another library reads the expression's tokens in that library (it is rebuilt from its
-tokens and specs, and raises ``ValueError`` if a spec's label is not a labelled constant there).
+function given another library reads the expression's tokens in that library (it is rebuilt there).
 Functions that rewrite an expression
 ([simplify][SRToolkit.utils.expression_simplifier.simplify],
 [fold][SRToolkit.utils.expression_simplifier.fold], ``canonicalise``) return an ``Expression`` in
@@ -35,23 +34,17 @@ from .symbol_library import SymbolLibrary
 
 
 class Expression:
-    """An immutable expression in a symbol library, with its free-constant specs, parsed on first use.
+    """An immutable expression in a symbol library, with its free-constant specs.
 
-    An expression holds its infix tokens, the library they are written in, the specs of its
-    labelled constants, and facts derived from them, each computed on first use and kept. Build one
-    from tokens or with [from_tree][SRToolkit.utils.expression.Expression.from_tree]. Functions that
-    take an expression accept a token list (an expression without specs) or an ``Expression``, so an
-    expression used several times is parsed once. Do not change the library after building an
-    expression.
+    An expression holds its infix tokens, the library they are written in and the specs of its
+    labelled constants. Build one from tokens or with
+    [from_tree][SRToolkit.utils.expression.Expression.from_tree]. Functions that take an expression
+    accept a token list (an expression without specs) or an ``Expression``, so an expression used
+    several times is parsed once.
 
-    The tokens are type-checked and the specs' labels checked when the expression is built, but the
-    tokens are parsed only on first use, so a malformed expression can be built:
+    Built without parsing: a malformed expression can be built;
     [parses][SRToolkit.utils.expression.Expression.parses] is ``False`` and
     [tree][SRToolkit.utils.expression.Expression.tree] raises.
-    [parameter_labels][SRToolkit.utils.expression.Expression.parameter_labels],
-    [num_parameters][SRToolkit.utils.expression.Expression.num_parameters] and
-    [variables][SRToolkit.utils.expression.Expression.variables] are read from the tokens
-    without parsing, so they work on malformed expressions too.
 
     Args:
         tokens: The expression as a list or tuple of infix token strings.
@@ -59,14 +52,18 @@ class Expression:
             library, fixed when the expression is built.
         free_constants: A sequence of [Constant][SRToolkit.utils.free_constants.Constant] specs of
             labelled constants of the expression, in any order. ``None`` or empty: none; every
-            parameter is fitted under the default spec.
+            parameter is fitted under the default spec given to
+            [resolve][SRToolkit.utils.expression.Expression.resolve].
 
     Raises:
         TypeError: If ``tokens`` is not a list or tuple of token strings, or ``free_constants`` is
-            not a sequence of ``Constant`` (a single ``Constant`` is not a sequence; for a dict
-            element the message points to ``Constant.from_dict``).
+            not a sequence of ``Constant``.
         ValueError: If a spec has no label, two specs share a label, or a spec's label is not a
             labelled constant of the expression.
+
+    See Also:
+        - [Constant][SRToolkit.utils.free_constants.Constant]: the spec type of ``free_constants``.
+        - [canonicalise][SRToolkit.utils.expression.canonicalise]: one form for the constants.
 
     Examples:
         >>> sl = SymbolLibrary.default_symbols(2)
@@ -81,14 +78,8 @@ class Expression:
 
     Notes:
         Two expressions are equal, and hash equally, if their tokens are equal and their specs are
-        equal in any order, whatever their libraries. Specs are compared by ``label``, ``prior``,
-        ``bounds``, ``value`` and ``fixed``, with numbers compared as floats; an unset ``prior`` or
-        ``bounds`` differs from an explicit one, even if they resolve the same. An expression never
-        equals a token list.
-
-        ``str`` joins the tokens with no separator (``sin(X_0)``). ``repr`` gives
-        ``Expression([...])``, with the specs if there are any and without the library. A pickled
-        expression keeps only its tokens, library and specs.
+        equal as values, in any order, whatever their libraries. An expression never equals a token
+        list. ``str`` joins the tokens with no separator (``sin(X_0)``).
     """
 
     __slots__ = (
@@ -141,9 +132,8 @@ class Expression:
     ) -> "Expression":
         """Build an expression from a tree.
 
-        The tokens are written out with [Node.to_list][SRToolkit.utils.expression_tree.Node.to_list];
-        the tree is not kept, so the expression is the same as one built from these tokens. A
-        malformed tree (e.g. an operator with one operand) gives tokens that do not parse.
+        Equal to the expression built from
+        [tree.to_list(symbol_library)][SRToolkit.utils.expression_tree.Node.to_list].
 
         Args:
             tree: The expression tree.
@@ -154,10 +144,13 @@ class Expression:
             The expression.
 
         Raises:
-            TypeError: If ``tree`` is not a [Node][SRToolkit.utils.expression_tree.Node], or as for
-                the constructor.
+            TypeError: If ``tree`` is not a [Node][SRToolkit.utils.expression_tree.Node], or
+                ``free_constants`` is not a sequence of ``Constant``.
             ExpressionParseError: If a symbol of the tree is neither a number nor in the library.
             ValueError: As for the constructor.
+
+        See Also:
+            - [tokens_to_tree][SRToolkit.utils.expression_tree.tokens_to_tree]: the reverse direction.
 
         Examples:
             >>> tree = Node("+", left=Node("X_0"), right=Node("1"))
@@ -172,11 +165,7 @@ class Expression:
 
     @property
     def tokens(self) -> tuple[str, ...]:
-        """The infix tokens.
-
-        As given, or as [Node.to_list][SRToolkit.utils.expression_tree.Node.to_list] writes them for
-        [from_tree][SRToolkit.utils.expression.Expression.from_tree].
-        """
+        """The infix tokens."""
         return self._tokens
 
     @property
@@ -192,8 +181,6 @@ class Expression:
     @property
     def tree(self) -> Node:
         """The expression tree, shared by every user of the expression, so do not change it.
-
-        The tokens are parsed on first access. A parse error is kept and raised again on every access.
 
         Raises:
             ExpressionParseError: If the tokens are not a well-formed expression.
@@ -216,7 +203,7 @@ class Expression:
 
     @property
     def parse_error(self) -> ExpressionParseError | None:
-        """The ``ExpressionParseError`` the tokens raise, or ``None`` if they parse (reading it parses)."""
+        """The ``ExpressionParseError`` the tokens raise, or ``None`` if they parse."""
         try:
             self.tree
         except ExpressionParseError as e:
@@ -231,8 +218,7 @@ class Expression:
         ([ModelResult.parameters][SRToolkit.utils.types.ModelResult], the ``C`` argument of
         [compile_expr][SRToolkit.utils.expression_compiler.compile_expr]) are a flat array; this
         says which constant each entry belongs to, in the order of that array. A label is one entry
-        however often it occurs; each bare ``C`` is its own entry. Read from the tokens without
-        parsing.
+        however often it occurs; each bare ``C`` is its own entry.
 
         Examples:
             >>> expr = Expression(["C", "*", "X_0", "+", "C_5", "*", "X_1", "+", "C", "*", "C_5"])
@@ -245,18 +231,12 @@ class Expression:
 
     @property
     def num_parameters(self) -> int:
-        """The number of free parameters (fixed constants included), the length of the parameter vector.
-
-        Read from the tokens without parsing.
-        """
+        """The number of free parameters (fixed constants included), the length of the parameter vector."""
         return len(self.parameter_labels)
 
     @property
     def variables(self) -> tuple[str, ...]:
-        """The variable tokens the expression uses, each once, in order of first appearance.
-
-        Read from the tokens without parsing.
-        """
+        """The variable tokens the expression uses, each once, in order of first appearance."""
         if self._variables is None:
             sl = self._symbol_library
             self._variables = tuple(
@@ -273,19 +253,22 @@ class Expression:
         expression is fitted under, e.g. to resample the constants of a saved result.
 
         Args:
-            default_constant: The default spec, for parameters without a spec: a template with
-                ``prior`` and ``bounds`` set and no ``label``, ``value`` or ``fixed``, e.g. from
+            default_constant: The default spec, e.g. from
                 [uniform_default][SRToolkit.utils.free_constants.uniform_default].
 
         Returns:
             One spec per parameter, in the order of
             [parameter_labels][SRToolkit.utils.expression.Expression.parameter_labels]; ``label``
             is ``None`` for every parameter that uses the default spec. Empty if the expression has
-            no free constants.
+            no parameters.
 
         Raises:
-            ValueError: If ``default_constant`` is not such a template, or a spec that is not fixed
-                has a ``value`` outside the bounds it takes from ``default_constant``.
+            ValueError: If ``default_constant`` does not have ``prior`` and ``bounds`` set and no
+                ``label``, ``value`` or ``fixed``, or a spec that is not fixed has a ``value``
+                outside the bounds it takes from ``default_constant``.
+
+        See Also:
+            - [uniform_default][SRToolkit.utils.free_constants.uniform_default]: a default spec.
 
         Examples:
             >>> from SRToolkit.utils.free_constants import uniform_default
@@ -299,7 +282,7 @@ class Expression:
         specs = {spec.label: spec for spec in self._free_constants}
         resolved = []
         for label in self.parameter_labels:
-            given = specs.get(label) if label is not None else None
+            given = specs.get(label)
             if given is None:
                 resolved.append(d)
                 continue
@@ -318,8 +301,8 @@ class Expression:
     def to_latex(self) -> str:
         """Return the expression as a LaTeX string.
 
-        Written by [Node.to_latex][SRToolkit.utils.expression_tree.Node.to_latex], which also numbers
-        the constants.
+        Constants are numbered as in [Node.to_latex][SRToolkit.utils.expression_tree.Node.to_latex],
+        but symbols are written with the expression's own library, so no active library is needed.
 
         Returns:
             A LaTeX string of the form ``$...$``.
@@ -355,17 +338,16 @@ class Expression:
         return type(self), (list(self._tokens), self._symbol_library, self._free_constants or None)
 
 
-def canonicalise(expr: list[str] | Expression, symbol_library: SymbolLibrary | None = None) -> Expression:
+def canonicalise(
+    expr: list[str] | tuple[str, ...] | Expression, symbol_library: SymbolLibrary | None = None
+) -> Expression:
     """Rewrite the free constants of an expression in a canonical way.
 
     A parameter that occurs once is written bare (``C``, the library's constant symbol); one that
-    occurs more than once is labelled. Labels ``C_0``, ``C_1``, ... are given out one per parameter
-    (bare ones included) in the order of the parameter vector (see
-    [parameter_labels][SRToolkit.utils.expression.Expression.parameter_labels]), skipping names
-    the library registers as symbols, so a shared constant at position ``k`` is ``C_k`` unless an
-    earlier name was skipped. Expressions that differ only in how their constants are written then
-    have one form. The parameter vector keeps its length and order, and applying the rewrite again
-    changes nothing. Only looks at tokens; does not parse.
+    occurs more than once is labelled, numbered by its 0-based position in the parameter vector (see
+    [parameter_labels][SRToolkit.utils.expression.Expression.parameter_labels]). Expressions that
+    differ only in how their constants are written then have one form. The parameter vector keeps
+    its length and order, and applying the rewrite again changes nothing.
 
     Args:
         expr: The expression, as a token list or an
@@ -374,13 +356,18 @@ def canonicalise(expr: list[str] | Expression, symbol_library: SymbolLibrary | N
             own library, or the active or default one for a token list.
 
     Returns:
-        The canonical expression, in the library of ``expr``. An ``Expression`` that does not
-        change (only bare constants, or a library without a constant symbol) is returned itself.
+        The canonical expression, in ``symbol_library`` if given, else in the library of ``expr``.
+        An ``Expression`` that does not change is returned itself.
 
     Raises:
-        TypeError: If ``expr`` is neither a list or tuple of token strings nor an ``Expression``
-            (a [Node][SRToolkit.utils.expression_tree.Node] is rejected).
+        TypeError: If ``expr`` is neither a list or tuple of token strings nor an ``Expression``.
         ValueError: If ``expr`` has specs: the rewrite drops the labels they refer to.
+
+    See Also:
+        - [simplify][SRToolkit.utils.expression_simplifier.simplify]: rewrites the whole expression
+          to a simpler form.
+        - [Expression.parameter_labels][SRToolkit.utils.expression.Expression.parameter_labels]: the
+          parameter order the labels follow.
 
     Examples:
         >>> str(canonicalise(["C_0", "*", "X_0", "+", "C_1", "*", "X_1"]))
@@ -417,17 +404,7 @@ def canonicalise(expr: list[str] | Expression, symbol_library: SymbolLibrary | N
 def _as_expression(expr: Any, symbol_library: SymbolLibrary | None = None, name: str = "expr") -> Expression:
     """Return a token list or an [Expression][SRToolkit.utils.expression.Expression] as an ``Expression``.
 
-    The single place where SRToolkit accepts "a token list or an Expression". A token list (or
-    tuple) becomes an expression without specs. An ``Expression`` is returned unchanged if ``symbol_library`` is
-    ``None`` or its own library; for another library object it is built again from its tokens and
-    specs with ``symbol_library``, as a token list would be.
-
-    Raises:
-        TypeError: If ``expr`` is neither a list or tuple of token strings nor an ``Expression`` (the message
-            names ``name``; for a [Node][SRToolkit.utils.expression_tree.Node] it points to
-            [Expression.from_tree][SRToolkit.utils.expression.Expression.from_tree]).
-        ValueError: If ``expr`` is an ``Expression`` rebuilt with ``symbol_library``, and its specs'
-            labels are not labelled constants in that library.
+    An ``Expression`` in another library object is rebuilt in ``symbol_library``.
     """
     if isinstance(expr, Expression):
         if symbol_library is None or expr.symbol_library is symbol_library:

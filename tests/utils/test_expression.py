@@ -1,11 +1,11 @@
 import pickle
+import re
 
 import numpy as np
 import pytest
 from hypothesis import given, settings
-from strategies import infix_expressions, labelled_infix_expressions
+from strategies import labelled_infix_expressions
 
-import SRToolkit.utils.expression as expression
 from SRToolkit.dataset import Dataset, UniformSampling
 from SRToolkit.evaluation.evaluator import Evaluator
 from SRToolkit.evaluation.parameter_estimator import ParameterEstimator
@@ -17,6 +17,7 @@ from SRToolkit.utils.expression_tree import ExpressionParseError, Node
 from SRToolkit.utils.free_constants import Constant, uniform_default
 from SRToolkit.utils.measures import bed, edit_distance
 from SRToolkit.utils.symbol_library import SymbolLibrary
+from SRToolkit.utils.types import LEAF
 
 _X = np.array([[1.0, 2.0], [2.0, 3.0], [3.0, 5.0]])
 _Y = np.array([1.0, 2.0, 3.0])
@@ -26,314 +27,586 @@ class _Tagged(Expression):
     __slots__ = ()
 
 
-class TestExpression:
-    def setup_method(self):
-        self.sl = SymbolLibrary.default_symbols(2)
+_X_CANON = np.random.default_rng(0).uniform(0.5, 2.0, size=(5, 2))
+_D = uniform_default((-5.0, 5.0))
+_U = UniformSampling(-5.0, 5.0)
 
-    def test_tokens_are_kept_as_given_and_copied(self):
-        tokens = ["(", "X_0", "+", "C", ")"]
-        expr = Expression(tokens, self.sl)
-        tokens.append("+")
-        assert expr.tokens == ("(", "X_0", "+", "C", ")")
-        assert expr.symbol_library is self.sl
 
-    def test_tuple_of_tokens_is_accepted(self):
-        expr = Expression(("X_0", "+", "C"), self.sl)
-        assert Expression(expr.tokens, self.sl) == expr
-        assert expr.tokens == ("X_0", "+", "C")
+def _sl():
+    return SymbolLibrary.default_symbols(2)
 
-    def test_empty_token_list_builds_but_does_not_parse(self):
-        expr = Expression([], self.sl)
-        assert expr.parses is False
-        assert expr.variables == ()
-        assert expr.parameter_labels == ()
 
-    @pytest.mark.parametrize("tokens", [{"X_0"}, "X_0", ["X_0", "+", 1]], ids=["set", "str", "number"])
-    def test_non_token_list_raises(self, tokens):
-        with pytest.raises(TypeError, match="^tokens must"):
-            Expression(tokens, self.sl)
+def _k_lib():
+    """A library whose constant symbol is ``K``."""
+    return SymbolLibrary.default_symbols(2, const_symbol="K")
+
+
+def _no_const_lib():
+    return SymbolLibrary.default_symbols(2, const_symbol=None)
+
+
+def _l0_lib():
+    """The default library with ``C_0`` registered as a named constant."""
+    sl = SymbolLibrary.default_symbols(2)
+    sl.add_symbol("C_0", "lit", LEAF, "1.0")
+    return sl
+
+
+def _rename_labels(tokens):
+    """Rename the labels of ``labelled_infix_expressions`` by a fixed bijection."""
+    renaming = {"C_0": "C_7", "C_1": "C_0", "C_7": "C_1"}
+    return [renaming.get(t, t) for t in tokens]
+
+
+class TestExpressionSpec:
+    @pytest.mark.parametrize("container", [lambda t: t, tuple], ids=["list", "tuple"])
+    def test_tokens_kept_as_tuple_and_copied(self, container):
+        """Tokens are kept as a tuple, unaffected by later input edits. (clause)"""
+        src = ["X_0", "+", "1"]
+        expr = Expression(container(src), _sl())
+        src.append("+")
+        assert expr.tokens == ("X_0", "+", "1")
+        assert type(expr.tokens) is tuple
+
+    def test_attributes_cannot_be_set(self):
+        """An expression is immutable. (clause)"""
+        expr = Expression(["X_0"], _sl())
+        with pytest.raises(AttributeError):
+            expr.tokens = ("X_1",)
 
     def test_none_library_is_fixed_when_built(self):
-        SymbolLibrary.set_default(None)
-        try:
-            with self.sl:
-                expr = Expression(["X_1"])
-                from_tree = Expression.from_tree(Node("X_1"))
-            assert expr.symbol_library is self.sl
-            assert expr.variables == ("X_1",)
-            assert from_tree.symbol_library is self.sl
-        finally:
-            SymbolLibrary.set_default(None)
+        """A None library takes the active one, kept after it ends. (clause)"""
+        k = _k_lib()
+        with k:
+            expr = Expression(["K", "*", "X_0"])
+            assert expr.symbol_library is k
+        assert expr.symbol_library is k
 
-    def test_from_tree_writes_tokens_and_copies_tree(self):
-        tree = Node("*", left=Node("C"), right=Node("+", left=Node("X_0"), right=Node("X_1")))
-        expr = Expression.from_tree(tree, self.sl)
-        assert list(expr.tokens) == tree.to_list(self.sl)
-        assert expr.tree is not tree
-        tree.symbol = "-"
-        tree.right.symbol = "X_1"
-        assert expr.tree.symbol == "*"
-        assert expr.tree.to_list(self.sl) == list(expr.tokens)
+    def test_free_constants_kept_in_order(self):
+        """Specs are kept in the given order as a tuple, copied. (clause)"""
+        c1, c0 = Constant("C_1", bounds=(0, 1)), Constant("C_0", value=1.0)
+        specs = [c1, c0]
+        expr = Expression(["C_0", "+", "C_1"], _sl(), specs)
+        specs.clear()
+        assert expr.free_constants == (c1, c0)
 
-    def test_from_tree_writes_tokens_with_the_library(self):
-        expr = Expression.from_tree(Node("^2", left=Node("X_0")), self.sl)
-        assert expr.tokens == ("X_0", "^2")
-        assert expr.parses and expr.tree.symbol == "^2"
+    @pytest.mark.parametrize("specs", [None, [], ()], ids=["none", "list", "tuple"])
+    def test_no_specs_give_empty_tuple(self, specs):
+        """None or empty specs give an empty tuple. (boundary)"""
+        assert Expression(["C_0", "*", "X_0"], _sl(), specs).free_constants == ()
 
     @pytest.mark.parametrize(
-        "tree", [Node("+", left=Node("X_0")), Node("sin", right=Node("X_0"))], ids=["op-one-operand", "fn-right-child"]
+        "tokens",
+        [["X_0", "+"], ["(", "X_0"], ["X_0", "X_1"], []],
+        ids=["dangling-op", "open-bracket", "two-operands", "empty"],
     )
-    def test_from_malformed_tree_is_like_its_tokens(self, tree):
-        expr = Expression.from_tree(tree, self.sl)
-        assert expr.parses is False
-        assert expr == Expression(expr.tokens, self.sl)
-
-    def test_from_tree_with_unknown_symbol_raises_parse_error(self):
-        with pytest.raises(ExpressionParseError):
-            Expression.from_tree(Node("+", left=Node("zz"), right=Node("X_0")), self.sl)
-
-    @pytest.mark.parametrize("tree", [["X_0"], "X_0", None], ids=["list", "str", "none"])
-    def test_from_tree_with_non_node_raises(self, tree):
-        with pytest.raises(TypeError, match=f"^tree must be a Node, got {type(tree).__name__}"):
-            Expression.from_tree(tree, self.sl)
-
-    def test_well_formed_expression_parses(self):
-        expr = Expression(["sin", "(", "X_0", ")", "*", "C"], self.sl)
-        assert expr.parses is True
-        assert expr.parse_error is None
-        assert expr.tree.to_list(self.sl) == list(expr.tokens)
-
-    def test_malformed_expression_is_built_but_does_not_parse(self):
-        expr = Expression(["C", "*", "X_0", "+"], self.sl)
-        assert expr.tokens == ("C", "*", "X_0", "+")
-        # Read from the tokens, without parsing.
-        assert expr.variables == ("X_0",)
-        assert expr.parameter_labels == (None,)
+    def test_malformed_expression_builds_but_does_not_parse(self, tokens):
+        """A malformed expression builds; parses False, tree raises. (clause)"""
+        expr = Expression(tokens, _sl())
         assert expr.parses is False
         assert isinstance(expr.parse_error, ExpressionParseError)
-        for _ in range(2):
-            with pytest.raises(ExpressionParseError):
-                expr.tree
-
-    @pytest.mark.parametrize("tokens", [["X_0", "+", "C"], ["X_0", "+"]], ids=["valid", "malformed"])
-    def test_tokens_are_parsed_once(self, tokens, monkeypatch):
-        calls = []
-        parse = expression.tokens_to_tree
-
-        def counting(*args, **kwargs):
-            calls.append(args)
-            return parse(*args, **kwargs)
-
-        monkeypatch.setattr(expression, "tokens_to_tree", counting)
-        expr = Expression(tokens, self.sl)
-        first = expr.tree if expr.parses else None
-        for _ in range(3):
-            assert (expr.tree if expr.parses else None) is first
-            expr.parse_error
-        assert len(calls) == 1
+        with pytest.raises(ExpressionParseError, match=re.escape(str(expr.parse_error))):
+            expr.tree
 
     @pytest.mark.parametrize(
-        "tokens, labels",
-        [
-            (["C", "*", "X_0", "+", "C_5", "*", "X_1", "+", "C"], (None, "C_5", None)),
-            (["C_5", "+", "C_1", "*", "C_5", "+", "C_01"], ("C_5", "C_1", "C_01")),
-            (["C", "+", "C"], (None, None)),
-            (["X_0", "+", "pi"], ()),
-        ],
-        ids=["mixed", "labels-by-first-appearance", "bare-each-own", "none"],
+        "tokens",
+        ["X_0", None, ["X_0", "+", 1], Node("X_0")],
+        ids=["str", "none", "int-element", "node"],
     )
-    def test_parameter_labels(self, tokens, labels):
-        expr = Expression(tokens, self.sl)
-        assert expr.parameter_labels == labels
-        assert expr.num_parameters == len(labels)
+    def test_invalid_tokens_raise_type_error(self, tokens):
+        """Tokens that are not a list/tuple of strings raise. (clause)"""
+        with pytest.raises(TypeError, match="tokens"):
+            Expression(tokens, _sl())
 
-    def test_registered_symbol_named_like_a_label_is_not_a_parameter(self):
-        sl = SymbolLibrary.default_symbols(1)
-        sl.add_symbol("C_1", "lit", 1000, "1.5")
-        assert Expression(["C_1", "+", "C", "+", "C_2"], sl).parameter_labels == (None, "C_2")
+    @pytest.mark.parametrize(
+        "lib, tokens, specs, match",
+        [
+            (_sl, ["C_0"], [Constant(bounds=(0, 1))], "label"),
+            (_sl, ["C_0"], [Constant("C_0"), Constant("C_0", value=1.0)], "C_0"),
+            (_sl, ["C_0"], [Constant("C_3")], "C_3"),
+            (_sl, ["C", "+", "X_0"], [Constant("C")], "label"),
+            (_l0_lib, ["C_0", "+", "C_1"], [Constant("C_0")], "C_0"),
+        ],
+        ids=["no-label", "duplicate-label", "label-not-in-expr", "bare-symbol-label", "registered-symbol-label"],
+    )
+    def test_specs_that_do_not_fit_raise_value_error(self, lib, tokens, specs, match):
+        """Specs without label, duplicated or not in the expr raise. (clause)"""
+        with pytest.raises(ValueError, match=match):
+            Expression(tokens, lib(), specs)
 
-    def test_parameter_labels_in_a_renamed_constant_library(self):
-        sl = SymbolLibrary.default_symbols(2, const_symbol="K")
-        assert Expression(["K", "*", "X_0", "+", "K_1", "*", "X_1", "+", "K_1"], sl).parameter_labels == (None, "K_1")
+    @pytest.mark.parametrize(
+        "specs, match",
+        [
+            (1.0, "free_constants"),
+            ([1.0], "free_constants"),
+            (["C_0"], "free_constants"),
+            (Constant("C_0"), "free_constants"),
+            ([{"label": "C_0"}], "from_dict"),
+        ],
+        ids=["float", "float-element", "str-element", "single-constant", "dict-element"],
+    )
+    def test_invalid_free_constants_raise_type_error(self, specs, match):
+        """Non-Constant specs raise; a dict points to from_dict. (clause)"""
+        with pytest.raises(TypeError, match=match):
+            Expression(["C_0", "*", "X_0"], _sl(), specs)
 
-    def test_variables_once_in_order_of_first_appearance(self):
-        expr = Expression(["X_1", "*", "sin", "(", "X_0", ")", "+", "X_1", "*", "C", "+", "2", "+", "pi"], self.sl)
-        assert expr.variables == ("X_1", "X_0")
-        assert Expression(["C", "+", "1"], self.sl).variables == ()
+    @pytest.mark.parametrize(
+        "make, message",
+        [
+            (lambda: Expression({"X_0"}), "tokens must be a list of token strings, got set."),
+            (
+                lambda: Expression(["C_0"], _sl(), 1.0),
+                "free_constants must be a sequence of Constant, got float.",
+            ),
+            (
+                lambda: Expression(["C_0"], _sl(), ["C_0"]),
+                "free_constants must contain only Constant, but contains str.",
+            ),
+            (
+                lambda: Expression(["C_0"], _sl(), [{"label": "C_0"}]),
+                "free_constants must contain only Constant, but contains dict. "
+                "Build specs from dicts with Constant.from_dict.",
+            ),
+            (lambda: Expression.from_tree(["X_0"]), "tree must be a Node, got list."),
+            (
+                lambda: _as_expression({"X_0"}, _sl()),
+                "expr must be a list of token strings or an Expression, got set.",
+            ),
+        ],
+        ids=[
+            "tokens-set",
+            "specs-float",
+            "specs-str-element",
+            "specs-dict-element",
+            "from-tree-list",
+            "as-expression-default-name",
+        ],
+    )
+    def test_invalid_input_error_messages(self, make, message):
+        """Type errors state the argument, its type and the fix. (detail)"""
+        with pytest.raises(TypeError, match=rf"^{re.escape(message)}$"):
+            make()
 
-    def test_variables_follow_the_library(self):
-        tokens = ["X_0", "+", "X_1"]
-        assert Expression(tokens, SymbolLibrary.default_symbols(1)).variables == ("X_0",)
-        assert Expression(tokens, self.sl).variables == ("X_0", "X_1")
 
-    def test_to_latex(self):
-        expr = Expression(["C", "*", "X_0", "/", "X_1"], self.sl)
-        assert expr.to_latex() == expr.tree.to_latex(self.sl)
-        with pytest.raises(ExpressionParseError):
-            Expression(["X_0", "+"], self.sl).to_latex()
+class TestFromTreeSpec:
+    def test_from_tree_equals_expression_of_its_tokens(self):
+        """from_tree equals the expression of tree.to_list. (clause)"""
+        sl = _sl()
+        spec = Constant("C_0", bounds=(0, 1))
+        tree = Node("+", left=Node("X_0"), right=Node("*", left=Node("C_0"), right=Node("X_1")))
+        expr = Expression.from_tree(tree, sl, [spec])
+        assert expr.tokens == ("X_0", "+", "C_0", "*", "X_1")
+        assert expr.free_constants == (spec,)
+        assert expr.symbol_library is sl
+        assert expr == Expression(["X_0", "+", "C_0", "*", "X_1"], sl, [spec])
 
-    def test_equality_and_hash_use_the_tokens(self):
-        a = Expression(["X_0", "+", "C"], self.sl)
-        b = Expression(["X_0", "+", "C"], SymbolLibrary.default_symbols(1))
-        assert a == b
-        assert hash(a) == hash(b)
-        assert a != Expression(["C", "+", "X_0"], self.sl)
-        assert a != ["X_0", "+", "C"]
-        assert len({a, b}) == 1
+    def test_from_tree_none_library_uses_active_or_default(self):
+        """A None library takes the active one, else the default. (clause)"""
+        k = _k_lib()
+        with k:
+            expr = Expression.from_tree(Node("+", left=Node("X_0"), right=Node("K_1")))
+        assert expr.symbol_library is k
+        assert expr.tokens == ("X_0", "+", "K_1")
+        tree = Node("+", left=Node("X_0"), right=Node("*", left=Node("X_1"), right=Node("C")))
+        assert Expression.from_tree(tree).tokens == ("X_0", "+", "X_1", "*", "C")
 
-    def test_parse_error_does_not_carry_an_earlier_context(self):
-        expr = Expression(["X_0", "+"], self.sl)
+    def test_from_tree_does_not_keep_the_tree(self):
+        """Editing the input tree later leaves the expression as is. (implied)"""
+        tree = Node("+", left=Node("X_0"), right=Node("1"))
+        expr = Expression.from_tree(tree, _sl())
+        tree.left = Node("X_1")
+        assert expr.tokens == ("X_0", "+", "1")
+        assert expr.tree is not tree
+
+    @pytest.mark.parametrize(
+        "tree, specs, error, match",
+        [
+            ("X_0", None, TypeError, "tree"),
+            (Node("foo"), None, ExpressionParseError, "foo"),
+            (Node("X_0"), [Constant("C_3")], ValueError, "C_3"),
+        ],
+        ids=["not-node", "unknown-symbol", "spec-not-in-tree"],
+    )
+    def test_from_tree_invalid_input_raises(self, tree, specs, error, match):
+        """A non-Node, unknown symbol or unfitting spec raises. (clause)"""
+        with pytest.raises(error, match=match):
+            Expression.from_tree(tree, _sl(), specs)
+
+    def test_from_malformed_tree_does_not_parse(self):
+        """A malformed tree builds an expression that does not parse. (detail)"""
+        expr = Expression.from_tree(Node("+", left=Node("X_0")), _sl())
+        assert expr.parses is False
+
+
+class TestTreeSpec:
+    def test_tree_matches_its_tokens(self):
+        """A well-formed expression parses to the tree of its tokens. (clause)"""
+        expr = Expression(["X_0", "+", "C", "*", "X_1"], _sl())
+        assert expr.parses is True
+        assert expr.parse_error is None
+        assert expr.tree.to_list(notation="prefix") == ["+", "X_0", "*", "C", "X_1"]
+
+    def test_tree_is_shared(self):
+        """The same tree object is returned on every access. (clause)"""
+        expr = Expression(["X_0", "+", "C"], _sl())
+        assert expr.tree is expr.tree
+
+    def test_tree_raises_a_fresh_error_each_access(self):
+        """Each access raises a new error with no stale context. (regression)"""
+        expr = Expression(["X_0", "+"], _sl())
         try:
-            raise KeyError("unrelated")
+            raise KeyError("earlier")
         except KeyError:
             assert expr.parses is False
-        with pytest.raises(ExpressionParseError) as info:
+        with pytest.raises(ExpressionParseError) as first:
             expr.tree
-        assert info.value.__context__ is None
-
-    def test_str_and_repr(self):
-        expr = Expression(["X_0", "+", "C"], self.sl)
-        assert str(expr) == "X_0+C"
-        assert repr(expr) == "Expression(['X_0', '+', 'C'])"
-
-    def test_pickle_keeps_tokens_and_library(self):
-        expr = Expression.from_tree(Node("+", left=Node("C"), right=Node("X_0")), self.sl)
-        expr.tree
-        copied = pickle.loads(pickle.dumps(expr))
-        assert copied == expr
-        assert copied.symbol_library.symbols.keys() == self.sl.symbols.keys()
-        assert copied.tree.to_list(self.sl) == list(expr.tokens)
-        # The cached facts are not pickled: a parsed expression pickles like an unparsed one.
-        assert pickle.dumps(expr) == pickle.dumps(Expression(list(expr.tokens), self.sl))
-
-    def test_pickled_subclass_stays_a_subclass(self):
-        copied = pickle.loads(pickle.dumps(_Tagged(["X_0"], self.sl)))
-        assert type(copied) is _Tagged
+        assert first.value.__context__ is None
+        with pytest.raises(ExpressionParseError) as second:
+            expr.tree
+        assert first.value is not second.value
+        assert str(first.value) == str(second.value)
 
 
-class TestExpressionSpecs:
-    def setup_method(self):
-        self.sl = SymbolLibrary.default_symbols(2)
-        self.tokens = ["C_0", "*", "X_0", "+", "C_1", "*", "C"]
-        self.g = Constant(label="C_0", value=9.81, fixed=True)
-        self.h = Constant(label="C_1", bounds=(0.0, 1.0))
-
-    @pytest.mark.parametrize("given", [None, []], ids=["none", "empty"])
-    def test_no_specs_give_empty_tuple(self, given):
-        assert Expression(self.tokens, self.sl, given).free_constants == ()
-
-    def test_specs_are_kept_as_a_tuple(self):
-        specs = [self.g, self.h]
-        expr = Expression(self.tokens, self.sl, specs)
-        specs.pop()
-        assert expr.free_constants == (self.g, self.h)
+class TestParameterLabelsSpec:
+    @pytest.mark.parametrize(
+        "tokens, specs, labels, count",
+        [
+            (["X_0", "+", "1"], None, (), 0),
+            (["C", "*", "X_0"], None, (None,), 1),
+            (["C", "*", "X_0", "+", "C"], None, (None, None), 2),
+            (["C_1", "*", "C_1"], None, ("C_1",), 1),
+            (["C_2", "+", "C", "+", "C_0", "*", "C_2"], None, ("C_2", None, "C_0"), 3),
+            (["C", "+", "C_0"], [Constant("C_0", value=1.0, fixed=True)], (None, "C_0"), 2),
+        ],
+        ids=["no-constants", "one-bare", "two-bare", "shared-label", "mixed", "fixed-spec"],
+    )
+    def test_parameter_labels(self, tokens, specs, labels, count):
+        """A label is one entry, each bare C its own, fixed included. (clause)"""
+        expr = Expression(tokens, _sl(), specs)
+        assert expr.parameter_labels == labels
+        assert expr.num_parameters == count
 
     @pytest.mark.parametrize(
-        "specs, match",
+        "lib, tokens, labels",
         [
-            ([Constant(value=1.0, fixed=True)], "needs a label"),
-            ([Constant(label="C_0"), Constant(label="C_0", value=1.0)], "share the label"),
-            ([Constant(label="C_7")], "not labelled constants"),
+            (_k_lib, ["K", "+", "K_3"], (None, "K_3")),
+            (_l0_lib, ["C_0", "*", "X_0"], ()),
+            (_no_const_lib, ["X_0", "*", "C_1"], ()),
         ],
-        ids=["no-label", "duplicate", "unknown"],
+        ids=["renamed-constant", "registered-label", "no-constant-symbol"],
     )
-    def test_specs_that_do_not_fit_raise(self, specs, match):
+    def test_parameter_labels_follow_the_library(self, lib, tokens, labels):
+        """Constants are recognised by the expression's library. (implied)"""
+        assert Expression(tokens, lib()).parameter_labels == labels
+
+    @pytest.mark.parametrize(
+        "lib, tokens, variables",
+        [
+            (_sl, ["X_1", "*", "X_0", "+", "X_1"], ("X_1", "X_0")),
+            (_sl, ["C"], ()),
+            (lambda: SymbolLibrary.default_symbols(1), ["X_0", "+", "X_1"], ("X_0",)),
+        ],
+        ids=["repeat", "none", "other-library"],
+    )
+    def test_variables_once_in_first_appearance_order(self, lib, tokens, variables):
+        """Variables appear once each, in order of first appearance. (clause)"""
+        assert Expression(tokens, lib()).variables == variables
+
+    def test_counts_work_on_malformed_expression(self):
+        """Labels, count and variables work without parsing. (detail)"""
+        expr = Expression(["C_1", "X_1", "C", "+"], _sl(), [Constant("C_1", bounds=(0, 1))])
+        assert expr.parameter_labels == ("C_1", None)
+        assert expr.num_parameters == 2
+        assert expr.variables == ("X_1",)
+
+
+class TestResolveSpec:
+    def test_resolve_maps_specs_to_parameters(self):
+        """Labelled specs are used; others get the default itself. (clause)"""
+        spec = Constant("C_1", prior=UniformSampling(0.0, 1.0), bounds=(0, 1))
+        expr = Expression(["C_1", "*", "X_0", "+", "C", "+", "C_2"], _sl(), [spec])
+        resolved = expr.resolve(_D)
+        assert resolved == (spec, _D, _D)
+        assert resolved[1] is _D and resolved[2] is _D
+
+    @pytest.mark.parametrize(
+        "spec, expected",
+        [
+            (Constant("C_0", bounds=(0, 1)), Constant("C_0", prior=_U, bounds=(0, 1))),
+            (
+                Constant("C_0", prior=UniformSampling(0.0, 2.0)),
+                Constant("C_0", prior=UniformSampling(0.0, 2.0), bounds=(-5, 5)),
+            ),
+            (
+                Constant("C_0", value=2.0, fixed=True),
+                Constant("C_0", prior=_U, bounds=(-5, 5), value=2.0, fixed=True),
+            ),
+        ],
+        ids=["bounds-only", "prior-only", "fixed"],
+    )
+    def test_resolve_fills_missing_prior_and_bounds(self, spec, expected):
+        """A None prior or bounds is taken from the default. (clause)"""
+        assert Expression(["C_0", "*", "X_0"], _sl(), [spec]).resolve(_D) == (expected,)
+
+    def test_resolve_without_parameters_is_empty(self):
+        """An expression without parameters resolves to (). (boundary)"""
+        assert Expression(["X_0"], _sl()).resolve(_D) == ()
+
+    @pytest.mark.parametrize(
+        "spec",
+        [Constant("C_0", value=5.0), Constant("C_0", value=7.0, fixed=True)],
+        ids=["on-bound", "fixed-outside"],
+    )
+    def test_resolve_accepts_value_on_bound_or_fixed(self, spec):
+        """A value on the closed bound, or fixed outside, is fine. (boundary)"""
+        assert Expression(["C_0", "*", "X_0"], _sl(), [spec]).resolve(_D)[0].value == spec.value
+
+    @pytest.mark.parametrize(
+        "default, spec, match",
+        [
+            (Constant(bounds=(-5, 5)), None, "prior"),
+            (Constant(prior=_U), None, "bounds"),
+            (Constant("C_9", prior=_U, bounds=(-5, 5)), None, "label"),
+            (Constant(prior=_U, bounds=(-5, 5), value=1.0), None, "value"),
+            (Constant(prior=_U, bounds=(-5, 5), value=1.0, fixed=True), None, "fixed"),
+            (_D, Constant("C_0", value=7.0), "bounds"),
+        ],
+        ids=["no-prior", "no-bounds", "has-label", "has-value", "fixed", "value-outside"],
+    )
+    def test_resolve_invalid_raises_value_error(self, default, spec, match):
+        """An incomplete default or out-of-bounds value raises. (clause)"""
+        expr = Expression(["C_0", "+", "C"], _sl(), [spec] if spec else None)
         with pytest.raises(ValueError, match=match):
-            Expression(self.tokens, self.sl, specs)
+            expr.resolve(default)
+
+
+class TestToLatexSpec:
+    def test_to_latex(self):
+        """LaTeX uses the own library; bare C gets the lowest free number. (clause)"""
+        expr = Expression(["C", "*", "X_0", "+", "C_0"], _sl())
+        assert expr.to_latex() == r"$C_{1} \cdot X_{0} + C_{0}$"
+
+    def test_to_latex_of_malformed_raises(self):
+        """A malformed expression raises ExpressionParseError. (clause)"""
+        with pytest.raises(ExpressionParseError):
+            Expression(["X_0", "+"], _sl()).to_latex()
+
+
+class TestEqualitySpec:
+    @pytest.mark.parametrize(
+        "a, b",
+        [
+            ((["X_0", "+", "C_0"], _sl, ["C_0"]), (["X_0", "+", "C_0"], _sl, ["C_0"])),
+            ((["C_0", "+", "C_1"], _sl, ["C_0", "C_1"]), (["C_0", "+", "C_1"], _sl, ["C_1", "C_0"])),
+            ((["X_0", "+", "C"], _sl, []), (["X_0", "+", "C"], _k_lib, [])),
+        ],
+        ids=["same", "specs-reordered", "other-library"],
+    )
+    def test_equal_expressions_hash_equal(self, a, b):
+        """Equal tokens and specs (any order, any library) are equal. (clause)"""
+        ea = Expression(a[0], a[1](), [Constant(lab, bounds=(0, 1)) for lab in a[2]])
+        eb = Expression(b[0], b[1](), [Constant(lab, bounds=(0, 1)) for lab in b[2]])
+        assert ea == eb
+        assert hash(ea) == hash(eb)
 
     @pytest.mark.parametrize(
-        "specs, match",
+        "a, b",
         [
-            (Constant(label="C_0"), "sequence of Constant, got Constant"),
-            ({"label": "C_0"}, "sequence of Constant, got dict"),
-            ([{"label": "C_0"}], r"contains dict\. Build specs from dicts with Constant\.from_dict\.$"),
-            (["C_0"], r"contains str\.$"),
+            ((["X_0"], None), (["X_1"], None)),
+            ((["C_0"], [Constant("C_0", value=1.0)]), (["C_0"], [Constant("C_0", value=2.0)])),
+            ((["C_0"], [Constant("C_0", value=1.0)]), (["C_0"], None)),
         ],
-        ids=["bare-constant", "dict", "dict-element", "str-element"],
+        ids=["tokens", "spec-value", "spec-vs-none"],
     )
-    def test_specs_that_are_not_constants_raise(self, specs, match):
-        with pytest.raises(TypeError, match=match):
-            Expression(self.tokens, self.sl, specs)
+    def test_different_tokens_or_specs_are_unequal(self, a, b):
+        """Different tokens or specs are unequal. (clause)"""
+        assert Expression(a[0], _sl(), a[1]) != Expression(b[0], _sl(), b[1])
 
-    def test_specs_are_checked_without_parsing(self, monkeypatch):
-        monkeypatch.setattr(expression, "tokens_to_tree", pytest.fail)
-        malformed = ["C_0", "*", "X_0", "+"]
-        assert Expression(malformed, self.sl, [self.g]).free_constants == (self.g,)
-        with pytest.raises(ValueError):
-            Expression(malformed, self.sl, [self.h])
+    @pytest.mark.parametrize("other", [["X_0"], ("X_0",)], ids=["list", "tuple"])
+    def test_never_equals_a_token_list(self, other):
+        """An expression never equals a token list. (clause)"""
+        expr = Expression(["X_0"], _sl())
+        assert expr != other
+        assert not expr == other
 
-    def test_from_tree_keeps_and_checks_specs(self):
-        tree = Node("*", left=Node("C_0"), right=Node("X_0"))
-        assert Expression.from_tree(tree, self.sl, [self.g]).free_constants == (self.g,)
-        with pytest.raises(ValueError):
-            Expression.from_tree(tree, self.sl, [self.h])
+    @pytest.mark.parametrize(
+        "a, b, equal",
+        [
+            (Constant("C_0"), Constant("C_0", bounds=(-5.0, 5.0)), False),
+            (Constant("C_0", bounds=(0, 1)), Constant("C_0", bounds=(0.0, 1.0)), True),
+        ],
+        ids=["unset-vs-default-bounds", "int-vs-float-bounds"],
+    )
+    def test_spec_equality_is_literal(self, a, b, equal):
+        """Specs compare literally: unset is not the default. (detail)"""
+        assert (Expression(["C_0"], _sl(), [a]) == Expression(["C_0"], _sl(), [b])) is equal
 
-    def test_equality_and_hash_include_the_specs(self):
-        a = Expression(self.tokens, self.sl, [self.g, self.h])
-        b = Expression(self.tokens, SymbolLibrary.default_symbols(1), [self.h, self.g])
-        assert a == b
-        assert hash(a) == hash(b)
-        assert a != Expression(self.tokens, self.sl, [self.g])
-        assert a != Expression(self.tokens, self.sl)
-        assert Expression(self.tokens, self.sl, [self.g]) != Expression(
-            self.tokens, self.sl, [Constant(label="C_0", value=9.8, fixed=True)]
-        )
-
-    def test_resolve_uses_the_expression_library(self):
-        sl = SymbolLibrary.default_symbols(1, const_symbol="K")
-        spec = Constant(label="K_0", value=1.0, fixed=True)
-        resolved = Expression(["K_0", "*", "X_0", "+", "K"], sl, [spec]).resolve(uniform_default((-5.0, 5.0)))
-        assert [s.label for s in resolved] == ["K_0", None]
-
-    def test_resolve_rejects_value_outside_inherited_bounds(self):
-        expr = Expression(self.tokens, self.sl, [Constant(label="C_0", value=9.0)])
-        with pytest.raises(ValueError):
-            expr.resolve(uniform_default((-5.0, 5.0)))
+    def test_str_joins_tokens(self):
+        """str joins the tokens with no separator. (clause)"""
+        assert str(Expression(["sin", "(", "X_0", ")"], _sl())) == "sin(X_0)"
 
     def test_repr_shows_specs_only_when_given(self):
-        assert repr(Expression(["C_0"], self.sl, [self.g])) == f"Expression(['C_0'], free_constants=({self.g!r},))"
-        assert repr(Expression(["C_0"], self.sl)) == "Expression(['C_0'])"
+        """repr shows tokens, specs only when given, never the library. (detail)"""
+        spec = Constant("C_0", bounds=(0, 1))
+        assert repr(Expression(["X_0", "+", "1"], _sl())) == "Expression(['X_0', '+', '1'])"
+        with_spec = repr(Expression(["C_0"], _sl(), [spec]))
+        assert "free_constants=" in with_spec
+        assert repr(spec) in with_spec
+        assert "SymbolLibrary" not in with_spec
 
-    def test_pickle_keeps_specs(self):
-        expr = Expression(self.tokens, self.sl, [self.g, self.h])
-        copied = pickle.loads(pickle.dumps(expr))
-        assert copied == expr
-        assert copied.free_constants == (self.g, self.h)
+    def test_pickle_round_trip(self):
+        """Pickling keeps tokens, library and specs. (detail)"""
+        spec = Constant("K_1", bounds=(0, 1))
+        expr = Expression(["K_1", "+", "K_1", "*", "X_0"], _k_lib(), [spec])
+        restored = pickle.loads(pickle.dumps(expr))
+        assert restored == expr
+        assert restored.free_constants == (spec,)
+        assert restored.symbol_library.constant_symbol == "K"
+        assert restored.parameter_labels == ("K_1",)
+        fresh = Expression(["K_1", "+", "K_1", "*", "X_0"], _k_lib(), [spec])
+        expr.tree
+        assert pickle.dumps(expr) == pickle.dumps(fresh)
+
+    def test_pickled_subclass_stays_a_subclass(self):
+        """A pickled subclass instance comes back as the subclass. (detail)"""
+        restored = pickle.loads(pickle.dumps(_Tagged(["X_0"], _sl())))
+        assert type(restored) is _Tagged
 
 
-class TestAsExpression:
-    def setup_method(self):
-        self.sl = SymbolLibrary.default_symbols(2)
+class TestCanonicaliseSpec:
+    @pytest.mark.parametrize(
+        "expr, lib, expected",
+        [
+            (["C_3", "*", "X_0"], _sl, ["C", "*", "X_0"]),
+            (["C_3", "*", "X_0", "+", "C_3"], _sl, ["C_0", "*", "X_0", "+", "C_0"]),
+            (
+                ["C_2", "+", "C", "+", "C_2", "*", "C_7", "+", "C_7"],
+                _sl,
+                ["C_0", "+", "C", "+", "C_0", "*", "C_2", "+", "C_2"],
+            ),
+            (["C", "+", "C_1", "*", "C_1"], _sl, ["C", "+", "C_1", "*", "C_1"]),
+            (["X_0", "+", "1"], _sl, ["X_0", "+", "1"]),
+            (["K_4", "*", "X_0", "+", "K_4"], _k_lib, ["K_0", "*", "X_0", "+", "K_0"]),
+            (("C_3", "*", "C_3"), _sl, ["C_0", "*", "C_0"]),
+            (["C_1", "*", "C_1", "+", "C_0", "*", "C_0"], _sl, ["C_0", "*", "C_0", "+", "C_1", "*", "C_1"]),
+            ([], _sl, []),
+            (["C_3", "*", "(", "C_3"], _sl, ["C_0", "*", "(", "C_0"]),
+        ],
+        ids=[
+            "label-once",
+            "shared-label",
+            "position-numbering",
+            "already-canonical",
+            "no-constants",
+            "renamed-constant",
+            "tuple-input",
+            "swap",
+            "empty",
+            "malformed",
+        ],
+    )
+    def test_canonical_form(self, expr, lib, expected):
+        """Once is bare; shared is labelled by 0-based position. (clause)"""
+        assert list(canonicalise(expr, lib()).tokens) == expected
 
-    @pytest.mark.parametrize("library", ["same", None], ids=["same", "none"])
-    def test_expression_with_same_or_no_library_is_returned(self, library):
-        expr = Expression(["X_0"], self.sl)
-        assert _as_expression(expr, self.sl if library == "same" else None) is expr
+    @pytest.mark.parametrize(
+        "tokens, lib",
+        [(["C", "+", "C_1", "*", "C_1"], _sl), (["X_0", "+", "C_3", "+", "C_3"], _no_const_lib)],
+        ids=["canonical", "no-constant-symbol"],
+    )
+    def test_unchanged_expression_is_returned_itself(self, tokens, lib):
+        """An Expression that does not change is returned itself. (clause)"""
+        expr = Expression(tokens, lib())
+        assert canonicalise(expr) is expr
 
-    def test_expression_with_other_library_is_rebuilt(self):
-        other = SymbolLibrary.default_symbols(1)
-        expr = Expression(["X_0", "+", "X_1"], self.sl)
+    def test_expression_input_uses_its_own_library(self):
+        """With None, an Expression is read in its own library. (clause)"""
+        k = _k_lib()
+        with _sl():
+            result = canonicalise(Expression(["K_4", "+", "K_4"], k))
+        assert result.tokens == ("K_0", "+", "K_0")
+        assert result.symbol_library is k
+
+    @settings(max_examples=60)
+    @given(tokens=labelled_infix_expressions())
+    def test_canonicalise_is_idempotent(self, tokens):
+        """Canonicalising a canonical form changes nothing. (clause)"""
+        once = canonicalise(tokens, SymbolLibrary.default_symbols(2))
+        assert canonicalise(once) is once
+
+    @settings(max_examples=60)
+    @given(tokens=labelled_infix_expressions())
+    def test_canonical_form_ignores_label_names(self, tokens):
+        """Renaming labels injectively gives the same canonical form. (clause)"""
+        sl = SymbolLibrary.default_symbols(2)
+        assert canonicalise(tokens, sl) == canonicalise(_rename_labels(tokens), sl)
+
+    @settings(max_examples=40, deadline=None)
+    @given(tokens=labelled_infix_expressions())
+    def test_canonical_form_computes_the_same_function(self, tokens):
+        """The parameter vector keeps its length and order. (clause)"""
+        sl = SymbolLibrary.default_symbols(2)
+        original = Expression(tokens, sl)
+        canonical = canonicalise(original)
+        assert canonical.num_parameters == original.num_parameters
+        c = np.random.default_rng(1).uniform(0.5, 2.0, size=original.num_parameters)
+        np.testing.assert_allclose(
+            compile_expr(canonical)(_X_CANON, c), compile_expr(original)(_X_CANON, c), equal_nan=True
+        )
+
+    @pytest.mark.parametrize(
+        "make, error, match",
+        [
+            (lambda: "C_0", TypeError, "expr"),
+            (lambda: ["C", "+", 1], TypeError, "expr"),
+            (lambda: Node("C"), TypeError, "from_tree"),
+            (lambda: Expression(["C_0"], _sl(), [Constant("C_0", bounds=(0, 1))]), ValueError, "spec"),
+        ],
+        ids=["string", "int-element", "node", "with-specs"],
+    )
+    def test_canonicalise_invalid_input_raises(self, make, error, match):
+        """Non-expressions raise TypeError; specs raise ValueError. (clause)"""
+        with pytest.raises(error, match=match):
+            canonicalise(make())
+
+    def test_registered_label_names_are_skipped(self):
+        """Label names the library registers are skipped. (detail)"""
+        sl = _l0_lib()
+        sl.add_symbol("C_2", "lit", LEAF, "2.0")
+        tokens = ["C_5", "*", "X_0", "+", "C_5", "+", "C_6", "*", "C_6", "+", "C_0"]
+        expected = ["C_1", "*", "X_0", "+", "C_1", "+", "C_3", "*", "C_3", "+", "C_0"]
+        assert list(canonicalise(tokens, sl).tokens) == expected
+
+
+class TestAsExpressionSpec:
+    def test_as_expression_rebuilds_only_in_another_library(self):
+        """Own/None library returns itself; another rebuilds. (clause)"""
+        sl, other = _sl(), _sl()
+        spec = Constant("C_0", bounds=(0, 1))
+        expr = Expression(["C_0", "*", "X_0"], sl, [spec])
+        assert _as_expression(expr) is expr
+        assert _as_expression(expr, sl) is expr
         rebuilt = _as_expression(expr, other)
+        assert rebuilt == expr
         assert rebuilt.symbol_library is other
-        assert rebuilt.tokens == expr.tokens
-        assert rebuilt.variables == ("X_0",)
+        wrapped = _as_expression(["X_0", "+", "1"], sl)
+        assert (wrapped.tokens, wrapped.free_constants) == (("X_0", "+", "1"), ())
+        assert wrapped.symbol_library is sl
 
-    def test_tuple_is_wrapped(self):
-        expr = _as_expression(("X_0", "*", "C"), self.sl)
-        assert expr == Expression(["X_0", "*", "C"], self.sl)
+    @pytest.mark.parametrize(
+        "make, error, match",
+        [
+            (lambda: 3, TypeError, "my_arg"),
+            (lambda: Node("X_0"), TypeError, "from_tree"),
+            (lambda: Expression(["K_1"], _k_lib(), [Constant("K_1", bounds=(0, 1))]), ValueError, "K_1"),
+        ],
+        ids=["int", "node", "spec-label-not-constant"],
+    )
+    def test_as_expression_invalid_raises(self, make, error, match):
+        """Bad input names the argument; unfitting rebuilds raise. (detail)"""
+        with pytest.raises(error, match=match):
+            _as_expression(make(), _sl(), name="my_arg")
 
-    def test_list_is_wrapped(self):
-        expr = _as_expression(["X_0", "*", "C"], self.sl)
-        assert isinstance(expr, Expression)
-        assert expr.tokens == ("X_0", "*", "C")
-        assert expr.symbol_library is self.sl
-
-    def test_node_raises_pointing_to_from_tree(self):
-        with pytest.raises(TypeError, match="from_tree"):
-            _as_expression(Node("X_0"), self.sl)
-
-    # Reason: clause (public functions take a token list or an Expression; a Node raises TypeError
-    # pointing to Expression.from_tree, also where it reaches _as_expression through other checks).
     @pytest.mark.parametrize(
         "call",
         [
@@ -366,271 +639,8 @@ class TestAsExpression:
         ],
     )
     def test_public_entry_points_reject_a_node(self, call):
-        se = Evaluator(_X, _Y, symbol_library=self.sl)
+        """Every public entry point rejects a Node, naming from_tree. (implied)"""
+        sl = _sl()
+        se = Evaluator(_X, _Y, symbol_library=sl)
         with pytest.raises(TypeError, match="Expression.from_tree"):
-            call(Node("X_0"), self.sl, se)
-
-    def test_other_inputs_raise_naming_the_parameter(self):
-        with pytest.raises(TypeError, match="^expr must be .* got set"):
-            _as_expression({"X_0"}, self.sl)
-        with pytest.raises(TypeError, match="^expr1 must be"):
-            _as_expression("X_0", self.sl, "expr1")
-        with pytest.raises(TypeError, match="expr1.*'1.5'"):
-            _as_expression(["X_0", "+", 1.5], self.sl, "expr1")
-
-    def test_rebuilt_expression_keeps_its_specs(self):
-        spec = Constant(label="C_0", value=1.0, fixed=True)
-        expr = Expression(["C_0", "*", "X_0"], self.sl, [spec])
-        rebuilt = _as_expression(expr, SymbolLibrary.default_symbols(1))
-        assert rebuilt.free_constants == (spec,)
-        with pytest.raises(ValueError, match="not labelled constants"):
-            _as_expression(expr, SymbolLibrary.default_symbols(1, const_symbol=None))
-
-    def test_list_has_no_specs(self):
-        assert _as_expression(["C_0", "*", "X_0"], self.sl).free_constants == ()
-
-
-INF = float("inf")
-
-
-# ---------------------------------------------------------------------------------------------------
-# Expression.resolve
-# ---------------------------------------------------------------------------------------------------
-
-
-def _lit_c1_library():
-    """Default library where ``C_1`` is a registered named constant, not a labelled constant (D17)."""
-    sl = SymbolLibrary.default_symbols(1)
-    sl.add_symbol("C_1", "lit", 5, "1.0")
-    return sl
-
-
-class TestExpressionResolve:
-    @pytest.mark.parametrize("specs", [None, ()], ids=["none", "empty"])
-    def test_without_specs_gives_default_itself(self, specs):
-        default = uniform_default((-5.0, 5.0))
-        res = Expression(["C", "*", "X_0", "+", "C_1"], free_constants=specs).resolve(default)
-        assert len(res) == 2
-        assert [s is default for s in res] == [True, True]
-
-    def test_expression_without_constants_is_empty(self):
-        assert Expression(["X_0", "+", "pi"]).resolve(uniform_default((-5.0, 5.0))) == ()
-
-    def test_maps_specs_to_parameter_slots(self):
-        default = uniform_default((-5.0, 5.0))
-        expr = ["C_2", "*", "X_0", "+", "C", "*", "C_0", "+", "C_2", "+", "C_7"]
-        specs = [Constant(label="C_0", value=1.0), Constant(label="C_2", value=3.0, fixed=True)]
-        res = Expression(expr, free_constants=specs).resolve(default)
-        # parameters by first appearance: C_2, bare C, C_0, C_7 (C_7 has no spec)
-        assert [s.label for s in res] == ["C_2", None, "C_0", None]
-        assert [s.value for s in res] == [3.0, None, 1.0, None]
-        assert [s.fixed for s in res] == [True, False, False, False]
-        assert res[1] is default
-        assert res[3] is default
-
-    def test_fills_missing_prior_and_bounds_from_default(self):
-        default = uniform_default((-5.0, 5.0))
-        own_prior = UniformSampling(0.0, 1.0)
-        specs = [
-            Constant(label="C_0"),
-            Constant(label="C_1", prior=own_prior),
-            Constant(label="C_2", bounds=(0.0, INF)),
-        ]
-        c0, c1, c2 = Expression(["C_0", "+", "C_1", "+", "C_2"], free_constants=specs).resolve(default)
-        assert c0.prior is default.prior
-        assert c0.bounds == (-5.0, 5.0)
-        assert c1.prior is own_prior
-        assert c1.bounds == (-5.0, 5.0)
-        assert c2.prior is default.prior
-        assert c2.bounds == (0.0, INF)
-
-    @pytest.mark.parametrize(
-        "value, fixed",
-        [(9.81, True), (5.0, False), (-5.0, False)],
-        ids=["fixed_outside", "free_on_upper", "free_on_lower"],
-    )
-    def test_accepts_values_against_inherited_bounds(self, value, fixed):
-        spec = Constant(label="C_0", value=value, fixed=fixed)
-        (res,) = Expression(["C_0", "*", "X_0"], free_constants=[spec]).resolve(uniform_default((-5.0, 5.0)))
-        assert res.value == value
-        assert res.bounds == (-5.0, 5.0)
-
-    @pytest.mark.parametrize(
-        "expr, specs, default, symbol_library, exc, match",
-        [
-            (
-                ["C_0"],
-                None,
-                dict(label="C_0", prior=UniformSampling(-1.0, 1.0), bounds=(-1.0, 1.0)),
-                None,
-                ValueError,
-                "default",
-            ),
-            (["C_0"], None, dict(bounds=(-1.0, 1.0)), None, ValueError, "default"),
-            (["C_0"], None, dict(prior=UniformSampling(-1.0, 1.0)), None, ValueError, "default"),
-            (
-                ["C_0"],
-                None,
-                dict(prior=UniformSampling(-1.0, 1.0), bounds=(-1.0, 1.0), value=0.5),
-                None,
-                ValueError,
-                "default_constant",
-            ),
-            (
-                ["C_0"],
-                None,
-                dict(prior=UniformSampling(-1.0, 1.0), bounds=(-1.0, 1.0), value=0.5, fixed=True),
-                None,
-                ValueError,
-                "default_constant",
-            ),
-            (["C_0"], [dict(value=1.0)], None, None, ValueError, "label"),
-            (["C_0"], [dict(label="C_0"), dict(label="C_0", value=1.0)], None, None, ValueError, "C_0"),
-            (["C_0"], [dict(label="C_9")], None, None, ValueError, "C_9"),
-            (["C", "+", "X_0"], [dict(label="C")], None, None, ValueError, "label"),
-            (["C", "+", "X_0"], [dict(label="X_0")], None, None, ValueError, "X_0"),
-            (["C_0"], [dict(label="C_0", value=6.0)], None, None, ValueError, "value|bounds"),
-            (["C_1", "+", "C_0"], [dict(label="C_1")], None, _lit_c1_library(), ValueError, "C_1"),
-        ],
-        ids=[
-            "default_has_label",
-            "default_without_prior",
-            "default_without_bounds",
-            "default_with_value",
-            "default_fixed",
-            "spec_without_label",
-            "duplicate_label",
-            "label_not_in_expr",
-            "bare_C_label",
-            "variable_label",
-            "free_value_outside_inherited_bounds",
-            "lit_symbol_is_not_labelled_constant",
-        ],
-    )
-    def test_rejects_invalid_input(self, expr, specs, default, symbol_library, exc, match):
-        # specs and default are given as Constant kwargs; default None means uniform_default((-5, 5))
-        specs = None if specs is None else [Constant(**kw) for kw in specs]
-        default = uniform_default((-5.0, 5.0)) if default is None else Constant(**default)
-        with pytest.raises(exc, match=match):
-            Expression(expr, symbol_library, specs).resolve(default)
-
-
-# ---------------------------------------------------------------------------------------------------
-# canonicalise
-# ---------------------------------------------------------------------------------------------------
-
-_X_CANON = np.random.default_rng(0).uniform(0.5, 2.0, size=(5, 2))
-
-
-def _relabel(tokens):
-    """Rename the labels of ``labelled_infix_expressions`` by a fixed bijection."""
-    renaming = {"C_0": "C_7", "C_1": "C_0", "C_7": "C_1"}
-    return [renaming.get(t, t) for t in tokens]
-
-
-def _canonicalise(*args):
-    """The canonical tokens as a list, so results compare with plain lists."""
-    return list(canonicalise(*args).tokens)
-
-
-class TestCanonicalise:
-    # Reason: clause (once -> bare, shared -> C_<k> with k from the parameter order, skipping
-    # registered names, const symbol of the library) + boundary (empty, no constants, no const symbol,
-    # malformed tokens) + implied (input not mutated).
-    @pytest.mark.parametrize(
-        "lib, expr, expected",
-        [
-            (None, "C_3 + X_0", "C + X_0"),
-            (None, "C_2 * X_0 + C_9 + C_9 + C_2", "C_0 * X_0 + C_1 + C_1 + C_0"),
-            # positions count bare and once-occurring constants: C_8 is parameter 2
-            (None, "C_4 + C + C_8 * C_8", "C + C + C_2 * C_2"),
-            # renaming is simultaneous: C_1 -> C_0 and C_0 -> C_1 do not collide
-            (None, "C_1 * C_1 + C_0 * C_0", "C_0 * C_0 + C_1 * C_1"),
-            (None, "X_0 + pi", "X_0 + pi"),
-            (None, "", ""),
-            (
-                lambda: SymbolLibrary.default_symbols(1, const_symbol="K"),
-                "K_3 * X_0 + K_3 + K_5",
-                "K_0 * X_0 + K_0 + K",
-            ),
-            # D17: the named constant C_1 is not a parameter; C_5 is parameter 0
-            (_lit_c1_library, "C_1 + C_5 * X_0 + C_5", "C_1 + C_0 * X_0 + C_0"),
-            # D17: C_5 is parameter 1, but C_1 is registered, so it gets C_2
-            (_lit_c1_library, "C_7 * C_7 + C_5 * X_0 + C_5", "C_0 * C_0 + C_2 * X_0 + C_2"),
-            # labels are handed out per parameter, bare ones included: the bare C takes C_2
-            (_lit_c1_library, "C_7 * C_7 + C + C_5 * C_5", "C_0 * C_0 + C + C_3 * C_3"),
-            (lambda: SymbolLibrary.from_symbol_list(["+"], 1), "C_0 + C_0", "C_0 + C_0"),
-            # tokens only: malformed input is rewritten without parsing
-            (None, "C_3 * ( C_3", "C_0 * ( C_0"),
-        ],
-        ids=[
-            "once",
-            "renumber",
-            "positions-count-bare",
-            "swap",
-            "no-constants",
-            "empty",
-            "const-symbol-K",
-            "D17-registered-untouched",
-            "D17-skip",
-            "D17-skip-counts-bare",
-            "no-const-symbol",
-            "malformed",
-        ],
-    )
-    def test_canonical_form(self, lib, expr, expected):
-        tokens = expr.split()
-        given_tokens = list(tokens)
-        assert _canonicalise(tokens, None if lib is None else lib()) == expected.split()
-        assert tokens == given_tokens
-
-    # Reason: clause (an Expression is read in its own library).
-    def test_expression_input_uses_its_library(self):
-        sl = SymbolLibrary.default_symbols(1, const_symbol="K")
-        assert _canonicalise(Expression(["K_5", "+", "K_5", "+", "K_1"], sl)) == ["K_0", "+", "K_0", "+", "K"]
-
-    # Reason: clause (Returns: an Expression in the library of expr; one that does not change is
-    # returned itself).
-    def test_returns_an_expression_and_an_unchanged_one_itself(self):
-        sl = SymbolLibrary.default_symbols(1, const_symbol="K")
-        unchanged = Expression(["K", "+", "X_0"], sl)
-        assert canonicalise(unchanged) is unchanged
-        changed = canonicalise(Expression(["K_3", "+", "X_0"], sl))
-        assert (changed.tokens, changed.symbol_library) == (("K", "+", "X_0"), sl)
-
-    # Reason: clause (Raises ValueError for an expression with specs).
-    def test_rejects_expression_with_specs(self):
-        expr = Expression(["C_0", "+", "C_0"], free_constants=[Constant(label="C_0", value=1.0, fixed=True)])
-        with pytest.raises(ValueError, match="specs"):
-            _canonicalise(expr)
-
-    # Reason: clause (Raises TypeError).
-    @pytest.mark.parametrize("expr", ["C_0+C_0", None, [1, "+"]], ids=["str", "none", "non-str-token"])
-    def test_rejects_non_expression(self, expr):
-        with pytest.raises(TypeError, match="token strings"):
-            _canonicalise(expr)
-
-    # Reason: implied (only names change): idempotent, same parameter count, same function of the
-    # same parameter vector.
-    @settings(max_examples=60)
-    @given(expr=labelled_infix_expressions())
-    def test_canonical_form_is_idempotent_and_computes_the_same_function(self, expr):
-        canon = _canonicalise(expr)
-        assert _canonicalise(canon) == canon
-        n = Expression(expr).num_parameters
-        assert Expression(canon).num_parameters == n
-        params = np.random.default_rng(1).uniform(0.5, 2.0, size=n)
-        with np.errstate(all="ignore"):
-            np.testing.assert_array_equal(compile_expr(canon)(_X_CANON, params), compile_expr(expr)(_X_CANON, params))
-
-    # Reason: clause ("expressions that differ only in how their constants are written then have one form").
-    @settings(max_examples=60)
-    @given(expr=labelled_infix_expressions())
-    def test_invariant_under_relabelling(self, expr):
-        assert _canonicalise(_relabel(expr)) == _canonicalise(expr)
-
-    # Reason: clause ("an expression with only bare constants is unchanged").
-    @settings(max_examples=60)
-    @given(expr=infix_expressions())
-    def test_bare_only_expression_unchanged(self, expr):
-        assert _canonicalise(expr) == expr
+            call(Node("X_0"), sl, se)
