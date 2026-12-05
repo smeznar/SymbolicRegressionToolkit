@@ -1,11 +1,20 @@
 # cython: language_level=3
 """
-Cython stack machine for evaluating symbolic expressions.
+Cython stack machine for evaluating symbolic expressions; ``_eval_cython.py`` mirrors it.
 
-Expressions are represented as postfix token sequences with pre-built integer
-dispatch arrays. Known operations (all default symbol library ops) are executed
-as tight C loops with no Python overhead and no intermediate array allocation.
-Unknown operations fall back to calling a Python callable.
+An expression is a postfix sequence of instructions, given as parallel arrays with one entry each:
+
+- ``token_ids``: the operation (the constants below); ``PYTHON`` for a symbol without a ``cython_id``.
+- ``arities``: 0 for a leaf (pushed), 1 for a unary function, 2 for a binary operator.
+- ``extra_int``: the column of ``X`` for ``VAR``, the index into ``C`` for ``CONST``, else 0.
+- ``float_vals``: the value of a ``FLOAT`` literal, else 0.0.
+- ``python_ops``: the callable of a ``PYTHON`` instruction, the precomputed array of shape
+  ``(n_samples,)`` of a ``CACHED`` leaf, else ``None``.
+
+``depth`` is the largest number of values on the stack at once (the running sum of ``1 - arity``).
+
+``+ - * / ^``, ``u-`` and the powers ``^-1``, ``^2`` .. ``^5`` run as C loops; the other built-in
+functions are NumPy ufuncs applied in place; ``PYTHON`` instructions call back into Python.
 """
 
 import numpy as np
@@ -45,36 +54,40 @@ POW5  = 30
 # Leaf types
 VAR    = 50
 CONST  = 51
-LIT_PI = 52
-LIT_E  = 53
 FLOAT  = 54
 CACHED = 55
 # Python fallback
 PYTHON = -1
 
-# ── Stack depth (sufficient for any expression the library generates) ─────────
-cdef int MAX_STACK_DEPTH = 128
+
+cdef object _python_result(object result, Py_ssize_t n):
+    """Return a ``PYTHON`` instruction's result as a C-contiguous float64 array of ``n`` values."""
+    result = np.ascontiguousarray(result, dtype=np.float64)  # at least 1-D
+    if result.ndim != 1 or result.shape[0] != n:
+        raise ValueError(f"A custom symbol returned shape {result.shape}; it must map arrays element-wise.")
+    return result
 
 
 @cython.boundscheck(False)
 @cython.wraparound(False)
 cdef void _eval_stack(
-    double[:, ::1] X,
-    double[::1] C,
-    int[::1] token_ids,
-    int[::1] arities,
-    int[::1] extra_int,
-    double[::1] float_vals,
+    const double[:, ::1] X,
+    const double[::1] C,
+    const int[::1] token_ids,
+    const int[::1] arities,
+    const int[::1] extra_int,
+    const double[::1] float_vals,
     list python_ops,
     object stack_arr,
 ):
     cdef double[:, ::1] s = stack_arr
-    cdef int n = X.shape[0]
-    cdef int n_tokens = token_ids.shape[0]
-    cdef int sp = -1
-    cdef int i, j, tid, ari, ei
+    cdef Py_ssize_t n = X.shape[0]
+    cdef Py_ssize_t n_tokens = token_ids.shape[0]
+    cdef Py_ssize_t sp = -1
+    cdef Py_ssize_t i, j
+    cdef int tid, ari, ei
     cdef double fv, t
-    cdef double[::1] cached_mv
+    cdef const double[::1] cached_mv, py_r
 
     for i in range(n_tokens):
         tid = token_ids[i]
@@ -92,16 +105,13 @@ cdef void _eval_stack(
             elif tid == 54:         # FLOAT literal
                 fv = float_vals[i]
                 for j in range(n): s[sp, j] = fv
-            elif tid == 55:         # CACHED: push pre-evaluated constant-free subtree
+            else:                   # CACHED: copy the pre-evaluated constant-free subtree
                 cached_mv = python_ops[i]
                 for j in range(n): s[sp, j] = cached_mv[j]
-            else:                   # Python fallback leaf: callable(X, C) → array
-                py_r = np.asarray(python_ops[i](np.asarray(X), np.asarray(C)), dtype=np.float64)
-                for j in range(n): s[sp, j] = py_r[j]
 
         # ── Unary (apply in-place to top of stack) ───────────────────────────
         # NumPy ufuncs with out= dispatch to the system's vectorised libm
-        # (AVX2/AVX-512 where available) without requiring -ffast-math.
+        # (AVX2/AVX-512 where available).
         elif ari == 1:
             top = stack_arr[sp]
             if tid == 10:    np.sin(top,    out=top)
@@ -135,8 +145,8 @@ cdef void _eval_stack(
                 for j in range(n):
                     t = s[sp, j] * s[sp, j]
                     s[sp, j] = t * t * s[sp, j]
-            else:                   # Python fallback unary: callable(array) → array
-                py_r = np.asarray(python_ops[i](np.asarray(s[sp])), dtype=np.float64)
+            else:                   # PYTHON unary: callable(array) → array
+                py_r = _python_result(python_ops[i](np.asarray(s[sp])), n)
                 for j in range(n): s[sp, j] = py_r[j]
 
         # ── Binary (apply to top two; pop one) ───────────────────────────────
@@ -151,11 +161,8 @@ cdef void _eval_stack(
                 for j in range(n): s[sp - 1, j] = s[sp - 1, j] / s[sp, j]
             elif tid == 4:
                 for j in range(n): s[sp - 1, j] = c_pow(s[sp - 1, j], s[sp, j])
-            else:                   # Python fallback binary: callable(a, b) → array
-                py_r = np.asarray(
-                    python_ops[i](np.asarray(s[sp - 1]), np.asarray(s[sp])),
-                    dtype=np.float64,
-                )
+            else:                   # PYTHON binary: callable(a, b) → array
+                py_r = _python_result(python_ops[i](np.asarray(s[sp - 1]), np.asarray(s[sp])), n)
                 for j in range(n): s[sp - 1, j] = py_r[j]
             sp -= 1
 
@@ -163,78 +170,53 @@ cdef void _eval_stack(
 @cython.boundscheck(False)
 @cython.wraparound(False)
 def execute(
-    double[:, ::1] X,
-    double[::1] C,
-    int[::1] token_ids,
-    int[::1] arities,
-    int[::1] extra_int,
-    double[::1] float_vals,
+    const double[:, ::1] X,
+    const double[::1] C,
+    const int[::1] token_ids,
+    const int[::1] arities,
+    const int[::1] extra_int,
+    const double[::1] float_vals,
     list python_ops,
+    int depth,
 ):
     """
-    Evaluate a symbolic expression over input data X using a pre-built
-    postfix instruction sequence.
+    Evaluate an instruction sequence (see the module docstring) on ``X``.
 
-    Args:
-        X: Input data, shape ``(n_samples, n_features)``. Must be C-contiguous float64.
-        C: Constant values, shape ``(n_constants,)``. Pass an empty array when the
-            expression has no free constants.
-        token_ids: Integer operation code for each postfix token.
-        arities: Arity (0=leaf, 1=unary, 2=binary) for each token.
-        extra_int: Per-token integer payload: column index for variables,
-            constant index for constants, 0 otherwise.
-        float_vals: Per-token float payload: literal float value for
-            ``FLOAT`` tokens, 0.0 otherwise.
-        python_ops: Per-token Python callable used when ``token_ids[i] == PYTHON``.
-            ``None`` for all C-implemented tokens.
+    Nothing is bounds-checked: the caller ensures ``X`` has every column and ``C`` every index the
+    instructions read, ``CACHED`` arrays have ``X``'s rows, and ``depth`` is the program's depth.
 
     Returns:
-        1-D float64 array of shape ``(n_samples,)`` with the expression output.
+        New float64 array of shape ``(n_samples,)``.
     """
-    cdef int n = X.shape[0]
-    stack_arr = np.empty((MAX_STACK_DEPTH, n), dtype=np.float64)
+    stack_arr = np.empty((depth, X.shape[0]), dtype=np.float64)
     _eval_stack(X, C, token_ids, arities, extra_int, float_vals, python_ops, stack_arr)
-    return np.array(stack_arr[0])
+    return stack_arr[0].copy()
 
 
 @cython.boundscheck(False)
 @cython.wraparound(False)
 def execute_error(
-    double[:, ::1] X,
-    double[::1] C,
-    double[::1] y,
-    int[::1] token_ids,
-    int[::1] arities,
-    int[::1] extra_int,
-    double[::1] float_vals,
+    const double[:, ::1] X,
+    const double[::1] C,
+    const double[::1] y,
+    const int[::1] token_ids,
+    const int[::1] arities,
+    const int[::1] extra_int,
+    const double[::1] float_vals,
     list python_ops,
+    int depth,
 ):
     """
-    Evaluate an expression and return the RMSE against target values ``y``.
+    Return ``sqrt(mean((execute(...) - y) ** 2))`` as a ``float``.
 
-    Equivalent to ``sqrt(mean((execute(...) - y)^2))``, but computes the
-    residual sum-of-squares directly in C without creating an intermediate
-    output array.
-
-    Args:
-        X: Input data, shape ``(n_samples, n_features)``. Must be C-contiguous float64.
-        C: Constant values, shape ``(n_constants,)``.
-        y: Target values, shape ``(n_samples,)``.
-        token_ids: Integer operation code for each postfix token.
-        arities: Arity for each token.
-        extra_int: Per-token integer payload.
-        float_vals: Per-token float payload.
-        python_ops: Per-token Python fallback callables.
-
-    Returns:
-        Scalar RMSE as a Python float.
+    ``y`` must have shape ``(n_samples,)`` and ``X`` at least one row; nothing is bounds-checked.
     """
-    cdef int n = X.shape[0]
+    cdef Py_ssize_t n = X.shape[0]
     cdef double diff, rss
     cdef double[:, ::1] s
-    cdef int j
+    cdef Py_ssize_t j
 
-    stack_arr = np.empty((MAX_STACK_DEPTH, n), dtype=np.float64)
+    stack_arr = np.empty((depth, n), dtype=np.float64)
     s = stack_arr
     _eval_stack(X, C, token_ids, arities, extra_int, float_vals, python_ops, stack_arr)
 

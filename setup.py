@@ -28,7 +28,7 @@ try:
                 name="SRToolkit.utils._eval_cython",
                 sources=["SRToolkit/utils/_eval_cython.pyx"],
                 include_dirs=[np.get_include()],
-                extra_compile_args=["-O3", "-ffast-math", "-fno-finite-math-only"],
+                extra_compile_args=["-O3"],
             )
         ],
         compiler_directives={

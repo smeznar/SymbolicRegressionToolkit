@@ -172,10 +172,11 @@ class TestEstimateParametersWithInfo:
         assert info["evaluations"] >= info["iterations"] >= 1
 
     # Reason: clause ("converged=False does not mean a bad fit ... ABNORMAL right at the optimum").
-    # RMSE has no gradient at a perfect fit; the start C_0 = -2 is one where the line search fails at the optimum.
+    # RMSE has no gradient at a perfect fit; the start C_0 = -6 is one where the line search fails at the optimum
+    # (on every backend; the exact starts depend on floating-point rounding).
     def test_exact_fit_can_report_not_converged(self):
         pe = ParameterEstimator(_X, _y_linear, default_constant=uniform_default((-7, 3)))
-        rmse, params, info = pe.estimate_parameters_with_info(_start_at(["C_0", "*", "X_0"], -2.0))
+        rmse, params, info = pe.estimate_parameters_with_info(_start_at(["C_0", "*", "X_0"], -6.0))
         assert rmse < 1e-6
         assert params[0] == pytest.approx(2.0)
         assert info["converged"] is False
