@@ -1,4 +1,5 @@
 import dataclasses
+import gc
 import json
 import logging
 import math
@@ -10,6 +11,7 @@ import signal
 import sqlite3
 import threading
 import warnings
+import weakref
 from contextlib import nullcontext
 from unittest.mock import ANY, MagicMock, patch
 
@@ -4227,3 +4229,100 @@ class TestSkips:
         assert resumed.skips == {}
         resumed.count_skip("evaluated")
         assert resumed.skips == {"evaluated": 1}
+
+
+# ── Moved from the model_store review (audited in item 28 of notes/quality_review.md) ──────────
+
+
+def _committed(path) -> tuple[int, int]:
+    # (models, trace rows) visible to a separate connection, i.e. what survives a crash now.
+    with sqlite3.connect(path) as con:
+        return tuple(con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("models", "trace"))
+
+
+_X2 = np.array([[1.0], [2.0], [3.0]])
+_y2 = np.array([2.0, 4.0, 6.0])
+
+
+class _StopOnNextCall(Callback):
+    def on_expr_evaluated(self, event):
+        return "callback"  # a string stops with that reason
+
+
+class TestCheckpointEvaluator:
+    def test_existing_file_raises_and_is_kept(self, tmp_path):
+        path = tmp_path / "run.sqlite"
+        path.write_text("keep")
+        with pytest.raises(FileExistsError):
+            Evaluator(np.array([[1.0], [2.0]]), np.array([1.0, 2.0]), checkpoint=path)
+        assert path.read_text() == "keep"
+
+    @pytest.mark.parametrize(
+        "budget, callback, last_call, reason",
+        [
+            (3, None, lambda se: se.evaluate_expr(["X_0", "*", "X_0"]), "max_evaluations"),
+            (-1, None, lambda se: se.evaluate_expr(["X_0"]), "success_threshold"),
+            (-1, None, lambda se: se.stop("done"), "done"),
+            (-1, _StopOnNextCall, lambda se: se.evaluate_expr(["X_0", "*", "X_0"]), "callback"),
+        ],
+        ids=["budget", "threshold", "stop", "callback"],
+    )
+    def test_evaluator_commits_when_it_stops(self, tmp_path, budget, callback, last_call, reason):
+        path = tmp_path / "run.sqlite"
+        se = Evaluator(np.array([[1.0], [2.0]]), np.array([1.0, 2.0]), max_evaluations=budget, checkpoint=path)
+        se.evaluate_expr(["X_0", "+", "X_0"])
+        se.evaluate_expr(["X_0", "*", "X_0"])
+        assert _committed(path) == (0, 0)
+        se.register_callbacks(None if callback is None else callback())
+        last_call(se)
+        assert se.stop_reason == reason
+        assert _committed(path) == (len(se.models), len(se.trace))
+
+    def test_evaluator_commits_when_results_are_collected(self, tmp_path):
+        path = tmp_path / "run.sqlite"
+        se = Evaluator(np.array([[1.0], [2.0]]), np.array([1.0, 2.0]), checkpoint=path, success_threshold=-1)
+        se.evaluate_expr(["X_0", "+", "X_0"])
+        se.get_results()
+        assert _committed(path) == (1, 1)
+
+    # Reason: implied (the store does not tie the evaluator to the thread that created it, as the
+    # old lists did not; e.g. an approach evaluating from a worker thread).
+    @pytest.mark.parametrize("resume", [False, True], ids=["created", "resumed"])
+    def test_evaluator_works_from_another_thread(self, tmp_path, resume):
+        path = tmp_path / "run.sqlite"
+        if resume:
+            Evaluator(np.array([[1.0], [2.0]]), np.array([1.0, 2.0]), checkpoint=path).close()
+        se = Evaluator(np.array([[1.0], [2.0]]), np.array([1.0, 2.0]), checkpoint=path, resume=resume)
+        worker = threading.Thread(target=se.evaluate_expr, args=(["X_0"],))
+        worker.start()
+        worker.join()
+        assert (len(se.models), list(se.trace), se.models[0].expr) == (1, [0], ["X_0"])
+
+    def test_checkpoint_and_memory_runs_agree(self, tmp_path):
+        def run(checkpoint):
+            se = Evaluator(_X2, _y2, seed=0, success_threshold=-1, checkpoint=checkpoint)
+            for expr in (["C", "*", "X_0"], ["X_0", "+", "C"], ["C", "*", "X_0"], ["X_0", "X_0"]):
+                se.evaluate_expr(expr)
+            return [m.to_dict() for m in se.models], list(se.trace), se.invalid, result_dict(se.get_results()[0])
+
+        assert run(tmp_path / "run.sqlite") == run(None)
+
+    def test_failing_constructor_leaves_no_file(self, tmp_path):
+        path = tmp_path / "run.sqlite"
+        with pytest.raises(ValueError):
+            Evaluator(np.array([[1.0], [2.0]]), checkpoint=path)  # RMSE needs y or a ground truth
+        assert not path.exists()
+
+
+# Reason: implied (a dropped evaluator frees its database at once, without waiting for the garbage
+# collector; grids create many evaluators).
+def test_dropped_evaluator_frees_its_store():
+    se = Evaluator(np.array([[1.0], [2.0]]), np.array([1.0, 2.0]))
+    se.evaluate_expr(["X_0"])
+    store = weakref.ref(se._store)
+    gc.disable()
+    try:
+        del se
+        assert store() is None
+    finally:
+        gc.enable()

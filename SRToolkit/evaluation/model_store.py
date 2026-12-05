@@ -12,14 +12,11 @@ Collecting the results copies every model into RAM, unless only a summary is col
 ([summary][SRToolkit.evaluation.model_store.ModelStore.summary], used by
 ``get_results(keep_all_models=False)``).
 
-A model is saved as the JSON of [ModelResult.to_dict][SRToolkit.utils.types.ModelResult.to_dict],
-with its error, status and length (number of tokens) in columns of their own, so a lookup and a
-summary never parse the record of every model (a cache hit parses only the record it returns). Models
-come back as new objects (numpy scalars in ``ranking_data`` as Python scalars), so changing one
-saves nothing.
+A model is saved as the JSON of [ModelResult.to_dict][SRToolkit.utils.types.ModelResult.to_dict].
+Models come back as new objects (numpy scalars in ``ranking_data`` as Python scalars), so changing
+one saves nothing.
 
-Only [evaluate_expr][SRToolkit.evaluation.evaluator.Evaluator.evaluate_expr] writes to the
-store. Do not change the database or the file yourself: a cache hit returns the stored model and
+Only the evaluator writes to the store. Do not change the database or the file yourself: a cache hit returns the stored model and
 the trace refers to models by position, so a changed or removed row makes later results wrong.
 
 ## Checkpoint file
@@ -28,13 +25,14 @@ The file layout is internal; read a checkpoint with ``mode="read"`` or
 [Results.from_checkpoint][SRToolkit.evaluation.results.Results.from_checkpoint]. Besides the
 models and trace it holds a header of JSON values the evaluator uses to check a resume (see
 [Checkpoints][SRToolkit.evaluation.evaluator]) and at most one
-[Snapshot][SRToolkit.evaluation.model_store.Snapshot].
+[Snapshot][SRToolkit.evaluation.model_store.Snapshot]. Resuming unpickles the snapshot, so resume
+only checkpoints you trust; reading one is safe.
 
 The store never commits on its own: the evaluator commits when
-[commit_due][SRToolkit.evaluation.model_store.ModelStore.commit_due] says so, when evaluation
-stops, when results are collected, with each snapshot and on
-[close][SRToolkit.evaluation.model_store.ModelStore.close]. A crash loses at most what came after
-the last commit; after a failed commit (see [commit][SRToolkit.evaluation.model_store.ModelStore.commit])
+[commit_due][SRToolkit.evaluation.model_store.ModelStore.commit_due] says so (about every 1000 new
+models or 30 s), when evaluation stops, when results are collected, with each snapshot and on
+[close][SRToolkit.evaluation.model_store.ModelStore.close]. A crash therefore loses at most about
+1000 models or 30 s of work; after a failed commit (see [commit][SRToolkit.evaluation.model_store.ModelStore.commit])
 the committed part stays and can be resumed. The file is in WAL mode, so another process can read
 it during the run; keep the ``-wal`` and ``-shm`` files with it until the store is closed.
 
@@ -92,7 +90,8 @@ class Snapshot:
             [dump_search_state][SRToolkit.approaches.approach.Approach.dump_search_state].
         rngs: The global random states (Python, NumPy and, if imported, PyTorch), as pickled bytes.
         callbacks: The callbacks' states (see
-            [CallbackDispatcher.get_state][SRToolkit.evaluation.callbacks.CallbackDispatcher.get_state]).
+            [CallbackDispatcher.get_state][SRToolkit.evaluation.callbacks.CallbackDispatcher.get_state]),
+            as ``json.loads`` gives them back (tuples as lists, dict keys as strings).
         num_calls: The number of calls recorded at the snapshot.
         num_models: The number of models stored at the snapshot.
     """
@@ -166,34 +165,41 @@ def _model_key(tokens: Sequence[str], spec_key: str) -> bytes:
 
 
 class ModelStore:
-    """SQLite database of the models and trace of one evaluator (see the module docstring)."""
+    """SQLite database of the models, trace, header and snapshot of one evaluator.
+
+    To inspect a run, read with [models][SRToolkit.evaluation.model_store.ModelStore.models],
+    [trace][SRToolkit.evaluation.model_store.ModelStore.trace],
+    [summary][SRToolkit.evaluation.model_store.ModelStore.summary],
+    [get_header][SRToolkit.evaluation.model_store.ModelStore.get_header] and
+    [snapshot][SRToolkit.evaluation.model_store.ModelStore.snapshot], then
+    [close][SRToolkit.evaluation.model_store.ModelStore.close] the store. The other methods are
+    called by the evaluator while it runs.
+
+    Args:
+        path: The checkpoint file, or ``None`` (default) for a database in memory, which only
+            ``mode="create"`` accepts.
+        mode: ``"create"`` (default): create the file. ``"resume"``: open a checkpoint to continue
+            its run; it shows the whole saved run until
+            [rewind][SRToolkit.evaluation.model_store.ModelStore.rewind]. ``"read"``: open a
+            checkpoint read-only, also while its run goes on; each read sees what was committed
+            before it, and the writing methods raise ``sqlite3.OperationalError``.
+
+    Raises:
+        ValueError: If ``path`` is ``None`` with a mode other than ``"create"``, or the file is not
+            a checkpoint, or is a checkpoint of another format version.
+        FileExistsError: If ``mode="create"`` and a file exists at ``path``.
+        FileNotFoundError: If ``mode`` is ``"resume"`` or ``"read"`` and no file exists at ``path``.
+        sqlite3.OperationalError: If the file cannot be created or opened (e.g. its directory does
+            not exist or is not writable).
+
+    See Also:
+        - [EvalResult.open_checkpoint][SRToolkit.utils.types.EvalResult.open_checkpoint]: open a
+          run's checkpoint read-only.
+        - [Results.from_checkpoint][SRToolkit.evaluation.results.Results.from_checkpoint]: load a
+          checkpoint as results.
+    """
 
     def __init__(self, path: str | os.PathLike | None = None, mode: Literal["create", "resume", "read"] = "create"):
-        """SQLite database of the models and trace of one evaluator.
-
-        Args:
-            path: The checkpoint file, or ``None`` (default) for a database in memory, which only
-                ``mode="create"`` accepts.
-            mode: ``"create"`` (default): create the file. ``"resume"``: open a checkpoint to
-                continue its run; it shows the whole saved run until
-                [rewind][SRToolkit.evaluation.model_store.ModelStore.rewind]. ``"read"``: open a
-                checkpoint read-only, also while its run goes on; it sees what was committed before
-                each call. ``add``, ``add_call``, ``set_header``, ``save_snapshot`` and ``rewind``
-                then raise ``sqlite3.OperationalError``; ``commit`` and ``close`` work.
-
-        A file the constructor began to create is removed again, with its ``-wal`` and ``-shm``
-        files, if the constructor fails.
-
-        Raises:
-            ValueError: If ``path`` is empty, or ``None`` with a mode other than ``"create"``; if
-                ``mode`` is none of the three; if the file is not a checkpoint, or one of another
-                format version.
-            FileExistsError: If ``mode="create"`` and a file exists at ``path``.
-            FileNotFoundError: If ``mode`` is ``"resume"`` or ``"read"`` and no file exists at
-                ``path``.
-            sqlite3.OperationalError: If the file cannot be created or opened (e.g. its directory
-                does not exist or is not writable).
-        """
         if mode not in ("create", "resume", "read"):
             raise ValueError(f"[ModelStore] mode must be 'create', 'resume' or 'read', got {mode!r}.")
         if path is None and mode != "create":
@@ -258,17 +264,20 @@ class ModelStore:
 
     @property
     def _model_count(self) -> int:
+        # Number of models; read from the file in mode="read", where another process may add some.
         if self._closed:
             self._con.execute("SELECT 1")  # raises: ProgrammingError if closed, RuntimeError if a commit failed
         return self._row_count("models", "idx") if self._read else self._num_models
 
     @property
     def _call_count(self) -> int:
+        # Number of calls; read from the file in mode="read", like _model_count.
         if self._closed:
             self._con.execute("SELECT 1")
         return self._row_count("trace", "k") if self._read else self._num_calls
 
     def _check_writable(self) -> None:
+        # Raise if the store was opened with mode="read".
         if self._read:
             raise sqlite3.OperationalError("[ModelStore] the store was opened read-only (mode='read').")
 
@@ -285,7 +294,7 @@ class ModelStore:
         return TraceView(self)
 
     def lookup(self, tokens: Sequence[str], spec_key: str) -> tuple[int, float, Status] | None:
-        """Find a stored model without parsing its record.
+        """Find a stored model.
 
         Args:
             tokens: The model's expression tokens.
@@ -298,19 +307,16 @@ class ModelStore:
         row = self._con.execute(
             "SELECT idx, error, status FROM models WHERE key = ?", (_model_key(tokens, spec_key),)
         ).fetchone()
-        return None if row is None else (row[0], row[1], cast(Status, row[2]))
+        return None if row is None else (row[0], math.nan if row[1] is None else row[1], cast(Status, row[2]))
 
     def add(self, tokens: Sequence[str], spec_key: str, model: ModelResult) -> int:
-        """Store a new model and record a call to it, atomically.
-
-        Does not commit; see [commit_due][SRToolkit.evaluation.model_store.ModelStore.commit_due].
+        """Store a new model and record a call to it, atomically, without committing.
 
         Args:
             tokens: The model's expression tokens.
-            spec_key: The key of its free-constant specs, as computed by the evaluator (``""``
-                without specs). The same tokens with different specs are different models.
-            model: The model; saved through
-                [to_dict][SRToolkit.utils.types.ModelResult.to_dict].
+            spec_key: The key of its free-constant specs, as in
+                [lookup][SRToolkit.evaluation.model_store.ModelStore.lookup].
+            model: The model; saved through [to_dict][SRToolkit.utils.types.ModelResult.to_dict].
 
         Returns:
             The model's index in ``models``.
@@ -318,7 +324,6 @@ class ModelStore:
         Raises:
             TypeError: If ``model`` cannot be saved (see
                 [to_dict][SRToolkit.utils.types.ModelResult.to_dict]). Nothing is then stored.
-            sqlite3.IntegrityError: If the model is already stored. Nothing is then stored.
         """
         self._check_writable()
         record = json.dumps(model.to_dict())
@@ -342,9 +347,11 @@ class ModelStore:
         return index
 
     def add_call(self, index: int) -> None:
-        """Record a call to the already stored model at ``index`` (a cache hit).
+        """Record a call to the already stored model at ``index`` (a cache hit), without committing.
 
-        Does not commit; see [commit_due][SRToolkit.evaluation.model_store.ModelStore.commit_due].
+        Args:
+            index: The model's index, as returned by
+                [lookup][SRToolkit.evaluation.model_store.ModelStore.lookup].
         """
         self._check_writable()
         self._con.execute("INSERT INTO trace VALUES (?, ?)", (self._num_calls, index))
@@ -355,44 +362,57 @@ class ModelStore:
     def commit_due(self) -> bool:
         """Whether a commit is due.
 
-        It is due once at least 1000 new models were added since the last commit, or once 30
-        seconds or more have passed since the last commit (or since the store was opened) and at
-        least one new model or call was added. Header values and snapshots do not count.
+        It is due once 1000 models were added since the last commit (or since opening the store), or
+        once 30 s passed since then and a model or call was added.
         """
         return self._pending >= _COMMIT_MODELS or (
             self._dirty and time.monotonic() - self._last_commit >= _COMMIT_SECONDS
         )
 
     def snapshot_due(self, interval: float) -> bool:
-        """Whether a snapshot is due: ``interval`` seconds or more have passed since the last
-        snapshot saved by this store (or since it was opened) and at least one new model or call
-        was added since.
+        """Return whether a snapshot is due.
+
+        Args:
+            interval: The minimum number of seconds between two snapshots.
+
+        Returns:
+            ``True`` if at least ``interval`` seconds have passed since this store's last snapshot
+            (or since it was opened) and a model or call was added since.
         """
         return self._snapshot_dirty and time.monotonic() - self._last_snapshot >= interval
 
     def save_snapshot(
         self, state: bytes, rngs: bytes, callbacks: list[dict], headers: dict[str, Any] | None = None
     ) -> None:
-        """Record a snapshot at the current number of calls and models, and commit.
-
-        The snapshot replaces the previous one.
+        """Replace the snapshot with one at the current number of calls and models, and commit.
 
         Args:
-            state: The approach's state.
-            rngs: The pickled global random states.
-            callbacks: The callbacks' states; must be accepted by ``json.dumps``.
-            headers: Header values (key to value), written in the same commit as the snapshot: both
-                are saved or neither. ``None``: no header values.
+            state: The approach's state, as returned by
+                [dump_search_state][SRToolkit.approaches.approach.Approach.dump_search_state].
+            rngs: The pickled global random states, as captured by the evaluator.
+            callbacks: The callbacks' states; must be accepted by ``json.dumps``, and come back as
+                ``json.loads`` gives them (tuples as lists, dict keys as strings).
+            headers: Header values saved in the same commit as the snapshot (both are saved or
+                neither); a ``None`` value deletes its key, as in
+                [set_header][SRToolkit.evaluation.model_store.ModelStore.set_header].
 
         Raises:
             TypeError: If ``callbacks`` or a header value cannot be saved as JSON. Nothing is then
                 recorded.
             sqlite3.Error: If the commit fails (see
                 [commit][SRToolkit.evaluation.model_store.ModelStore.commit]).
+
+        See Also:
+            - [rewind][SRToolkit.evaluation.model_store.ModelStore.rewind]: return to the snapshot
+              on resume.
         """
         self._check_writable()
         saved_callbacks = json.dumps(callbacks)
-        saved_headers = [(key, json.dumps(value)) for key, value in (headers or {}).items()]
+        headers = headers or {}
+        saved_headers = [(key, json.dumps(value)) for key, value in headers.items() if value is not None]
+        self._con.executemany(
+            "DELETE FROM header WHERE key = ?", [(key,) for key, value in headers.items() if value is None]
+        )
         self._con.executemany("INSERT OR REPLACE INTO header VALUES (?, ?)", saved_headers)
         self._con.execute(
             "INSERT OR REPLACE INTO snapshot VALUES (0, ?, ?, ?, ?, ?)",
@@ -422,14 +442,13 @@ class ModelStore:
     def summary(self, top_k: int) -> tuple[list[ModelResult], RunSummary]:
         """Return the best models and a summary of the run, without loading every model.
 
-        What [EvalResult][SRToolkit.utils.types.EvalResult] would derive from all models and the
-        trace: the best ``top_k`` models ranked as by
+        Gives what [EvalResult][SRToolkit.utils.types.EvalResult] would derive from all models and
+        the trace: the best ``top_k`` models ranked as by
         [top_models][SRToolkit.utils.types.EvalResult.top_models], and a
-        [RunSummary][SRToolkit.utils.types.RunSummary] equal to the counts, best-so-far history,
-        status counts and Pareto front of the full result. Memory use grows with ``top_k`` and the
-        sizes of the history and the front, not with the run. A model with a non-finite error
-        counts as failed, as in ``EvalResult``. Sees what the store shows: in ``mode="read"``, what
-        was committed.
+        [RunSummary][SRToolkit.utils.types.RunSummary] with the counts, best-so-far history, status
+        counts and Pareto front of the full result. Models with a non-finite error rank after all
+        others and never enter the history or the front, as in ``EvalResult``. Memory grows with
+        ``top_k``, not with the run.
 
         Args:
             top_k: The number of best models to return, at least 1.
@@ -440,6 +459,10 @@ class ModelStore:
 
         Raises:
             ValueError: If ``top_k < 1``.
+
+        See Also:
+            - [EvalResult.top_models][SRToolkit.utils.types.EvalResult.top_models]: the same ranking
+              on a full result.
         """
         if top_k < 1:
             raise ValueError(f"[ModelStore.summary] top_k must be at least 1, got {top_k}.")
@@ -491,13 +514,14 @@ class ModelStore:
         )
 
     def rewind(self) -> None:
-        """Delete what came after the last snapshot, and commit.
+        """Delete the calls and models recorded after the last snapshot, and commit.
 
-        Call it once, right after opening the store with ``mode="resume"``.
+        The evaluator calls it right after opening the store with ``mode="resume"``, so the run
+        continues from the snapshot. Without a snapshot every call and model is deleted.
 
-        The calls recorded after it and the models first called after it are deleted, so the run
-        continues from the snapshot; without a snapshot every call and model is deleted. New
-        models and calls are then numbered from the snapshot's counts.
+        See Also:
+            - [save_snapshot][SRToolkit.evaluation.model_store.ModelStore.save_snapshot]: record
+              the point to return to.
         """
         self._check_writable()
         snapshot = self.snapshot
@@ -511,9 +535,8 @@ class ModelStore:
     def consistent_read(self) -> Generator[None, None, None]:
         """Make every read inside the ``with`` block see the file as it was at its first read.
 
-        For a store opened with ``mode="read"`` while its run goes on: without it, each read sees
-        what was committed before it, so the models and the trace could come from different
-        commits. In other modes it does nothing.
+        For a store opened with ``mode="read"`` while its run goes on; without it, the models and
+        the trace could come from different commits. In other modes it does nothing.
         """
         if not self._read:
             yield
@@ -525,22 +548,27 @@ class ModelStore:
             self._con.execute("COMMIT")
 
     def get_header(self, key: str, default: Any = None) -> Any:
-        """Return the value stored under ``key`` in the header, or ``default`` if there is none.
+        """Return the value stored under ``key`` in the header.
 
-        Values come back as ``json.loads`` gives them (tuples as lists, dict keys as strings),
-        including values set and not yet committed.
+        Includes values set and not yet committed.
 
         Args:
-            key: The header key.
+            key: The header key (e.g. ``"fingerprint"``, ``"stop_reason"``).
             default: The value to return if ``key`` is not stored.
+
+        Returns:
+            The value as ``json.loads`` gives it (tuples as lists, dict keys as strings), or
+            ``default``.
         """
         row = self._con.execute("SELECT value FROM header WHERE key = ?", (key,)).fetchone()
         return default if row is None else json.loads(row[0])
 
     def set_header(self, key: str, value: Any) -> None:
-        """Store ``value`` under ``key`` in the header, or delete the key if ``value`` is ``None``.
+        """Store ``value`` under ``key`` in the header, saved with the next commit.
 
-        Saved with the next commit.
+        Args:
+            key: The header key.
+            value: Any value ``json.dumps`` accepts; ``None`` deletes the key.
 
         Raises:
             TypeError: If ``value`` cannot be saved as JSON (``json.dumps``).
@@ -552,14 +580,18 @@ class ModelStore:
             self._con.execute("INSERT OR REPLACE INTO header VALUES (?, ?)", (key, json.dumps(value)))
 
     def invalid_exprs(self) -> list[str]:
-        """Return the strings of the models with status ``"invalid"``, in the order added."""
+        """Return the expressions of the models with status ``"invalid"``, in the order added.
+
+        Each is its tokens joined without a separator (e.g. ``"X_0+"``), like
+        [best_expr][SRToolkit.utils.types.EvalResult.best_expr].
+        """
         rows = self._con.execute("SELECT record FROM models WHERE status = 'invalid' ORDER BY idx")
         return ["".join(json.loads(record)["expr"]) for (record,) in rows]
 
     def commit(self) -> None:
         """Commit the pending models, calls and header values to the checkpoint file.
 
-        For a database in memory it does nothing observable.
+        In memory or in ``mode="read"`` it does nothing.
 
         Raises:
             sqlite3.Error: If the commit fails (e.g. the disk is full). The uncommitted changes are
@@ -600,9 +632,8 @@ class ModelStore:
         """Commit and close the database.
 
         A checkpoint file is then complete without its ``-wal`` and ``-shm`` files (unless a reader
-        still has it open). A database in memory is lost.
-        Afterwards every other method and the views raise ``sqlite3.ProgrammingError``. Closing
-        again does nothing.
+        still has it open); a database in memory is lost. Afterwards the store and its views can
+        no longer be used. Closing again does nothing.
 
         Raises:
             sqlite3.Error: If the final commit fails; the store is closed anyway, and later calls
@@ -671,8 +702,10 @@ class ModelsView(_View[ModelResult]):
 
     The view of a [ModelStore][SRToolkit.evaluation.model_store.ModelStore]'s models. It is live:
     models added later appear in it. Supports ``len``, indexing (negative too), slicing (giving a
-    list) and iteration. Equal to any sequence with equal models in the same order
-    (``se.models == []``).
+    list) and iteration. Equal to any list or tuple with equal models in the same order.
+
+    See Also:
+        - [TraceView][SRToolkit.evaluation.model_store.TraceView]: which model each call returned.
 
     Examples:
         >>> import numpy as np
@@ -698,10 +731,14 @@ class ModelsView(_View[ModelResult]):
 class TraceView(_View[int]):
     """Read-only sequence of the model indices in a store's trace.
 
-    The view of a [ModelStore][SRToolkit.evaluation.model_store.ModelStore]'s trace. It is live:
-    calls recorded later appear in it. Supports ``len``, indexing (negative too),
-    slicing (giving a list) and iteration. Equal to any sequence with the same indices in the same
-    order (``se.trace == [0, 1, 0]``).
+    The view of a [ModelStore][SRToolkit.evaluation.model_store.ModelStore]'s trace: entry ``k``
+    is the index in ``models`` of the model returned by call ``k``. It is live: calls recorded
+    later appear in it. Supports ``len``, indexing (negative too), slicing (giving a list) and
+    iteration. Equal to any list or tuple with the same indices in the same order, e.g.
+    ``se.trace == [0, 1, 0]``.
+
+    See Also:
+        - [ModelsView][SRToolkit.evaluation.model_store.ModelsView]: the models the indices refer to.
     """
 
     def __len__(self) -> int:
