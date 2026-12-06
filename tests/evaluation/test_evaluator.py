@@ -1938,7 +1938,7 @@ class TestCheckConstraints:
         se = Evaluator(_X1, _y, symbol_library=_LIB1(), required_constraints=[MaxConstants(0)])
         recorder = _Recorder()
         se.register_callbacks(recorder)
-        assert se.check_constraints(["C"]) == ([_violation("MaxConstants", "pre", "1 constants, limit 0", 1.0)], [])
+        assert se.check_constraints(["C"]) == ([_violation("MaxConstants", "pre", "1 constant, limit 0", 1.0)], [])
         assert (se.total_evaluations, se.trace, se.models, recorder.events) == (0, [], [], [])
 
     @pytest.mark.parametrize(
@@ -1997,7 +1997,7 @@ class TestCheckConstraints:
             required, advisory = se.check_constraints(["X_0"])
         assert len([w for w in record if issubclass(w.category, UserWarning)]) == 2
         assert (required, advisory) == (
-            [_raised("_Boom", "pre"), _violation("MaxTokens", "pre", "1 tokens, limit 0", 1.0)],
+            [_raised("_Boom", "pre"), _violation("MaxTokens", "pre", "1 token, limit 0", 1.0)],
             [_raised("_Boom", "pre")],
         )
 
@@ -2067,7 +2067,7 @@ class TestConstraintEvaluation:
         "make_required, detail",
         [
             (lambda: [MaxTreeDepth(2), MaxConstants(0)], "MaxTreeDepth: depth 3, limit 2"),
-            (lambda: [MaxConstants(0), MaxTreeDepth(2)], "MaxConstants: 1 constants, limit 0"),
+            (lambda: [MaxConstants(0), MaxTreeDepth(2)], "MaxConstants: 1 constant, limit 0"),
         ],
         ids=["depth-first", "constants-first"],
     )
@@ -2094,7 +2094,7 @@ class TestConstraintEvaluation:
         assert se.evaluate_expr(["C", "*", "X_1", "-", "X_0"]).error == _INF
         model = se.models[0]
         assert (model.status, model.error) == ("rejected", _INF)
-        assert model.status_detail == "OutputBounds: output outside [0.0, inf] at 1 of 1 points"
+        assert model.status_detail == "OutputBounds: output outside [0.0, inf] at 1 of 1 point"
         np.testing.assert_array_equal(model.parameters, [2.0])
         assert model.ranking_data == {"k": 1}
 
@@ -2116,7 +2116,7 @@ class TestConstraintEvaluation:
                 "ok",
                 [
                     _violation("MaxTreeDepth", "pre", "depth 2, limit 1", 1.0),
-                    _violation("OutputBounds", "post", "output outside [0.5, inf] at 1 of 1 points", 0.5),
+                    _violation("OutputBounds", "post", "output outside [0.5, inf] at 1 of 1 point", 0.5),
                 ],
             ),
             (
@@ -2275,7 +2275,7 @@ class TestConstraintEvaluation:
             *([raised] if check == "pre_check" else []),
             _violation("MaxTreeDepth", "pre", "depth 2, limit 1", 1.0),
             *([raised] if check == "post_check" else []),
-            _violation("OutputBounds", "post", "output outside [100.0, inf] at 1 of 1 points", 98.0),
+            _violation("OutputBounds", "post", "output outside [100.0, inf] at 1 of 1 point", 98.0),
         ]
 
     def test_unimplemented_results_are_ignored(self):

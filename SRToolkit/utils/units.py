@@ -353,9 +353,9 @@ class UnitRule:
     | ``power(k)`` | 1 | the argument's unit to the power ``k`` | never |
     | ``DIMENSIONLESS`` | 1 or 2 | dimensionless | an argument is not dimensionless |
 
-    What counts as a number token, how conflicts are counted and the messages are defined by
-    [ConsistentUnits][SRToolkit.utils.expression_constraints.ConsistentUnits]. The rules of the
-    predefined symbols are listed in
+    A number token is a numeric literal such as ``2`` or ``0.5``. How conflicts are reported is
+    defined by [ConsistentUnits][SRToolkit.utils.expression_constraints.ConsistentUnits]. The
+    rules of the predefined symbols are listed in
     [SymbolLibrary.default_symbols][SRToolkit.utils.symbol_library.SymbolLibrary.default_symbols].
 
     Attributes:

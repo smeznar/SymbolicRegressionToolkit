@@ -5,8 +5,8 @@ implementation. Grammar-counterpart property tests drive a derivation with Hypot
 choices, so they use no global RNG.
 """
 
+import copy
 import json
-import sys
 from fractions import Fraction
 
 import numpy as np
@@ -30,24 +30,15 @@ from SRToolkit.utils.expression_constraints import (
     RequiredVariables,
 )
 from SRToolkit.utils.expression_tree import ExpressionParseError, tokens_to_tree
-from SRToolkit.utils.grammar import MaxDepth, MaxNodes
+from SRToolkit.utils.serialization import to_json_safe
 from SRToolkit.utils.symbol_library import SymbolLibrary
 from SRToolkit.utils.types import CheckResult, ModelResult
 from SRToolkit.utils.units import Unit, UnitRule
 
-u.m, S = u.m, u.s
 INF = float("inf")
 NAN = float("nan")
 PASS = CheckResult()
-
-BAD_LIMITS = [-1, True, False, np.bool_(True), 2.0, np.float64(2), "3", None]
-LIMIT_CLASSES = [
-    pytest.param(MaxConstants, id="MaxConstants"),
-    pytest.param(MaxTokens, id="MaxTokens"),
-    pytest.param(MaxTreeDepth, id="MaxTreeDepth"),
-    pytest.param(MaxTreeSize, id="MaxTreeSize"),
-    pytest.param(lambda limit: MaxSymbolCount("X_0", limit), id="MaxSymbolCount"),
-]
+_EC = "SRToolkit.utils.expression_constraints"
 
 
 def lib(n):
@@ -79,10 +70,6 @@ def lib_vars_y_then_x():
     library.add_symbol("x", "var", 5, "X[:, 1]")
     library.add_symbol("C", "const", 5, "C[{}]")
     return library
-
-
-def without(d, key):
-    return {k: v for k, v in d.items() if k != key}
 
 
 # ── User-defined constraints (module level, so from_dict can import them by path) ────────────
@@ -120,80 +107,91 @@ def _model(expr, parameters=None):
     return ModelResult(expr=list(expr), error=0.1, parameters=parameters)
 
 
-# ── Protocol: unimplemented checks, setup ─────────────────────────────────────────────────────
+def tok(text):
+    """Split a space-separated infix expression into tokens."""
+    return text.split()
 
 
-class TestProtocol:
+P3 = [[-1.0], [0.0], [2.0]]
+MS = u.m / u.s
+
+
+def lib_with_c():
+    library = lib(2)
+    library.add_symbol("c", "lit", 1000, "299792458.0")
+    return library
+
+
+def lib_with_unruled_op():
+    library = lib(2)
+    library.add_symbol("%", "op", 200, "np.mod({}, {})")
+    return library
+
+
+def _units(target, named=None):
+    return ConsistentUnits({"X_0": u.m, "X_1": u.s}, target, named)
+
+
+BUILTINS = [
+    pytest.param(lambda: MaxConstants(1), "pre_check", id="MaxConstants"),
+    pytest.param(lambda: MaxTokens(3), "pre_check", id="MaxTokens"),
+    pytest.param(lambda: MaxTreeDepth(3), "pre_check", id="MaxTreeDepth"),
+    pytest.param(lambda: MaxTreeSize(3), "pre_check", id="MaxTreeSize"),
+    pytest.param(lambda: RequiredVariables(), "pre_check", id="RequiredVariables"),
+    pytest.param(lambda: MaxSymbolCount("sin", 1), "pre_check", id="MaxSymbolCount"),
+    pytest.param(lambda: NoNesting("sin"), "pre_check", id="NoNesting"),
+    pytest.param(lambda: OutputBounds(P3, lower=0.0), "post_check", id="OutputBounds"),
+    pytest.param(lambda: ConsistentUnits({"X_0": u.m}, u.m), "pre_check", id="ConsistentUnits"),
+]
+
+
+class TestExpressionConstraint:
+    @pytest.mark.parametrize("with_setup", [False, True], ids=["no-setup", "setup"])
     @pytest.mark.parametrize(
         "make, method, arg, message",
         [
-            (ExpressionConstraint, "pre_check", ["X_0"], "ExpressionConstraint implements no pre_check"),
-            (ExpressionConstraint, "post_check", _model(["X_0"]), "ExpressionConstraint implements no post_check"),
-            (_NoOverride, "post_check", _model(["X_0"]), "_NoOverride implements no post_check"),
-            (
-                lambda: OutputBounds([[0.0]], lower=0.0),
-                "pre_check",
-                ["X_0"],
-                "OutputBounds implements no pre_check",
-            ),
             (lambda: MaxConstants(1), "post_check", _model(["X_0"]), "MaxConstants implements no post_check"),
-            (
-                lambda: set_up(ConsistentUnits({"X_0": u.m}, u.m), lib(1)),
-                "post_check",
-                _model(["X_0"]),
-                "ConsistentUnits implements no post_check",
-            ),
-            (
-                lambda: set_up(OutputBounds([[0.0]], lower=0.0), lib(1)),
-                "pre_check",
-                ["X_0"],
-                "OutputBounds implements no pre_check",
-            ),
-            (
-                lambda: set_up(MaxConstants(1), lib(1)),
-                "post_check",
-                _model(["X_0"]),
-                "MaxConstants implements no post_check",
-            ),
+            (lambda: OutputBounds(P3, lower=0.0), "pre_check", ["X_0"], "OutputBounds implements no pre_check"),
+            (lambda: _Forbid("sin"), "post_check", _model(["X_0"]), "_Forbid implements no post_check"),
         ],
-        ids=[
-            "base-pre",
-            "base-post",
-            "subclass-post",
-            "OutputBounds-pre-no-setup",
-            "MaxConstants-post-no-setup",
-            "ConsistentUnits-post",
-            "OutputBounds-pre-after-setup",
-            "MaxConstants-post-after-setup",
-        ],
+        ids=["MaxConstants-post", "OutputBounds-pre", "custom-post"],
     )
-    def test_unimplemented_checks_report_not_implemented(self, make, method, arg, message):
-        result = getattr(make(), method)(arg)
-        assert result == CheckResult(passed=True, message=message, implemented=False)
+    def test_unimplemented_check_reports_not_implemented(self, make, method, arg, message, with_setup):
+        """An unimplemented check passes with implemented=False. (clause)"""
+        constraint = make()
+        if with_setup:
+            constraint.setup(lib(1))
+        assert getattr(constraint, method)(arg) == CheckResult(message=message, implemented=False)
+
+    @pytest.mark.parametrize("make, method", BUILTINS)
+    def test_builtin_checks_raise_before_setup(self, make, method):
+        """A built-in's implemented check raises RuntimeError before setup. (clause)"""
+        constraint = make()
+        arg = _model(["X_0"]) if method == "post_check" else ["X_0"]
+        with pytest.raises(RuntimeError, match=type(constraint).__name__):
+            getattr(constraint, method)(arg)
 
     def test_setup_stores_and_replaces_library(self):
-        assert _Forbid("sin").symbol_library is None
-        constraint = RequiredVariables()
-        library1, library3 = lib(1), lib(3)
-        constraint.setup(library1)
-        assert constraint.symbol_library is library1
-        constraint.setup(library3)
-        assert constraint.symbol_library is library3
-        assert_result(constraint.pre_check(["X_0"]), fail("missing X_1, X_2", 2.0))
+        """symbol_library is None before setup; a second setup replaces it. (detail)"""
+        constraint = _Forbid("sin")
+        first, second = lib(1), lib(2)
+        assert constraint.symbol_library is None
+        constraint.setup(first)
+        assert constraint.symbol_library is first
+        constraint.setup(second)
+        assert constraint.symbol_library is second
 
     @pytest.mark.parametrize(
-        "make, method, arg",
+        "make, failing, passing",
         [
-            (lambda: MaxConstants(1), "pre_check", ["X_0"]),
-            (lambda: MaxTokens(1), "pre_check", ["X_0"]),
-            (lambda: MaxTreeDepth(1), "pre_check", ["X_0"]),
-            (lambda: MaxTreeSize(1), "pre_check", ["X_0"]),
-            (lambda: RequiredVariables(["X_0"]), "pre_check", ["X_0"]),
-            (lambda: MaxSymbolCount("X_0", 1), "pre_check", ["X_0"]),
-            (lambda: NoNesting("sin"), "pre_check", ["X_0"]),
-            (lambda: OutputBounds([[0.0]], lower=0.0), "post_check", _model(["X_0"])),
-            (lambda: ConsistentUnits({"X_0": u.m}, u.m), "pre_check", ["X_0"]),
-            (lambda: ExpressionConstraint.from_dict(MaxTokens(3).to_dict()), "pre_check", ["X_0"]),
+            (lambda: MaxConstants(1), "C * X_0 + C", "C * X_0"),
+            (lambda: MaxTokens(3), "X_0 + X_1 + C", "X_0 + C"),
+            (lambda: MaxTreeDepth(2), "sin ( X_0 + C )", "X_0 + C"),
+            (lambda: MaxTreeSize(3), "sin ( X_0 + C )", "X_0 + C"),
+            (lambda: RequiredVariables(), "X_0", "X_0 + X_1"),
+            (lambda: MaxSymbolCount("X_0", 1), "X_0 * X_0", "X_0"),
+            (lambda: NoNesting("sin"), "sin ( sin ( X_0 ) )", "sin ( X_0 )"),
+            (lambda: _units(u.m), "X_0 + X_1", "X_0"),
         ],
         ids=[
             "MaxConstants",
@@ -203,939 +201,264 @@ class TestProtocol:
             "RequiredVariables",
             "MaxSymbolCount",
             "NoNesting",
-            "OutputBounds",
             "ConsistentUnits",
-            "rebuilt-by-from_dict",
         ],
     )
-    def test_builtin_checks_raise_before_setup(self, make, method, arg):
-        constraint = make()
-        with pytest.raises(RuntimeError, match=type(constraint).__name__) as raised:
-            getattr(constraint, method)(arg)
-        # NotImplementedError subclasses RuntimeError; it must not count as the documented error.
-        assert not isinstance(raised.value, NotImplementedError)
+    def test_token_list_and_expression_give_same_result(self, make, failing, passing):
+        """pre_check agrees for a token list and an Expression. (clause)"""
+        library = lib(2)
+        constraint = set_up(make(), library)
+        bad, good = constraint.pre_check(tok(failing)), constraint.pre_check(tok(passing))
+        assert not bad.passed
+        assert good == PASS
+        assert constraint.pre_check(Expression(tok(failing), library)) == bad
+        assert constraint.pre_check(Expression(tok(passing), library)) == good
 
-    def test_custom_constraint_works_without_setup(self):
-        result = _Forbid("sin").pre_check(["sin", "(", "X_0", ")"])
-        assert result == CheckResult(passed=False, message="uses 'sin'", amount=1)
-
-
-# ── Shared contracts of the built-in pre-checks ──────────────────────────────────────────────
-
-
-class TestSharedContracts:
-    @pytest.mark.parametrize("make", LIMIT_CLASSES)
-    @pytest.mark.parametrize("limit", BAD_LIMITS, ids=repr)
-    def test_limit_constructors_reject_invalid_limits(self, request, make, limit):
-        # The message names the constraint class (the parameter id) and the limit.
-        name = request.node.callspec.id.split("-")[-1]
-        with pytest.raises(ValueError, match=rf"(?s)(?=.*{name})(?=.*limit)"):
-            make(limit)
-
-    @pytest.mark.parametrize("make", LIMIT_CLASSES)
-    @pytest.mark.parametrize("limit", [0, 5, np.int64(5), np.int32(5)], ids=["0", "5", "int64", "int32"])
-    def test_limit_constructors_store_int(self, make, limit):
-        constraint = make(limit)
-        assert constraint.limit == limit
-        assert type(constraint.limit) is int
-
-    @pytest.mark.parametrize(
-        "make, tokens, expected",
-        [
-            (lambda: MaxConstants(0), ["C", "C"], fail("2 constants, limit 0", 2.0)),
-            (lambda: MaxTokens(1), ["X_0", "X_0"], fail("2 tokens, limit 1", 1.0)),
-            (lambda: RequiredVariables(["X_0"]), ["X_0", "("], PASS),
-            (lambda: MaxSymbolCount("X_0", 1), ["X_0", "X_0", ")"], fail("'X_0' occurs 2 times, limit 1", 1.0)),
-        ],
-        ids=["MaxConstants", "MaxTokens", "RequiredVariables", "MaxSymbolCount"],
-    )
-    def test_token_constraints_do_not_parse_malformed_lists(self, make, tokens, expected):
-        assert_result(set_up(make(), lib(1)).pre_check(tokens), expected)
+    @pytest.mark.parametrize("make, method", BUILTINS)
+    def test_checks_do_not_modify_input(self, make, method):
+        """Checks leave the token list, the tree and the model unchanged. (implied)"""
+        library = lib(1)
+        constraint = set_up(make(), library)
+        tokens = tok("sin ( X_0 + C ) * X_0")
+        expr = Expression(list(tokens), library)
+        model = _model(["C", "*", "X_0"], parameters=np.array([2.0]))
+        model_before = copy.deepcopy(model)
+        getattr(constraint, method)(model if method == "post_check" else tokens)
+        getattr(constraint, method)(model if method == "post_check" else expr)
+        assert tokens == tok("sin ( X_0 + C ) * X_0")
+        assert expr.tree.to_list(library) == tok("sin ( X_0 + C ) * X_0")
+        assert model == model_before
+        np.testing.assert_array_equal(model.parameters, [2.0])
 
     @pytest.mark.parametrize(
         "make",
         [
-            lambda: MaxTreeDepth(5),
-            lambda: MaxTreeSize(5),
+            lambda: MaxTreeDepth(3),
+            lambda: MaxTreeSize(3),
             lambda: NoNesting("sin"),
             lambda: ConsistentUnits({"X_0": u.m}, u.m),
         ],
         ids=["MaxTreeDepth", "MaxTreeSize", "NoNesting", "ConsistentUnits"],
     )
-    def test_tree_constraints_raise_parse_error_on_malformed_lists(self, make):
-        constraint = set_up(make(), lib(1))
+    def test_tree_constraints_raise_parse_error_on_malformed_expression(self, make):
+        """Tree-reading checks raise ExpressionParseError if malformed. (clause)"""
         with pytest.raises(ExpressionParseError):
-            constraint.pre_check(["X_0", "X_0"])
+            set_up(make(), lib(1)).pre_check(["X_0", "+"])
 
     @pytest.mark.parametrize(
-        "make",
+        "constraint, text, record",
         [
-            lambda: MaxConstants(0),
-            lambda: MaxTokens(1),
-            lambda: MaxTreeDepth(1),
-            lambda: MaxTreeSize(1),
-            lambda: RequiredVariables(["X_0"]),
-            lambda: MaxSymbolCount("X_0", 0),
-            lambda: NoNesting(["sin", "+"]),
-            lambda: ConsistentUnits({"X_0": u.m}, u.m),
-        ],
-        ids=[
-            "MaxConstants",
-            "MaxTokens",
-            "MaxTreeDepth",
-            "MaxTreeSize",
-            "RequiredVariables",
-            "MaxSymbolCount",
-            "NoNesting",
-            "ConsistentUnits",
-        ],
-    )
-    def test_pre_check_does_not_modify_expr(self, make):
-        library = lib(1)
-        constraint = set_up(make(), library)
-        tokens = ["sin", "(", "X_0", "+", "C", ")"]
-        expr = Expression(list(tokens), library)
-        constraint.pre_check(tokens)
-        constraint.pre_check(expr)
-        assert tokens == ["sin", "(", "X_0", "+", "C", ")"]
-        assert expr.tree.to_list(library) == ["sin", "(", "X_0", "+", "C", ")"]
-
-    def test_post_check_does_not_modify_model(self):
-        constraint = set_up(OutputBounds([[-1.0], [2.0]], lower=0.0), lib(1))
-        model = _model(["C", "*", "X_0"], parameters=np.array([2.0]))
-        constraint.post_check(model)
-        assert model.expr == ["C", "*", "X_0"]
-        np.testing.assert_array_equal(model.parameters, [2.0])
-
-    @settings(max_examples=60)
-    @given(tokens=infix_expressions())
-    @pytest.mark.parametrize(
-        "make",
-        [
-            lambda: MaxConstants(1),
-            lambda: MaxTreeDepth(3),
-            lambda: MaxTreeSize(5),
-            lambda: RequiredVariables(),
-            lambda: NoNesting(["sin", "cos"]),
-            lambda: MaxSymbolCount("X_0", 1),
-            lambda: ConsistentUnits({"X_0": u.m, "X_1": u.s}, Unit()),
-        ],
-        ids=[
-            "MaxConstants",
-            "MaxTreeDepth",
-            "MaxTreeSize",
-            "RequiredVariables",
-            "NoNesting",
-            "MaxSymbolCount",
-            "ConsistentUnits",
-        ],
-    )
-    def test_input_forms_give_same_result(self, make, tokens):
-        library = lib(2)
-        constraint = set_up(make(), library)
-        expected = constraint.pre_check(tokens)
-        assert constraint.pre_check(Expression.from_tree(tokens_to_tree(tokens, library), library)) == expected
-        assert constraint.pre_check(Expression(tokens, library)) == expected
-
-    # Reason: clause (pre_check reads a token list in the library given to setup, not the active or
-    # default one): K is the constant symbol and y a variable only in the constraint's library.
-    @pytest.mark.parametrize(
-        "make, library, tokens, expected",
-        [
-            (lambda: MaxTreeDepth(1), lib_with_renamed_const, ["K", "+", "X_0"], fail("depth 2, limit 1", 1.0)),
+            (MaxConstants(4), "at most 4 free constants", {"kind": "max_constants", "limit": 4}),
+            (MaxTokens(4), "at most 4 tokens", {"kind": "max_tokens", "limit": 4}),
+            (MaxTreeDepth(4), "expression tree at most 4 levels deep", {"kind": "max_tree_depth", "limit": 4}),
+            (MaxTreeSize(4), "at most 4 nodes in the expression tree", {"kind": "max_tree_size", "limit": 4}),
             (
-                lambda: NoNesting("sin"),
-                lib_with_renamed_const,
-                ["sin", "(", "sin", "(", "K", ")", ")"],
-                fail("'sin' nested inside 'sin'", 1.0),
+                RequiredVariables(["X_0", "X_2"]),
+                "uses each of X_0, X_2",
+                {"kind": "required_variables", "variables": ["X_0", "X_2"]},
+            ),
+            (RequiredVariables(), "uses every variable", {"kind": "required_variables", "variables": None}),
+            (
+                MaxSymbolCount("sin", 2),
+                "sin at most 2 times",
+                {"kind": "max_symbol_count", "symbols": ["sin"], "limit": 2},
             ),
             (
-                lambda: MaxSymbolCount("K", 1),
-                lib_with_renamed_const,
-                ["K", "+", "K"],
-                fail("'K' occurs 2 times, limit 1", 1.0),
-            ),
-            (lambda: RequiredVariables(["y"]), lib_vars_y_then_x, ["y"], PASS),
-        ],
-        ids=["MaxTreeDepth", "NoNesting", "MaxSymbolCount", "RequiredVariables"],
-    )
-    def test_token_list_read_in_constraint_library(self, make, library, tokens, expected):
-        assert set_up(make(), library()).pre_check(tokens) == expected
-
-    @settings(max_examples=60)
-    @given(tokens=infix_expressions())
-    @pytest.mark.parametrize(
-        "make, count, template",
-        [
-            (MaxConstants, lambda t: t.count("C"), "{n} constants, limit {limit}"),
-            (MaxTokens, len, "{n} tokens, limit {limit}"),
-            (MaxTreeSize, lambda t: len([s for s in t if s not in ("(", ")")]), "{n} nodes, limit {limit}"),
-        ],
-        ids=["MaxConstants", "MaxTokens", "MaxTreeSize"],
-    )
-    def test_counts_match_naive_counts(self, make, count, template, tokens):
-        # infix_expressions brackets every subtree, so every non-bracket token is one tree node.
-        n = count(tokens)
-        library = lib(2)
-        assert set_up(make(n), library).pre_check(tokens) == PASS
-        if n > 0:
-            expected = fail(template.format(n=n, limit=n - 1), 1.0)
-            assert_result(set_up(make(n - 1), library).pre_check(tokens), expected)
-
-
-# ── Per-constraint pre-check tables ──────────────────────────────────────────────────────────
-
-
-class TestMaxConstants:
-    @pytest.mark.parametrize(
-        "limit, tokens, make_lib, expected",
-        [
-            (1, ["C", "*", "X_0", "+", "C"], lambda: lib(1), fail("2 constants, limit 1", 1.0)),
-            (2, ["C", "*", "X_0", "+", "C"], lambda: lib(1), PASS),
-            (0, ["C"], lambda: lib(1), fail("1 constants, limit 0", 1.0)),
-            (0, ["pi", "*", "X_0", "+", "2"], lambda: lib(1), PASS),
-            (1, ["K", "*", "K_1", "*", "C"], lib_with_renamed_const, fail("2 constants, limit 1", 1.0)),
-            (
-                1,
-                ["C_1", "*", "X_0", "+", "C_1", "*", "X_0", "+", "C"],
-                lambda: lib(1),
-                fail("2 constants, limit 1", 1.0),
-            ),
-        ],
-        ids=[
-            "over",
-            "at-limit",
-            "zero-limit",
-            "named-constants-not-counted",
-            "library-decides",
-            "label-counted-once-over",
-        ],
-    )
-    def test_max_constants_pre_check_table(self, limit, tokens, make_lib, expected):
-        assert_result(set_up(MaxConstants(limit), make_lib()).pre_check(tokens), expected)
-
-
-class TestMaxTokens:
-    @pytest.mark.parametrize(
-        "limit, tokens, expected",
-        [
-            (3, ["(", "X_0", "+", "C", ")"], fail("5 tokens, limit 3", 2.0)),
-            (3, ["X_0", "+", "C"], PASS),
-            (0, ["X_0"], fail("1 tokens, limit 0", 1.0)),
-        ],
-        ids=["brackets-counted", "at-limit", "zero-limit"],
-    )
-    def test_max_tokens_pre_check_table(self, limit, tokens, expected):
-        assert_result(set_up(MaxTokens(limit), lib(1)).pre_check(tokens), expected)
-
-    @pytest.mark.parametrize(
-        "limit, tokens, expected",
-        [
-            (3, ["(", "X_0", "+", "C", ")"], PASS),
-            (6, ["(", "X_0", "+", "C", ")", "*", "X_0"], fail("7 tokens, limit 6", 1.0)),
-            (5, ["X_0", "+", "C", "*", "X_0"], PASS),
-        ],
-        ids=["redundant-brackets-dropped", "needed-brackets-kept", "precedence-needs-no-brackets"],
-    )
-    def test_max_tokens_counts_from_tree_tokens(self, limit, tokens, expected):
-        library = lib(1)
-        expr = Expression.from_tree(tokens_to_tree(tokens, library), library)
-        assert_result(set_up(MaxTokens(limit), library).pre_check(expr), expected)
-
-
-class TestMaxTreeDepth:
-    @pytest.mark.parametrize(
-        "limit, tokens, expected",
-        [
-            (2, ["sin", "(", "X_0", "+", "C", ")"], fail("depth 3, limit 2", 1.0)),
-            (2, ["X_0", "+", "C"], PASS),
-            (0, ["X_0"], fail("depth 1, limit 0", 1.0)),
-            (1, ["(", "(", "X_0", ")", ")"], PASS),
-            (1, ["X_0", "+", "X_0", "+", "X_0"], fail("depth 3, limit 1", 2.0)),
-        ],
-        ids=["over", "at-limit", "leaf-is-height-1", "brackets-add-nothing", "binary-chain"],
-    )
-    def test_max_tree_depth_pre_check_table(self, limit, tokens, expected):
-        assert_result(set_up(MaxTreeDepth(limit), lib(1)).pre_check(tokens), expected)
-
-
-class TestMaxTreeSize:
-    @pytest.mark.parametrize(
-        "limit, tokens, expected",
-        [
-            (3, ["sin", "(", "X_0", "+", "C", ")"], fail("4 nodes, limit 3", 1.0)),
-            (3, ["(", "X_0", "+", "C", ")"], PASS),
-            (1, ["2", "*", "pi"], fail("3 nodes, limit 1", 2.0)),
-            (0, ["X_0"], fail("1 nodes, limit 0", 1.0)),
-        ],
-        ids=["over", "brackets-not-nodes", "named-constants-and-numbers-are-nodes", "zero-limit"],
-    )
-    def test_max_tree_size_pre_check_table(self, limit, tokens, expected):
-        assert_result(set_up(MaxTreeSize(limit), lib(1)).pre_check(tokens), expected)
-
-
-class TestRequiredVariables:
-    @pytest.mark.parametrize(
-        "variables, expected",
-        [
-            (None, None),
-            ("X_0", ("X_0",)),
-            (["X_1", "X_0", "X_1"], ("X_1", "X_0")),
-            ([], ()),
-        ],
-        ids=["none", "single-string", "duplicates-dropped", "empty"],
-    )
-    def test_required_variables_constructor_normalises(self, variables, expected):
-        assert RequiredVariables(variables).variables == expected
-
-    @pytest.mark.parametrize(
-        "variables, make_lib, tokens, as_tree, expected",
-        [
-            (None, lambda: lib(3), ["X_0", "+", "X_2"], False, fail("missing X_1", 1.0)),
-            (None, lambda: lib(3), ["C"], False, fail("missing X_0, X_1, X_2", 3.0)),
-            (["X_2", "X_0"], lambda: lib(3), ["X_1"], False, fail("missing X_2, X_0", 2.0)),
-            ([], lambda: lib(3), ["C"], False, PASS),
-            (None, lib_vars_y_then_x, ["C"], False, fail("missing y, x", 2.0)),
-            (None, lambda: lib(3), ["X_0", "+", "X_2"], True, fail("missing X_1", 1.0)),
-        ],
-        ids=[
-            "all-library-vars",
-            "several-missing-in-library-order",
-            "order-of-variables-not-sorted",
-            "empty-never-violated",
-            "library-insertion-order",
-            "tree-input",
-        ],
-    )
-    def test_required_variables_pre_check_table(self, variables, make_lib, tokens, as_tree, expected):
-        library = make_lib()
-        expr = Expression.from_tree(tokens_to_tree(tokens, library), library) if as_tree else tokens
-        assert_result(set_up(RequiredVariables(variables), library).pre_check(expr), expected)
-
-    @pytest.mark.parametrize(
-        "variables, named",
-        [(["X0"], "X0"), (["X_0", "sin"], "sin"), (["X_5"], "X_5")],
-        ids=["typo", "not-a-variable", "variable-of-another-library"],
-    )
-    def test_required_variables_setup_rejects_unknown_tokens(self, variables, named):
-        constraint = RequiredVariables(variables)
-        with pytest.raises(ValueError, match=rf"(?s)(?=.*RequiredVariables)(?=.*{named})(?=.*X_0, X_1, X_2)"):
-            constraint.setup(lib(3))
-        assert constraint.symbol_library is None
-
-
-class TestMaxSymbolCount:
-    @pytest.mark.parametrize(
-        "symbol, limit, tokens, expected",
-        [
-            ("X_0", 1, ["X_0", "*", "X_0"], fail("'X_0' occurs 2 times, limit 1", 1.0)),
-            ("X_0", 2, ["X_0", "*", "X_0"], PASS),
-            ("X_0", np.int64(1), ["X_0", "*", "X_0"], fail("'X_0' occurs 2 times, limit 1", 1.0)),
-            ("sin", 0, ["X_0", "+", "C"], PASS),
-            ("sin", 0, ["sin", "(", "X_0", ")"], fail("'sin' occurs 1 times, limit 0", 1.0)),
-            ("(", 0, ["(", "(", "X_0", ")", ")"], fail("'(' occurs 2 times, limit 0", 2.0)),
-            (
-                ["sin", "cos"],
-                1,
-                ["sin", "(", "X_0", ")", "+", "cos", "(", "X_0", ")"],
-                fail("'cos', 'sin' occur 2 times together, limit 1", 1.0),
-            ),
-            (("sin", "cos"), 2, ["sin", "(", "X_0", ")", "+", "cos", "(", "X_0", ")"], PASS),
-            (
-                ["sin", "cos", "sin"],
-                0,
-                ["cos", "(", "X_0", ")"],
-                fail("'cos', 'sin' occur 1 times together, limit 0", 1.0),
-            ),
-            (["sin"], 0, ["sin", "(", "X_0", ")"], fail("'sin' occurs 1 times, limit 0", 1.0)),
-            ("C", 1, ["C_0", "*", "X_0", "+", "C_0"], PASS),
-            (
-                ["C", "sin"],
-                2,
-                ["C_0", "*", "sin", "(", "X_0", ")", "+", "C_0", "+", "C"],
-                fail("'C', 'sin' occur 3 times together, limit 2", 1.0),
-            ),
-        ],
-        ids=[
-            "over",
-            "at-limit",
-            "numpy-limit",
-            "absent",
-            "zero-limit",
-            "bracket-list-as-given",
-            "group-counted-together",
-            "group-at-limit",
-            "group-duplicates-dropped",
-            "group-of-one-like-single",
-            "constant-counts-parameters",
-            "constant-parameters-plus-other-symbols",
-        ],
-    )
-    def test_max_symbol_count_pre_check_table(self, symbol, limit, tokens, expected):
-        assert_result(set_up(MaxSymbolCount(symbol, limit), lib(1)).pre_check(tokens), expected)
-
-    @pytest.mark.parametrize(
-        "tokens, expected",
-        [
-            (["(", "X_0", ")"], PASS),
-            (["(", "X_0", "+", "C", ")", "*", "X_0"], fail("'(' occurs 1 times, limit 0", 1.0)),
-            (["X_0", "+", "C", "*", "X_0"], PASS),
-        ],
-        ids=["redundant-brackets-dropped", "needed-brackets-kept", "precedence-needs-no-brackets"],
-    )
-    def test_max_symbol_count_counts_from_tree_tokens(self, tokens, expected):
-        library = lib(1)
-        constraint = set_up(MaxSymbolCount("(", 0), library)
-        assert_result(constraint.pre_check(Expression.from_tree(tokens_to_tree(tokens, library), library)), expected)
-
-    @pytest.mark.parametrize(
-        "symbols, expected",
-        [("sin", frozenset({"sin"})), (["sin", "cos", "sin"], frozenset({"sin", "cos"}))],
-        ids=["single-string", "iterable-deduplicated"],
-    )
-    def test_max_symbol_count_constructor(self, symbols, expected):
-        assert MaxSymbolCount(symbols, 1).symbols == expected
-
-    def test_max_symbol_count_rejects_empty_group(self):
-        with pytest.raises(ValueError, match="MaxSymbolCount.*empty"):
-            MaxSymbolCount([], 1)
-
-
-class TestNoNesting:
-    @pytest.mark.parametrize(
-        "group, tokens, expected",
-        [
-            (["sin", "cos"], ["sin", "(", "cos", "(", "X_0", ")", ")"], fail("'cos' nested inside 'sin'", 1.0)),
-            (["sin", "cos"], ["sin", "(", "X_0", ")", "+", "cos", "(", "X_0", ")"], PASS),
-            ("sin", ["sin", "(", "sin", "(", "sin", "(", "X_0", ")", ")", ")"], fail("'sin' nested inside 'sin'", 2.0)),
-            ("sin", ["sin", "(", "cos", "(", "X_0", ")", ")"], PASS),
-            (
-                ["sin", "cos"],
-                ["sin", "(", "X_0", "+", "cos", "(", "X_0", ")", ")"],
-                fail("'cos' nested inside 'sin'", 1.0),
-            ),
-            ("-", ["X_0", "-", "X_0", "+", "X_0", "-", "X_0"], fail("'-' nested inside '-'", 1.0)),
-            ("-", ["X_0", "-", "(", "X_0", "+", "X_0", ")"], PASS),
-            ("-", ["X_0", "-", "(", "X_0", "-", "X_0", ")"], fail("'-' nested inside '-'", 1.0)),
-            (
-                ["-", "sin"],
-                ["sin", "(", "X_0", ")", "-", "sin", "(", "sin", "(", "X_0", ")", ")"],
-                fail("'sin' nested inside '-'", 3.0),
+                MaxSymbolCount(["sin", "cos"], 2),
+                "cos and sin together at most 2 times",
+                {"kind": "max_symbol_count", "symbols": ["cos", "sin"], "limit": 2},
             ),
             (
-                ["sin", "cos"],
-                ["sin", "(", "cos", "(", "X_0", ")", "*", "sin", "(", "X_0", ")", ")"],
-                fail("'cos' nested inside 'sin'", 2.0),
+                NoNesting(["sin", "cos"]),
+                "no cos or sin inside another cos or sin",
+                {"kind": "no_nesting", "symbols": ["cos", "sin"]},
             ),
             (
-                ["sin", "cos"],
-                ["cos", "(", "sin", "(", "X_0", ")", ")", "+", "sin", "(", "cos", "(", "X_0", ")", ")"],
-                fail("'sin' nested inside 'cos'", 2.0),
-            ),
-            (["sin", "C"], ["sin", "(", "C_0", "*", "X_0", ")"], fail("'C_0' nested inside 'sin'", 1.0)),
-        ],
-        ids=[
-            "cross-nesting",
-            "siblings-pass",
-            "self-nesting-amount-2",
-            "outside-group-passes",
-            "deep-not-only-direct-child",
-            "parsed-left-assoc",
-            "bracketed-other-operator",
-            "nested-only-in-right-operand",
-            "outer-is-first-in-pre-order",
-            "inner-is-first-below-outer",
-            "left-operand-before-right",
-            "label-belongs-to-constant-group",
-        ],
-    )
-    def test_no_nesting_pre_check_table(self, group, tokens, expected):
-        assert_result(set_up(NoNesting(group), lib(1)).pre_check(tokens), expected)
-
-    def test_no_nesting_tree_input(self):
-        library = lib(1)
-        expr = Expression.from_tree(tokens_to_tree(["sin", "(", "cos", "(", "X_0", ")", ")"], library), library)
-        assert_result(
-            set_up(NoNesting(["sin", "cos"]), library).pre_check(expr), fail("'cos' nested inside 'sin'", 1.0)
-        )
-
-    @pytest.mark.parametrize(
-        "symbols, expected",
-        [("sin", frozenset({"sin"})), (["sin", "cos", "sin"], frozenset({"sin", "cos"}))],
-        ids=["single-string", "iterable-deduplicated"],
-    )
-    def test_no_nesting_constructor(self, symbols, expected):
-        assert NoNesting(symbols).symbols == expected
-
-    def test_no_nesting_rejects_empty_group(self):
-        with pytest.raises(ValueError, match="NoNesting.*empty"):
-            NoNesting([])
-
-
-# ── OutputBounds ─────────────────────────────────────────────────────────────────────────────
-
-_P = [[-1.0], [0.0], [2.0]]
-
-
-class TestOutputBounds:
-    @pytest.mark.parametrize(
-        "kwargs, lower, upper",
-        [
-            ({"lower": 0, "upper": INF}, 0.0, None),
-            ({"lower": -INF, "upper": 1}, None, 1.0),
-            ({"lower": 1.0, "upper": 1.0}, 1.0, 1.0),
-        ],
-        ids=["int-bound-inf-upper", "minus-inf-lower", "equal-bounds"],
-    )
-    def test_output_bounds_constructor_normalises(self, kwargs, lower, upper):
-        constraint = OutputBounds([[0], [1]], **kwargs)
-        assert constraint.points.shape == (2, 1)
-        assert np.issubdtype(constraint.points.dtype, np.floating)
-        assert (constraint.lower, constraint.upper) == (lower, upper)
-        assert all(type(b) is float for b in (constraint.lower, constraint.upper) if b is not None)
-
-    @pytest.mark.parametrize(
-        "points, kwargs",
-        [
-            ([1.0, 2.0], {"lower": 0.0}),
-            (np.zeros((0, 1)), {"lower": 0.0}),
-            ([[NAN]], {"lower": 0.0}),
-            ([[INF]], {"lower": 0.0}),
-            ([[0.0]], {"lower": NAN}),
-            ([[0.0]], {"upper": NAN}),
-            ([[0.0]], {}),
-            ([[0.0]], {"lower": -INF}),
-            ([[0.0]], {"lower": -INF, "upper": INF}),
-            ([[0.0]], {"lower": 2.0, "upper": 1.0}),
-            ([[0.0], [1.0]], {"lower": [0.0, 1.0, 2.0]}),
-            ([[0.0], [1.0]], {"upper": [[1.0], [2.0]]}),
-            ([[0.0], [1.0]], {"lower": [0.0, NAN]}),
-            ([[0.0], [1.0]], {"lower": [-INF, -INF], "upper": [INF, INF]}),
-            ([[0.0], [1.0]], {"lower": [0.0, 3.0], "upper": 2.0}),
-        ],
-        ids=[
-            "1-d-points",
-            "no-rows",
-            "nan-point",
-            "inf-point",
-            "nan-lower",
-            "nan-upper",
-            "no-bounds",
-            "only-infinite-lower",
-            "both-infinite",
-            "lower-above-upper",
-            "array-wrong-length",
-            "array-not-1-d",
-            "array-with-nan",
-            "arrays-infinite-everywhere",
-            "array-above-scalar-at-one-point",
-        ],
-    )
-    def test_output_bounds_constructor_rejects_invalid(self, points, kwargs):
-        with pytest.raises(ValueError, match=r"^OutputBounds: "):
-            OutputBounds(points, **kwargs)
-
-    def test_output_bounds_array_bounds_normalised(self):
-        constraint = OutputBounds([[0.0], [1.0]], lower=[0, -INF], upper=[1, INF])
-        assert constraint.lower.dtype == np.float64 and constraint.lower.tolist() == [0.0, -INF]
-        assert constraint.upper.dtype == np.float64 and constraint.upper.tolist() == [1.0, INF]
-        assert OutputBounds([[0.0], [1.0]], lower=[-INF, -INF], upper=1.0).lower is None
-        assert OutputBounds([[0.0], [1.0]], lower=0.0, upper=[INF, INF]).upper is None
-        assert OutputBounds([[0.0], [1.0]], upper=[1, 2]).upper.dtype == np.float64
-
-    def test_output_bounds_setup_checks_column_count(self):
-        with pytest.raises(ValueError, match=r"(?s)(?=.*OutputBounds)(?=.*2)(?=.*1)"):
-            OutputBounds(np.zeros((3, 2)), lower=0.0).setup(lib(1))
-        library2 = lib(2)
-        constraint = OutputBounds(np.zeros((3, 2)), lower=0.0)
-        constraint.setup(library2)
-        assert constraint.symbol_library is library2
-
-    def test_output_bounds_evaluates_in_set_up_library(self):
-        # Variables y, x of the library map to columns 0 and 1; the default library knows neither.
-        constraint = set_up(OutputBounds([[0.0, 5.0]], upper=1.0), lib_vars_y_then_x())
-        result = constraint.post_check(_model(["x"]))
-        assert_result(result, fail("output outside [-inf, 1.0] at 1 of 1 points", 4.0))
-
-    @pytest.mark.filterwarnings("error")
-    @pytest.mark.parametrize(
-        "kwargs, expr, parameters, expected",
-        [
-            ({"upper": 1.0}, ["X_0"], None, fail("output outside [-inf, 1.0] at 1 of 3 points", 1.0)),
-            ({"lower": -1.0, "upper": 2.0}, ["X_0"], None, PASS),
-            ({"lower": -1.0, "upper": 2.0}, ["X_0"], np.array([]), PASS),
-            (
-                {"lower": 0.0, "upper": 1.0},
-                ["C", "*", "X_0"],
-                np.array([2.0]),
-                fail("output outside [0.0, 1.0] at 2 of 3 points", 3.0),
+                OutputBounds(P3, lower=0.0),
+                "output >= 0.0 at 3 given points",
+                {"kind": "output_bounds", "lower": 0.0, "upper": None, "num_points": 3},
             ),
             (
-                {"lower": -10.0},
-                ["log", "(", "X_0", ")"],
-                None,
-                fail("output outside [-10.0, inf] at 2 of 3 points", INF),
-            ),
-            ({"lower": 0.0}, ["C", "*", "X_0"], None, fail("no fitted parameters", INF)),
-            (
-                {"lower": 0.0},
-                ["C", "*", "X_0", "+", "C"],
-                np.array([1.0]),
-                fail("1 fitted parameters, expression has 2 constants", INF),
+                OutputBounds(P3, upper=1.0),
+                "output <= 1.0 at 3 given points",
+                {"kind": "output_bounds", "lower": None, "upper": 1.0, "num_points": 3},
             ),
             (
-                {"lower": -1.0, "upper": 2.0},
-                ["X_0"],
-                np.array([1.0]),
-                fail("1 fitted parameters, expression has 0 constants", INF),
+                OutputBounds(P3, lower=0.0, upper=1.0),
+                "output within [0.0, 1.0] at 3 given points",
+                {"kind": "output_bounds", "lower": 0.0, "upper": 1.0, "num_points": 3},
             ),
             (
-                {"lower": [-INF, -10.0, -10.0]},
-                ["log", "(", "X_0", ")"],
-                None,
-                fail("output outside the bounds at 2 of 3 points", INF),
-            ),
-        ],
-        ids=[
-            "upper-only-constant-free",
-            "bounds-inclusive",
-            "empty-parameters-constant-free",
-            "largest-distance-both-sides",
-            "non-finite-output",
-            "no-fitted-parameters",
-            "too-few-parameters",
-            "parameters-for-constant-free",
-            "non-finite-output-array-bounds",
-        ],
-    )
-    def test_output_bounds_post_check_table(self, kwargs, expr, parameters, expected):
-        constraint = set_up(OutputBounds(_P, **kwargs), lib(1))
-        assert_result(constraint.post_check(_model(expr, parameters)), expected)
-
-    @pytest.mark.parametrize(
-        "kwargs, expected",
-        [
-            ({"lower": [-2.0, 0.0, 2.0], "upper": [0.0, 0.0, 2.0]}, PASS),
-            ({"lower": [-0.5, 0.0, 2.5]}, fail("output outside the bounds at 2 of 3 points", 0.5)),
-            ({"lower": -5.0, "upper": [-1.5, 1.0, 1.0]}, fail("output outside the bounds at 2 of 3 points", 1.0)),
-            ({"lower": [-INF, 1.0, -INF]}, fail("output outside the bounds at 1 of 3 points", 1.0)),
-            ({"upper": [INF, INF, 0.0]}, fail("output outside the bounds at 1 of 3 points", 2.0)),
-            ({"lower": [-INF, -INF, -INF], "upper": 1.0}, fail("output outside [-inf, 1.0] at 1 of 3 points", 1.0)),
-        ],
-        ids=[
-            "inside-per-point",
-            "array-lower",
-            "scalar-lower-array-upper",
-            "infinite-entries-unbounded",
-            "array-upper",
-            "array-infinite-everywhere-scalar-message",
-        ],
-    )
-    def test_output_bounds_per_point_bounds(self, kwargs, expected):
-        # Output of X_0 at _P: -1, 0, 2.
-        constraint = set_up(OutputBounds(_P, **kwargs), lib(1))
-        assert_result(constraint.post_check(_model(["X_0"])), expected)
-
-
-# ── ConsistentUnits ──────────────────────────────────────────────────────────────────────────
-
-
-def _units_lib():
-    """lib(2) plus custom symbols with explicit unit rules, a named constant ``c`` and an unruled op ``%``."""
-    library = lib(2)
-    library.add_symbol("abs", "fn", 1000, "np.abs({})", unit_rule=UnitRule.SAME)
-    library.add_symbol("cbrt", "fn", 1000, "np.cbrt({})", unit_rule=UnitRule.power(Fraction(1, 3)))
-    library.add_symbol("isqrt", "fn", 1000, "1 / np.sqrt({})", unit_rule=UnitRule.power(Fraction(-1, 2)))
-    # Binds tighter than "*", so the message's subexpression depends on the library's precedences.
-    library.add_symbol("max", "op", 500, "np.maximum({}, {})", unit_rule=UnitRule.SAME)
-    library.add_symbol("%", "op", 200, "np.mod({}, {})")
-    library.add_symbol("c", "lit", 1000, "299792458.0")
-    return library
-
-
-def _units_lib_sqrt_dimensionless():
-    library = _units_lib()
-    library.add_symbol("sqrt", "fn", 1000, "np.sqrt({})", unit_rule=UnitRule.DIMENSIONLESS)
-    return library
-
-
-def _lit_lib():
-    library = lib(2)
-    library.add_symbol("c", "lit", 1000, "299792458.0")
-    return library
-
-
-class TestConsistentUnits:
-    # X_0: m, X_1: s, named constant c: m s^-1; the rules come from the library.
-    @pytest.mark.parametrize(
-        "make_lib, tokens, target, expected",
-        [
-            (_units_lib, ["X_0", "+", "X_0"], u.m, PASS),
-            (_units_lib, ["X_0", "-", "X_1"], u.m, fail("X_0-X_1: operands have units m and s", 1.0)),
-            (_units_lib, ["X_0", "*", "X_0", "/", "X_1"], Unit({"m": 2, "s": -1}), PASS),
-            (_units_lib, ["X_0", "^", "2"], Unit({"m": 2}), PASS),
-            (_units_lib, ["X_0", "^", "0.5"], Unit({"m": Fraction(1, 2)}), PASS),
-            (_units_lib, ["X_1", "^", "0.1"], Unit({"s": Fraction(1, 10)}), PASS),
-            (_units_lib, ["X_0", "^", "1e-3"], Unit({"m": Fraction(1, 1000)}), PASS),
-            (_units_lib, ["X_1", "^", "0"], Unit(), PASS),
-            (_units_lib, ["X_0", "^", "X_1"], Unit(), fail("X_0^X_1: base has unit m", 1.0)),
-            (_units_lib, ["2", "^", "X_1"], Unit(), fail("2^X_1: exponent has unit s", 1.0)),
-            (_units_lib, ["X_0", "^", "1e400"], Unit(), fail("X_0^1e400: base has unit m", 1.0)),
-            (_units_lib, ["X_0", "^", "inf"], Unit(), fail("X_0^inf: base has unit m", 1.0)),
-            (_units_lib, ["(", "X_0", "/", "X_0", ")", "^", "C"], Unit(), PASS),
-            (
-                _units_lib,
-                ["sqrt", "(", "X_0", ")", "*", "cbrt", "(", "X_1", ")"],
-                Unit({"m": Fraction(1, 2), "s": Fraction(1, 3)}),
-                PASS,
-            ),
-            (_units_lib, ["(", "X_0", ")", "^3", "*", "(", "X_1", ")", "^-1"], Unit({"m": 3, "s": -1}), PASS),
-            (_units_lib, ["abs", "(", "floor", "(", "ceil", "(", "u-", "X_0", ")", ")", ")"], u.m, PASS),
-            (_units_lib, ["ln", "(", "X_0", "/", "X_0", ")"], Unit(), PASS),
-            (_units_lib, ["sin", "(", "X_0", ")"], Unit(), fail("sin(X_0): argument has unit m", 1.0)),
-            (_units_lib, ["X_0", "%", "C"], Unit(), fail("X_0%C: left operand has unit m", 1.0)),
-            (_units_lib, ["C", "%", "X_1"], Unit(), fail("C%X_1: right operand has unit s", 1.0)),
-            (_units_lib, ["X_0", "max", "X_1"], u.m, fail("X_0maxX_1: operands have units m and s", 1.0)),
-            (
-                _units_lib,
-                ["sin", "(", "(", "X_0", "max", "X_0", ")", "*", "X_1", ")"],
-                Unit(),
-                fail("sin(X_0maxX_0*X_1): argument has unit m s", 1.0),
-            ),
-            (
-                _units_lib,
-                ["(", "X_0", "max", "X_0", ")", "*", "X_1", "-", "X_0"],
-                Unit(),
-                fail("X_0maxX_0*X_1-X_0: operands have units m s and m", 1.0),
-            ),
-            (
-                _units_lib,
-                ["(", "X_0", "+", "X_1", ")", "^", "2"],
-                Unit({"m": 2}),
-                fail("X_0+X_1: operands have units m and s", 1.0),
-            ),
-            (_units_lib, ["isqrt", "(", "X_0", ")"], Unit({"m": Fraction(-1, 2)}), PASS),
-            (
-                _units_lib_sqrt_dimensionless,
-                ["sqrt", "(", "X_0", ")"],
-                Unit(),
-                fail("sqrt(X_0): argument has unit m", 1.0),
-            ),
-            (_units_lib, ["c", "*", "X_1", "+", "pi", "*", "2", "*", "C", "*", "X_0"], u.m, PASS),
-            (_units_lib, ["C"], u.m, fail("result has unit 1, target m", 1.0)),
-            (_units_lib, ["X_0"], u.s, fail("result has unit m, target s", 1.0)),
-            (_units_lib, ["sin", "(", "X_0", ")", "+", "X_1"], Unit(), fail("sin(X_0): argument has unit m", 1.0)),
-            (_units_lib, ["X_0", "+", "sin", "(", "X_1", ")"], u.m, fail("sin(X_1): argument has unit s", 1.0)),
-        ],
-        ids=[
-            "same-equal",
-            "same-differ",
-            "multiply-divide",
-            "exponent-integer",
-            "exponent-decimal-half",
-            "exponent-exact-decimal",
-            "exponent-scientific",
-            "exponent-zero",
-            "exponent-not-number-base-before-exponent",
-            "exponent-not-number-exponent-conflict",
-            "exponent-not-finite",
-            "exponent-inf-not-a-number",
-            "exponent-not-number-dimensionless",
-            "power-sqrt-custom-cbrt",
-            "power-postfix-tokens",
-            "same-unary-chain-custom-abs",
-            "dimensionless-fn-dimensionless-arg",
-            "dimensionless-fn",
-            "unruled-op-left",
-            "unruled-op-right",
-            "custom-op-same",
-            "message-uses-library-precedence",
-            "same-message-uses-library-precedence",
-            "number-exponent-compound-base",
-            "custom-fn-power",
-            "builtin-rule-overridden",
-            "leaves-named-constant-number-const",
-            "const-cannot-repair",
-            "root-mismatch",
-            "post-order-left-subtree-first",
-            "post-order-subtrees-before-node",
-        ],
-    )
-    def test_consistent_units_pre_check_table(self, make_lib, tokens, target, expected):
-        constraint = ConsistentUnits({"X_0": u.m, "X_1": u.s}, target, named_constant_units={"c": u.m / u.s})
-        assert_result(set_up(constraint, make_lib()).pre_check(tokens), expected)
-
-    def test_consistent_units_exponent_token_float_accepts_but_fraction_may_not(self):
-        # Regression: on Python 3.10, Fraction rejects "1_0" although float() accepts it; the check
-        # must then treat it as no number exponent instead of raising.
-        constraint = set_up(ConsistentUnits({"X_0": u.m, "X_1": u.s}, u.m**10), lib(2))
-        result = constraint.pre_check(["X_0", "^", "1_0"])
-        if sys.version_info >= (3, 11):
-            assert result.passed
-        else:
-            assert_result(result, fail("X_0^1_0: base has unit m", 1.0))
-
-    def test_consistent_units_reads_rules_at_each_pre_check(self):
-        library = lib(1)
-        constraint = set_up(ConsistentUnits({"X_0": u.m}, u.m), library)
-        assert_result(constraint.pre_check(["sin", "(", "X_0", ")"]), fail("sin(X_0): argument has unit m", 1.0))
-        library.add_symbol("sin", "fn", 1000, "np.sin({})", unit_rule=UnitRule.SAME)
-        assert constraint.pre_check(["sin", "(", "X_0", ")"]) == PASS
-
-    @settings(max_examples=60)
-    @given(tokens=infix_expressions())
-    def test_consistent_units_dimensionless_task_accepts_everything(self, tokens):
-        constraint = set_up(ConsistentUnits({"X_0": Unit(), "X_1": Unit()}, Unit()), lib(2))
-        assert constraint.pre_check(tokens) == PASS
-
-    @pytest.mark.parametrize(
-        "kwargs",
-        [
-            {"variable_units": {"X_0": "m"}, "target_unit": u.m},
-            {"variable_units": {"X_0": {"m": 1}}, "target_unit": u.m},
-            {"variable_units": {"X_0": u.m}, "target_unit": "m"},
-            {"variable_units": {"X_0": u.m}, "target_unit": None},
-            {"variable_units": {"X_0": u.m}, "target_unit": u.m, "named_constant_units": {"c": 1}},
-        ],
-        ids=["variable-str", "variable-dict", "target-str", "target-none", "named-constant-int"],
-    )
-    def test_consistent_units_constructor_rejects_non_units(self, kwargs):
-        with pytest.raises(TypeError):
-            ConsistentUnits(**kwargs)
-
-    def test_consistent_units_constructor_stores_copies(self):
-        given_units = {"X_0": u.m}
-        constraint = ConsistentUnits(given_units, u.s)
-        given_units["X_1"] = u.s
-        assert constraint.variable_units == {"X_0": u.m}
-        assert type(constraint.variable_units) is dict
-        assert constraint.target_unit == u.s
-        assert constraint.named_constant_units == {}
-
-    def test_consistent_units_from_background_knowledge(self):
-        bk = BackgroundKnowledge(
-            _lit_lib(),
-            variables={"X_0": VariableInfo("x", unit=u.m), "X_1": VariableInfo(unit=u.s)},
-            target=VariableInfo("v", unit=u.m / u.s),
-            named_constants={"c": VariableInfo("c", unit=u.m / u.s), "pi": VariableInfo("π")},
-        )
-        constraint = ConsistentUnits.from_background_knowledge(bk)
-        assert constraint.variable_units == {"X_0": u.m, "X_1": u.s}
-        assert constraint.target_unit == u.m / u.s
-        assert constraint.named_constant_units == {"c": u.m / u.s}
-        assert constraint.symbol_library is None
-
-    @pytest.mark.parametrize(
-        "variables, target, match",
-        [
-            ({"X_0": VariableInfo(unit=u.m)}, VariableInfo(unit=u.s), "X_1"),
-            ({"X_0": VariableInfo(unit=u.m), "X_1": VariableInfo("t")}, VariableInfo(unit=u.s), "X_1"),
-            ({"X_0": VariableInfo(unit=u.m), "X_1": VariableInfo(unit=u.s)}, None, "target"),
-            ({"X_0": VariableInfo(unit=u.m), "X_1": VariableInfo(unit=u.s)}, VariableInfo("v"), "target"),
-            ({"X_0": VariableInfo(unit=u.m)}, None, r"(?s)(?=.*X_1)(?=.*target)"),
-        ],
-        ids=["variable-missing", "variable-unit-none", "target-none", "target-unit-none", "both-named"],
-    )
-    def test_consistent_units_from_background_knowledge_errors(self, variables, target, match):
-        bk = BackgroundKnowledge(lib(2), variables=variables, target=target)
-        with pytest.raises(ValueError, match=match):
-            ConsistentUnits.from_background_knowledge(bk)
-
-    @pytest.mark.parametrize(
-        "make_lib, variable_units, named_constant_units, match",
-        [
-            (lambda: lib(2), {"X_0": u.m}, None, "X_1"),
-            (lambda: lib(3), {"X_0": u.m}, None, r"(?s)(?=.*X_1)(?=.*X_2)"),
-            (lambda: lib(2), {"X_0": u.m, "X_1": u.s, "X_9": u.m}, None, "X_9"),
-            (lambda: lib(2), {"X_0": u.m, "X_1": u.s, "C": u.m}, None, "C"),
-            (lambda: lib(2), {"X_0": u.m, "X_1": u.s}, {"X_0": u.m}, "X_0"),
-            (lambda: lib(2), {"X_0": u.m, "X_1": u.s}, {"c": u.m}, "c"),
-            (lambda: lib(2), {"X_0": u.m}, {"c": u.m}, r"(?s)(?=.*X_1)(?=.*c\b)"),
-        ],
-        ids=[
-            "variable-without-unit",
-            "all-variables-without-unit-named",
-            "unknown-variable",
-            "const-as-variable",
-            "variable-as-named-constant",
-            "unknown-named-constant",
-            "every-problem-listed",
-        ],
-    )
-    def test_consistent_units_setup_errors(self, make_lib, variable_units, named_constant_units, match):
-        constraint = ConsistentUnits(variable_units, u.m, named_constant_units)
-        with pytest.raises(ValueError, match=match):
-            constraint.setup(make_lib())
-
-    def test_consistent_units_round_trip_keeps_units(self):
-        original = ConsistentUnits(
-            {"X_0": u.m ** Fraction(1, 2), "X_1": Unit({"bit": 1}, custom_units=["bit"])}, u.m / u.s, {"c": u.m / u.s}
-        )
-        rebuilt = ExpressionConstraint.from_dict(json.loads(json.dumps(original.to_dict())))
-        assert rebuilt.variable_units == {"X_0": u.m ** Fraction(1, 2), "X_1": Unit({"bit": 1}, custom_units=["bit"])}
-        assert rebuilt.target_unit == u.m / u.s
-        assert rebuilt.named_constant_units == {"c": u.m / u.s}
-        assert rebuilt.symbol_library is None
-
-
-# ── Serialisation ────────────────────────────────────────────────────────────────────────────
-
-_EC = "SRToolkit.utils.expression_constraints"
-
-
-class TestSerialisation:
-    @pytest.mark.parametrize(
-        "make, expected",
-        [
-            (lambda: set_up(MaxConstants(4), lib(1)), {"constraint_class": f"{_EC}.MaxConstants", "limit": 4}),
-            (lambda: MaxTreeDepth(np.int64(3)), {"constraint_class": f"{_EC}.MaxTreeDepth", "limit": 3}),
-            (lambda: RequiredVariables("X_0"), {"constraint_class": f"{_EC}.RequiredVariables", "variables": ["X_0"]}),
-            (lambda: RequiredVariables(), {"constraint_class": f"{_EC}.RequiredVariables", "variables": None}),
-            (
-                lambda: MaxSymbolCount("sin", 2),
-                {"constraint_class": f"{_EC}.MaxSymbolCount", "symbols": ["sin"], "limit": 2},
-            ),
-            (lambda: NoNesting(["sin", "cos"]), {"constraint_class": f"{_EC}.NoNesting", "symbols": ["cos", "sin"]}),
-            (
-                lambda: ConsistentUnits({"X_0": u.m, "X_1": u.s}, u.m / u.s),
+                _units(MS),
+                "dimensionally consistent, with unit m s^-1",
                 {
-                    "constraint_class": f"{_EC}.ConsistentUnits",
-                    "variable_units": {"X_0": {"m": "1"}, "X_1": {"s": "1"}},
-                    "target_unit": {"m": "1", "s": "-1"},
+                    "kind": "consistent_units",
+                    "variable_units": {"X_0": u.m.to_dict(), "X_1": u.s.to_dict()},
+                    "target_unit": MS.to_dict(),
                     "named_constant_units": {},
                 },
             ),
         ],
         ids=[
-            "set-up-no-library-key",
-            "numpy-limit",
-            "single-variable",
-            "all-variables",
-            "MaxSymbolCount",
-            "sorted-symbols",
+            "MaxConstants",
+            "MaxTokens",
+            "MaxTreeDepth",
+            "MaxTreeSize",
+            "RequiredVariables-listed",
+            "RequiredVariables-all",
+            "MaxSymbolCount-single",
+            "MaxSymbolCount-group",
+            "NoNesting",
+            "OutputBounds-lower",
+            "OutputBounds-upper",
+            "OutputBounds-both",
             "ConsistentUnits",
         ],
     )
-    def test_to_dict_exact_form(self, make, expected):
-        d = make().to_dict()
-        assert d == expected
-        assert all(type(v) is int for k, v in d.items() if k == "limit")
+    def test_builtin_describe_and_summary(self, constraint, text, record):
+        """Built-ins give the documented phrase and kind + to_dict record. (clause)"""
+        assert constraint.describe() == text
+        assert constraint.summary() == record
+
+    def test_default_describe_and_summary_from_to_dict(self):
+        """The base describe/summary render the to_dict entries. (detail)"""
+        constraint = _Forbid("sin")
+        assert constraint.describe() == "_Forbid(symbol='sin')"
+        assert ExpressionConstraint.describe(MaxSymbolCount("sin", 2)) == "MaxSymbolCount(symbols=['sin'], limit=2)"
+        assert constraint.summary() == {"kind": "_forbid", "symbol": "sin"}
+
+    @pytest.mark.parametrize(
+        "phrase, expected",
+        [
+            (lambda: MaxConstants(1).describe(), "at most 1 free constant"),
+            (lambda: MaxTokens(1).describe(), "at most 1 token"),
+            (lambda: MaxTreeDepth(1).describe(), "expression tree at most 1 level deep"),
+            (lambda: MaxTreeSize(1).describe(), "at most 1 node in the expression tree"),
+            (lambda: MaxSymbolCount("sin", 1).describe(), "sin at most 1 time"),
+            (lambda: MaxSymbolCount(["sin", "cos"], 1).describe(), "cos and sin together at most 1 time"),
+            (lambda: set_up(MaxConstants(0), lib(1)).pre_check(["C"]).message, "1 constant, limit 0"),
+            (lambda: set_up(MaxTokens(0), lib(1)).pre_check(["X_0"]).message, "1 token, limit 0"),
+            (lambda: set_up(MaxTreeSize(0), lib(1)).pre_check(["X_0"]).message, "1 node, limit 0"),
+            (
+                lambda: set_up(MaxSymbolCount("X_0", 0), lib(1)).pre_check(["X_0"]).message,
+                "'X_0' occurs 1 time, limit 0",
+            ),
+            (
+                lambda: set_up(MaxSymbolCount(["sin", "cos"], 0), lib(1)).pre_check(tok("sin ( X_0 )")).message,
+                "'cos', 'sin' occur 1 time together, limit 0",
+            ),
+            (
+                lambda: (
+                    set_up(OutputBounds(P3, lower=-5.0), lib(1))
+                    .post_check(_model(tok("C * X_0"), np.array([1.0, 2.0])))
+                    .message
+                ),
+                "2 fitted parameters, expression has 1 constant",
+            ),
+            (
+                lambda: (
+                    set_up(OutputBounds(P3, lower=-5.0), lib(1)).post_check(_model(["X_0"], np.array([1.0]))).message
+                ),
+                "1 fitted parameter, expression has 0 constants",
+            ),
+            (lambda: OutputBounds([[1.0]], lower=0.0).describe(), "output >= 0.0 at 1 given point"),
+            (
+                lambda: set_up(OutputBounds([[-1.0]], lower=0.0), lib(1)).post_check(_model(["X_0"], None)).message,
+                "output outside [0.0, inf] at 1 of 1 point",
+            ),
+        ],
+        ids=[
+            "MaxConstants-describe",
+            "MaxTokens-describe",
+            "MaxTreeDepth-describe",
+            "MaxTreeSize-describe",
+            "MaxSymbolCount-describe",
+            "MaxSymbolCount-group-describe",
+            "MaxConstants-message",
+            "MaxTokens-message",
+            "MaxTreeSize-message",
+            "MaxSymbolCount-message",
+            "MaxSymbolCount-group-message",
+            "OutputBounds-one-constant",
+            "OutputBounds-one-parameter",
+            "OutputBounds-describe-one-point",
+            "OutputBounds-message-one-point",
+        ],
+    )
+    def test_singular_wording_for_one(self, phrase, expected):
+        """Phrases and messages use the singular for 1. (regression)"""
+        assert phrase() == expected
+
+
+class TestSerialisation:
+    @pytest.mark.parametrize(
+        "constraint, expected",
+        [
+            (MaxConstants(4), {"constraint_class": f"{_EC}.MaxConstants", "limit": 4}),
+            (MaxTokens(4), {"constraint_class": f"{_EC}.MaxTokens", "limit": 4}),
+            (MaxTreeDepth(4), {"constraint_class": f"{_EC}.MaxTreeDepth", "limit": 4}),
+            (MaxTreeSize(4), {"constraint_class": f"{_EC}.MaxTreeSize", "limit": 4}),
+            (
+                RequiredVariables(["X_1", "X_0"]),
+                {"constraint_class": f"{_EC}.RequiredVariables", "variables": ["X_1", "X_0"]},
+            ),
+            (RequiredVariables(), {"constraint_class": f"{_EC}.RequiredVariables", "variables": None}),
+            (
+                MaxSymbolCount(["sin", "cos"], 2),
+                {"constraint_class": f"{_EC}.MaxSymbolCount", "symbols": ["cos", "sin"], "limit": 2},
+            ),
+            (NoNesting(["sin", "cos"]), {"constraint_class": f"{_EC}.NoNesting", "symbols": ["cos", "sin"]}),
+            (
+                OutputBounds(P3, lower=0.0),
+                {
+                    "constraint_class": f"{_EC}.OutputBounds",
+                    "points": to_json_safe(np.array(P3)),
+                    "lower": 0.0,
+                    "upper": None,
+                },
+            ),
+            (
+                _units(MS, {"c": MS}),
+                {
+                    "constraint_class": f"{_EC}.ConsistentUnits",
+                    "variable_units": {"X_0": u.m.to_dict(), "X_1": u.s.to_dict()},
+                    "target_unit": MS.to_dict(),
+                    "named_constant_units": {"c": MS.to_dict()},
+                },
+            ),
+        ],
+        ids=[
+            "MaxConstants",
+            "MaxTokens",
+            "MaxTreeDepth",
+            "MaxTreeSize",
+            "RequiredVariables-listed",
+            "RequiredVariables-all",
+            "MaxSymbolCount",
+            "NoNesting",
+            "OutputBounds",
+            "ConsistentUnits",
+        ],
+    )
+    def test_to_dict_exact_form(self, constraint, expected):
+        """to_dict gives the class path and the documented arguments. (clause)"""
+        assert constraint.to_dict() == expected
 
     @pytest.mark.parametrize(
         "make",
         [
             lambda: MaxConstants(4),
-            lambda: MaxTokens(20),
-            lambda: MaxTreeDepth(3),
-            lambda: MaxTreeSize(9),
-            lambda: RequiredVariables(["X_1", "X_0"]),
+            lambda: MaxTokens(4),
+            lambda: MaxTreeDepth(4),
+            lambda: MaxTreeSize(4),
+            lambda: RequiredVariables(["X_1"]),
             lambda: MaxSymbolCount(["sin", "cos"], 2),
             lambda: NoNesting(["sin", "cos"]),
-            lambda: OutputBounds(np.array([[0.0, 1.0], [2.0, 3.0]]), lower=-1.0, upper=None),
-            lambda: ConsistentUnits(
-                {"X_0": u.m ** Fraction(1, 2)}, Unit({"bit": 1}, custom_units=["bit"]), {"pi": u.m}
+            lambda: OutputBounds([[0.0, 1.0], [2.0, 3.0]], lower=0.0),
+            lambda: OutputBounds(
+                np.array([[1, 2], [3, 4]], dtype=np.float32), lower=[0.0, 1.0], upper=np.array([2.0, 3.0])
             ),
-            lambda: _Forbid("cos"),
+            lambda: _units(MS, {"c": MS}),
         ],
         ids=[
             "MaxConstants",
@@ -1145,158 +468,64 @@ class TestSerialisation:
             "RequiredVariables",
             "MaxSymbolCount",
             "NoNesting",
-            "OutputBounds",
+            "OutputBounds-scalar",
+            "OutputBounds-arrays",
             "ConsistentUnits",
-            "user-defined",
         ],
     )
-    def test_json_round_trip_via_base_loader(self, make):
-        original = make()
-        saved = json.dumps(original.to_dict(), sort_keys=True)
-        rebuilt = ExpressionConstraint.from_dict(json.loads(saved))
+    def test_json_round_trip_via_base_from_dict(self, make):
+        """Base from_dict rebuilds the class from JSON, not set up. (clause)"""
+        original = set_up(make(), lib_with_c())
+        rebuilt = ExpressionConstraint.from_dict(json.loads(json.dumps(original.to_dict())))
         assert type(rebuilt) is type(original)
-        assert json.dumps(rebuilt.to_dict(), sort_keys=True) == saved
+        assert rebuilt.to_dict() == original.to_dict()
         assert rebuilt.symbol_library is None
 
-    def test_output_bounds_round_trip_keeps_array_bounds(self):
-        original = OutputBounds([[0.0], [1.0]], lower=[0.0, -INF], upper=5.0)
-        rebuilt = ExpressionConstraint.from_dict(json.loads(json.dumps(original.to_dict())))
-        np.testing.assert_array_equal(rebuilt.lower, original.lower)
-        assert rebuilt.upper == 5.0
-
-    def test_output_bounds_round_trip_keeps_points(self):
-        original = OutputBounds(np.array([[0.0, 1.0], [2.0, 3.0]]), lower=-1.0)
-        rebuilt = ExpressionConstraint.from_dict(json.loads(json.dumps(original.to_dict())))
-        np.testing.assert_array_equal(rebuilt.points, original.points)
-        assert rebuilt.points.dtype == original.points.dtype
-        assert (rebuilt.lower, rebuilt.upper) == (-1.0, None)
+    def test_custom_constraint_round_trips_without_setup(self):
+        """A user-defined constraint loads by its path and works. (clause)"""
+        rebuilt = ExpressionConstraint.from_dict(json.loads(json.dumps(_Forbid("sin").to_dict())))
+        assert type(rebuilt) is _Forbid
+        assert rebuilt.pre_check(tok("sin ( X_0 )")) == fail("uses 'sin'", 1)
 
     @pytest.mark.parametrize(
-        "load, make_dict, error, match",
+        "d, error, match",
         [
-            (ExpressionConstraint.from_dict, lambda: {}, KeyError, "constraint_class"),
-            (
-                ExpressionConstraint.from_dict,
-                lambda: {"constraint_class": "no_such_module_xyz.Foo"},
-                ImportError,
-                "Foo",
-            ),
-            (ExpressionConstraint.from_dict, lambda: {"constraint_class": f"{_EC}.Nope"}, ImportError, "Nope"),
-            (ExpressionConstraint.from_dict, lambda: MaxNodes(3).to_dict(), TypeError, "MaxNodes"),
-            (ExpressionConstraint.from_dict, lambda: MaxDepth(3).to_dict(), TypeError, "MaxDepth"),
-            (ExpressionConstraint.from_dict, lambda: _NoOverride().to_dict(), NotImplementedError, None),
-            (
-                ExpressionConstraint.from_dict,
-                lambda: {"constraint_class": f"{_EC}.ExpressionConstraint"},
-                TypeError,
-                "is the base class",
-            ),
-            (_NoOverride.from_dict, lambda: _NoOverride().to_dict(), NotImplementedError, None),
+            ({"constraint_class": "no_such_module.Thing"}, ImportError, "no_such_module"),
+            ({"constraint_class": f"{_EC}.Nope"}, ImportError, "Nope"),
+            ({"constraint_class": "SRToolkit.utils.grammar.constraints.MaxNodes"}, TypeError, "MaxNodes"),
+            ({"constraint_class": f"{_EC}.ExpressionConstraint"}, TypeError, "ExpressionConstraint"),
+            (_NoOverride().to_dict(), NotImplementedError, "_NoOverride"),
+            ({"limit": 3}, KeyError, "constraint_class"),
         ],
-        ids=[
-            "missing-class-key",
-            "unknown-module",
-            "unknown-class",
-            "grammar-MaxNodes",
-            "grammar-MaxDepth",
-            "named-class-no-override",
-            "named-base-class",
-            "subclass-no-override",
-        ],
+        ids=["not-importable", "unknown-class", "grammar-constraint", "base-class", "no-from_dict", "no-class-key"],
     )
-    def test_from_dict_error_contract(self, load, make_dict, error, match):
-        d = make_dict()
+    def test_base_from_dict_error_contract(self, d, error, match):
+        """Base from_dict raises the documented errors, naming the cause. (clause)"""
         with pytest.raises(error, match=match):
-            load(d)
+            ExpressionConstraint.from_dict(d)
 
     @pytest.mark.parametrize(
-        "load, make_dict, expected",
+        "cls, d, error, match",
         [
-            (MaxConstants.from_dict, lambda: {"limit": 3}, {"limit": 3}),
-            (MaxTokens.from_dict, lambda: {"limit": 3}, {"limit": 3}),
-            (MaxTreeDepth.from_dict, lambda: {"limit": 3}, {"limit": 3}),
-            (MaxTreeSize.from_dict, lambda: {"limit": 3}, {"limit": 3}),
-            (RequiredVariables.from_dict, lambda: {"variables": ["X_1"]}, {"variables": ("X_1",)}),
+            (MaxConstants, {}, KeyError, "limit"),
+            (MaxTokens, {}, KeyError, "limit"),
+            (MaxTreeDepth, {}, KeyError, "limit"),
+            (MaxTreeSize, {}, KeyError, "limit"),
+            (RequiredVariables, {}, KeyError, "variables"),
+            (MaxSymbolCount, {"limit": 1}, KeyError, "symbols"),
+            (MaxSymbolCount, {"symbols": ["sin"]}, KeyError, "limit"),
+            (NoNesting, {}, KeyError, "symbols"),
+            (OutputBounds, {"lower": 0.0, "upper": None}, KeyError, "points"),
+            (ConsistentUnits, {"variable_units": {}, "named_constant_units": {}}, KeyError, "target_unit"),
+            (MaxConstants, {"limit": -1}, ValueError, "limit"),
+            (MaxSymbolCount, {"symbols": [], "limit": 1}, ValueError, "empty"),
+            (NoNesting, {"symbols": []}, ValueError, "empty"),
+            (OutputBounds, {"points": [1.0, 2.0], "lower": 0.0, "upper": None}, ValueError, "points"),
             (
-                MaxSymbolCount.from_dict,
-                lambda: {"symbols": ["sin"], "limit": 2},
-                {"symbols": frozenset({"sin"}), "limit": 2},
-            ),
-            (NoNesting.from_dict, lambda: {"symbols": ["sin"]}, {"symbols": frozenset({"sin"})}),
-            (
-                OutputBounds.from_dict,
-                lambda: without(OutputBounds([[0.0]], lower=0.0).to_dict(), "constraint_class"),
-                {"lower": 0.0, "upper": None},
-            ),
-            (
-                ConsistentUnits.from_dict,
-                lambda: without(ConsistentUnits({"X_0": u.m}, u.s).to_dict(), "constraint_class"),
-                {"variable_units": {"X_0": u.m}, "target_unit": u.s, "named_constant_units": {}},
-            ),
-        ],
-        ids=[
-            "MaxConstants",
-            "MaxTokens",
-            "MaxTreeDepth",
-            "MaxTreeSize",
-            "RequiredVariables",
-            "MaxSymbolCount",
-            "NoNesting",
-            "OutputBounds",
-            "ConsistentUnits",
-        ],
-    )
-    def test_subclass_from_dict_ignores_unused_keys(self, load, make_dict, expected):
-        rebuilt = load({**make_dict(), "constraint_class": "elsewhere.Other", "extra": 1})
-        assert {k: getattr(rebuilt, k) for k in expected} == expected
-
-    @pytest.mark.parametrize(
-        "load, make_dict, error, match",
-        [
-            (MaxConstants.from_dict, lambda: {}, KeyError, "limit"),
-            (MaxTokens.from_dict, lambda: {}, KeyError, "limit"),
-            (MaxTreeDepth.from_dict, lambda: {}, KeyError, "limit"),
-            (MaxTreeSize.from_dict, lambda: {}, KeyError, "limit"),
-            (MaxSymbolCount.from_dict, lambda: {"limit": 1}, KeyError, "symbols"),
-            (NoNesting.from_dict, lambda: {}, KeyError, "symbols"),
-            (RequiredVariables.from_dict, lambda: {}, KeyError, "variables"),
-            (
-                OutputBounds.from_dict,
-                lambda: without(OutputBounds([[0.0]], lower=0.0).to_dict(), "upper"),
-                KeyError,
-                "upper",
-            ),
-            (MaxConstants.from_dict, lambda: {"limit": -1}, ValueError, "limit"),
-            (
-                ConsistentUnits.from_dict,
-                lambda: without(ConsistentUnits({"X_0": u.m}, u.s).to_dict(), "variable_units"),
-                KeyError,
-                "variable_units",
-            ),
-            (
-                ConsistentUnits.from_dict,
-                lambda: without(ConsistentUnits({"X_0": u.m}, u.s).to_dict(), "target_unit"),
-                KeyError,
-                "target_unit",
-            ),
-            (
-                ConsistentUnits.from_dict,
-                lambda: without(ConsistentUnits({"X_0": u.m}, u.s).to_dict(), "named_constant_units"),
-                KeyError,
-                "named_constant_units",
-            ),
-            (NoNesting.from_dict, lambda: {"symbols": []}, ValueError, "empty"),
-            (
-                ConsistentUnits.from_dict,
-                lambda: {**ConsistentUnits({"X_0": u.m}, u.s).to_dict(), "target_unit": {"m": 0.5}},
+                ConsistentUnits,
+                {"variable_units": {"X_0": {"m": "abc"}}, "target_unit": {}, "named_constant_units": {}},
                 ValueError,
-                None,
-            ),
-            (
-                OutputBounds.from_dict,
-                lambda: {**OutputBounds([[0.0]], lower=0.0).to_dict(), "lower": NAN},
-                ValueError,
-                None,
+                "abc",
             ),
         ],
         ids=[
@@ -1304,122 +533,562 @@ class TestSerialisation:
             "MaxTokens-missing",
             "MaxTreeDepth-missing",
             "MaxTreeSize-missing",
-            "MaxSymbolCount-missing-symbols",
-            "NoNesting-missing",
             "RequiredVariables-missing",
-            "OutputBounds-missing-upper",
-            "ConsistentUnits-missing-variable-units",
-            "ConsistentUnits-missing-target-unit",
-            "ConsistentUnits-missing-named-constant-units",
-            "invalid-limit",
-            "empty-group",
-            "ConsistentUnits-invalid-unit",
-            "nan-bound",
+            "MaxSymbolCount-missing-symbols",
+            "MaxSymbolCount-missing-limit",
+            "NoNesting-missing",
+            "OutputBounds-missing",
+            "ConsistentUnits-missing",
+            "MaxConstants-bad-limit",
+            "MaxSymbolCount-empty",
+            "NoNesting-empty",
+            "OutputBounds-1d-points",
+            "ConsistentUnits-bad-unit",
         ],
     )
-    def test_subclass_from_dict_error_contract(self, load, make_dict, error, match):
-        d = make_dict()
+    def test_subclass_from_dict_error_contract(self, cls, d, error, match):
+        """Subclass from_dict raises KeyError / ValueError as documented. (clause)"""
         with pytest.raises(error, match=match):
-            load(d)
+            cls.from_dict(d)
+
+    @pytest.mark.parametrize(
+        "make",
+        [lambda: MaxConstants(3), lambda: MaxSymbolCount(["sin"], 2), lambda: OutputBounds(P3, lower=0.0)],
+        ids=["limit", "group", "OutputBounds"],
+    )
+    def test_from_dict_ignores_extra_keys(self, make):
+        """Every from_dict ignores keys it does not use. (detail)"""
+        original = make()
+        assert ExpressionConstraint.from_dict(original.to_dict() | {"extra": 1}).to_dict() == original.to_dict()
 
 
-# ── describe / summary: the text and record forms of a constraint ─────────────────────────────
+LIMIT_MAKERS = [
+    pytest.param(MaxConstants, id="MaxConstants"),
+    pytest.param(MaxTokens, id="MaxTokens"),
+    pytest.param(MaxTreeDepth, id="MaxTreeDepth"),
+    pytest.param(MaxTreeSize, id="MaxTreeSize"),
+    pytest.param(lambda limit: MaxSymbolCount("X_0", limit), id="MaxSymbolCount"),
+]
 
 
-@pytest.mark.parametrize(
-    "constraint, text, record",
-    [
-        (MaxConstants(8), "at most 8 free constants", {"kind": "max_constants", "limit": 8}),
-        (MaxTokens(30), "at most 30 tokens", {"kind": "max_tokens", "limit": 30}),
-        (MaxTreeDepth(4), "expression tree at most 4 levels deep", {"kind": "max_tree_depth", "limit": 4}),
-        (MaxTreeSize(15), "at most 15 nodes in the expression tree", {"kind": "max_tree_size", "limit": 15}),
-        (
-            RequiredVariables(["X_1", "X_0"]),
-            "uses each of X_1, X_0",
-            {"kind": "required_variables", "variables": ["X_1", "X_0"]},
-        ),
-        (RequiredVariables(), "uses every variable", {"kind": "required_variables", "variables": None}),
-        (MaxSymbolCount("sin", 2), "sin at most 2 times", {"kind": "max_symbol_count", "symbols": ["sin"], "limit": 2}),
-        (
-            MaxSymbolCount(["sin", "cos"], 2),
-            "cos and sin together at most 2 times",
-            {"kind": "max_symbol_count", "symbols": ["cos", "sin"], "limit": 2},
-        ),
-        (
-            NoNesting(["sin", "cos"]),
-            "no cos or sin inside another cos or sin",
-            {"kind": "no_nesting", "symbols": ["cos", "sin"]},
-        ),
-        (NoNesting("exp"), "no exp inside another exp", {"kind": "no_nesting", "symbols": ["exp"]}),
-        (
-            OutputBounds(np.zeros((50, 1)), lower=0),
-            "output >= 0.0 at 50 given points",
-            {"kind": "output_bounds", "lower": 0.0, "upper": None, "num_points": 50},
-        ),
-        (
-            OutputBounds(np.zeros((3, 1)), upper=1.5),
-            "output <= 1.5 at 3 given points",
-            {"kind": "output_bounds", "lower": None, "upper": 1.5, "num_points": 3},
-        ),
-        (
-            OutputBounds(np.zeros((3, 1)), lower=-1, upper=1),
-            "output within [-1.0, 1.0] at 3 given points",
-            {"kind": "output_bounds", "lower": -1.0, "upper": 1.0, "num_points": 3},
-        ),
-        (
-            OutputBounds(np.zeros((2, 1)), lower=[0.0, 1.0]),
-            "output >= per-point bounds at 2 given points",
-            {"kind": "output_bounds", "lower": "per point", "upper": None, "num_points": 2},
-        ),
-        (
-            ConsistentUnits({"X_0": u.m}, u.m / u.s),
-            "dimensionally consistent, with unit m s^-1",
-            {
-                "kind": "consistent_units",
-                "variable_units": {"X_0": {"m": "1"}},
-                "target_unit": {"m": "1", "s": "-1"},
-                "named_constant_units": {},
-            },
-        ),
-        (
-            ConsistentUnits({"X_0": u.m}, Unit()),
-            "dimensionally consistent, with unit 1",
-            {
-                "kind": "consistent_units",
-                "variable_units": {"X_0": {"m": "1"}},
-                "target_unit": {},
-                "named_constant_units": {},
-            },
-        ),
-    ],
-    ids=[
-        "max-constants",
-        "max-tokens",
-        "max-tree-depth",
-        "max-tree-size",
-        "required-variables",
-        "required-all",
-        "symbol-count-one",
-        "symbol-count-group",
-        "no-nesting-group",
-        "no-nesting-one",
-        "bounds-lower",
-        "bounds-upper",
-        "bounds-both",
-        "bounds-per-point",
-        "consistent-units",
-        "consistent-units-dimensionless",
-    ],
-)
-def test_builtin_describe_and_summary(constraint, text, record):
-    assert constraint.describe() == text
-    assert constraint.summary() == record
-    json.dumps(constraint.summary())
+class TestLimits:
+    @settings(max_examples=60)
+    @given(tokens=infix_expressions())
+    @pytest.mark.parametrize(
+        "make, measure",
+        [
+            (MaxTokens, len),
+            (MaxTreeSize, lambda t: len([s for s in t if s not in ("(", ")")])),
+            (MaxTreeDepth, lambda t: tokens_to_tree(t, lib(2)).height()),
+        ],
+        ids=["MaxTokens-length", "MaxTreeSize-nodes", "MaxTreeDepth-height"],
+    )
+    def test_amounts_match_reference_measures(self, make, measure, tokens):
+        """With limit 0 the amount is the documented measure. (implied)"""
+        # infix_expressions brackets every subtree, so the non-bracket tokens are the tree nodes.
+        assert set_up(make(0), lib(2)).pre_check(tokens).amount == float(measure(tokens))
+
+    @pytest.mark.parametrize("limit", [-1, 2.0, "3", None, True], ids=["negative", "float", "str", "None", "bool"])
+    @pytest.mark.parametrize("make", LIMIT_MAKERS)
+    def test_limit_constructors_reject_invalid_limits(self, make, limit):
+        """A limit that is not a non-negative int raises ValueError. (clause)"""
+        name = type(make(1)).__name__
+        with pytest.raises(ValueError, match=rf"(?s)(?=.*{name})(?=.*limit)(?=.*non-negative int)"):
+            make(limit)
+
+    @pytest.mark.parametrize("make", LIMIT_MAKERS)
+    def test_limit_constructors_accept_numpy_int(self, make):
+        """A numpy integer limit is accepted and stored as int. (detail)"""
+        constraint = make(np.int64(3))
+        assert constraint.limit == 3
+        assert type(constraint.limit) is int
 
 
-def test_default_describe_and_summary_from_to_dict():
-    # A custom constraint without overrides: rendered from its to_dict, kind from the class name.
-    assert _Forbid("sin").describe() == "_Forbid(symbol='sin')"
-    assert _Forbid("sin").summary() == {"kind": "_forbid", "symbol": "sin"}
-    assert _NoOverride().describe() == "_NoOverride()"
-    assert _NoOverride().summary() == {"kind": "_no_override"}
+class TestMaxConstants:
+    @pytest.mark.parametrize(
+        "make_lib, limit, expr, expected",
+        [
+            (lambda: lib(2), 1, "C * X_0 + C", fail("2 constants, limit 1", 1.0)),
+            (lambda: lib(2), 2, "C_1 * X_0 + C_1 * X_1 + C", PASS),
+            (lambda: lib(2), 1, "C_1 * X_0 + C_1 * X_1 + C", fail("2 constants, limit 1", 1.0)),
+            (lambda: lib(2), 0, "pi * X_0 + 2", PASS),
+            (lambda: lib(2), 0, "C + C + C", fail("3 constants, limit 0", 3.0)),
+            (lib_with_renamed_const, 1, "K_1 * X_0 + K_1 + K", fail("2 constants, limit 1", 1.0)),
+        ],
+        ids=["bare-each", "labelled-at-limit", "labelled-once", "named-and-number", "zero-forbids", "const-symbol-K"],
+    )
+    def test_max_constants_pre_check(self, make_lib, limit, expr, expected):
+        """Bare constants count each, labelled ones once, of the library. (clause)"""
+        assert_result(set_up(MaxConstants(limit), make_lib()).pre_check(tok(expr)), expected)
+
+
+class TestMaxTokens:
+    @pytest.mark.parametrize(
+        "limit, expr, expected",
+        [
+            (3, "( X_0 + C )", fail("5 tokens, limit 3", 2.0)),
+            (3, "X_0 + C", PASS),
+            (0, "X_0 + C", fail("3 tokens, limit 0", 3.0)),
+        ],
+        ids=["brackets-count", "at-limit", "zero-rejects"],
+    )
+    def test_max_tokens_pre_check(self, limit, expr, expected):
+        """Tokens, brackets included, are counted against the limit. (clause)"""
+        assert_result(set_up(MaxTokens(limit), lib(1)).pre_check(tok(expr)), expected)
+
+    def test_expression_from_tree_has_no_redundant_brackets(self):
+        """An Expression from a tree carries only the needed brackets. (clause)"""
+        library = lib(1)
+        expr = Expression.from_tree(tokens_to_tree(tok("( ( X_0 + C ) )"), library), library)
+        assert set_up(MaxTokens(3), library).pre_check(expr) == PASS
+
+
+class TestMaxTreeDepth:
+    @pytest.mark.parametrize(
+        "limit, expr, expected",
+        [
+            (2, "sin ( X_0 + C )", fail("depth 3, limit 2", 1.0)),
+            (1, "( ( X_0 ) )", PASS),
+            (2, "X_0 + C", PASS),
+            (0, "X_0", fail("depth 1, limit 0", 1.0)),
+        ],
+        ids=["too-deep", "brackets-add-nothing", "at-limit", "zero-rejects"],
+    )
+    def test_max_tree_depth_pre_check(self, limit, expr, expected):
+        """Tree height (leaf = 1) is checked against the limit. (clause)"""
+        assert_result(set_up(MaxTreeDepth(limit), lib(1)).pre_check(tok(expr)), expected)
+
+
+class TestMaxTreeSize:
+    @pytest.mark.parametrize(
+        "limit, expr, expected",
+        [
+            (3, "sin ( X_0 + C )", fail("4 nodes, limit 3", 1.0)),
+            (3, "( X_0 + C )", PASS),
+            (0, "X_0 + C", fail("3 nodes, limit 0", 3.0)),
+        ],
+        ids=["too-many", "brackets-not-nodes", "zero-rejects"],
+    )
+    def test_max_tree_size_pre_check(self, limit, expr, expected):
+        """Tree nodes, brackets excluded, are counted against the limit. (clause)"""
+        assert_result(set_up(MaxTreeSize(limit), lib(1)).pre_check(tok(expr)), expected)
+
+
+class TestRequiredVariables:
+    @pytest.mark.parametrize(
+        "variables, make_lib, expr, expected",
+        [
+            (None, lambda: lib(3), "X_0 + X_2", fail("missing X_1", 1.0)),
+            (["X_0", "X_2"], lambda: lib(3), "X_0 + X_2", PASS),
+            ("X_1", lambda: lib(2), "X_0", fail("missing X_1", 1.0)),
+            (["X_2", "X_0"], lambda: lib(3), "X_1", fail("missing X_2, X_0", 2.0)),
+            (None, lambda: lib(3), "C", fail("missing X_0, X_1, X_2", 3.0)),
+            (None, lib_vars_y_then_x, "C", fail("missing y, x", 2.0)),
+        ],
+        ids=[
+            "all-one-missing",
+            "listed-present",
+            "single-string",
+            "order-of-variables",
+            "order-of-library",
+            "library-order-not-sorted",
+        ],
+    )
+    def test_required_variables_pre_check(self, variables, make_lib, expr, expected):
+        """Missing variables are listed and counted in the amount. (clause)"""
+        assert_result(set_up(RequiredVariables(variables), make_lib()).pre_check(tok(expr)), expected)
+
+    @pytest.mark.parametrize(
+        "variables, expected",
+        [("X_0", ("X_0",)), (["X_1", "X_0", "X_1"], ("X_1", "X_0")), (None, None)],
+        ids=["string-is-one", "duplicates-dropped", "None-all"],
+    )
+    def test_required_variables_normalises_variables(self, variables, expected):
+        """variables is a tuple without duplicates, or None. (clause)"""
+        assert RequiredVariables(variables).variables == expected
+
+    @pytest.mark.parametrize(
+        "variables, bad",
+        [(["X_9"], "X_9"), (["sin"], "sin"), (["X_0", "Y"], "Y")],
+        ids=["unknown", "function", "one-bad"],
+    )
+    def test_required_variables_setup_rejects_non_variables(self, variables, bad):
+        """setup rejects non-variables, naming them and the variables. (clause)"""
+        with pytest.raises(ValueError, match=rf"(?s)(?=.*{bad})(?=.*X_1)"):
+            RequiredVariables(variables).setup(lib(2))
+
+    def test_required_variables_rejects_empty(self):
+        """An empty variables sequence raises ValueError. (regression)"""
+        with pytest.raises(ValueError, match=r"(?s)(?=.*RequiredVariables)(?=.*empty)"):
+            RequiredVariables([])
+
+
+GROUP_MAKERS = [
+    pytest.param(lambda s: MaxSymbolCount(s, 1), id="MaxSymbolCount"),
+    pytest.param(NoNesting, id="NoNesting"),
+]
+
+
+class TestMaxSymbolCount:
+    @pytest.mark.parametrize(
+        "symbols, limit, expr, expected",
+        [
+            ("X_0", 1, "X_0 * X_0", fail("'X_0' occurs 2 times, limit 1", 1.0)),
+            ("X_0", 2, "X_0 * X_0", PASS),
+            (["sin", "cos"], 1, "sin ( X_0 ) + cos ( X_0 )", fail("'cos', 'sin' occur 2 times together, limit 1", 1.0)),
+            ("C", 1, "C_1 * X_0 + C_1 * X_1 + C", fail("'C' occurs 2 times, limit 1", 1.0)),
+            ("(", 1, "( ( X_0 ) )", fail("'(' occurs 2 times, limit 1", 1.0)),
+            ("sni", 0, "sin ( X_0 )", PASS),
+        ],
+        ids=["single", "at-limit", "group-together", "free-constants", "brackets-as-given", "unknown-symbol"],
+    )
+    def test_max_symbol_count_pre_check(self, symbols, limit, expr, expected):
+        """Occurrences of the group are summed and checked. (clause)"""
+        assert_result(set_up(MaxSymbolCount(symbols, limit), lib(2)).pre_check(tok(expr)), expected)
+
+    @pytest.mark.parametrize(
+        "symbols, expected",
+        [("sin", frozenset({"sin"})), (["sin", "cos", "sin"], frozenset({"sin", "cos"}))],
+        ids=["string-is-one", "group"],
+    )
+    @pytest.mark.parametrize("make", GROUP_MAKERS)
+    def test_group_constraints_store_frozenset(self, make, symbols, expected):
+        """symbols is stored as a frozenset; a string is one token. (clause)"""
+        assert make(symbols).symbols == expected
+
+    @pytest.mark.parametrize(
+        "make, name",
+        [(lambda: MaxSymbolCount([], 1), "MaxSymbolCount"), (lambda: NoNesting([]), "NoNesting")],
+        ids=["MaxSymbolCount", "NoNesting"],
+    )
+    def test_group_constraints_reject_empty_group(self, make, name):
+        """An empty group raises ValueError. (clause)"""
+        with pytest.raises(ValueError, match=rf"(?s)(?=.*{name})(?=.*empty)"):
+            make()
+
+    def test_max_symbol_count_counts_listed_labelled_constant_once(self):
+        """C_1 listed in the group counts once however often it occurs. (regression)"""
+        assert set_up(MaxSymbolCount("C_1", 1), lib(1)).pre_check(tok("C_1 * X_0 + C_1")) == PASS
+
+    def test_max_symbol_count_describe_lists_three_symbols(self):
+        """Three or more symbols read 'cos, exp and sin'. (regression)"""
+        assert MaxSymbolCount(["sin", "cos", "exp"], 2).describe() == "cos, exp and sin together at most 2 times"
+
+
+class TestNoNesting:
+    @pytest.mark.parametrize(
+        "symbols, expr, expected",
+        [
+            (["sin", "cos"], "sin ( cos ( X_0 ) )", fail("'cos' nested inside 'sin'", 1.0)),
+            (["sin", "cos"], "sin ( X_0 ) + cos ( X_0 )", PASS),
+            ("sin", "sin ( sin ( sin ( X_0 ) ) )", fail("'sin' nested inside 'sin'", 2.0)),
+            ("sin", "sin ( exp ( sin ( X_0 ) ) )", fail("'sin' nested inside 'sin'", 1.0)),
+            (["sin", "cos", "tan"], "sin ( cos ( tan ( X_0 ) ) )", fail("'cos' nested inside 'sin'", 2.0)),
+            (["sin", "C"], "sin ( C_1 )", fail("'C_1' nested inside 'sin'", 1.0)),
+            ("sni", "sin ( sin ( X_0 ) )", PASS),
+        ],
+        ids=[
+            "group",
+            "siblings",
+            "self-amount",
+            "not-only-direct",
+            "first-pair-pre-order",
+            "labelled-const",
+            "unknown",
+        ],
+    )
+    def test_no_nesting_pre_check(self, symbols, expr, expected):
+        """A group symbol below a group symbol fails; amount counts them. (clause)"""
+        assert_result(set_up(NoNesting(symbols), lib(1)).pre_check(tok(expr)), expected)
+
+    def test_no_nesting_matches_listed_labelled_constant(self):
+        """C_1 listed in the group matches the token C_1. (regression)"""
+        result = set_up(NoNesting(["sin", "C_1"]), lib(1)).pre_check(tok("sin ( C_1 )"))
+        assert_result(result, fail("'C_1' nested inside 'sin'", 1.0))
+
+
+class TestOutputBounds:
+    @pytest.mark.filterwarnings("error")
+    @pytest.mark.parametrize(
+        "points, kwargs, n, expr, parameters, expected",
+        [
+            (P3, {"lower": 0.0}, 1, "C * X_0", [2.0], fail("output outside [0.0, inf] at 1 of 3 points", 2.0)),
+            (P3, {"upper": 4.0}, 1, "C * X_0", [2.0], PASS),
+            (P3, {"lower": 0.0}, 1, "1 / X_0", None, fail("output outside [0.0, inf] at 2 of 3 points", INF)),
+            (
+                [[1.0, 10.0], [1.0, 0.0]],
+                {"upper": 5.0},
+                2,
+                "X_1",
+                None,
+                fail("output outside [-inf, 5.0] at 1 of 2 points", 5.0),
+            ),
+            (P3, {"lower": -5.0}, 1, "C * X_0", None, fail("no fitted parameters", INF)),
+            (
+                P3,
+                {"lower": -5.0},
+                1,
+                "C * X_0 + C",
+                [1.0, 2.0, 3.0],
+                fail("3 fitted parameters, expression has 2 constants", INF),
+            ),
+            (P3, {"lower": -5.0}, 1, "X_0", None, PASS),
+            (P3, {"lower": -5.0}, 1, "X_0", [1.0, 2.0], fail("2 fitted parameters, expression has 0 constants", INF)),
+        ],
+        ids=[
+            "outside-lower",
+            "on-bound-inclusive",
+            "non-finite-is-inf",
+            "columns-in-X-order",
+            "no-parameters",
+            "wrong-number",
+            "constant-free-no-parameters",
+            "constant-free-wrong-number",
+        ],
+    )
+    def test_output_bounds_post_check(self, points, kwargs, n, expr, parameters, expected):
+        """Outputs outside [lower, upper] fail; amount is the largest gap. (clause)"""
+        constraint = set_up(OutputBounds(points, **kwargs), lib(n))
+        params = None if parameters is None else np.array(parameters)
+        assert_result(constraint.post_check(_model(tok(expr), params)), expected)
+
+    def test_output_bounds_per_point_bounds(self):
+        """Per-point bounds apply pointwise; -inf there means no bound. (clause)"""
+        constraint = set_up(OutputBounds([[-1.0], [-5.0], [1.0]], lower=np.array([0.0, -INF, 0.0])), lib(1))
+        assert_result(constraint.post_check(_model(["X_0"])), fail("output outside the bounds at 1 of 3 points", 1.0))
+        assert constraint.summary() == {"kind": "output_bounds", "lower": "per point", "upper": None, "num_points": 3}
+
+    @pytest.mark.parametrize(
+        "kwargs, expected",
+        [
+            ({"lower": [0.0, 0.0, 0.0]}, "output within per-point bounds at 3 given points"),
+            ({"lower": [0.0, 0.0, 0.0], "upper": 1.0}, "output within per-point bounds at 3 given points"),
+            ({"upper": [1.0, 1.0, 1.0]}, "output within per-point bounds at 3 given points"),
+        ],
+        ids=["lower-per-point", "lower-per-point-upper-scalar", "upper-per-point"],
+    )
+    def test_output_bounds_describe_per_point(self, kwargs, expected):
+        """With a per-point bound, describe says 'per-point bounds'. (regression)"""
+        assert OutputBounds(P3, **kwargs).describe() == expected
+
+    @pytest.mark.parametrize(
+        "points, kwargs, attr, expected",
+        [
+            (P3, {"lower": 0}, "lower", 0.0),
+            (P3, {"lower": -INF, "upper": 1.0}, "lower", None),
+            (P3, {"lower": 0.0, "upper": INF}, "upper", None),
+            (P3, {"lower": [-INF, -INF, -INF], "upper": 1.0}, "lower", None),
+            (P3, {"lower": [0, 1, 2]}, "lower", np.array([0.0, 1.0, 2.0])),
+            (P3, {"lower": 1.0, "upper": 1.0}, "upper", 1.0),
+            ([[1], [2]], {"lower": 0.0}, "points", np.array([[1.0], [2.0]])),
+        ],
+        ids=[
+            "int-to-float",
+            "minus-inf-None",
+            "inf-None",
+            "all-minus-inf-None",
+            "array-float",
+            "equal-bounds",
+            "points-2d-float",
+        ],
+    )
+    def test_output_bounds_constructor_normalises_bounds(self, points, kwargs, attr, expected):
+        """Bounds and points are stored in their documented forms. (clause)"""
+        value = getattr(OutputBounds(points, **kwargs), attr)
+        assert type(value) is type(expected)
+        assert np.asarray(value).dtype == np.asarray(expected).dtype
+        np.testing.assert_array_equal(value, expected)
+
+    @pytest.mark.parametrize(
+        "points, kwargs, name",
+        [
+            ([1.0, 2.0], {"lower": 0.0}, "points"),
+            (np.empty((0, 1)), {"lower": 0.0}, "points"),
+            ([[NAN]], {"lower": 0.0}, "points"),
+            ([[INF]], {"lower": 0.0}, "points"),
+            (P3, {"lower": NAN}, "lower"),
+            (P3, {"lower": [0.0, NAN, 0.0]}, "lower"),
+            (P3, {"upper": NAN}, "upper"),
+            (P3, {"lower": [0.0, 0.0]}, "lower"),
+            (P3, {"lower": 2.0, "upper": 1.0}, "lower"),
+            (P3, {"lower": [0.0, 3.0, 0.0], "upper": 2.0}, "lower"),
+            (P3, {}, "(lower|upper)"),
+            (P3, {"lower": -INF, "upper": INF}, "(lower|upper)"),
+        ],
+        ids=[
+            "1d-points",
+            "empty-points",
+            "nan-point",
+            "inf-point",
+            "nan-bound",
+            "nan-in-array-bound",
+            "nan-upper",
+            "wrong-length",
+            "crossed",
+            "crossed-at-one-point",
+            "no-bound",
+            "unbounded",
+        ],
+    )
+    def test_output_bounds_constructor_rejects_invalid(self, points, kwargs, name):
+        """Invalid points or bounds raise ValueError naming the argument. (clause)"""
+        with pytest.raises(ValueError, match=rf"(?s)(?=.*OutputBounds)(?=.*{name})"):
+            OutputBounds(points, **kwargs)
+
+    @pytest.mark.parametrize(
+        "kwargs",
+        [{"upper": -INF}, {"lower": INF}, {"lower": [0.0, INF, 0.0]}, {"upper": [INF, -INF, INF]}],
+        ids=["upper-minus-inf", "lower-plus-inf", "per-point-lower-plus-inf", "per-point-upper-minus-inf"],
+    )
+    def test_output_bounds_rejects_empty_interval(self, kwargs):
+        """An empty interval (upper=-inf, lower=+inf) raises ValueError. (regression)"""
+        with pytest.raises(ValueError, match="OutputBounds"):
+            OutputBounds(P3, **kwargs)
+
+    def test_output_bounds_setup_rejects_column_mismatch(self):
+        """setup rejects points whose columns differ from the variables. (clause)"""
+        with pytest.raises(ValueError, match=r"(?s)(?=.*2)(?=.*1)"):
+            OutputBounds([[0.0, 1.0]], lower=0.0).setup(lib(1))
+
+
+class TestConsistentUnits:
+    @pytest.mark.parametrize(
+        "expr, target, expected",
+        [
+            ("C * X_0 / X_1", MS, PASS),
+            ("X_0 + X_1", u.m, fail("X_0+X_1: operands have units m and s", 1.0)),
+            ("X_0", MS, fail("result has unit m, target m s^-1", 1.0)),
+            ("X_0 ^ 2", u.m**2, PASS),
+            ("X_0 ^ 0.5", u.m ** Fraction(1, 2), PASS),
+            ("X_1 ^ 0.1", u.s ** Fraction(1, 10), PASS),
+            ("sqrt ( X_0 * X_0 )", u.m, PASS),
+            ("X_0 / X_1 + c", MS, PASS),
+            ("pi * X_0", u.m, PASS),
+            ("sin ( X_0 + X_1 )", Unit(), fail("X_0+X_1: operands have units m and s", 1.0)),
+            ("( X_0 + X_1 ) * ( X_0 + X_1 )", u.m**2, fail("X_0+X_1: operands have units m and s", 1.0)),
+        ],
+        ids=[
+            "const-dimensionless",
+            "operands-conflict",
+            "target-mismatch",
+            "number-exponent",
+            "decimal-exponent",
+            "exact-decimal-exponent",
+            "sqrt-halves",
+            "named-constant-unit",
+            "pi-dimensionless",
+            "post-order",
+            "several-conflicts-amount-1",
+        ],
+    )
+    def test_consistent_units_pre_check(self, expr, target, expected):
+        """Units follow the rules; the first conflict fails with amount 1. (clause)"""
+        constraint = set_up(_units(target, {"c": MS}), lib_with_c())
+        assert_result(constraint.pre_check(tok(expr)), expected)
+
+    @pytest.mark.parametrize(
+        "make_lib, expr, target, fragments",
+        [
+            (lambda: lib(2), "X_0 + C", u.m, ["X_0+C", "m", "1"]),
+            (lambda: lib(2), "X_0 ^ X_1", Unit(), ["X_0^X_1", "m"]),
+            (lambda: lib(2), "X_0 ^ ( u- 2 )", u.m**-2, ["X_0^", "m"]),
+            (lambda: lib(2), "sin ( X_0 )", Unit(), ["sin(X_0)", "m"]),
+            (lib_with_unruled_op, "X_0 % C", Unit(), ["X_0%C", "left operand", "m"]),
+        ],
+        ids=[
+            "const-cannot-repair",
+            "non-number-exponent",
+            "u-minus-is-no-number",
+            "function-argument",
+            "op-without-rule-dimensionless",
+        ],
+    )
+    def test_consistent_units_conflict_message_names_subexpression_and_units(self, make_lib, expr, target, fragments):
+        """Other conflicts name the subexpression and the units. (clause)"""
+        result = set_up(_units(target), make_lib()).pre_check(tok(expr))
+        assert (result.passed, result.amount) == (False, 1.0)
+        assert all(f in result.message for f in fragments), result.message
+
+    @settings(max_examples=60)
+    @given(tokens=infix_expressions())
+    def test_consistent_units_dimensionless_task_accepts_every_expression(self, tokens):
+        """With every unit dimensionless, nothing conflicts. (implied)"""
+        constraint = set_up(ConsistentUnits({"X_0": Unit(), "X_1": Unit()}, Unit()), lib(2))
+        assert constraint.pre_check(tokens) == PASS
+
+    @pytest.mark.parametrize(
+        "args, name",
+        [
+            (({"X_0": "m"}, u.m, None), "variable_units"),
+            (({"X_0": u.m}, 1.0, None), "target_unit"),
+            (({"X_0": u.m}, u.m, {"c": "m"}), "named_constant_units"),
+        ],
+        ids=["variable", "target", "named-constant"],
+    )
+    def test_consistent_units_constructor_rejects_non_units(self, args, name):
+        """A unit that is not a Unit raises TypeError naming the argument. (clause)"""
+        with pytest.raises(TypeError, match=rf"(?s)(?=.*ConsistentUnits)(?=.*{name})"):
+            ConsistentUnits(*args)
+
+    def test_consistent_units_constructor_stores_copies(self):
+        """The unit dicts are copies; no named units gives {}. (clause)"""
+        variables, named = {"X_0": u.m}, {"c": MS}
+        constraint = ConsistentUnits(variables, u.m, named)
+        variables["X_1"] = u.s
+        named["d"] = u.s
+        assert constraint.variable_units == {"X_0": u.m}
+        assert constraint.named_constant_units == {"c": MS}
+        assert ConsistentUnits({"X_0": u.m}, u.m).named_constant_units == {}
+
+    @pytest.mark.parametrize(
+        "variable_units, named, match",
+        [
+            ({"X_0": u.m}, None, r"(?s)(?=.*ConsistentUnits)(?=.*X_1)"),
+            ({"X_0": u.m, "X_1": u.s, "X_5": u.m}, None, r"(?s)(?=.*ConsistentUnits)(?=.*X_5)"),
+            ({"X_0": u.m, "X_1": u.s}, {"sin": u.m}, r"(?s)(?=.*ConsistentUnits)(?=.*sin)"),
+            ({"X_0": u.m}, {"sin": u.m}, r"(?s)(?=.*ConsistentUnits)(?=.*X_1)(?=.*sin)"),
+        ],
+        ids=["variable-without-unit", "unknown-variable", "not-a-lit", "every-problem"],
+    )
+    def test_consistent_units_setup_rejects_units_not_fitting_library(self, variable_units, named, match):
+        """setup names the class and every unit not fitting the library. (clause)"""
+        with pytest.raises(ValueError, match=match):
+            ConsistentUnits(variable_units, u.m, named).setup(lib(2))
+
+    def test_consistent_units_from_background_knowledge(self):
+        """Units are read from variables, target and named constants. (clause)"""
+        bk = BackgroundKnowledge(
+            lib_with_c(),
+            variables={"X_0": VariableInfo(unit=u.m), "X_1": VariableInfo(unit=u.s)},
+            target=VariableInfo(unit=MS),
+            named_constants={"c": VariableInfo(unit=MS), "pi": VariableInfo("pi")},
+        )
+        constraint = ConsistentUnits.from_background_knowledge(bk)
+        assert constraint.to_dict() == _units(MS, {"c": MS}).to_dict()
+        assert constraint.symbol_library is None
+
+    @pytest.mark.parametrize(
+        "variables, target, match",
+        [
+            ({"X_0": VariableInfo(unit=u.m)}, VariableInfo(unit=u.s), r"(?s)^(?!.*target).*X_1"),
+            (
+                {"X_0": VariableInfo(unit=u.m), "X_1": VariableInfo("t")},
+                VariableInfo(unit=u.s),
+                r"(?s)^(?!.*target).*X_1",
+            ),
+            ({"X_0": VariableInfo(unit=u.m), "X_1": VariableInfo(unit=u.s)}, VariableInfo("v"), "target"),
+            ({"X_0": VariableInfo(unit=u.m), "X_1": VariableInfo(unit=u.s)}, None, "target"),
+        ],
+        ids=["variable-missing", "variable-unit-None", "target-unit-None", "no-target"],
+    )
+    def test_consistent_units_from_background_knowledge_errors(self, variables, target, match):
+        """Only the variables or target without a unit are named. (clause)"""
+        with pytest.raises(ValueError, match=match):
+            ConsistentUnits.from_background_knowledge(BackgroundKnowledge(lib(2), variables=variables, target=target))
+
+    def test_consistent_units_reads_unit_rules_at_each_check(self):
+        """A rule added to the library after setup is used. (detail)"""
+        library = lib(1)
+        constraint = set_up(ConsistentUnits({"X_0": u.m}, u.m), library)
+        library.add_symbol("cbrt", "fn", 1000, "np.cbrt({})", unit_rule=UnitRule.power(Fraction(1, 3)))
+        assert constraint.pre_check(tok("cbrt ( X_0 * X_0 * X_0 )")) == PASS

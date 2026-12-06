@@ -19,13 +19,11 @@ tokens too many). Amounts of different constraints are in different units and ar
 
 A constraint receives the data it owns at construction (limits, units, evaluation points), and
 saves it with [to_dict][SRToolkit.utils.expression_constraints.ExpressionConstraint.to_dict]. The
-context it shares with the evaluator, the symbol library, comes through
-[setup][SRToolkit.utils.expression_constraints.ExpressionConstraint.setup] and is not saved. The
-[Evaluator][SRToolkit.evaluation.evaluator.Evaluator] calls ``setup`` in its constructor,
-on its own shallow copies of the constraints, so the same instance can be given to evaluators with
-different symbol libraries. Every built-in constraint needs the library: to use one on its own, call
-``setup`` first, or its checks raise ``RuntimeError``. A custom constraint that does not need the
-library can be used without ``setup``.
+symbol library comes through
+[setup][SRToolkit.utils.expression_constraints.ExpressionConstraint.setup] and is not saved; the
+[Evaluator][SRToolkit.evaluation.evaluator.Evaluator] calls ``setup`` in its constructor. Every
+built-in constraint needs the library: to use one on its own, call ``setup`` first, or its
+implemented checks raise ``RuntimeError``.
 
 ## Required and advisory constraints
 
@@ -38,42 +36,25 @@ The same constraint can play two roles; the evaluator list it is registered in d
   An approach may use them or ignore them. The evaluator records each failed advisory check in
   ``ModelResult.advisory_violations`` but does not change the score.
 
-Penalties are not part of the evaluator: a custom
+A check that raises counts as failed; the [Evaluator][SRToolkit.evaluation.evaluator.Evaluator]
+describes how the error is recorded. Penalties are not part of the evaluator: a custom
 [RankingFunction][SRToolkit.evaluation.ranking.RankingFunction] can hold constraints and combine
 their ``amount``s into its score.
 
-## Checks that raise
-
-A check that raises an exception, or returns something other than a ``CheckResult`` (treated as a
-``TypeError``), makes the evaluator emit a ``UserWarning`` and count it as failed, with
-[CheckResult.error][SRToolkit.utils.types.CheckResult] set to ``"<ExceptionType>: <message>"``. For
-a required constraint the status is then ``"error"`` with the ``status_detail``
-``"<ClassName>.<pre_check|post_check> raised <ExceptionType>: <message>"``. For an advisory
-constraint the result is recorded in ``advisory_violations`` like any failed check; leave results
-with ``error`` set out when counting violations.
-
 ## Input forms of pre_check
 
-The evaluator passes ``pre_check`` an [Expression][SRToolkit.utils.expression.Expression], the
-same object to every constraint and to the ranking. A constraint reads what it needs from it:
-``expr.tokens``, ``expr.tree`` (shared, so do not change it), ``expr.free_constants`` or facts
-such as ``expr.num_parameters``. It is the stored form, saved as ``ModelResult.expr`` and
-``ModelResult.free_constants``, so a saved result re-checked as
-``Expression(model.expr, symbol_library, model.free_constants)`` gets the same verdict. Used on
-their own, the built-in constraints also accept an infix token list, which they wrap in an
-``Expression``. Wrap a [Node][SRToolkit.utils.expression_tree.Node] tree with
-[Expression.from_tree][SRToolkit.utils.expression.Expression.from_tree] first.
+The evaluator passes ``pre_check`` an [Expression][SRToolkit.utils.expression.Expression]. A
+constraint reads what it needs from it, e.g. ``expr.tokens``, ``expr.tree`` or
+``expr.num_parameters``, and must not modify the tree, which other constraints share. Used on their
+own, the built-in constraints also accept an infix token list. The expression must be well-formed:
+for a malformed one, constraints that read the tree raise
+[ExpressionParseError][SRToolkit.utils.expression_tree.ExpressionParseError].
 
-The expression must be well-formed. For a malformed expression, constraints that read the tree
-raise [ExpressionParseError][SRToolkit.utils.expression_tree.ExpressionParseError], while
-constraints that only look at tokens give a result without noticing. The evaluator checks that
-every expression parses before checking it, so this cannot happen there.
-
-## Error messages
-
-The ``ValueError`` and ``RuntimeError`` messages of the built-in constraints start with the
-constraint's class name (e.g. ``"MaxTokens: the limit must be a non-negative int, got -1."``), so
-an error raised while a dataset or an evaluator is built says which constraint caused it.
+Tokens are not checked against the symbol library, beyond what a constraint's ``setup`` validates:
+the expression's tokens and the symbols a constraint is given (e.g. by
+[MaxSymbolCount][SRToolkit.utils.expression_constraints.MaxSymbolCount] or
+[NoNesting][SRToolkit.utils.expression_constraints.NoNesting]) are accepted as is and assumed to
+come from the library.
 
 ## Built-in constraints
 
@@ -126,12 +107,9 @@ class ForbidSymbol(ExpressionConstraint):
         return cls(d["symbol"])
 ```
 
-The saved form is ``{"constraint_class": "<module>.<ClassName>", ...}``, where the remaining keys are
-the constructor arguments; the symbol library is not saved.
 [from_dict][SRToolkit.utils.expression_constraints.ExpressionConstraint.from_dict] imports the class
-by that path, so user-defined constraints load without being registered anywhere. The class must
-therefore be importable by that path: define it at module level in an importable module, not inside of
-``__main__``, a notebook or a function.
+by its saved path, so user-defined constraints load without being registered anywhere. Define the
+class at module level in an importable module, not in ``__main__``, a notebook or a function.
 """
 
 from __future__ import annotations
@@ -186,6 +164,11 @@ def _leaf_unit(token: str, variable_units: Mapping[str, Unit], named_constant_un
     return named_constant_units.get(token, _DIMENSIONLESS)
 
 
+def _count(n: int, word: str) -> str:
+    # "<n> <word>", with an "s" added unless n is 1: _count(1, "token") -> "1 token".
+    return f"{n} {word}" if n == 1 else f"{n} {word}s"
+
+
 def _predict(model: ModelResult, points: np.ndarray, symbol_library: SymbolLibrary) -> np.ndarray | str:
     # Output of the fitted model at ``points``: compiles model.expr and evaluates it with
     # model.parameters, with NumPy warnings suppressed. Returns a message instead of an array if
@@ -200,7 +183,7 @@ def _predict(model: ModelResult, points: np.ndarray, symbol_library: SymbolLibra
     else:
         constants = np.asarray(model.parameters, dtype=float).ravel()
         if constants.size != n_constants:
-            return f"{constants.size} fitted parameters, expression has {n_constants} constants"
+            return f"{_count(constants.size, 'fitted parameter')}, expression has {_count(n_constants, 'constant')}"
     with warnings.catch_warnings(), np.errstate(all="ignore"):
         warnings.simplefilter("ignore")
         output = compile_expr(model.expr, symbol_library)(points, constants)
@@ -234,6 +217,8 @@ def _bound(value: Any, unbounded: float, name: str, n_points: int) -> float | np
         scalar = float(bound)
         if np.isnan(scalar):
             raise ValueError(f"OutputBounds: {name} must not be NaN.")
+        if scalar == -unbounded:
+            raise ValueError(f"OutputBounds: {name} must not be {-unbounded}: the interval would be empty.")
         return None if scalar == unbounded else scalar
     if bound.shape != (n_points,):
         raise ValueError(
@@ -242,6 +227,8 @@ def _bound(value: Any, unbounded: float, name: str, n_points: int) -> float | np
         )
     if np.any(np.isnan(bound)):
         raise ValueError(f"OutputBounds: {name} must not contain NaN.")
+    if np.any(bound == -unbounded):
+        raise ValueError(f"OutputBounds: {name} must not contain {-unbounded}: the interval would be empty.")
     return None if np.all(bound == unbounded) else bound
 
 
@@ -265,24 +252,22 @@ class ExpressionConstraint:
     Subclasses take the data they own as constructor arguments and implement
     [pre_check][SRToolkit.utils.expression_constraints.ExpressionConstraint.pre_check],
     [post_check][SRToolkit.utils.expression_constraints.ExpressionConstraint.post_check] or both.
-    The base class has no constructor arguments, and a subclass constructor need not call
-    ``super().__init__()``. See [expression_constraints][SRToolkit.utils.expression_constraints]
-    for the roles a constraint can play and how to write one.
+    A subclass constructor need not call ``super().__init__()``. See
+    [expression_constraints][SRToolkit.utils.expression_constraints] for the roles a constraint can
+    play and how to write one.
 
     Attributes:
         symbol_library: The symbol library given to
             [setup][SRToolkit.utils.expression_constraints.ExpressionConstraint.setup], or ``None``
-            before setup (a class attribute, so it exists on every instance).
+            before setup.
 
     Examples:
         >>> from SRToolkit.utils import SymbolLibrary
         >>> c = MaxConstants(1)
         >>> c.setup(SymbolLibrary.default_symbols(1))
-        >>> c.pre_check(["C", "*", "X_0", "+", "C"])
-        CheckResult(passed=False, message='2 constants, limit 1', amount=1.0, implemented=True, constraint='', stage='',
-        error=None)
-        >>> c.post_check(ModelResult(expr=["C", "*", "X_0"], error=0.1)).implemented
-        False
+        >>> r = c.pre_check(["C", "*", "X_0", "+", "C"])
+        >>> r.passed, r.message, r.amount
+        (False, '2 constants, limit 1', 1.0)
     """
 
     symbol_library: SymbolLibrary | None = None
@@ -290,11 +275,8 @@ class ExpressionConstraint:
     def setup(self, symbol_library: SymbolLibrary) -> None:
         """Give the constraint the symbol library its expressions are written in.
 
-        The evaluator calls it in its constructor. The base implementation stores the library in
-        ``symbol_library`` and never raises; calling it again replaces the library. Subclasses that
-        override it, e.g. to validate their data against the library, call
-        ``super().setup(symbol_library)``. An exception raised here propagates out of the
-        evaluator's constructor.
+        The evaluator calls it in its constructor. Subclasses that override it, e.g. to validate
+        their data against the library, call ``super().setup(symbol_library)``.
 
         Args:
             symbol_library: The symbol library.
@@ -304,20 +286,16 @@ class ExpressionConstraint:
     def pre_check(self, expr: list[str] | Expression) -> CheckResult:
         """Check an expression before it is scored.
 
-        Must not change ``expr.tree``, which the other constraints and the ranking share. The base
-        implementation does not check anything.
+        Must not change ``expr.tree``, which the other constraints share.
 
         Args:
             expr: A well-formed expression. The evaluator passes an
                 [Expression][SRToolkit.utils.expression.Expression]; the built-in constraints also
-                accept an infix token list (see "Input forms of pre_check" in
-                [expression_constraints][SRToolkit.utils.expression_constraints]).
+                accept an infix token list.
 
         Returns:
-            The outcome. The base implementation returns ``CheckResult(implemented=False,
-            message="<ClassName> implements no pre_check")``. A check a constraint does not
-            implement never raises, whether or not ``setup`` was called. A passing check of a
-            built-in constraint returns ``CheckResult()`` (``message=""``, ``amount=0.0``).
+            The outcome; ``CheckResult()`` if the expression passes. The base implementation checks
+            nothing and returns a result with ``implemented=False``.
 
         Raises:
             RuntimeError: If the constraint needs the symbol library and
@@ -331,23 +309,21 @@ class ExpressionConstraint:
         """Check a scored model.
 
         The evaluator calls it only for models with status ``"ok"``. ``model.parameters`` holds the
-        fitted constants, or ``None`` if the ranking fits none (e.g. BED); a check that needs them
-        then fails. Must not modify ``model``. The base implementation does not check anything.
+        fitted constants, or ``None`` if the ranking fits none (e.g. BED). Must not modify
+        ``model``.
 
         Args:
             model: The scored model: its ``expr``, ``parameters``, ``error``, ``ranking_data`` and
                 ``status``.
 
         Returns:
-            The outcome. The base implementation returns ``CheckResult(implemented=False,
-            message="<ClassName> implements no post_check")``. A check a constraint does not
-            implement never raises, whether or not ``setup`` was called. A passing check of a
-            built-in constraint returns ``CheckResult()`` (``message=""``, ``amount=0.0``).
+            The outcome; ``CheckResult()`` if the model passes. The base implementation checks
+            nothing and returns a result with ``implemented=False``.
 
         Raises:
             RuntimeError: If the constraint needs the symbol library and
                 [setup][SRToolkit.utils.expression_constraints.ExpressionConstraint.setup] has not
-                been called (every built-in constraint needs it).
+                been called.
         """
         return CheckResult(implemented=False, message=f"{type(self).__name__} implements no post_check")
 
@@ -355,11 +331,9 @@ class ExpressionConstraint:
         """Return a short phrase saying what the constraint requires, for people and LLM prompts.
 
         [BackgroundKnowledge.describe][SRToolkit.dataset.background_knowledge.BackgroundKnowledge.describe]
-        lists it under "Enforced constraints" or "Hints". The base implementation renders
-        ``ClassName(key=repr(value), ...)`` from
-        [to_dict][SRToolkit.utils.expression_constraints.ExpressionConstraint.to_dict] without
-        ``"constraint_class"``; the built-ins return a phrase such as ``"at most 8 free
-        constants"``. Does not need ``setup``.
+        lists it under "Enforced constraints" or "Hints". The built-ins return a phrase such as
+        ``"at most 8 free constants"``; the base implementation renders ``ClassName(key=value, ...)``
+        from [to_dict][SRToolkit.utils.expression_constraints.ExpressionConstraint.to_dict].
 
         Returns:
             The phrase.
@@ -378,9 +352,7 @@ class ExpressionConstraint:
         A record is a JSON-safe dict with a ``"kind"`` key naming the constraint in snake_case and
         its parameters under readable keys, e.g. ``{"kind": "max_tree_depth", "limit": 4}``. Unlike
         ``to_dict`` it is for reading, not for rebuilding: it has no class path and leaves out
-        bulky data such as evaluation points. The base implementation returns ``"kind"`` (the class
-        name in snake_case) and the ``to_dict`` entries without ``"constraint_class"``. Does not
-        need ``setup``.
+        bulky data such as evaluation points.
 
         Returns:
             The record.
@@ -396,9 +368,8 @@ class ExpressionConstraint:
     def to_dict(self) -> dict:
         """Return a JSON-safe dictionary from which ``from_dict`` can rebuild this constraint.
 
-        The base implementation stores only the class path under ``"constraint_class"``, which is
-        enough for a constraint without constructor arguments. Subclasses with arguments call
-        ``super().to_dict()`` and add them. The symbol library is not saved.
+        Subclasses with constructor arguments call ``super().to_dict()`` and add them. The symbol
+        library is not saved.
 
         Returns:
             A dictionary with the key ``"constraint_class"`` (the fully qualified class path) and
@@ -420,7 +391,7 @@ class ExpressionConstraint:
 
         Called on the base class, it imports the class named by ``d["constraint_class"]`` and calls
         that class's ``from_dict``, so built-in and user-defined constraints load the same way.
-        Called on a subclass, the subclass must override it. The rebuilt constraint is not set up.
+        Subclasses must override it. The rebuilt constraint is not set up.
 
         Args:
             d: A dictionary produced by ``to_dict``, possibly after a JSON round trip.
@@ -429,14 +400,9 @@ class ExpressionConstraint:
             The rebuilt constraint.
 
         Raises:
-            KeyError: If ``d`` has no ``"constraint_class"`` (called on the base class).
-            ImportError: If the named class cannot be imported (called on the base class).
-            TypeError: If the named class is not a subclass of
-                [ExpressionConstraint][SRToolkit.utils.expression_constraints.ExpressionConstraint],
-                e.g. the grammar-only [MaxNodes][SRToolkit.utils.grammar.constraints.MaxNodes], or
-                is the base class itself (called on the base class).
-            NotImplementedError: If called on a subclass that does not override it, or if the named
-                class does not override it.
+            ImportError: If the named class cannot be imported.
+            TypeError: If the named class is not an expression constraint.
+            NotImplementedError: If the subclass does not override ``from_dict``.
 
         Examples:
             >>> c = ExpressionConstraint.from_dict(MaxTokens(20).to_dict())
@@ -454,18 +420,21 @@ class MaxConstants(ExpressionConstraint):
 
     Counts free constants: each occurrence of a bare constant (``C``) is one, a labelled constant
     (``C_1``) is one however often it occurs, so ``C_1*X_0 + C_1*X_1 + C`` has 2. Named constants
-    such as ``pi`` and numbers such as ``2`` are not counted. Only looks at tokens; does not parse.
-    This is the check behind the evaluator's ``max_constants`` setting.
+    such as ``pi`` and numbers such as ``2`` are not counted. This is the check behind the
+    evaluator's ``max_constants`` setting.
 
     Args:
         limit: The largest number of free constants allowed. ``0`` forbids them.
 
     Raises:
-        ValueError: If ``limit`` is not a non-negative ``int`` or numpy integer (``bool`` is
-            rejected).
+        ValueError: If ``limit`` is not a non-negative ``int``.
 
     Attributes:
         limit: The largest number of free constants allowed, as an ``int``.
+
+    See Also:
+        - [MaxSymbolCount][SRToolkit.utils.expression_constraints.MaxSymbolCount]: limit any
+          symbol or group; counts free constants the same way.
 
     Examples:
         >>> from SRToolkit.utils import SymbolLibrary
@@ -488,7 +457,8 @@ class MaxConstants(ExpressionConstraint):
 
         Returns:
             Passed if there are at most ``limit`` free constants; otherwise failed with the message
-            ``"<n> constants, limit <limit>"`` and ``amount = float(n - limit)``.
+            ``"<n> constants, limit <limit>"`` (``"1 constant"`` for one) and
+            ``amount = float(n - limit)``.
 
         Raises:
             RuntimeError: If [setup][SRToolkit.utils.expression_constraints.ExpressionConstraint.setup]
@@ -498,15 +468,17 @@ class MaxConstants(ExpressionConstraint):
         n = _as_expression(expr, symbol_library).num_parameters
         if n <= self.limit:
             return CheckResult()
-        return CheckResult(passed=False, message=f"{n} constants, limit {self.limit}", amount=float(n - self.limit))
+        return CheckResult(
+            passed=False, message=f"{_count(n, 'constant')}, limit {self.limit}", amount=float(n - self.limit)
+        )
 
     def describe(self) -> str:
-        """Return ``"at most <limit> free constants"``.
+        """Return ``"at most <limit> free constants"`` (``"constant"`` for a limit of 1).
 
         Returns:
             The phrase.
         """
-        return f"at most {self.limit} free constants"
+        return f"at most {_count(self.limit, 'free constant')}"
 
     def to_dict(self) -> dict:
         """Return ``{"constraint_class": ..., "limit": limit}``.
@@ -518,7 +490,7 @@ class MaxConstants(ExpressionConstraint):
 
     @classmethod
     def from_dict(cls, d: dict) -> MaxConstants:
-        """Rebuild the constraint from the output of ``to_dict``; other keys are ignored.
+        """Rebuild the constraint from the output of ``to_dict``.
 
         Args:
             d: A dictionary with the key ``"limit"``.
@@ -538,18 +510,20 @@ class MaxTokens(ExpressionConstraint):
 
     Tokens are counted as given; an expression built from a tree with
     [Expression.from_tree][SRToolkit.utils.expression.Expression.from_tree] has only the brackets
-    that are needed. Only looks at tokens; does not parse. This is the check behind the evaluator's
-    ``max_expr_length`` setting.
+    that are needed. This is the check behind the evaluator's ``max_expr_length`` setting.
 
     Args:
         limit: The largest number of tokens allowed. ``0`` rejects every expression.
 
     Raises:
-        ValueError: If ``limit`` is not a non-negative ``int`` or numpy integer (``bool`` is
-            rejected).
+        ValueError: If ``limit`` is not a non-negative ``int``.
 
     Attributes:
         limit: The largest number of tokens allowed, as an ``int``.
+
+    See Also:
+        - [MaxTreeSize][SRToolkit.utils.expression_constraints.MaxTreeSize]: limit the length in
+          tree nodes, without brackets.
 
     Examples:
         >>> from SRToolkit.utils import SymbolLibrary
@@ -572,7 +546,8 @@ class MaxTokens(ExpressionConstraint):
 
         Returns:
             Passed if there are at most ``limit`` tokens; otherwise failed with the message
-            ``"<n> tokens, limit <limit>"`` and ``amount = float(n - limit)``.
+            ``"<n> tokens, limit <limit>"`` (``"1 token"`` for one) and
+            ``amount = float(n - limit)``.
 
         Raises:
             RuntimeError: If [setup][SRToolkit.utils.expression_constraints.ExpressionConstraint.setup]
@@ -582,15 +557,17 @@ class MaxTokens(ExpressionConstraint):
         n = len(_as_expression(expr, symbol_library).tokens)
         if n <= self.limit:
             return CheckResult()
-        return CheckResult(passed=False, message=f"{n} tokens, limit {self.limit}", amount=float(n - self.limit))
+        return CheckResult(
+            passed=False, message=f"{_count(n, 'token')}, limit {self.limit}", amount=float(n - self.limit)
+        )
 
     def describe(self) -> str:
-        """Return ``"at most <limit> tokens"``.
+        """Return ``"at most <limit> tokens"`` (``"token"`` for a limit of 1).
 
         Returns:
             The phrase.
         """
-        return f"at most {self.limit} tokens"
+        return f"at most {_count(self.limit, 'token')}"
 
     def to_dict(self) -> dict:
         """Return ``{"constraint_class": ..., "limit": limit}``.
@@ -602,7 +579,7 @@ class MaxTokens(ExpressionConstraint):
 
     @classmethod
     def from_dict(cls, d: dict) -> MaxTokens:
-        """Rebuild the constraint from the output of ``to_dict``; other keys are ignored.
+        """Rebuild the constraint from the output of ``to_dict``.
 
         Args:
             d: A dictionary with the key ``"limit"``.
@@ -629,11 +606,14 @@ class MaxTreeDepth(ExpressionConstraint):
         limit: The largest height allowed. ``0`` rejects every expression.
 
     Raises:
-        ValueError: If ``limit`` is not a non-negative ``int`` or numpy integer (``bool`` is
-            rejected).
+        ValueError: If ``limit`` is not a non-negative ``int``.
 
     Attributes:
         limit: The largest height allowed, as an ``int``.
+
+    See Also:
+        - [MaxTreeSize][SRToolkit.utils.expression_constraints.MaxTreeSize]: limit the number of
+          nodes.
 
     Examples:
         >>> from SRToolkit.utils import SymbolLibrary
@@ -670,12 +650,12 @@ class MaxTreeDepth(ExpressionConstraint):
         return CheckResult(passed=False, message=f"depth {n}, limit {self.limit}", amount=float(n - self.limit))
 
     def describe(self) -> str:
-        """Return ``"expression tree at most <limit> levels deep"``.
+        """Return ``"expression tree at most <limit> levels deep"`` (``"level"`` for a limit of 1).
 
         Returns:
             The phrase.
         """
-        return f"expression tree at most {self.limit} levels deep"
+        return f"expression tree at most {_count(self.limit, 'level')} deep"
 
     def to_dict(self) -> dict:
         """Return ``{"constraint_class": ..., "limit": limit}``.
@@ -687,7 +667,7 @@ class MaxTreeDepth(ExpressionConstraint):
 
     @classmethod
     def from_dict(cls, d: dict) -> MaxTreeDepth:
-        """Rebuild the constraint from the output of ``to_dict``; other keys are ignored.
+        """Rebuild the constraint from the output of ``to_dict``.
 
         Args:
             d: A dictionary with the key ``"limit"``.
@@ -705,19 +685,24 @@ class MaxTreeDepth(ExpressionConstraint):
 class MaxTreeSize(ExpressionConstraint):
     """Limit the number of nodes in the expression tree.
 
-    Every operator, function, variable, free constant, named constant and number is one node; brackets are not
-    nodes. Unlike the grammar constraint [MaxNodes][SRToolkit.utils.grammar.constraints.MaxNodes],
-    which counts rule applications, it does not depend on how a grammar derives the expression.
+    Every operator, function, variable, constant and number is one node; brackets are not nodes.
+    Unlike the grammar constraint [MaxNodes][SRToolkit.utils.grammar.constraints.MaxNodes], which
+    counts rule applications, it does not depend on how a grammar derives the expression.
 
     Args:
         limit: The largest number of nodes allowed. ``0`` rejects every expression.
 
     Raises:
-        ValueError: If ``limit`` is not a non-negative ``int`` or numpy integer (``bool`` is
-            rejected).
+        ValueError: If ``limit`` is not a non-negative ``int``.
 
     Attributes:
         limit: The largest number of nodes allowed, as an ``int``.
+
+    See Also:
+        - [MaxTreeDepth][SRToolkit.utils.expression_constraints.MaxTreeDepth]: limit the height of
+          the tree.
+        - [MaxTokens][SRToolkit.utils.expression_constraints.MaxTokens]: limit the length in infix
+          tokens, brackets included.
 
     Examples:
         >>> from SRToolkit.utils import SymbolLibrary
@@ -740,7 +725,8 @@ class MaxTreeSize(ExpressionConstraint):
 
         Returns:
             Passed if there are at most ``limit`` nodes; otherwise failed with the message
-            ``"<n> nodes, limit <limit>"`` and ``amount = float(n - limit)``.
+            ``"<n> nodes, limit <limit>"`` (``"1 node"`` for one) and
+            ``amount = float(n - limit)``.
 
         Raises:
             RuntimeError: If [setup][SRToolkit.utils.expression_constraints.ExpressionConstraint.setup]
@@ -751,15 +737,17 @@ class MaxTreeSize(ExpressionConstraint):
         n = len(_as_expression(expr, symbol_library).tree)
         if n <= self.limit:
             return CheckResult()
-        return CheckResult(passed=False, message=f"{n} nodes, limit {self.limit}", amount=float(n - self.limit))
+        return CheckResult(
+            passed=False, message=f"{_count(n, 'node')}, limit {self.limit}", amount=float(n - self.limit)
+        )
 
     def describe(self) -> str:
-        """Return ``"at most <limit> nodes in the expression tree"``.
+        """Return ``"at most <limit> nodes in the expression tree"`` (``"node"`` for a limit of 1).
 
         Returns:
             The phrase.
         """
-        return f"at most {self.limit} nodes in the expression tree"
+        return f"at most {_count(self.limit, 'node')} in the expression tree"
 
     def to_dict(self) -> dict:
         """Return ``{"constraint_class": ..., "limit": limit}``.
@@ -771,7 +759,7 @@ class MaxTreeSize(ExpressionConstraint):
 
     @classmethod
     def from_dict(cls, d: dict) -> MaxTreeSize:
-        """Rebuild the constraint from the output of ``to_dict``; other keys are ignored.
+        """Rebuild the constraint from the output of ``to_dict``.
 
         Args:
             d: A dictionary with the key ``"limit"``.
@@ -789,18 +777,18 @@ class MaxTreeSize(ExpressionConstraint):
 class RequiredVariables(ExpressionConstraint):
     """Require that given variables occur in the expression.
 
-    Only checks which tokens occur; does not parse.
-
     Args:
-        variables: The variable tokens that must occur. A single string is one variable.
-            Duplicates are dropped, keeping the first occurrence; an empty sequence is never
-            violated. ``None`` requires every symbol of type ``"var"`` in the symbol library given
-            to [setup][SRToolkit.utils.expression_constraints.RequiredVariables.setup], which also
-            checks that every listed token is such a variable.
+        variables: The variable tokens that must occur; a single string is one variable. ``None``
+            requires every variable of the symbol library given to
+            [setup][SRToolkit.utils.expression_constraints.RequiredVariables.setup], which also
+            checks that every listed token is a variable of the library.
+
+    Raises:
+        ValueError: If ``variables`` is empty.
 
     Attributes:
-        variables: The required variable tokens as a tuple without duplicates, or ``None`` for all
-            variables of the library.
+        variables: The required variable tokens as a tuple, or ``None`` for all variables of the
+            library.
 
     Examples:
         >>> from SRToolkit.utils import SymbolLibrary
@@ -808,10 +796,6 @@ class RequiredVariables(ExpressionConstraint):
         >>> c.setup(SymbolLibrary.default_symbols(3))
         >>> c.pre_check(["X_0", "+", "X_2"]).message
         'missing X_1'
-        >>> c = RequiredVariables(["X_0", "X_2"])
-        >>> c.setup(SymbolLibrary.default_symbols(3))
-        >>> c.pre_check(["X_0", "+", "X_2"]).passed
-        True
     """
 
     def __init__(self, variables: str | Sequence[str] | None = None) -> None:
@@ -821,6 +805,8 @@ class RequiredVariables(ExpressionConstraint):
             self.variables = (variables,)
         else:
             self.variables = tuple(dict.fromkeys(variables))
+            if not self.variables:
+                raise ValueError("RequiredVariables: the list of variables is empty.")
 
     def setup(self, symbol_library: SymbolLibrary) -> None:
         """Store the symbol library and check that every listed token is one of its variables.
@@ -850,9 +836,8 @@ class RequiredVariables(ExpressionConstraint):
 
         Returns:
             Passed if every required variable occurs; otherwise failed with the message
-            ``"missing <tokens>"``, the missing tokens joined by ``", "`` in the order of
-            ``variables`` (or the order the variables were added to the library, for
-            ``variables=None``), and ``amount`` = the number of missing variables, as a ``float``.
+            ``"missing <tokens>"``, the missing tokens joined by ``", "``, and ``amount`` = the
+            number of missing variables, as a ``float``.
 
         Raises:
             RuntimeError: If [setup][SRToolkit.utils.expression_constraints.ExpressionConstraint.setup]
@@ -889,7 +874,7 @@ class RequiredVariables(ExpressionConstraint):
 
     @classmethod
     def from_dict(cls, d: dict) -> RequiredVariables:
-        """Rebuild the constraint from the output of ``to_dict``; other keys are ignored.
+        """Rebuild the constraint from the output of ``to_dict``.
 
         Args:
             d: A dictionary with the key ``"variables"``.
@@ -909,25 +894,27 @@ class MaxSymbolCount(ExpressionConstraint):
     Counts the tokens that belong to ``symbols``. For a group, the occurrences of all its symbols are
     added up: ``MaxSymbolCount(["sin", "cos", "exp"], 2)`` allows at most two of these functions in
     total. To limit several symbols separately (e.g. at most one ``sin`` and at most one ``cos``),
-    create one ``MaxSymbolCount`` per symbol. The free constant (``C``) counts
-    its parameters, as [MaxConstants][SRToolkit.utils.expression_constraints.MaxConstants] does:
-    labelled constants (``C_1``) included, each once however often it occurs. Tracking a bracket
-    counts brackets as given, which a tree does not determine uniquely (an expression built with
-    [Expression.from_tree][SRToolkit.utils.expression.Expression.from_tree] has only the brackets
-    that are needed). Only looks at tokens; does not parse.
+    create one ``MaxSymbolCount`` per symbol. Free constants count as in
+    [MaxConstants][SRToolkit.utils.expression_constraints.MaxConstants]: a labelled constant
+    (``C_1``) counts once however often it occurs, whether the group lists ``C`` or ``C_1``.
 
     Args:
         symbols: The token to count, e.g. ``"sin"`` or ``"X_0"``, or an iterable of tokens whose
-            occurrences are counted together. Not checked against the library.
+            occurrences are counted together.
         limit: The largest number of occurrences allowed. ``0`` forbids the symbols.
 
     Raises:
-        ValueError: If the group is empty, or if ``limit`` is not a non-negative ``int`` or numpy
-            integer (``bool`` is rejected).
+        ValueError: If the group is empty, or if ``limit`` is not a non-negative ``int``.
 
     Attributes:
         symbols: The counted tokens, as a frozenset.
         limit: The largest number of occurrences allowed, as an ``int``.
+
+    See Also:
+        - [NoNesting][SRToolkit.utils.expression_constraints.NoNesting]: forbid nesting the
+          symbols of a group.
+        - [MaxConstants][SRToolkit.utils.expression_constraints.MaxConstants]: limit the number of
+          free constants.
 
     Examples:
         >>> from SRToolkit.utils import SymbolLibrary
@@ -957,7 +944,8 @@ class MaxSymbolCount(ExpressionConstraint):
             Passed if there are at most ``limit`` occurrences; otherwise failed with
             ``amount = float(n - limit)`` and the message ``"<symbol> occurs <n> times, limit
             <limit>"`` for a single symbol, or ``"<symbols> occur <n> times together, limit
-            <limit>"`` for a group, the symbols in ``repr`` form, sorted and joined by ``", "``.
+            <limit>"`` for a group, the symbols in ``repr`` form, sorted and joined by ``", "``
+            (``"1 time"`` for one occurrence).
 
         Raises:
             RuntimeError: If [setup][SRToolkit.utils.expression_constraints.ExpressionConstraint.setup]
@@ -974,7 +962,9 @@ class MaxSymbolCount(ExpressionConstraint):
                 if token in self.symbols and ((s := symbol_library.get(token)) is None or s.type != "const")
             )
         else:
-            n = sum(1 for token in tokens if token in self.symbols)
+            # A listed labelled constant (e.g. C_1) is one constant however often it occurs.
+            const = {token for token in tokens if (s := symbol_library.get(token)) is not None and s.type == "const"}
+            n = len(const & self.symbols) + sum(1 for token in tokens if token in self.symbols and token not in const)
         if n <= self.limit:
             return CheckResult()
         names = ", ".join(repr(symbol) for symbol in sorted(self.symbols))
@@ -982,22 +972,24 @@ class MaxSymbolCount(ExpressionConstraint):
         together = "" if len(self.symbols) == 1 else " together"
         return CheckResult(
             passed=False,
-            message=f"{names} {verb} {n} times{together}, limit {self.limit}",
+            message=f"{names} {verb} {_count(n, 'time')}{together}, limit {self.limit}",
             amount=float(n - self.limit),
         )
 
     def describe(self) -> str:
-        """Return ``"<s> at most <limit> times"``, or ``"<s1> and <s2> together at most <limit> times"``.
+        """Return ``"<s> at most <limit> times"`` or ``"<s1> and <s2> together at most <limit> times"``.
 
-        Symbols are listed sorted.
+        Symbols are listed sorted, three or more as ``"cos, exp and sin"``; for a limit of 1 the
+        phrase ends in ``"at most 1 time"``.
 
         Returns:
             The phrase.
         """
         symbols = sorted(self.symbols)
+        times = _count(self.limit, "time")
         if len(symbols) == 1:
-            return f"{symbols[0]} at most {self.limit} times"
-        return f"{' and '.join(symbols)} together at most {self.limit} times"
+            return f"{symbols[0]} at most {times}"
+        return f"{', '.join(symbols[:-1])} and {symbols[-1]} together at most {times}"
 
     def to_dict(self) -> dict:
         """Return ``{"constraint_class": ..., "symbols": [...], "limit": limit}``, the symbols sorted.
@@ -1009,7 +1001,7 @@ class MaxSymbolCount(ExpressionConstraint):
 
     @classmethod
     def from_dict(cls, d: dict) -> MaxSymbolCount:
-        """Rebuild the constraint from the output of ``to_dict``; other keys are ignored.
+        """Rebuild the constraint from the output of ``to_dict``.
 
         Args:
             d: A dictionary with the keys ``"symbols"`` and ``"limit"``.
@@ -1030,18 +1022,20 @@ class NoNesting(ExpressionConstraint):
     ``sin(X_0 + cos(X_0))`` nests ``cos`` in ``sin``; with a single-symbol group, ``sin(sin(X_0))``
     nests ``sin`` in itself. Siblings are fine: ``sin(X_0) + cos(X_0)`` passes. To forbid only
     self-nesting of several symbols (``sin(sin(x))`` and ``cos(cos(x))``, but allow ``sin(cos(x))``),
-    create one ``NoNesting`` per symbol. A labelled constant (``C_1``) belongs to the group when
-    the free constant (``C``) does.
+    create one ``NoNesting`` per symbol.
 
     Args:
-        symbols: A single token, or an iterable of tokens, forming the group. Not checked against the
-            library.
+        symbols: A single token, or an iterable of tokens, forming the group.
 
     Raises:
         ValueError: If the group is empty.
 
     Attributes:
         symbols: The group, as a frozenset.
+
+    See Also:
+        - [MaxSymbolCount][SRToolkit.utils.expression_constraints.MaxSymbolCount]: limit how often
+          the symbols of a group occur.
 
     Examples:
         >>> from SRToolkit.utils import SymbolLibrary
@@ -1066,12 +1060,9 @@ class NoNesting(ExpressionConstraint):
 
         Returns:
             Passed if no group symbol has a group symbol below it. Otherwise failed with the message
-            ``"<inner> nested inside <outer>"`` (both in ``repr`` form) and ``amount`` = the number
-            of group-symbol nodes that have a group symbol above them, as a ``float``
-            (``sin(sin(sin(X_0)))`` gives ``2.0``). With several nested symbols, the message names
-            the first in pre-order (node, then its left operand or function argument, then its right
-            operand, operands in the order they are written) as ``inner``, and the nearest group
-            symbol above it as ``outer``.
+            ``"<inner> nested inside <outer>"`` naming the first nested pair, and ``amount`` = the
+            number of group-symbol nodes that have a group symbol above them, as a ``float``
+            (``sin(sin(sin(X_0)))`` gives ``2.0``).
 
         Raises:
             RuntimeError: If [setup][SRToolkit.utils.expression_constraints.ExpressionConstraint.setup]
@@ -1094,7 +1085,7 @@ class NoNesting(ExpressionConstraint):
         if node is None:
             return
         is_const = (s := symbol_library.get(node.symbol)) is not None and s.type == "const"
-        if (symbol_library.constant_symbol if is_const else node.symbol) in self.symbols:
+        if node.symbol in self.symbols or (is_const and symbol_library.constant_symbol in self.symbols):
             if outer is not None:
                 nested.append((node.symbol, outer))
             outer = node.symbol
@@ -1102,7 +1093,9 @@ class NoNesting(ExpressionConstraint):
         self._collect_nested(node.right, outer, nested, symbol_library)
 
     def describe(self) -> str:
-        """Return ``"no <group> inside another <group>"``, the group's symbols sorted and joined with ``or``.
+        """Return ``"no <group> inside another <group>"``, the symbols sorted and joined by ``or``.
+
+        For example, ``NoNesting(["sin", "cos"])`` gives ``"no cos or sin inside another cos or sin"``.
 
         Returns:
             The phrase.
@@ -1120,7 +1113,7 @@ class NoNesting(ExpressionConstraint):
 
     @classmethod
     def from_dict(cls, d: dict) -> NoNesting:
-        """Rebuild the constraint from the output of ``to_dict``; other keys are ignored.
+        """Rebuild the constraint from the output of ``to_dict``.
 
         Args:
             d: A dictionary with the key ``"symbols"``.
@@ -1140,26 +1133,22 @@ class OutputBounds(ExpressionConstraint):
 
     A post-check: the model is evaluated with its fitted parameters at ``points``, and every output
     must lie in ``[lower, upper]`` (bounds included). A bound is either one value for all points or
-    an array with one value per point, e.g. to keep the output between two known curves. A non-finite output (``nan``, ``±inf``) counts
-    as outside. The points are the constraint's own data, e.g. a grid over the input domain; they
-    are not the training data, and the targets are never read.
-
-    If the expression has free constants and the model has no fitted parameters (e.g. under BED),
-    the check fails. Whether such a constraint suits a dataset is up to its author. Evaluating the
-    model emits no NumPy warnings.
+    an array with one value per point, e.g. to keep the output between two known curves. A
+    non-finite output (``nan``, ``±inf``) counts as outside. The points are the constraint's own
+    data, e.g. a grid over the input domain; they are not the training data, and the targets are
+    never read. If the expression has free constants and the model has no fitted parameters (e.g.
+    under BED), the check fails.
 
     Args:
-        points: Inputs of shape ``(n_points, n_variables)``, with columns in the order of ``X``;
-            anything ``np.asarray`` turns into such an array.
+        points: Inputs of shape ``(n_points, n_variables)``, with columns in the order of ``X``.
         lower: Smallest allowed output: a number, a 1-D array with one entry per point, or ``None``
             for no lower bound. ``-inf`` (or an entry ``-inf``) means no bound (at that point).
         upper: Largest allowed output, in the same forms; ``inf`` means no bound.
 
     Raises:
-        ValueError: If ``points`` is not a 2-D array with at least one row or contains a NaN or
-            infinite value; if a bound is NaN or contains NaN, or is an array whose shape is not
-            ``(n_points,)``; if neither bound limits anything at any point (both ``None`` or
-            infinite everywhere); or if ``lower > upper`` at some point.
+        ValueError: If ``points`` is not a non-empty finite 2-D array, or a bound is invalid (NaN,
+            wrong shape, ``lower > upper``, an empty interval such as ``upper=-inf``, or no bound
+            at all).
 
     Attributes:
         points: The evaluation points, as a 2-D float array.
@@ -1174,8 +1163,6 @@ class OutputBounds(ExpressionConstraint):
         >>> result = c.post_check(ModelResult(expr=["C", "*", "X_0"], error=0.1, parameters=np.array([2.0])))
         >>> result.message, result.amount
         ('output outside [0.0, inf] at 1 of 3 points', 2.0)
-        >>> c.pre_check(["C", "*", "X_0"]).implemented
-        False
     """
 
     def __init__(
@@ -1226,17 +1213,13 @@ class OutputBounds(ExpressionConstraint):
             model: The scored model; its ``expr`` and ``parameters`` are used.
 
         Returns:
-            Passed if every output lies in its bounds; a constant-free expression needs no
-            parameters. Otherwise failed with ``amount`` = the largest distance of an output from
-            its interval (``inf`` if an output is not finite) and the message
-            ``"output outside [<lower>, <upper>] at <k> of <n> points"`` if neither stored bound
-            is an array (an array infinite everywhere is stored as ``None``; the bounds formatted with ``str(float(...))``, a missing bound shown as ``-inf``
-            / ``inf``), else ``"output outside the bounds at <k> of <n> points"``. If the expression has free constants and ``model.parameters`` is ``None``,
-            failed with the message ``"no fitted parameters"``. If ``model.parameters`` is not
-            ``None`` and its length differs from the number of free constants (also for a
-            constant-free expression, where ``None`` and an empty array pass), failed with
-            ``"<n> fitted parameters, expression has <m> constants"``. ``amount = inf`` in both
-            cases.
+            Passed if every output lies in its bounds. Otherwise failed with ``amount`` = the
+            largest distance of an output from its interval (``inf`` if an output is not finite)
+            and a message such as ``"output outside [0.0, inf] at 1 of 3 points"`` (``"output
+            outside the bounds at ..."`` for per-point bounds; ``"of 1 point"`` for one). If the
+            expression has free constants but the model has no fitted parameters, or the wrong
+            number of them, failed with ``amount = inf`` and the message ``"no fitted parameters"``
+            or ``"<k> fitted parameters, expression has <m> constants"`` (singular for one).
 
         Raises:
             RuntimeError: If [setup][SRToolkit.utils.expression_constraints.ExpressionConstraint.setup]
@@ -1257,7 +1240,7 @@ class OutputBounds(ExpressionConstraint):
             amount = float("inf")
         else:
             amount = float(np.max(np.maximum(lower - output, output - upper)[outside]))
-        where = f"at {n_outside} of {output.shape[0]} points"
+        where = f"at {n_outside} of {_count(output.shape[0], 'point')}"
         if np.ndim(lower) == 0 and np.ndim(upper) == 0:
             message = f"output outside [{float(lower)}, {float(upper)}] {where}"
         else:
@@ -1265,15 +1248,19 @@ class OutputBounds(ExpressionConstraint):
         return CheckResult(passed=False, message=message, amount=amount)
 
     def describe(self) -> str:
-        """Return ``"output >= <lower> at <n> given points"``, or ``<= <upper>``, or ``within [<lower>, <upper>]``.
+        """Return a phrase such as ``"output >= 0.0 at <n> given points"``.
 
-        A bound given per point is written ``per-point bounds``.
+        With an upper bound the phrase reads ``<= <upper>`` or ``within [<lower>, <upper>]``. If
+        either bound is given per point, it is ``"output within per-point bounds at <n> given
+        points"``. A single point reads ``"at 1 given point"``.
 
         Returns:
             The phrase.
         """
-        lower, upper = (str(b) if isinstance(b, float) else "per-point bounds" for b in (self.lower, self.upper))
-        where = f"at {len(self.points)} given points"
+        where = f"at {_count(len(self.points), 'given point')}"
+        if not all(b is None or isinstance(b, float) for b in (self.lower, self.upper)):
+            return f"output within per-point bounds {where}"
+        lower, upper = str(self.lower), str(self.upper)
         if self.upper is None:
             return f"output >= {lower} {where}"
         if self.lower is None:
@@ -1309,7 +1296,7 @@ class OutputBounds(ExpressionConstraint):
 
     @classmethod
     def from_dict(cls, d: dict) -> OutputBounds:
-        """Rebuild the constraint from the output of ``to_dict``; other keys are ignored.
+        """Rebuild the constraint from the output of ``to_dict``.
 
         Args:
             d: A dictionary with the keys ``"points"``, ``"lower"`` and ``"upper"``.
@@ -1416,22 +1403,20 @@ class ConsistentUnits(ExpressionConstraint):
     """Require that the expression is dimensionally consistent and has the target's unit.
 
     Variables have [Unit][SRToolkit.utils.units.Unit]s, and so may named constants (``"lit"``
-    symbols, e.g. ``c`` for the speed of light). Free constants, numbers and named constants without a
-    unit (``pi``, ``e``) are dimensionless, so a fitted constant cannot repair the units: a physical
-    constant the answer needs must be a variable or a named constant with a unit.
+    symbols, e.g. ``c`` for the speed of light). Free constants, numbers and named constants without
+    a unit (``pi``, ``e``) are dimensionless, so a fitted constant cannot repair the units: a
+    physical constant the answer needs must be a variable or a named constant with a unit.
 
     The unit of each subexpression is computed bottom-up by the
-    [UnitRule][SRToolkit.utils.units.UnitRule] of its operator or function, read from the symbol
-    library at each check. An argument that breaks its rule is a conflict, and so is a whole
-    expression whose unit is not ``target_unit``; the check fails at the first conflict. The exponent of ``EXPONENT`` is a number if it is
-    a single token with a finite value, taken exactly (``0.5`` is 1/2); ``X_0 ^ (u- 2)`` has no
-    number exponent.
+    [UnitRule][SRToolkit.utils.units.UnitRule] of its operator or function; a number exponent such
+    as in ``X_0^2`` scales the unit. An argument that breaks its rule is a conflict, and so is a
+    whole expression whose unit is not ``target_unit``; the check fails at the first conflict.
 
     Args:
         variable_units: The unit of every variable, keyed by token, e.g. ``{"X_0": u.m / u.s}``.
         target_unit: The unit the expression must have.
-        named_constant_units: Units of named constants, keyed by ``"lit"`` token; named constants left out are
-            dimensionless. ``None`` means none.
+        named_constant_units: Units of named constants, keyed by ``"lit"`` token; named constants
+            left out are dimensionless. ``None`` means none.
 
     Raises:
         TypeError: If a unit is not a [Unit][SRToolkit.utils.units.Unit].
@@ -1439,7 +1424,12 @@ class ConsistentUnits(ExpressionConstraint):
     Attributes:
         variable_units: A copy of ``variable_units`` as a dict.
         target_unit: The target unit.
-        named_constant_units: A copy of ``named_constant_units`` as a dict; ``{}`` if none were given.
+        named_constant_units: A copy of ``named_constant_units`` as a dict; ``{}`` if none were
+            given.
+
+    See Also:
+        - [Unit][SRToolkit.utils.units.Unit]: physical units and how to build them.
+        - [UnitRule][SRToolkit.utils.units.UnitRule]: how an operator or function combines units.
 
     Examples:
         >>> from SRToolkit.utils import SymbolLibrary
@@ -1469,7 +1459,7 @@ class ConsistentUnits(ExpressionConstraint):
         """Build the constraint from the units stated in background knowledge.
 
         Reads ``variables[token].unit`` for every variable of the symbol library, ``target.unit``,
-        and the ``unit`` of each entry of ``constants`` that has one. The result is not set up.
+        and the ``unit`` of each entry of ``named_constants`` that has one. The result is not set up.
 
         Args:
             background_knowledge: Background knowledge whose variables and target all have units.
@@ -1480,6 +1470,10 @@ class ConsistentUnits(ExpressionConstraint):
         Raises:
             ValueError: If a variable of the symbol library or the target has no unit (missing from
                 ``variables``, or ``unit`` is ``None``); the message names them.
+
+        See Also:
+            - [BackgroundKnowledge][SRToolkit.dataset.background_knowledge.BackgroundKnowledge]:
+              where the units are stated.
         """
         bk = background_knowledge
         variable_units = {t: info.unit for t, info in bk.variables.items() if info.unit is not None}
@@ -1512,22 +1506,13 @@ class ConsistentUnits(ExpressionConstraint):
             expr: A well-formed expression, as a token list or an ``Expression``.
 
         Returns:
-            Passed if there is no conflict. Otherwise failed with ``amount`` 1.0 and a message
-            describing the first conflict in post-order (left subtree, right subtree, then the
-            node; at one node the base or left operand before the exponent or right operand):
-
-            - ``SAME``: ``"<sub>: operands have units <u1> and <u2>"``;
-            - ``EXPONENT``: ``"<sub>: base has unit <u>"`` / ``"<sub>: exponent has unit <u>"``;
-            - ``DIMENSIONLESS`` on a function: ``"<sub>: argument has unit <u>"``;
-            - ``DIMENSIONLESS`` on an operator: ``"<sub>: left operand has unit <u>"`` (or ``right``);
-            - the whole expression: ``"result has unit <u>, target <t>"``.
-
-            ``<sub>`` is the subexpression at the conflict, written with the symbol library and
-            without spaces (e.g. ``sin(X_0)``); units are written with ``str`` (``m s^-1``, ``1``
-            if dimensionless).
+            Passed if there is no conflict. Otherwise failed with ``amount`` 1.0 (the check stops
+            at the first conflict, so the amount only flags a failure) and a message naming the
+            subexpression and the offending units, e.g. ``"X_0+X_1: operands have units m and s"``,
+            or ``"result has unit <u>, target <t>"``.
 
         Raises:
-            RuntimeError: If [setup][SRToolkit.utils.expression_constraints.ConsistentUnits.setup]
+            RuntimeError: If [setup][SRToolkit.utils.expression_constraints.ExpressionConstraint.setup]
                 has not been called.
             ExpressionParseError: If ``expr`` is malformed.
         """
@@ -1550,10 +1535,9 @@ class ConsistentUnits(ExpressionConstraint):
         return f"dimensionally consistent, with unit {self.target_unit}"
 
     def to_dict(self) -> dict:
-        """Return ``{"constraint_class": ..., "variable_units": ..., "target_unit": ..., "named_constant_units": ...}``.
+        """Return the class path and the three constructor arguments, with units as plain dicts.
 
-        Every unit is saved with [Unit.to_dict][SRToolkit.utils.units.Unit.to_dict];
-        ``variable_units`` and ``named_constant_units`` as ``{token: unit dict}`` (``{}`` if empty).
+        Every unit is saved with [Unit.to_dict][SRToolkit.utils.units.Unit.to_dict].
 
         Returns:
             The saved form of this constraint.
@@ -1567,7 +1551,7 @@ class ConsistentUnits(ExpressionConstraint):
 
     @classmethod
     def from_dict(cls, d: dict) -> ConsistentUnits:
-        """Rebuild the constraint from the output of ``to_dict``; other keys are ignored.
+        """Rebuild the constraint from the output of ``to_dict``.
 
         Args:
             d: A dictionary with the keys ``"variable_units"``, ``"target_unit"`` and
