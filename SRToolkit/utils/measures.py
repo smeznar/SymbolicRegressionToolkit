@@ -34,20 +34,16 @@ away from ``X``, e.g. at perturbed or held-out points. Built-in metrics are list
 [Evaluator.get_metric][SRToolkit.evaluation.evaluator.Evaluator.get_metric] uses; a user
 callable with the same signature can be used in place of a name.
 
-All metrics return a Python float and never emit NumPy warnings: an undefined or infinite result is
-returned as ``nan`` or ``inf`` (each metric lists when). ``predict(X)`` and ``y`` must both have
-shape ``(n_samples,)``; anything else raises ``ValueError``.
+All metrics return a Python float; an undefined or infinite result is returned as ``nan`` or
+``inf`` (each metric lists when). The metric's own arithmetic emits no NumPy warnings; warnings
+raised inside ``predict`` are not suppressed. ``predict(X)`` and ``y`` must both have shape
+``(n_samples,)``; anything else raises ``ValueError``.
 
 Functions that take ``symbol_library=None`` use an ``Expression``'s own library, and for a token
-list [SymbolLibrary.get_or_default][SRToolkit.utils.symbol_library.SymbolLibrary.get_or_default]: the
-library of the active context, else the one set with
-[set_default][SRToolkit.utils.symbol_library.SymbolLibrary.set_default], else
-[default_symbols][SRToolkit.utils.symbol_library.SymbolLibrary.default_symbols]. A given
-``symbol_library`` also applies to an ``Expression``, whose tokens are read in it (see
-[expression][SRToolkit.utils.expression]).
-
-Parameters are validated only when they are used. Invalid arguments raise ``TypeError`` or
-``ValueError`` with a message that names the offending parameter.
+list the active or default library
+([SymbolLibrary.get_or_default][SRToolkit.utils.symbol_library.SymbolLibrary.get_or_default]). A
+given ``symbol_library`` also applies to an ``Expression``, whose tokens are read in it.
+Invalid arguments raise ``TypeError`` or ``ValueError`` with a message that names the parameter.
 """
 
 from collections.abc import Callable, Mapping
@@ -106,10 +102,9 @@ def edit_distance(
         expr1: First expression, as an infix token list or an
             [Expression][SRToolkit.utils.expression.Expression].
         expr2: Second expression, in either form.
-        notation: Notation in which the two expressions are compared: ``"infix"``, ``"prefix"`` or
-            ``"postfix"``. It does not affect how token lists are read (always infix). In ``"infix"``,
-            the parentheses needed to serialise an expression count as tokens; prefix and postfix
-            contain none, hence the default ``"postfix"``.
+        notation: Notation in which the expressions are compared: ``"infix"``, ``"prefix"`` or
+            ``"postfix"`` (default). Token lists are always read as infix. In ``"infix"``, the parentheses
+            needed to serialise an expression count as tokens.
         symbol_library: Symbol library used to parse and serialise the expressions. ``None`` uses
             an ``Expression``'s own library, or the active or default one (see the module docstring).
 
@@ -117,11 +112,13 @@ def edit_distance(
         Number of token edits, ``>= 0``; ``0`` if and only if the serialised sequences are equal.
 
     Raises:
-        TypeError: If an expression is neither a list of token strings nor an ``Expression`` (e.g.
-            a string, or a list with a non-string element).
+        TypeError: If an expression is neither a list of token strings nor an ``Expression``.
         ValueError: If ``notation`` is not ``"infix"``, ``"prefix"`` or ``"postfix"``.
-        ExpressionParseError: If an expression cannot be parsed: it is empty, malformed, or contains
-            a symbol missing from its library.
+        ExpressionParseError: If an expression cannot be parsed with its library.
+
+    See Also:
+        - [tree_edit_distance][SRToolkit.utils.measures.tree_edit_distance]: node edits between
+          expression trees, independent of notation.
 
     Examples:
         >>> edit_distance(["X_0", "+", "1"], ["X_0", "-", "1"])
@@ -174,14 +171,15 @@ def tree_edit_distance(
             ``Expression``'s own library, or the active or default one (see the module docstring).
 
     Returns:
-        Minimum number of node edits, ``>= 0``; ``0`` if and only if the trees have the same symbols in
-        the same ordered structure.
+        Minimum number of node edits, ``>= 0``.
 
     Raises:
-        TypeError: If an expression is neither a list of token strings nor an ``Expression`` (e.g.
-            a string, or a list with a non-string element).
-        ExpressionParseError: If an expression cannot be parsed: it is empty, malformed, or contains
-            a symbol missing from its library.
+        TypeError: If an expression is neither a list of token strings nor an ``Expression``.
+        ExpressionParseError: If an expression cannot be parsed with its library.
+
+    See Also:
+        - [edit_distance][SRToolkit.utils.measures.edit_distance]: token edits in a chosen notation.
+        - [bed][SRToolkit.utils.measures.bed]: compares what expressions compute, not their syntax.
 
     Examples:
         >>> tree_edit_distance(["X_0", "+", "1"], ["X_0", "-", "1"])
@@ -216,59 +214,44 @@ def create_behavior_matrix(
 ) -> np.ndarray:
     """Evaluate an expression at the points ``X`` for many sampled constant vectors.
 
-    Column ``j`` holds the expression's values at ``X`` with the ``j``-th constant vector. Each
-    parameter's values come from its spec (a [Constant][SRToolkit.utils.free_constants.Constant]
-    the expression carries, or the default spec):
-
-    - The ``n_free`` parameters that are not fixed share one Latin Hypercube sample of
-      ``num_consts_sampled`` points in the unit cube ``[0, 1)^n_free``, one dimension per parameter.
-      Each dimension is mapped through the parameter's prior's
-      [ppf][SRToolkit.dataset.sampling.Sampler.ppf]; a prior without ``ppf`` is instead drawn from
-      directly with a generator seeded by ``seed`` (independent draws, not stratified). If every free
-      parameter uses the default spec built from ``consts_bounds``, the constant vectors are a Latin
-      Hypercube sample in ``[lower, upper)^n_free``.
-    - A fixed parameter has its ``value`` in every column.
-
-    Only priors and the values of fixed specs are used: ``bounds``, and the ``value`` of a free spec,
-    play no role, so samples follow the prior even outside ``bounds``. Emits no NumPy floating-point
-    warnings. Sampling is random unless ``seed`` is set.
+    Column ``j`` holds the expression's values at ``X`` with the ``j``-th constant vector. Free
+    constants are drawn by Latin Hypercube Sampling from the priors of their specs (a
+    [Constant][SRToolkit.utils.free_constants.Constant] the expression carries, or the default spec);
+    fixed constants keep their ``value`` in every column. Sampling is random unless ``seed`` is set.
 
     Args:
         expr: The expression, as an infix token list or an
             [Expression][SRToolkit.utils.expression.Expression] carrying the specs of its labelled
             constants.
         X: Evaluation points of shape ``(n_samples, n_features)``, with a column for every variable
-            ``expr`` uses. ``n_samples`` may be 0, giving a result of shape ``(0, num_consts_sampled)``.
+            ``expr`` uses.
         num_consts_sampled: Number of constant vectors, i.e. output columns; at least 1.
-        consts_bounds: ``(lower, upper)`` range of the default spec: shorthand for
-            ``default_constant=uniform_default(consts_bounds)``, valid as for
-            [uniform_default][SRToolkit.utils.free_constants.uniform_default]. Not used when
-            ``default_constant`` is given.
+        consts_bounds: ``(lower, upper)`` range of the default uniform prior; shorthand for
+            ``default_constant=uniform_default(consts_bounds)``. Not used when ``default_constant``
+            is given.
         symbol_library: Symbol library used to compile ``expr``. ``None`` uses an ``Expression``'s
             own library, or the active or default one (see the module docstring).
         seed: Seed for constant sampling. ``None`` gives a different sample on each call.
-        backend: Backend used to compile expressions: ``"stack"`` (default), ``"stack_py"`` or
-            ``"codegen"`` (see [compile_expr][SRToolkit.utils.expression_compiler.compile_expr]). All give
-            the same values; ``"stack_py"`` can be faster for libraries with many custom symbols.
+        backend: Compilation backend: ``"stack"`` (default), ``"stack_py"`` or ``"codegen"`` (see
+            [compile_expr][SRToolkit.utils.expression_compiler.compile_expr]). All give the same values.
         default_constant: The default spec: a template with ``prior`` and ``bounds`` set and no
-            ``label``, ``value`` or ``fixed`` (``bounds`` are required although BED ignores them, as
-            the same template serves fitting). ``None``: built from ``consts_bounds``.
+            ``label``, ``value`` or ``fixed``. ``None``: built from ``consts_bounds``.
 
     Returns:
         Behavior matrix of shape ``(n_samples, num_consts_sampled)``. Non-finite outputs (``nan``,
-        ``±inf``) are kept. An expression without free parameters (no constants, or only fixed ones)
-        gives ``num_consts_sampled`` identical columns.
+        ``±inf``) are kept, without NumPy warnings. An expression without free constants gives
+        identical columns.
 
     Raises:
         TypeError: If ``expr`` is neither a list of token strings nor an ``Expression``, or
-            ``consts_bounds`` (when used) is not a pair of real numbers.
-        ValueError: If ``X`` is not 2-D or has no column for a variable that ``expr`` uses, if
-            ``num_consts_sampled < 1``, if ``consts_bounds`` (when used) is not finite with
-            ``lower < upper``, if ``backend`` is not one of the backends above, if
-            ``default_constant`` is not a valid template (see above), or if a spec of ``expr`` is free
-            with a ``value`` outside the bounds it takes from ``default_constant``. The message names
-            the offending argument.
+            ``consts_bounds`` is not a pair of real numbers.
+        ValueError: If ``X`` is not 2-D or lacks a column for a variable ``expr`` uses, a free
+            spec's ``value`` lies outside its bounds, or another argument is invalid; the message
+            names it.
         ExpressionParseError: If ``expr`` cannot be parsed or compiled with its library.
+
+    See Also:
+        - [bed][SRToolkit.utils.measures.bed]: compares two behavior matrices or expressions.
 
     Examples:
         >>> X = np.array([[0.0], [1.0], [2.0]])
@@ -299,35 +282,24 @@ def create_behavior_matrix(
     # One row per constant vector: fixed values in place, free columns sampled below.
     constants = np.tile([s.value if s.fixed else np.nan for s in specs], (num_consts_sampled, 1))
     free = [i for i, s in enumerate(specs) if not s.fixed]
-    with np.errstate(all="ignore"):
-        if not free:
-            return np.repeat(callable_expr(X, constants[0] if specs else None)[:, None], num_consts_sampled, axis=1)
-        # One generator: the Latin Hypercube sample first, then draws for priors without ppf.
-        rng = np.random.default_rng(seed)
-        unit = LatinHypercube(len(free), rng=rng).random(num_consts_sampled)
-        for k, i in enumerate(free):
-            prior = specs[i].prior
-            assert prior is not None  # set by resolve
-            try:
-                constants[:, i] = prior.ppf(unit[:, k])
-            except NotImplementedError:
-                constants[:, i] = prior(num_consts_sampled, rng=rng)
-        columns = [callable_expr(X, c) for c in constants]
-        return np.stack(columns, axis=1)
+    if not free:
+        return np.repeat(callable_expr(X, constants[0] if specs else None)[:, None], num_consts_sampled, axis=1)
+    # One generator: the Latin Hypercube sample first, then draws for priors without ppf.
+    rng = np.random.default_rng(seed)
+    unit = LatinHypercube(len(free), rng=rng).random(num_consts_sampled)
+    for k, i in enumerate(free):
+        prior = specs[i].prior
+        assert prior is not None  # set by resolve
+        try:
+            constants[:, i] = prior.ppf(unit[:, k])
+        except NotImplementedError:
+            constants[:, i] = prior(num_consts_sampled, rng=rng)
+    columns = [callable_expr(X, c) for c in constants]
+    return np.stack(columns, axis=1)
 
 
 def _custom_wasserstein(u: np.ndarray, v: np.ndarray):
-    """Return the 1-D Wasserstein distance between two samples.
-
-    Equal to ``scipy.stats.wasserstein_distance(u, v)``; the samples may differ in length.
-
-    Args:
-        u: First sample, 1-D and non-empty.
-        v: Second sample, 1-D and non-empty.
-
-    Returns:
-        The distance as a numpy float, ``>= 0``.
-    """
+    """Return the 1-D Wasserstein distance between two non-empty samples, as ``scipy.stats.wasserstein_distance``."""
     u = np.sort(u)
     v = np.sort(v)
     all_values = np.sort(np.concatenate((u, v)))
@@ -342,15 +314,7 @@ def _custom_wasserstein(u: np.ndarray, v: np.ndarray):
 def _vectorized_wasserstein_batch(expr1: np.ndarray, expr2: np.ndarray) -> np.ndarray:
     """Return the row-wise 1-D Wasserstein distances between two finite behavior matrices.
 
-    Equivalent to ``_custom_wasserstein`` on each pair
-    of rows, computed in chunks that keep temporary memory under about 50 MB.
-
-    Args:
-        expr1: Finite matrix of shape ``(n_rows, k1)``.
-        expr2: Finite matrix of shape ``(n_rows, k2)``; ``k2`` may differ from ``k1``.
-
-    Returns:
-        Array of shape ``(n_rows,)`` with the distance between row ``i`` of each matrix.
+    Computed in chunks that keep temporary memory under about 50 MB.
     """
     n, k1 = expr1.shape
     k2 = expr2.shape[1]
@@ -395,86 +359,56 @@ def bed(
     Each expression is turned into a behavior matrix over the same points (see
     [create_behavior_matrix][SRToolkit.utils.measures.create_behavior_matrix]), and BED is the mean
     over points of the 1-D Wasserstein distance between the two rows. A precomputed behavior matrix
-    can be passed in place of an expression to avoid re-evaluating it. The points depend on the
-    arguments:
+    can be passed in place of an expression to avoid re-evaluating it. The points are:
 
-    - **Two matrices** are compared directly, and must have been computed at the same points. If
-      ``X`` is given, it is only used to check that each matrix has ``len(X)`` rows.
-    - **At least one expression, with ``X``**: expressions are evaluated at ``X``, and a matrix
-      argument must have been computed at ``X`` (``len(X)`` rows). ``domain_bounds`` is ignored.
-    - **Two expressions, without ``X``**: ``num_points_sampled`` points are drawn from
-      ``domain_bounds`` by Latin Hypercube Sampling.
-    - **An expression and a matrix, without ``X``** is an error: the matrix's points are unknown.
+    - ``X``, if given (required when exactly one argument is a matrix);
+    - otherwise, for two expressions, ``num_points_sampled`` points drawn from ``domain_bounds``;
+    - for two matrices, the points they were computed at.
+
+    With ``seed`` set, ``bed`` is deterministic and symmetric, and ``bed(e, e) == 0``; with
+    ``seed=None``, ``bed(e, e)`` can be greater than 0 for an expression with free constants.
 
     Args:
         expr1: First expression, as an infix token list, an
-            [Expression][SRToolkit.utils.expression.Expression] (with the specs of its labelled
-            constants, as in ``create_behavior_matrix``), or a behavior matrix of shape
-            ``(n_samples, k1)`` with ``k1 >= 1``.
-        expr2: Second expression, in any of the same forms. A matrix may have a different number of
-            columns than ``expr1``.
-        X: Points of shape ``(n_samples, n_features)`` at which expression arguments are evaluated,
-            with a column for every variable used. Required when exactly one argument is a matrix;
-            with two matrices, only their row count is checked against it.
-        num_consts_sampled: Constant vectors sampled per expression argument (its matrix columns);
-            at least 1. Not used for matrix arguments.
-        num_points_sampled: Number of points drawn from ``domain_bounds``; at least 1. Used only in
-            that mode.
-        domain_bounds: One ``(lower, upper)`` interval per variable, with ``lower < upper``, covering
-            every variable used. Used only when ``X`` is ``None`` and neither argument is a matrix.
-        consts_bounds: ``(lower, upper)`` range of the default spec, as in
-            [create_behavior_matrix][SRToolkit.utils.measures.create_behavior_matrix]. Not used for
-            matrix arguments or when ``default_constant`` is given; otherwise validated whenever an
-            argument is an expression.
+            [Expression][SRToolkit.utils.expression.Expression], or a behavior matrix of shape
+            ``(n_samples, k1)``.
+        expr2: Second expression, in any of the same forms; a matrix may have ``k2 != k1`` columns.
+        X: Points of shape ``(n_samples, n_features)``, with a column for every variable used.
+            ``None``: points drawn from ``domain_bounds``.
+        num_consts_sampled: Constant vectors sampled per expression; at least 1.
+        num_points_sampled: Number of points drawn from ``domain_bounds``; at least 1.
+        domain_bounds: One ``(lower, upper)`` interval per variable; ``num_points_sampled`` Latin
+            Hypercube points are drawn from them when ``X`` is ``None``.
+        consts_bounds: Range of the default uniform prior, as in ``create_behavior_matrix``.
         symbol_library: Symbol library used to compile expressions. ``None`` uses an
             ``Expression``'s own library, or the active or default one (see the module docstring).
-        seed: Seed for all sampling: the points and the constants of both expressions. ``None``
-            makes the result random whenever points are sampled or an expression has free (not fixed)
-            parameters.
-        backend: Backend used to compile expression arguments: ``"stack"`` (default), ``"stack_py"`` or
-            ``"codegen"`` (see [compile_expr][SRToolkit.utils.expression_compiler.compile_expr]). All give
-            the same values; ``"stack_py"`` can be faster for libraries with many custom symbols.
+        seed: Seed for all sampling: the points and the constants of both expressions.
+        backend: Compilation backend, as in ``create_behavior_matrix``.
         default_constant: The default spec for both expressions, as in ``create_behavior_matrix``.
 
     Returns:
-        BED as a float ``>= 0``; ``0.0`` for identical behavior at the points. Each point's (row's)
-        distance is found by these steps, in order:
-
-        1. ``nan`` entries are dropped from both rows.
-        2. If both rows are now empty, the distance is 0; if only one is, it is ``inf``.
-        3. If either row contains ``±inf``: 0 if both rows hold only the same infinity, else ``inf``.
-        4. Otherwise, the distance is the Wasserstein distance between the remaining samples.
-
-        If any point's distance is ``inf``, BED is ``inf``.
+        BED, ``>= 0``; lower means more similar, ``0.0`` for identical behavior at the points.
+        Non-finite outputs (``nan``, ``±inf``) are undefined and dropped point by point; ``inf`` if
+        at some point only one expression has finite outputs (see Notes). No NumPy warnings are
+        emitted.
 
     Raises:
         TypeError: If an argument is neither a list of token strings, an ``Expression`` nor a
-            ``numpy.ndarray``, or an argument is an expression and ``consts_bounds`` (when used)
-            is not a pair of real numbers.
-        ValueError: If any of the following holds (the message names the offending argument):
-
-            - ``X`` is ``None`` and either exactly one argument is a matrix, or neither
-              ``domain_bounds`` nor two matrices are given;
-            - ``X`` is given and is not 2-D, or a matrix argument's row count differs from ``len(X)``;
-            - a matrix argument is not 2-D or has no columns;
-            - the two behaviors have different numbers of rows or none (including an ``X`` with 0
-              rows at which an expression is evaluated);
-            - points are sampled and ``num_points_sampled < 1`` or an interval in ``domain_bounds``
-              has ``lower >= upper``;
-            - ``X`` or ``domain_bounds`` lacks a column for a variable used;
-            - an argument is an expression (even one without constants) and ``num_consts_sampled < 1``,
-              ``consts_bounds`` (when used) is not finite with ``lower < upper``, ``backend`` is
-              unknown, ``default_constant`` is invalid, or a free spec of the expression has a
-              ``value`` outside the bounds it takes from ``default_constant`` (see
-              ``create_behavior_matrix``).
+            ``numpy.ndarray``, or ``consts_bounds`` is not a pair of real numbers.
+        ValueError: If neither ``X`` nor ``domain_bounds`` is given, a matrix's row count does not
+            match the points, ``X`` or ``domain_bounds`` lacks a column for a variable used, or
+            another argument is invalid; the message names it.
         ExpressionParseError: If an expression cannot be parsed or compiled with its library.
+
+    See Also:
+        - [create_behavior_matrix][SRToolkit.utils.measures.create_behavior_matrix]: precompute a
+          behavior matrix to reuse across calls.
+        - [BEDRanking][SRToolkit.evaluation.ranking.BEDRanking]: ranks candidate expressions by BED.
 
     Examples:
         >>> X = np.linspace(-1, 1, 20).reshape(-1, 1)
         >>> bed(["X_0"], ["X_0", "+", "1"], X)
         1.0
-        >>> bed(["C", "*", "X_0"], ["C", "+", "X_0"], domain_bounds=[(-1, 1)], seed=0) > 0
-        True
         >>> # Reuse a precomputed behavior matrix, e.g. of a ground truth
         >>> gt = create_behavior_matrix(["X_0", "+", "C"], X, seed=0)
         >>> bed(["X_0", "+", "C"], gt, X, seed=0)
@@ -482,13 +416,13 @@ def bed(
 
     Notes:
         With rows ``u_i`` and ``v_i`` of the two behavior matrices read as empirical distributions,
-        ``BED = (1 / n_samples) * sum_i d_i``, where ``d_i`` is the 1-D Wasserstein distance
-        ``W1(u_i, v_i)`` after the non-finite steps in Returns. Every point counts in ``n_samples``,
-        including those given distance 0 by those steps.
+        ``BED = (1 / n_samples) * sum_i d_i``. Each ``d_i`` is found in order:
 
-        As a consequence of seeding, with ``seed`` set ``bed`` is deterministic and symmetric
-        (``bed(e1, e2) == bed(e2, e1)``), and ``bed(e, e) == 0``. With ``seed=None``, ``bed(e, e)`` can
-        be greater than 0 for an expression with free (not fixed) parameters.
+        1. Non-finite entries (``nan``, ``±inf``) are dropped from both rows.
+        2. If both rows are now empty, ``d_i = 0``; if only one is, ``inf``.
+        3. Otherwise, ``d_i = W1(u_i, v_i)``, the 1-D Wasserstein distance.
+
+        Every point counts in ``n_samples``, including those given distance 0 in step 2.
 
     References:
         S. Mežnar, S. Džeroski, L. Todorovski. Quantifying Behavioral Dissimilarity Between
@@ -551,15 +485,7 @@ def _sample_points(
     domain_bounds: list[tuple[float, float]] | None,
     seed: int | None,
 ) -> np.ndarray:
-    """Return ``num_points_sampled`` Latin Hypercube points in ``domain_bounds``, for ``bed``.
-
-    Returns:
-        Points of shape ``(num_points_sampled, len(domain_bounds))``.
-
-    Raises:
-        ValueError: If ``domain_bounds`` is missing, has an empty interval or no column for a variable
-            used by an expression, or if ``num_points_sampled < 1``.
-    """
+    """Return ``num_points_sampled`` Latin Hypercube points in ``domain_bounds``; ``ValueError`` if an argument is invalid."""
     if domain_bounds is None:
         raise ValueError("domain_bounds must be given when X is not given and neither argument is a behavior matrix.")
     if num_points_sampled < 1:
@@ -582,33 +508,19 @@ def _sample_points(
 
 
 def _mean_row_distance(b1: np.ndarray, b2: np.ndarray) -> float:
-    """Return BED for two behavior matrices with equal row counts, applying the non-finite steps per row.
-
-    Returns:
-        The mean over rows of the row distances defined in [bed][SRToolkit.utils.measures.bed]'s
-        Returns section, or ``inf`` if any row distance is ``inf``.
-    """
-    nan1, nan2 = np.isnan(b1), np.isnan(b2)
-    empty1, empty2 = nan1.all(axis=1), nan2.all(axis=1)
-    if np.any(empty1 != empty2):  # step 2: only one row has values left after dropping nan
+    """Return BED for two behavior matrices with equal row counts, applying [bed][SRToolkit.utils.measures.bed]'s Notes steps per row."""
+    bad1, bad2 = ~np.isfinite(b1), ~np.isfinite(b2)
+    empty1, empty2 = bad1.all(axis=1), bad2.all(axis=1)
+    if np.any(empty1 != empty2):  # step 2: only one row has finite values left
         return np.inf
 
-    # Step 3: a row with an infinity has distance 0 only if every remaining value of both rows is the
-    # same infinity. (Rows that are empty in both matrices satisfy these conditions vacuously.)
-    has_inf = (np.isinf(b1).any(axis=1) | np.isinf(b2).any(axis=1)) & ~empty1
-    all_pos = ((b1 == np.inf) | nan1).all(axis=1) & ((b2 == np.inf) | nan2).all(axis=1)
-    all_neg = ((b1 == -np.inf) | nan1).all(axis=1) & ((b2 == -np.inf) | nan2).all(axis=1)
-    if np.any(has_inf & ~(all_pos | all_neg)):
-        return np.inf
-
-    # Step 4: Wasserstein distance on finite rows; rows with nan go through the slower per-row path.
+    # Step 3: Wasserstein distance; rows with dropped entries go through the slower per-row path.
     distances = np.zeros(b1.shape[0])
-    finite = ~empty1 & ~has_inf
-    clean = finite & ~nan1.any(axis=1) & ~nan2.any(axis=1)
+    clean = ~bad1.any(axis=1) & ~bad2.any(axis=1)
     if np.any(clean):
         distances[clean] = _vectorized_wasserstein_batch(b1[clean], b2[clean])
-    for i in np.flatnonzero(finite & ~clean):
-        distances[i] = _custom_wasserstein(b1[i][~nan1[i]], b2[i][~nan2[i]])
+    for i in np.flatnonzero(~empty1 & ~clean):
+        distances[i] = _custom_wasserstein(b1[i][~bad1[i]], b2[i][~bad2[i]])
     return float(distances.mean())
 
 
@@ -625,14 +537,7 @@ model's fitted constants already bound in.
 
 
 def _predictions_and_targets(predict: PredictFn, X: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Call ``predict(X)`` and return the predictions and targets as float arrays of shape ``(n_samples,)``.
-
-    Returns:
-        ``(y_pred, y)``, both 1-D float64 arrays of length ``len(X)``.
-
-    Raises:
-        ValueError: If ``predict(X)`` or ``y`` is not 1-D of length ``n_samples``.
-    """
+    """Return ``(predict(X), y)`` as float arrays, raising ``ValueError`` unless both have shape ``(n_samples,)``."""
     n_samples = len(X)
     y_pred = np.asarray(predict(X), dtype=np.float64)
     if y_pred.shape != (n_samples,):
@@ -655,17 +560,14 @@ def _mean_squared_error(y_pred: np.ndarray, y: np.ndarray) -> float:
 def _normalised_metric_special_value(y_pred: np.ndarray, y: np.ndarray, perfect: float, worst: float) -> float | None:
     """Return the special value of [r2][SRToolkit.utils.measures.r2] / [nrmse][SRToolkit.utils.measures.nrmse], if any.
 
-    Returns:
-        ``nan`` for empty input, a non-finite target or a ``nan`` prediction; for constant ``y``,
-        ``perfect`` if every prediction is exact, else ``worst``; ``worst`` if any prediction is
-        infinite; otherwise ``None`` (the regular formula applies).
+    Checked in order: ``nan`` for empty input, a non-finite target or a ``nan`` prediction; for
+    constant ``y``, ``perfect`` if every prediction is exact, else ``worst``; otherwise ``None``
+    (the regular formula applies, giving ``worst`` for an infinite prediction).
     """
     if y.size == 0 or not np.all(np.isfinite(y)) or np.any(np.isnan(y_pred)):
         return float("nan")
     if np.all(y == y[0]):
         return perfect if np.all(y_pred == y) else worst
-    if np.any(np.isinf(y_pred)):
-        return worst
     return None
 
 
@@ -673,19 +575,19 @@ def mse(predict: PredictFn, X: np.ndarray, y: np.ndarray) -> float:
     """Return the mean squared error of a model's predictions.
 
     Args:
-        predict: Callable mapping ``X`` to predictions of shape ``(n_samples,)``. Exceptions it
-            raises propagate.
+        predict: Callable mapping ``X`` to predictions of shape ``(n_samples,)``.
         X: Input data of shape ``(n_samples, n_features)``.
-        y: Targets of shape ``(n_samples,)``, as any array-like (converted with ``np.asarray``).
+        y: Targets of shape ``(n_samples,)``.
 
     Returns:
-        ``mean((predict(X) - y) ** 2)``, ``>= 0``; lower is better. Special cases:
-
-        - ``nan`` if there are no samples, or an error ``predict(X)[i] - y[i]`` is ``nan`` (e.g. ``inf - inf``);
-        - otherwise ``inf`` if an error is infinite or too large to square.
+        ``mean((predict(X) - y) ** 2)``, ``>= 0``; lower is better. ``nan`` if there are no samples
+        or an error ``predict(X) - y`` is ``nan``; otherwise ``inf`` if an error is infinite.
 
     Raises:
         ValueError: If ``predict(X)`` or ``y`` is not 1-D of length ``n_samples``.
+
+    See Also:
+        - [rmse][SRToolkit.utils.measures.rmse]: the same error in the units of ``y``.
 
     Examples:
         >>> mse(lambda X: X[:, 0], np.array([[1.0], [2.0], [3.0]]), np.array([1.0, 2.0, 4.0]))
@@ -700,19 +602,20 @@ def rmse(predict: PredictFn, X: np.ndarray, y: np.ndarray) -> float:
     """Return the root-mean-square error of a model's predictions.
 
     Args:
-        predict: Callable mapping ``X`` to predictions of shape ``(n_samples,)``. Exceptions it
-            raises propagate.
+        predict: Callable mapping ``X`` to predictions of shape ``(n_samples,)``.
         X: Input data of shape ``(n_samples, n_features)``.
-        y: Targets of shape ``(n_samples,)``, as any array-like (converted with ``np.asarray``).
+        y: Targets of shape ``(n_samples,)``.
 
     Returns:
-        ``sqrt(mean((predict(X) - y) ** 2))``, ``>= 0``; lower is better. Special cases:
-
-        - ``nan`` if there are no samples, or an error ``predict(X)[i] - y[i]`` is ``nan`` (e.g. ``inf - inf``);
-        - otherwise ``inf`` if an error is infinite or too large to square.
+        ``sqrt(mean((predict(X) - y) ** 2))``, ``>= 0``; lower is better. ``nan`` if there are no
+        samples or an error ``predict(X) - y`` is ``nan``; otherwise ``inf`` if an error is infinite.
 
     Raises:
         ValueError: If ``predict(X)`` or ``y`` is not 1-D of length ``n_samples``.
+
+    See Also:
+        - [mse][SRToolkit.utils.measures.mse]: the squared error, without the root.
+        - [nrmse][SRToolkit.utils.measures.nrmse]: RMSE normalised by the spread of ``y``.
 
     Examples:
         >>> rmse(lambda X: X[:, 0], np.array([[1.0], [2.0], [3.0]]), np.array([1.0, 2.0, 4.0]))
@@ -727,19 +630,19 @@ def mae(predict: PredictFn, X: np.ndarray, y: np.ndarray) -> float:
     """Return the mean absolute error of a model's predictions.
 
     Args:
-        predict: Callable mapping ``X`` to predictions of shape ``(n_samples,)``. Exceptions it
-            raises propagate.
+        predict: Callable mapping ``X`` to predictions of shape ``(n_samples,)``.
         X: Input data of shape ``(n_samples, n_features)``.
-        y: Targets of shape ``(n_samples,)``, as any array-like (converted with ``np.asarray``).
+        y: Targets of shape ``(n_samples,)``.
 
     Returns:
-        ``mean(abs(predict(X) - y))``, ``>= 0``; lower is better. Special cases:
-
-        - ``nan`` if there are no samples, or an error ``predict(X)[i] - y[i]`` is ``nan`` (e.g. ``inf - inf``);
-        - otherwise ``inf`` if an error is infinite.
+        ``mean(abs(predict(X) - y))``, ``>= 0``; lower is better. ``nan`` if there are no samples or
+        an error ``predict(X) - y`` is ``nan``; otherwise ``inf`` if an error is infinite.
 
     Raises:
         ValueError: If ``predict(X)`` or ``y`` is not 1-D of length ``n_samples``.
+
+    See Also:
+        - [rmse][SRToolkit.utils.measures.rmse]: penalises large errors more.
 
     Examples:
         >>> mae(lambda X: X[:, 0], np.array([[1.0], [2.0], [3.0]]), np.array([1.0, 2.0, 4.0]))
@@ -756,22 +659,22 @@ def r2(predict: PredictFn, X: np.ndarray, y: np.ndarray) -> float:
     """Return the coefficient of determination R² of a model's predictions.
 
     Args:
-        predict: Callable mapping ``X`` to predictions of shape ``(n_samples,)``. Exceptions it
-            raises propagate.
+        predict: Callable mapping ``X`` to predictions of shape ``(n_samples,)``.
         X: Input data of shape ``(n_samples, n_features)``.
-        y: Targets of shape ``(n_samples,)``, as any array-like (converted with ``np.asarray``).
+        y: Targets of shape ``(n_samples,)``.
 
     Returns:
         ``1 - SS_res / SS_tot``, with ``SS_res = sum((y - predict(X)) ** 2)`` and
-        ``SS_tot = sum((y - mean(y)) ** 2)``; at most 1, higher is better. Special cases, checked
-        in this order (a prediction is exact if it equals its target exactly):
-
-        - ``nan`` if there are no samples, a target is ``nan`` or infinite, or a prediction is ``nan``;
-        - if all targets are equal (also for one sample): ``1.0`` if all predictions are exact, else ``-inf``;
-        - ``-inf`` if a prediction is infinite.
+        ``SS_tot = sum((y - mean(y)) ** 2)``; at most 1, higher is better. ``nan`` if there are no
+        samples, a target is not finite or a prediction is ``nan``; ``-inf`` if a prediction is
+        infinite. If all targets are equal: ``1.0`` if every prediction equals its target exactly,
+        else ``-inf``.
 
     Raises:
         ValueError: If ``predict(X)`` or ``y`` is not 1-D of length ``n_samples``.
+
+    See Also:
+        - [nrmse][SRToolkit.utils.measures.nrmse]: a normalised error, lower is better.
 
     Examples:
         >>> r2(lambda X: X[:, 0], np.array([[1.0], [2.0], [3.0]]), np.array([1.0, 2.0, 4.0]))
@@ -789,22 +692,22 @@ def nrmse(predict: PredictFn, X: np.ndarray, y: np.ndarray) -> float:
     """Return the root-mean-square error of a model's predictions, normalised by the spread of the targets.
 
     Args:
-        predict: Callable mapping ``X`` to predictions of shape ``(n_samples,)``. Exceptions it
-            raises propagate.
+        predict: Callable mapping ``X`` to predictions of shape ``(n_samples,)``.
         X: Input data of shape ``(n_samples, n_features)``.
-        y: Targets of shape ``(n_samples,)``, as any array-like (converted with ``np.asarray``).
+        y: Targets of shape ``(n_samples,)``.
 
     Returns:
         ``rmse / std(y)``, with the population standard deviation (``ddof=0``); ``>= 0``, lower is
-        better. Special cases, checked in this order (a prediction is exact if it equals its target
-        exactly):
-
-        - ``nan`` if there are no samples, a target is ``nan`` or infinite, or a prediction is ``nan``;
-        - if all targets are equal (also for one sample): ``0.0`` if all predictions are exact, else ``inf``;
-        - ``inf`` if a prediction is infinite.
+        better. ``nan`` if there are no samples, a target is not finite or a prediction is ``nan``;
+        ``inf`` if a prediction is infinite. If all targets are equal: ``0.0`` if every prediction
+        equals its target exactly, else ``inf``.
 
     Raises:
         ValueError: If ``predict(X)`` or ``y`` is not 1-D of length ``n_samples``.
+
+    See Also:
+        - [rmse][SRToolkit.utils.measures.rmse]: the unnormalised error.
+        - [r2][SRToolkit.utils.measures.r2]: the coefficient of determination, higher is better.
 
     Examples:
         >>> nrmse(lambda X: X[:, 0], np.array([[1.0], [2.0], [3.0]]), np.array([1.0, 2.0, 4.0]))
@@ -829,9 +732,7 @@ REGRESSION_METRICS: Mapping[str, Callable[[PredictFn, np.ndarray, np.ndarray], f
 )
 """Read-only mapping from name to built-in regression metric.
 
-Keys are ``"mse"``, ``"rmse"``, ``"mae"``, ``"r2"`` and ``"nrmse"``; every value has the signature
-``metric(predict, X, y) -> float``.
-[Evaluator.get_metric][SRToolkit.evaluation.evaluator.Evaluator.get_metric] uses it to
-resolve a metric given by name. The mapping cannot be modified; to use another metric, pass a
-callable with the same signature instead of a name.
+[Evaluator.get_metric][SRToolkit.evaluation.evaluator.Evaluator.get_metric] uses it to resolve a
+metric given by name. To use another metric, pass a callable ``metric(predict, X, y) -> float``
+instead of a name.
 """

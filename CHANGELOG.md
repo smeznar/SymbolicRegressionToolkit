@@ -181,6 +181,8 @@
 - Compiling raises `ValueError` for a custom variable whose `python_str` is not `"X[:, k]"` and for a `cython_id` that is not a built-in operation of the symbol's arity; they failed or gave wrong values only when called, differently per backend. `"stack_py"` precomputes with the pure-Python evaluator (it used the compiled one).
 - The default `"stack"` backend evaluates custom symbols without a `cython_id` about 6x faster on 10,000 rows or more (their results were copied back element by element through Python), so it is no longer slower than `"stack_py"` or `"codegen"` for such libraries. Large datasets are faster in general: the evaluator no longer allocates a 128-row buffer per call (constant fitting on 100,000 rows takes about half the time). Calls on small datasets are about 1 µs slower, from the new input checks.
 - The Cython extension is built without `-ffast-math`, which could change floating-point rounding (and, with older compilers, switch the whole process to flush-to-zero); fitted constants can differ in the last bits from earlier versions.
+- `bed` drops infinite outputs like `nan`, point by point: an expression compared with itself gives 0 also when it has a pole among the points (e.g. `C / X_0` at `X_0 = 0`; it gave `inf`), and BED values of expressions with infinite outputs change.
+- SRToolkit requires SciPy 1.15 or newer: `bed` and `create_behavior_matrix` failed with `TypeError` on older versions.
 
 ### SymbolicRegressionToolkit-1.6.0 (2026-06-23)
 - New backends for expression evaluations (about 1.5x speedup for parameter estimation)

@@ -27,7 +27,7 @@ keywords = [
 ]
 dependencies = [
   "numpy>=2.0",
-  "scipy",
+  "scipy>=1.15",
   "egglog>=11.4,<12",
   "zss",
   "tqdm",
