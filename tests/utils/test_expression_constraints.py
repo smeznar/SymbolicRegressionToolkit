@@ -231,6 +231,35 @@ class TestExpressionConstraint:
         np.testing.assert_array_equal(model.parameters, [2.0])
 
     @pytest.mark.parametrize(
+        "constraint, make_lib, expr, check",
+        [
+            (MaxTreeDepth(1), lib_with_renamed_const, "K + X_0", fail("depth 2, limit 1", 1.0)),
+            (NoNesting("sin"), lib_with_renamed_const, "sin ( sin ( K ) )", fail("'sin' nested inside 'sin'", 1.0)),
+            (RequiredVariables(), lib_vars_y_then_x, "y", fail("missing x", 1.0)),
+            (
+                MaxSymbolCount(["K", "X_0"], 2),
+                lib_with_renamed_const,
+                "K * X_0 + X_0",
+                fail("'K', 'X_0' occur 3 times together, limit 2", 1.0),
+            ),
+            (
+                OutputBounds([[1.0, 2.0]], upper=0.0),
+                lib_vars_y_then_x,
+                "x",
+                fail("output outside [-inf, 0.0] at 1 of 1 point", 2.0),
+            ),
+        ],
+        ids=["MaxTreeDepth", "NoNesting", "RequiredVariables", "MaxSymbolCount", "OutputBounds"],
+    )
+    def test_checks_read_tokens_with_the_set_up_library(self, constraint, make_lib, expr, check):
+        """Checks parse with the set-up library, not the default one. (implied)"""
+        constraint = set_up(constraint, make_lib())
+        if isinstance(constraint, OutputBounds):
+            assert_result(constraint.post_check(_model(tok(expr))), check)
+        else:
+            assert_result(constraint.pre_check(tok(expr)), check)
+
+    @pytest.mark.parametrize(
         "make",
         [
             lambda: MaxTreeDepth(3),
@@ -409,12 +438,12 @@ class TestSerialisation:
             ),
             (NoNesting(["sin", "cos"]), {"constraint_class": f"{_EC}.NoNesting", "symbols": ["cos", "sin"]}),
             (
-                OutputBounds(P3, lower=0.0),
+                OutputBounds(P3, lower=0.0, upper=1.0),
                 {
                     "constraint_class": f"{_EC}.OutputBounds",
                     "points": to_json_safe(np.array(P3)),
                     "lower": 0.0,
-                    "upper": None,
+                    "upper": 1.0,
                 },
             ),
             (
@@ -786,6 +815,9 @@ class TestNoNesting:
             (["sin", "cos", "tan"], "sin ( cos ( tan ( X_0 ) ) )", fail("'cos' nested inside 'sin'", 2.0)),
             (["sin", "C"], "sin ( C_1 )", fail("'C_1' nested inside 'sin'", 1.0)),
             ("sni", "sin ( sin ( X_0 ) )", PASS),
+            ("sin", "sin ( C )", PASS),
+            ("C", "sin ( C )", PASS),
+            ("+", "X_0 + ( X_0 + X_0 )", fail("'+' nested inside '+'", 1.0)),
         ],
         ids=[
             "group",
@@ -795,6 +827,9 @@ class TestNoNesting:
             "first-pair-pre-order",
             "labelled-const",
             "unknown",
+            "const-not-in-group",
+            "const-alone-in-group",
+            "right-operand",
         ],
     )
     def test_no_nesting_pre_check(self, symbols, expr, expected):
@@ -834,6 +869,7 @@ class TestOutputBounds:
             ),
             (P3, {"lower": -5.0}, 1, "X_0", None, PASS),
             (P3, {"lower": -5.0}, 1, "X_0", [1.0, 2.0], fail("2 fitted parameters, expression has 0 constants", INF)),
+            (P3, {"upper": [0.0, 0.0, 0.0]}, 1, "X_0", None, fail("output outside the bounds at 1 of 3 points", 2.0)),
         ],
         ids=[
             "outside-lower",
@@ -844,6 +880,7 @@ class TestOutputBounds:
             "wrong-number",
             "constant-free-no-parameters",
             "constant-free-wrong-number",
+            "per-point-upper",
         ],
     )
     def test_output_bounds_post_check(self, points, kwargs, n, expr, parameters, expected):

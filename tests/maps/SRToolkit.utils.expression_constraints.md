@@ -19,6 +19,7 @@ ParameterEstimator reviews).
 
 **Guarantees**
 - Checks leave the token list, the tree and the model unchanged. → `checks_do_not_modify_input`
+- Checks parse with the set-up library, not the default one. → `checks_read_tokens_with_the_set_up_library`
 
 **Edge cases**
 - `symbol_library` is None before setup; a second setup replaces it. → `setup_stores_and_replaces_library`
@@ -93,6 +94,9 @@ ParameterEstimator reviews).
 **Behaviour**
 - Occurrences of the group are summed and checked against the limit. → `max_symbol_count_pre_check`
 - A group symbol below a group symbol fails; amount counts them. → `no_nesting_pre_check`
+- A group with `C` and other symbols counts both. → `checks_read_tokens_with_the_set_up_library[MaxSymbolCount]`
+- Nesting in a right operand counts. → `no_nesting_pre_check[right-operand]`
+- A constant matches only when `C` is in the group. → `no_nesting_pre_check[const-not-in-group]`, `no_nesting_pre_check[const-alone-in-group]`
 - `symbols` is stored as a frozenset; a string is one token. → `group_constraints_store_frozenset`
 
 **Raises**
@@ -107,7 +111,7 @@ ParameterEstimator reviews).
 
 **Behaviour**
 - Outputs outside [lower, upper] fail; the amount is the largest gap. → `output_bounds_post_check`
-- Per-point bounds apply pointwise; -inf there means no bound. → `output_bounds_per_point_bounds`
+- Per-point bounds apply pointwise; -inf there means no bound. → `output_bounds_per_point_bounds`, `output_bounds_post_check[per-point-upper]`
 - Bounds and points are stored as floats; infinite scalar bounds become None. → `output_bounds_constructor_normalises_bounds`
 - `setup` rejects points whose columns differ from the variables. → `output_bounds_setup_rejects_column_mismatch`
 
