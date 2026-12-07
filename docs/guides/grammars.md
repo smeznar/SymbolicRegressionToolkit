@@ -198,7 +198,7 @@ Constraints are hard filters applied at every derivation step. Register them wit
 ```python
 from SRToolkit.utils.grammar import MaxDepth, MaxNodes, MaxOccurrences, NoNested
 
-g.add_constraint(MaxDepth(4))          # at most 4 levels of nesting
+g.add_constraint(MaxDepth(4))          # rules with non-terminals only at the first 4 parse-tree levels
 g.add_constraint(MaxNodes(20))         # at most 20 rule applications total
 g.add_constraint(MaxOccurrences("x", 2))  # 'x' may appear at most twice
 g.add_constraint(NoNested(["sin", "cos"]))  # no sin/cos inside each other
@@ -208,7 +208,7 @@ Multiple constraints compose: a rule is offered only when every constraint accep
 
 ### MaxDepth
 
-[MaxDepth][SRToolkit.utils.grammar.MaxDepth] limits the nesting depth. A rule is rejected at any slot whose remaining depth budget is zero if applying it would introduce further non-terminal children.
+[MaxDepth][SRToolkit.utils.grammar.MaxDepth] limits the depth of the parse tree: rules that introduce non-terminals are allowed only at the first `limit` levels. It counts rule applications, not expression nesting: in the grammar of `Grammar.from_symbol_library` a variable alone takes four (`E -> F -> T -> V -> X_0`), and with a small limit a derivation can reach a slot where no rule is allowed (`generate` raises `RuntimeError`, `generate_one` starts again). To limit the height of the expression itself, use [MaxTreeDepth][SRToolkit.utils.expression_constraints.MaxTreeDepth] on finished expressions.
 
 ```python
 g = Grammar([
@@ -223,7 +223,7 @@ print([r.rhs for r in d.options()])  # [['x']] — recursive rule banned
 
 ### MaxNodes
 
-[MaxNodes][SRToolkit.utils.grammar.MaxNodes] limits the total number of rule applications. It accounts for the open frontier, ensuring the derivation can always be completed within the budget.
+[MaxNodes][SRToolkit.utils.grammar.MaxNodes] limits the total number of rule applications. A rule is allowed only if the derivation could still finish within the budget assuming every open slot takes one more application. A derivation never exceeds the budget, but in a grammar where a non-terminal needs several applications to finish (such as that of `Grammar.from_symbol_library`) it can reach a slot where no rule is allowed.
 
 ### MaxOccurrences
 

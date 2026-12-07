@@ -37,7 +37,7 @@ from SRToolkit.bundle._relocate import _auto_bind, _class_refs, _import_class, b
 from SRToolkit.dataset.data_source import DataSource
 from SRToolkit.dataset.sampling import Sampler, UniformSampling
 from SRToolkit.evaluation.callbacks import Callback
-from SRToolkit.utils.grammar.constraints import GrammarConstraint
+from SRToolkit.utils.grammar import Grammar, Rule
 
 APPROACH = "from .ops import f\n\n\nclass MyGP:\n    def run(self):\n        return f()\n"
 OPS = "class Helper:\n    pass\n\n\ndef f():\n    return 42\n"
@@ -61,6 +61,19 @@ class ConstSampler(Sampler):
     @classmethod
     def from_dict(cls, d):
         return cls(d["value"])
+"""
+
+
+CONSTRAINTS = """from SRToolkit.utils.grammar import GrammarConstraint
+
+
+class ForbidY(GrammarConstraint):
+    def allows(self, slot, rule, global_):
+        return "y" not in rule.rhs
+
+    @classmethod
+    def from_dict(cls, d):
+        return cls()
 """
 
 
@@ -666,6 +679,17 @@ class TestBindConfig:
         assert type(sampler).__module__ == f"{ALICE}.samplers"
         assert sampler.value == 2.0
 
+    def test_grammar_from_dict_binds_bundled_constraint(self, installed):
+        """A constraint saved with _bundle loads its bundled class. (clause)"""
+        installed(files={"constraints.py": CONSTRAINTS})
+        g = Grammar([Rule("E", ["x"])])
+        d = g.to_dict()
+        d["constraints"] = [
+            {"constraint_class": "alice.constraints.ForbidY", "_bundle": "alice-gp", "_version": "0.1.0"}
+        ]
+        (c,) = Grammar.from_dict(d).to_dict()["constraints"]
+        assert c["constraint_class"] == f"{ALICE}.constraints.ForbidY"
+
     @pytest.mark.parametrize(
         "path, expected",
         [
@@ -911,9 +935,8 @@ class TestInternalApi:
             (DataSource.from_dict, "source_class"),
             (Approach.from_dict, "approach_class"),
             (Callback.from_config_dict, "callback_class"),
-            (GrammarConstraint.from_dict, "constraint_class"),
         ],
-        ids=["data-source", "approach", "callback", "grammar-constraint"],
+        ids=["data-source", "approach", "callback"],
     )
     def test_loaders_reject_wrong_kind(self, load, key):
         """Each loader rejects a class of another kind. (implied)"""

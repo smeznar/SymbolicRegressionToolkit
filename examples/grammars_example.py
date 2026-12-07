@@ -51,7 +51,7 @@ if __name__ == "__main__":
         ],
         start="E",
     )
-    gc.add_constraint(MaxDepth(3))  # at most 3 levels of nesting
+    gc.add_constraint(MaxDepth(3))  # rules with non-terminals only at the first 3 parse-tree levels
     gc.add_constraint(MaxOccurrences("sin", 1))  # at most one sin in the finished expression
     gc.add_constraint(NoNested("sin"))  # never sin(... sin ...)
     print("\nConstrained samples:")
