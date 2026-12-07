@@ -22,9 +22,10 @@ Rules for the whole review:
 - Explain changes and get the user's approval before editing; every decision about intended
   behaviour belongs to the user.
 - Never commit.
-- Run mutmut only with the capped command from the notes (`systemd-run ... MemoryMax=8G`,
-  `--max-children 4`). When judging this module's test file alone, temporarily point
-  `pytest_add_cli_args_test_selection` at it, and restore it to `["tests/"]` afterwards.
+- Run mutmut yourself, in the background, only with the safe command from the notes (5G scope,
+  CPUQuota, per-process `ulimit -v`, `--max-children 2`); never let an agent run `mutmut run`. When
+  judging this module's test file alone, temporarily point `pytest_add_cli_args_test_selection` at
+  it (with `-m "not slow"`), and restore it to `["tests/"]` afterwards.
 - One module per review. Some checklist items group several files; review those together.
 
 ## Launching the agents
@@ -53,11 +54,11 @@ Rules for the whole review:
 4. **Black-box tests**: `spec-tester` Phase 2. Known bugs become strict xfails (one per bug). Relay
    any failure that isn't a known bug: it is a new bug, a spec bug or a test bug.
 5. **Clear-box**: `spec-tester` Phase 3 (coverage, dead code, suspected bugs).
-6. **Mutation**: `spec-tester` Phase 4. Relay the old-vs-new mutation scores and classified survivors.
+6. **Mutation**: run mutmut yourself first, then give the agent the results: `spec-tester` Phase 4. Relay the old-vs-new mutation scores and classified survivors.
 7. **Prune and audit**: `spec-tester` Phase 5 (prune the new tests to the lean budget; keep, merge,
    rewrite or delete each old test). The user approves the lists.
-8. **Apply**: `spec-tester` Phase 6 on Sonnet. Coverage and mutation score must not drop. Check its
-   numbers yourself; if it stopped on something unclear, settle it with the user and relaunch.
+8. **Apply**: `spec-tester` Phase 6 on Sonnet. Coverage and mutation score must not drop: afterwards,
+   rerun mutmut yourself and compare with the Phase 4 score. Check its numbers yourself; if it stopped on something unclear, settle it with the user and relaunch.
 9. **Fix the bugs** the xfails record (with the user's go-ahead). Remove each xfail marker as its
    bug is fixed, run the full suite, and rerun the capped mutmut on the module.
 

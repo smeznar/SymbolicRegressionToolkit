@@ -135,17 +135,11 @@ Now you may Read the implementation.
 
 0. First write the tests for the Phase 3 gaps the user confirmed in the handoff file (as decided,
    not as the code behaves). Tests for Phase 4's own confirmed gaps are written at the start of Phase 5.
-1. **Always run mutmut with a worker cap and a hard memory limit** (an uncapped run starts one worker
-   per CPU core and once froze the user's machine):
-   ```
-   systemd-run --user --scope -p MemoryMax=8G -p MemorySwapMax=0 \
-       mutmut run --max-children 4 "<dotted.module>*"
-   ```
-   Exit code 137 means the memory limit was hit: lower `--max-children`, never raise the limit.
-   Then `mutmut results`, and `mutmut show <name>` on survivors.
-   To judge **this module's test file** on its own, temporarily set
-   `pytest_add_cli_args_test_selection` in `[tool.mutmut]` (pyproject.toml) to that file, delete
-   `mutants/` so stale results are not reused, run, and restore it to `["tests/"]` afterwards. Mutation data per function is in
+1. **Do not run `mutmut run`**: the main session runs it (capped runs still froze the user's machine)
+   and gives you the results in `mutants/`. Use `mutmut results`, and `mutmut show <name>` on
+   survivors. To recheck a single mutant, run one at a time with the command from
+   notes/quality_review.md (`ulimit -v 2000000` + `timeout 120`), after copying the current test
+   file into `mutants/tests/`. Mutation data per function is in
    `mutants/<module path>.meta` (`exit_code_by_key`: 1 killed, 0 survived).
 2. Classify each surviving mutant:
    - **real gap**: write a test that kills it with a meaningful assertion (not a test written just to kill that mutant);
@@ -189,7 +183,7 @@ Apply the keep/merge/rewrite/delete list from the handoff file, as amended by th
 that nothing was lost:
 1. Rerun the module's tests with branch coverage (Phase 3 command). Coverage must not drop.
    If it drops, a deleted test was the only one reaching some code: restore it or rewrite it.
-2. Rerun mutmut on the module (Phase 4). Any mutant that was killed before and survives now was
+2. Do not run mutmut: the main session reruns it and compares with the Phase 4 score. Any mutant that was killed before and survives now was
    killed only by a deleted test: rewrite that test into a meaningful one rather than restoring
    a weak one.
 3. Run the module's full test file once more to confirm it passes (xfails included).

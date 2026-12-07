@@ -75,6 +75,31 @@ def expression_trees(max_leaves: int = 6):
     return st.recursive(st.sampled_from(TREE_LEAVES).map(Node), extend, max_leaves=max_leaves)
 
 
+REAL_LEAVES = ["X_0", "X_1", "C_1", "0", "1", "2"]
+REAL_BINARY = ["+", "-", "*", "/"]
+REAL_PREFIX = ["sqrt", "ln", "exp", "sin"]
+REAL_POSTFIX = ["^2", "^3"]
+
+
+def real_domain_expressions(max_leaves: int = 6):
+    """Fully parenthesised infix token lists whose functions have restricted real domains.
+
+    Leaves are ``X_0``, ``X_1``, ``C_1``, ``0``, ``1`` and ``2``; operators ``+ - * /``; functions
+    ``sqrt``, ``ln``, ``exp``, ``sin`` (prefix) and ``^2``, ``^3`` (postfix). For checking that a
+    rewrite keeps the value wherever the input is defined over the reals.
+    """
+
+    def extend(children):
+        binary = st.tuples(children, st.sampled_from(REAL_BINARY), children).map(
+            lambda t: ["("] + t[0] + [t[1]] + t[2] + [")"]
+        )
+        prefix = st.tuples(st.sampled_from(REAL_PREFIX), children).map(lambda t: [t[0], "("] + t[1] + [")"])
+        postfix = st.tuples(children, st.sampled_from(REAL_POSTFIX)).map(lambda t: ["("] + t[0] + [")", t[1]])
+        return binary | prefix | postfix
+
+    return st.recursive(st.sampled_from(REAL_LEAVES).map(lambda s: [s]), extend, max_leaves=max_leaves)
+
+
 # --- Behavior matrices -----------------------------------------------------------------------
 
 _FINITE = st.floats(min_value=-1e3, max_value=1e3, allow_nan=False, allow_infinity=False)

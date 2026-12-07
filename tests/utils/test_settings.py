@@ -42,7 +42,11 @@ class _BEDChild(BEDSettings):
 _MY_PATH = f"{_MySection.__module__}.{_MySection.__qualname__}"
 _OTHER_PATH = f"{_OtherSection.__module__}.{_OtherSection.__qualname__}"
 _RULES = DefaultRules(exclude=["inverses"])
-_RULES_SAVED = {"rules_class": "SRToolkit.utils.expression_simplifier.DefaultRules", "exclude": ["inverses"]}
+_RULES_SAVED = {
+    "rules_class": "SRToolkit.utils.expression_simplifier.DefaultRules",
+    "exclude": ["inverses"],
+    "match_limit": 10_000,
+}
 _GT = np.array([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]])
 
 

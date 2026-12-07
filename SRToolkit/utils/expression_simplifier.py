@@ -1,20 +1,25 @@
 """Algebraic simplification and constant folding of expressions with e-graphs.
 
-The e-graph simplifier was created by Martin Perčinić ([mpercinic](https://github.com/mpercinic))
-and adapted for SRToolkit by Sebastian Mežnar.
+[simplify][SRToolkit.utils.expression_simplifier.simplify] shortens an expression: it puts it into
+an e-graph ([egglog](https://egglog-python.readthedocs.io/)), applies rewrite rules that add
+equivalent forms of its parts, and returns the cheapest form found, with its constants folded if
+asked. [fold][SRToolkit.utils.expression_simplifier.fold] folds constants without algebra. The rule
+classes and the e-graph terms are for writing custom rules. The e-graph simplifier was created by
+Martin Perčinić ([mpercinic](https://github.com/mpercinic)) and adapted for SRToolkit by Sebastian
+Mežnar.
 
-[simplify][SRToolkit.utils.expression_simplifier.simplify] puts an expression into an e-graph
-([egglog](https://egglog-python.readthedocs.io/)), applies rewrite rules that add equivalent forms
-of its parts, and returns the cheapest equivalent expression found.
+**Equivalence.** The result is not necessarily identical to the input: for every value of the
+variables and free constants, it equals the input wherever the input is defined, and is undefined
+at no other point (``X_0/X_0`` may become ``1``, but ``1`` never becomes ``X_0/X_0``). "Defined" is
+meant over the real numbers (no division by zero, no ``sqrt`` of a negative, no ``ln`` of a
+non-positive number); floating-point overflow to ``inf`` or ``nan`` is not considered.
 
 **Cost.** The cost of an expression is the number of its written-out tokens (operators,
 functions, variables, constants and numbers); brackets are not counted. The input is one of the
 candidates, so the output is never longer than it. Forms of equal cost are not ordered: ``3*X_0``
-may come back as ``X_0*3``. With folding and ``fold_aware=True``, the e-graph is searched once more
-with a cost that counts each part folding would merge as one token (ties: the written-out token
-count). That cost cannot see everything that keeps a part from folding (e.g. a label used
-elsewhere), so its result is used only if it is shorter than the token-count result once both are
-folded.
+may come back as ``X_0*3``. With folding and ``fold_aware=True``, the e-graph is also searched with
+a cost that counts each part folding would merge as one token; that result is used if it is shorter
+once folded.
 
 **Constants.** Simplification keeps the hypothesis: every free constant and label of the input
 that is not cancelled stays in the output, e.g. ``C*X_0 + C*X_0`` becomes ``(C+C)*X_0``. Each bare
@@ -23,43 +28,34 @@ that is not cancelled stays in the output, e.g. ``C*X_0 + C*X_0`` becomes ``(C+C
 its copies share a fresh label, so they stay one parameter: the lowest ``C_k`` (with the library's
 constant symbol) that is not in the input and not a symbol of the library.
 
-**Folding.** [fold][SRToolkit.utils.expression_simplifier.fold] replaces each *constant part* of
-an expression, a subexpression without variables that contains a free constant, with one new bare
-``C``: ``C*C*X_0`` and ``sin(C + 2)*X_0`` both become ``C*X_0``. The expression gets shorter and has
-fewer parameters, but it is a different hypothesis. The new ``C`` gets the default spec, so it ranges
-over different values than the part did: with bounds ``(-5, 5)``, ``2*C`` reaches ``[-10, 10]`` and
-``sqrt(C)`` is never negative, while ``C`` stays in ``[-5, 5]``. Fitting and BED can therefore give a
-different score.
-
-A part that contains a label also used elsewhere is not folded, since that would split one parameter
-into two (``sin(C_1)*X_0 + cos(C_1)*X_1`` stays). The ``mode`` decides which constants may fold at
-all.
-
-Folding works best after simplification, which first gathers constants: ``C*X_0 + C*X_0`` folds only
-once [simplify][SRToolkit.utils.expression_simplifier.simplify] has made it ``(C+C)*X_0``, so use
-``simplify(fold=...)`` rather than ``fold`` alone.
+**Folding.** [fold][SRToolkit.utils.expression_simplifier.fold] replaces each *constant part*, a
+subexpression without variables that contains a free constant, with one new bare ``C``: ``C*C*X_0``
+and ``sin(C + 2)*X_0`` both become ``C*X_0``. This gives fewer parameters but a different
+hypothesis: the new ``C`` gets the default spec, so with bounds ``(-5, 5)`` it stays in ``[-5, 5]``
+where ``2*C`` reached ``[-10, 10]``, and fitting and BED can give a different score. A part that
+contains a free label also used outside it is not folded, since that would split one parameter into
+two (``sin(C_1)*X_0 + cos(C_1)*X_1`` stays, ``C_1*C_1*X_0`` becomes ``C*X_0``); ``mode`` decides
+which constants may fold at all. Folding works best after simplification, which gathers constants
+first (``C*X_0 + C*X_0`` folds only as ``(C+C)*X_0``), so use ``simplify(fold=...)`` rather than ``fold`` alone.
 
 **Fixed values** are numbers, labelled constants with a fixed spec and every ``"lit"`` symbol of
 the library, with the value of its ``python_str`` (a custom ``pi`` of ``3.0`` makes ``2*pi`` into
-``6``). A fixed value on its own is
-written as it was (``pi``, ``C_1``). Fixed values combined by ``+``, ``-``, ``*``, ``/``, ``sqrt``,
-``exp``, ``^2`` or ``^3`` become one number (``C + 2 + 3`` becomes ``5+C``), unless the result is
-not finite or undefined: ``1/0``, ``0/0``, ``sqrt(-1)`` and ``exp(1000)`` stay as written. A whole
-number is written as an integer (``6``, ``-2``), any other at full precision
-(``0.3333333333333333``). Combined values are computed in floating point by egglog (``exp(x)`` as
-``e**x``), so they can differ from NumPy's in the last digits.
+``6``). Fixed values combined by ``+``, ``-``, ``*``, ``/``, ``sqrt``, ``exp``, ``^2`` or ``^3``
+become one number (``C + 2 + 3`` becomes ``5+C``), unless the result is undefined or not finite
+(``1/0``, ``sqrt(-1)`` and ``exp(1000)`` stay as written); a fixed value on its own is written as
+it was (``pi``, ``C_1``). Whole numbers are written as integers (``6``), others at full precision
+(``0.3333333333333333``). Values are computed in floating point by egglog, so they can differ from
+NumPy's in the last digits.
 
 **Rules.** The rules are a [SimplificationRules][SRToolkit.utils.expression_simplifier.SimplificationRules]
 object; [DefaultRules][SRToolkit.utils.expression_simplifier.DefaultRules] is used if none is
-given. Rules such as ``X_0/X_0 -> 1`` and ``exp(ln(X_0)) -> X_0`` ignore the points where the left
-side is undefined. A rule set gives one *step* of the simplification: the default step saturates
-[RELATIONS][SRToolkit.utils.expression_simplifier.RELATIONS], then the simplifying groups
-(``"identities"``, ``"inverses"``, ``"fixed_arithmetic"``), then those together with ``"division"``,
-then the relations again, and applies each other group once. Custom rules are written over
-[EggExpr][SRToolkit.utils.expression_simplifier.EggExpr] and may use the relations
-[is_fixed][SRToolkit.utils.expression_simplifier.is_fixed],
+given. A rule set gives one *step* of the simplification, which
+[simplify][SRToolkit.utils.expression_simplifier.simplify] repeats. Custom rules are written over
+[EggExpr][SRToolkit.utils.expression_simplifier.EggExpr], must keep the equivalence above, and may
+use the relations [is_fixed][SRToolkit.utils.expression_simplifier.is_fixed],
 [no_free_const][SRToolkit.utils.expression_simplifier.no_free_const] and
-[no_const][SRToolkit.utils.expression_simplifier.no_const] after saturating ``RELATIONS``.
+[no_const][SRToolkit.utils.expression_simplifier.no_const] after saturating
+[RELATIONS][SRToolkit.utils.expression_simplifier.RELATIONS].
 
 **Processes.** Simplifying in a process forked after SRToolkit was imported can hang, because egglog
 frees e-graphs through a thread pool the forked process lacks;
@@ -105,7 +101,8 @@ class ConstTree(egg.Expr):
     def leaf(cls, id: egg.i64Like, lb: egg.f64Like, rb: egg.f64Like) -> ConstTree:
         """A constant of the input (``id >= 0``) or a value computed by a rule (``id == -1``).
 
-        ``lb`` and ``rb`` are its bounds; ``lb == rb`` means the value is fixed to ``lb``. A constant
+        ``lb`` and ``rb`` are its bounds; ``lb == rb`` only for fixed constants and computed values,
+        whose value is ``lb``. A constant
         that is not fixed has the ``bounds`` of its spec, or ``(-inf, inf)`` without them; the
         default rules do not use these bounds.
         """
@@ -165,8 +162,15 @@ class SimplificationRules(ABC):
 
     Rules are written over [EggExpr][SRToolkit.utils.expression_simplifier.EggExpr] and
     [ConstTree][SRToolkit.utils.expression_simplifier.ConstTree] (see the module docs for the relations a
-    rule may use). A subclass implements ``build``, ``to_dict`` and ``from_dict``; its class must
-    be importable for [from_dict][SRToolkit.utils.expression_simplifier.SimplificationRules.from_dict].
+    rule may use). The e-graph treats every rule as an equality, so a rule may only rewrite a term to
+    one that is defined, and equal to it, wherever the term is defined: ``a/a -> 1`` is allowed, but
+    not ``1 -> a/a`` or a two-way rule between them. A subclass implements ``build``, ``to_dict``
+    and ``from_dict``; its class must be importable for
+    [from_dict][SRToolkit.utils.expression_simplifier.SimplificationRules.from_dict].
+
+    See Also:
+        - [DefaultRules][SRToolkit.utils.expression_simplifier.DefaultRules]: the built-in rules.
+        - [EggExpr][SRToolkit.utils.expression_simplifier.EggExpr]: the terms rules are written over.
     """
 
     @abstractmethod
@@ -196,7 +200,7 @@ class SimplificationRules(ABC):
 
         Examples:
             >>> DefaultRules(exclude=["powers"])
-            DefaultRules(exclude=['powers'])
+            DefaultRules(exclude=['powers'], match_limit=10000)
         """
         args = ", ".join(f"{k}={v!r}" for k, v in self.to_dict().items() if k != "rules_class")
         return f"{type(self).__name__}({args})"
@@ -216,9 +220,9 @@ class SimplificationRules(ABC):
             The rules.
 
         Raises:
-            KeyError: If ``"rules_class"`` is missing (dispatch path).
-            ImportError: If the class cannot be imported (dispatch path).
-            TypeError: If the class is not a subclass of this one (dispatch path).
+            KeyError: If ``"rules_class"`` is missing.
+            ImportError: If that class cannot be imported.
+            TypeError: If that class is not a subclass of this one.
             NotImplementedError: If called on a subclass that does not override it.
         """
         if cls is SimplificationRules:
@@ -266,17 +270,21 @@ def _fn(name: str, x: EggExpr) -> EggExpr:
     return EggExpr.fn(name, x)
 
 
-def _fixed_op(name: str, value: egg.f64, *conditions: Any) -> tuple[tuple[str, ...], Any]:
-    # name applied to two fixed values becomes their combined value, if it is finite.
+def _fixed_op(name: str, value: egg.f64) -> tuple[tuple[str, ...], Any]:
+    # name applied to two fixed values becomes their combined value, if it is finite (so not nan: x/0, sqrt(-1)).
     rewritten = egg.rewrite(_op(name, EggExpr.c(_FIXED1), EggExpr.c(_FIXED2)), subsume=True)
-    return (name,), rewritten.to(_value(value), value < math.inf, value > -math.inf, *conditions)
+    return (name,), rewritten.to(_value(value), value < math.inf, value > -math.inf)
 
 
-def _fixed_fn(name: str, value: egg.f64, *conditions: Any) -> tuple[tuple[str, ...], Any]:
+def _fixed_fn(name: str, value: egg.f64) -> tuple[tuple[str, ...], Any]:
     # name applied to a fixed value becomes the result, if it is finite.
     rewritten = egg.rewrite(_fn(name, EggExpr.c(_FIXED1)), subsume=True)
-    return (name,), rewritten.to(_value(value), value < math.inf, value > -math.inf, *conditions)
+    return (name,), rewritten.to(_value(value), value < math.inf, value > -math.inf)
 
+
+# Every fixed zero is the computed zero, so the guards of the division group can tell zeros apart.
+# Not in a group: excluding a group must never let 0/0 be cancelled.
+_SAME_ZERO = egg.rewrite(_ZERO).to(ConstTree.leaf(-1, 0.0, 0.0))
 
 # Rule groups of DefaultRules: name -> (phase, ((tokens the rule relies on, rule), ...)).
 # Phases: "simplify" is saturated in each step, then "simplify" and "divide" together (so the
@@ -304,8 +312,6 @@ _GROUPS: dict[str, tuple[str, tuple[tuple[tuple[str, ...], Any], ...]]] = {
             (("sqrt",), egg.rewrite(_fn("sqrt", EggExpr.c(_ONE)), subsume=True).to(_value(1.0))),
             (("^2",), egg.rewrite(_fn("^2", EggExpr.c(_ONE)), subsume=True).to(_value(1.0))),
             (("^3",), egg.rewrite(_fn("^3", EggExpr.c(_ONE)), subsume=True).to(_value(1.0))),
-            # Every fixed zero is the computed zero, so the guards of the division group can tell zeros apart.
-            ((), egg.rewrite(_ZERO).to(ConstTree.leaf(-1, 0.0, 0.0))),
         ),
     ),
     "division": (
@@ -332,8 +338,8 @@ _GROUPS: dict[str, tuple[str, tuple[tuple[tuple[str, ...], Any], ...]]] = {
             _fixed_op("+", _f1 + _f2),
             _fixed_op("-", _f1 - _f2),
             _fixed_op("*", _f1 * _f2),
-            _fixed_op("/", _f1 / _f2, egg.ne(_f2).to(egg.f64(0.0))),
-            _fixed_fn("sqrt", _f1 ** egg.f64(0.5), _f1 >= 0.0),
+            _fixed_op("/", _f1 / _f2),
+            _fixed_fn("sqrt", _f1 ** egg.f64(0.5)),
             _fixed_fn("exp", egg.f64(math.e) ** _f1),
             _fixed_fn("^2", _f1 * _f1),
             _fixed_fn("^3", _f1 * _f1 * _f1),
@@ -380,7 +386,7 @@ _GROUPS: dict[str, tuple[str, tuple[tuple[tuple[str, ...], Any], ...]]] = {
             (("+", "-"), egg.birewrite(_op("-", _a, _op("-", _b, _c))).to(_op("+", _op("-", _a, _b), _c))),
             (("*", "/"), egg.birewrite(_op("*", _a, _op("/", _b, _c))).to(_op("/", _op("*", _a, _b), _c))),
             (("*", "/"), egg.birewrite(_op("/", _a, _op("*", _b, _c))).to(_op("/", _op("/", _a, _b), _c))),
-            (("*", "/"), egg.birewrite(_op("/", _a, _op("/", _b, _c))).to(_op("*", _op("/", _a, _b), _c))),
+            (("*", "/"), egg.rewrite(_op("/", _a, _op("/", _b, _c))).to(_op("*", _op("/", _a, _b), _c))),
         ),
     ),
     "distributivity": (
@@ -440,10 +446,8 @@ _GROUPS: dict[str, tuple[str, tuple[tuple[tuple[str, ...], Any], ...]]] = {
             ),
             # One way only: the left side is defined only for non-negative (or positive) arguments,
             # where both sides are equal; the other way would rewrite sqrt(a*b) or ln(a*b) of two
-            # negative values (e.g. sqrt(X_0*X_0) -> sqrt(X_0)^2 -> X_0).
-            # TODO: look at these four rules again later (one-way since the sqrt(X_0*X_0) -> X_0 fix;
-            # check whether they still find the simplifications they were meant for, and whether other
-            # rules have the same domain problem).
+            # negative values (e.g. sqrt(X_0*X_0) -> sqrt(X_0)^2 -> X_0). In this direction the
+            # right side is defined wherever the left side is, as the module docs require.
             (
                 ("*", "sqrt"),
                 egg.rewrite(_op("*", _fn("sqrt", _a), _fn("sqrt", _b))).to(_fn("sqrt", _op("*", _a, _b))),
@@ -465,21 +469,21 @@ class DefaultRules(SimplificationRules):
     """The default rules, in named groups.
 
     - ``"identities"``: ``a - a -> 0``, ``a + 0``, ``0 + a``, ``a - 0``, ``a*1``, ``1*a``,
-      ``a/1 -> a``, ``a*0``, ``0*a -> 0``, and ``sin 0 = 0``, ``cos 0 = 1``, ``exp 0 = 1``, ``sqrt 0 = 0``, ``0^2 = 0^3 = 0``, ``ln 1 = 0``,
-      ``sqrt 1 = 1^2 = 1^3 = 1``.
+      ``a/1 -> a``, ``a*0``, ``0*a -> 0``, and ``sin 0``, ``sqrt 0``, ``0^2``, ``0^3``,
+      ``ln 1 -> 0`` and ``cos 0``, ``exp 0``, ``sqrt 1``, ``1^2``, ``1^3 -> 1``.
     - ``"division"``: ``a/a -> 1`` and ``0/a -> 0``, for ``a`` not found to be ``0`` (so ``0/0``
-      stays). Applied after the other simplifying groups, so that the zeros they find are known.
+      stays).
     - ``"inverses"``: ``sqrt(a)^2``, ``ln(exp(a))`` and ``exp(ln(a))`` to ``a``.
     - ``"fixed_arithmetic"``: fixed values combined by ``+``, ``-``, ``*``, ``/``, ``sqrt``,
       ``exp``, ``^2``, ``^3`` into one number, if the result is finite (no division by ``0``, no
       ``sqrt`` of a negative).
     - ``"like_terms"``: ``a + a -> 2*a``, ``c*a + a -> (c + 1)*a``, ``c*a - a -> (c - 1)*a``,
       ``a - c*a -> (1 - c)*a``, for ``a`` without constants.
-    - ``"commutativity"``, ``"associativity"`` (with mixed ``+``/``-`` and ``*``/``/``),
-      ``"distributivity"``, ``"powers"`` (``^2`` and ``^3`` of products and quotients,
-      ``a*a = a^2``, ``a^2*a = a^3``), ``"exp_ln_sqrt"`` (``exp`` of sums and differences, and
-      ``sqrt(a)*sqrt(b) -> sqrt(a*b)``, ``ln(a) + ln(b) -> ln(a*b)`` and their ``/`` and ``-``
-      forms in that direction only, where they hold wherever the left side is defined).
+    - ``"commutativity"``, ``"associativity"`` (with mixed ``+``/``-`` and ``*``/``/``;
+      ``a/(b/c) -> (a/b)*c`` in that direction only), ``"distributivity"``, ``"powers"`` (``^2``
+      and ``^3`` of products and quotients, ``a*a = a^2``, ``a^2*a = a^3``), ``"exp_ln_sqrt"``
+      (``exp`` of sums and differences, and ``sqrt(a)*sqrt(b) -> sqrt(a*b)``,
+      ``ln(a) + ln(b) -> ln(a*b)`` and their ``/`` and ``-`` forms in that direction only).
 
     A rule is used only if every operator and function it relies on is in the symbol library with
     the type and ``python_str`` of the predefined symbol (so a custom ``ln`` with another meaning
@@ -488,23 +492,42 @@ class DefaultRules(SimplificationRules):
 
     Args:
         exclude: Names of groups to leave out.
+        match_limit: An exploring rule with more matches than this in a step is skipped in that
+            step, which bounds the memory a step can use. ``None`` removes the limit: about 25%
+            faster on average, but a rare input (about 1 in 1500 random expressions) can then need
+            gigabytes.
 
     Raises:
-        ValueError: If ``exclude`` names an unknown group.
+        ValueError: If ``exclude`` names an unknown group, or ``match_limit`` is not a positive
+            integer or ``None``.
+
+    See Also:
+        - [SimplificationRules][SRToolkit.utils.expression_simplifier.SimplificationRules]: base
+          class for custom rules.
 
     Examples:
-        >>> DefaultRules(exclude=["exp_ln_sqrt"]).to_dict()
-        {'rules_class': 'SRToolkit.utils.expression_simplifier.DefaultRules', 'exclude': ['exp_ln_sqrt']}
+        >>> print(simplify(["X_0", "*", "X_0"], rules=DefaultRules(exclude=["powers"])))
+        X_0*X_0
     """
 
-    def __init__(self, exclude: Sequence[str] = ()) -> None:
+    def __init__(self, exclude: Sequence[str] = (), match_limit: int | None = 10_000) -> None:
         unknown = sorted(set(exclude) - set(_GROUPS))
         if unknown:
             raise ValueError(f"Unknown rule groups {unknown}; the groups are {list(_GROUPS)}.")
+        if match_limit is not None and (
+            isinstance(match_limit, bool) or not isinstance(match_limit, int) or match_limit < 1
+        ):
+            raise ValueError(f"match_limit must be a positive integer or None, got {match_limit!r}.")
         self.exclude = tuple(exclude)
+        self.match_limit = match_limit
 
     def build(self, symbol_library: SymbolLibrary) -> egg.Schedule:
-        """Return the schedule of one step for ``symbol_library`` (see the module docs).
+        """Return the schedule of one step for ``symbol_library``.
+
+        A step saturates ``"identities"``, ``"inverses"`` and ``"fixed_arithmetic"``, then those
+        with ``"division"``, and applies every other group once (a rule with more than
+        ``match_limit`` matches is skipped in that step); ``RELATIONS`` is saturated first and
+        again before the other groups.
 
         Args:
             symbol_library: Decides which rules are used.
@@ -524,7 +547,7 @@ class DefaultRules(SimplificationRules):
         # Sort the rules of the groups that are not excluded into the two phases of a step. Each
         # rule lists the tokens it relies on (it matches or writes them); keep it only if all of
         # them are usable, so a rule never writes a token the library lacks.
-        phases: dict[str, list] = {"simplify": [], "divide": [], "explore": []}
+        phases: dict[str, list] = {"simplify": [_SAME_ZERO], "divide": [], "explore": []}
         for name, (phase, rules) in _GROUPS.items():
             if name not in self.exclude:
                 phases[phase] += [r for tokens, r in rules if usable.issuperset(tokens)]
@@ -543,17 +566,28 @@ class DefaultRules(SimplificationRules):
             + RELATIONS.saturate()
             # 5. Apply the exploring rules (commutativity, associativity, distributivity, ...)
             #    once. They add equivalent forms, often larger ones, so saturating them would let
-            #    the e-graph grow without end; simplify's limits bound the steps instead.
-            + egg.ruleset(*phases["explore"])
+            #    the e-graph grow without end; simplify's limits bound the steps instead. The back-off
+            #    scheduler skips a rule with more than match_limit matches (all or nothing; its state
+            #    is reset by each run, so such a rule stays skipped until the e-graph is rebuilt
+            #    smaller): on self-referring e-classes (e.g. (2+ln(0))^2) an unbounded pass grew the
+            #    e-graph to gigabytes. 10000 (the default max_nodes) lost no simplification in tests.
+            + egg.run(
+                egg.ruleset(*phases["explore"]),
+                scheduler=None if self.match_limit is None else egg.back_off(match_limit=self.match_limit),
+            )
         )
 
     def to_dict(self) -> dict:
         """Serialize the rules to a JSON-compatible dictionary.
 
         Returns:
-            ``{"rules_class": ..., "exclude": [...]}``.
+            ``{"rules_class": ..., "exclude": [...], "match_limit": ...}``.
         """
-        return {"rules_class": "SRToolkit.utils.expression_simplifier.DefaultRules", "exclude": list(self.exclude)}
+        return {
+            "rules_class": "SRToolkit.utils.expression_simplifier.DefaultRules",
+            "exclude": list(self.exclude),
+            "match_limit": self.match_limit,
+        }
 
     @classmethod
     def from_dict(cls, d: dict) -> DefaultRules:
@@ -568,9 +602,10 @@ class DefaultRules(SimplificationRules):
 
         Raises:
             KeyError: If ``d`` has no ``"exclude"``.
-            ValueError: If ``"exclude"`` names an unknown group.
+            ValueError: If ``"exclude"`` names an unknown group, or ``"match_limit"`` is invalid.
         """
-        return cls(exclude=d["exclude"])
+        # Dictionaries saved before match_limit existed have no "match_limit": use the default.
+        return cls(exclude=d["exclude"], match_limit=d.get("match_limit", 10_000))
 
 
 _forked = False  # set in a forked process, where freeing an e-graph can hang (see the module docs)
@@ -622,37 +657,37 @@ def fold(
     A constant part is a subexpression without variables that contains a free constant (one without a
     fixed spec). Each largest one becomes a bare ``C`` (the library's constant symbol), together with
     any numbers, ``"lit"`` symbols and fixed constants in it: ``C*C*X_0`` and ``sin(C + 2)*X_0`` both
-    become ``C*X_0``. A part stays as it is if
-    it contains a label also used elsewhere in the expression, or a constant that ``mode`` keeps.
-
-    ``fold`` computes no values and does no algebra;
-    [simplify][SRToolkit.utils.expression_simplifier.simplify] does both and gathers constants
-    first, so ``simplify(fold=...)`` usually folds more. The result is a different hypothesis (see
-    the module docs).
+    become ``C*X_0``. A part stays as it is if it contains a free label also used outside that part,
+    or a constant that ``mode`` keeps. The result is a different hypothesis (see the
+    module docs). ``fold`` does no algebra; ``simplify(fold=...)`` gathers constants first and
+    usually folds more.
 
     Args:
         expr: The expression, as a token list or an
             [Expression][SRToolkit.utils.expression.Expression] carrying the specs of its labelled
             constants.
         symbol_library: Symbol library of the expression. ``None`` uses the expression's own
-            library, or the active or default one for a token list.
+            library, or for a token list the active or default one (see
+            [symbol_library][SRToolkit.utils.symbol_library]).
         mode: Which constants may fold.
 
-            - ``"none"``: nothing is folded; the expression comes back as given, unparsed.
+            - ``"none"``: nothing is folded; the expression comes back as given.
             - ``"default"``: every constant may fold; the specs of folded labels are dropped.
             - ``"keep"``: labelled constants with a spec (fixed or not) never fold and keep their
               specs. Without specs the same as ``"default"``.
 
     Returns:
         The folded expression in the library of ``expr``, with the specs of ``expr`` whose label
-        it still contains, in the given order. An ``Expression`` that does not change is returned
-        itself.
+        it still contains.
 
     Raises:
-        TypeError: If ``expr`` is neither a list or tuple of token strings nor an ``Expression``.
-        ExpressionParseError: If the tokens cannot be parsed (not with ``mode="none"``, which
-            returns the expression unparsed).
+        TypeError: If ``expr`` is neither a token list nor an ``Expression``.
+        ExpressionParseError: If the tokens cannot be parsed.
         ValueError: If ``mode`` is unknown.
+
+    See Also:
+        - [simplify][SRToolkit.utils.expression_simplifier.simplify]: simplify first, which gathers
+          constants so more folds.
 
     Examples:
         >>> str(fold(["C", "*", "C", "*", "X_0", "+", "sin", "(", "C", "+", "2", ")"]))
@@ -660,11 +695,8 @@ def fold(
         >>> from SRToolkit.utils import Constant, Expression
         >>> g = Constant(label="C_1", value=9.81, fixed=True)
         >>> expr = Expression(["C_1", "*", "C", "*", "X_0"], free_constants=[g])
-        >>> fold(expr) is expr
-        True
-        >>> folded = fold(expr, mode="default")
-        >>> str(folded), folded.free_constants
-        ('C*X_0', ())
+        >>> str(fold(expr)), str(fold(expr, mode="default"))
+        ('C_1*C*X_0', 'C*X_0')
     """
     _check_fold_mode(mode, "mode")
     expr = _as_expression(expr, symbol_library)
@@ -752,28 +784,26 @@ def simplify(
 ) -> Expression:
     """Simplify an expression algebraically, and fold its constants if asked.
 
-    The rules are applied in steps (see the module docs for the cost, constants and fixed values).
-    After a step that finds a cheaper expression, the search continues from a new e-graph holding
-    only that expression. It stops when a step changes nothing and finds nothing cheaper, after
-    ``max_iterations`` steps, once the e-graph has grown to more than ``max_nodes`` entries without
-    finding anything cheaper, or once ``max_time`` has passed; the cheapest expression found is
-    returned. The limits are checked between steps, so a step may overshoot them, and they
-    are not validated. ``max_iterations`` and ``max_nodes`` count work, so the result does not
-    depend on the machine; with ``max_time`` it can, so leave it ``None`` for reproducible results.
+    The result is not necessarily identical to ``expr``: it equals ``expr`` wherever ``expr`` is
+    defined and is undefined at no other point, so ``X_0/X_0`` may become ``1`` (see the module docs
+    for this, the cost, constants and fixed values). The rules are applied in steps until a step
+    changes nothing and finds nothing cheaper, or a limit is reached; the cheapest expression found
+    is returned. ``max_iterations`` and ``max_nodes`` count work, so the result does not depend on
+    the machine; with ``max_time`` it can, so leave it ``None`` for reproducible results.
     Simplifying the result again may simplify it further.
 
     Args:
         expr: The expression, as a token list or an
             [Expression][SRToolkit.utils.expression.Expression] carrying the specs of its labelled
-            constants. A fixed spec is used as its value; the bounds of the others are recorded but
-            not used by the default rules.
+            constants. A fixed spec is used as its value.
         symbol_library: Symbol library of the expression. ``None`` uses the expression's own
-            library, or the active or default one for a token list.
+            library, or for a token list the active or default one (see
+            [symbol_library][SRToolkit.utils.symbol_library]).
         rules: The rewrite rules; ``None`` uses [DefaultRules][SRToolkit.utils.expression_simplifier.DefaultRules].
-        max_iterations: Maximum number of steps; ``0`` applies no rules (the result is still
-            folded; a token list may gain redundant brackets).
-        max_nodes: The search stops once the e-graph has grown to more than ``max_nodes``
-            entries since the last cheaper expression was found.
+        max_iterations: Maximum number of steps; ``0`` applies no rule (only folds).
+        max_nodes: The search stops once the e-graph has grown to more than ``max_nodes`` nodes
+            since the last cheaper expression was found. Checked after each step, like
+            ``max_time``, so the first step always runs.
         max_time: Seconds after which the search stops; ``None`` for no time limit.
         fold: Fold the result with [fold][SRToolkit.utils.expression_simplifier.fold] in this
             mode (``"none"``, ``"default"`` or ``"keep"``, see its ``mode``); ``"none"`` keeps the
@@ -785,17 +815,21 @@ def simplify(
 
     Returns:
         The simplified expression in the library of ``expr``, with the specs of ``expr`` whose
-        label it still contains, in the given order. An ``Expression`` that does not change is
-        returned itself.
+        label it still contains.
 
     Raises:
-        TypeError: If ``expr`` is neither a list or tuple of token strings nor an ``Expression``.
+        TypeError: If ``expr`` is neither a token list nor an ``Expression``.
         ExpressionParseError: If the tokens cannot be parsed.
         ValueError: If ``fold`` is unknown.
 
     Warns:
         UserWarning: If called in a process forked after this module was imported, where it can
             hang (see the module docs). Simplification still runs.
+
+    See Also:
+        - [fold][SRToolkit.utils.expression_simplifier.fold]: fold constants without algebra.
+        - [DefaultRules][SRToolkit.utils.expression_simplifier.DefaultRules]: the default rules and
+          their groups.
 
     Examples:
         >>> print(simplify(["C", "*", "X_0", "+", "X_1", "*", "X_0", "/", "X_1", "*", "C"]))
@@ -804,9 +838,10 @@ def simplify(
         C*X_0
         >>> from SRToolkit.utils import Constant, Expression
         >>> fixed = Constant(label="C_1", value=2.0, fixed=True)
-        >>> simplified = simplify(Expression(["C_1", "*", "X_0", "+", "C_1", "*", "3"], free_constants=[fixed]))
+        >>> tokens = ["sin", "(", "C_1", "*", "X_0", ")", "+", "C_1", "*", "3"]
+        >>> simplified = simplify(Expression(tokens, free_constants=[fixed]))
         >>> str(simplified), simplified.free_constants == (fixed,)
-        ('C_1*X_0+6', True)
+        ('sin(C_1*X_0)+6', True)
     """
     _check_fold_mode(fold, "fold")
     if _forked:
@@ -824,7 +859,7 @@ def simplify(
     specs = {spec.label: spec for spec in free_constants}
 
     tokens: list[str] = []  # leaf id -> token
-    labelled: dict[str, EggExpr] = {}  # label -> its constant
+    shared: dict[str, EggExpr] = {}  # token -> its leaf, for every leaf token but the bare constant
 
     def to_num(node: Node) -> EggExpr:
         if node.left is not None and node.right is not None:
@@ -834,8 +869,8 @@ def simplify(
         symbol = symbol_library.get(node.symbol)
         if symbol is not None and symbol.type == "var":
             return EggExpr.var(node.symbol)
-        if node.symbol in labelled:
-            return labelled[node.symbol]
+        if node.symbol in shared:
+            return shared[node.symbol]
         tokens.append(node.symbol)
         if symbol is not None and symbol.type == "lit":
             value = float(eval(symbol.python_str, symbol_library.module_namespace()))
@@ -848,8 +883,8 @@ def simplify(
         else:
             bounds = spec.bounds if spec is not None and spec.bounds is not None else (-math.inf, math.inf)
         term = EggExpr.c(ConstTree.leaf(len(tokens) - 1, *bounds))
-        if symbol is not None and symbol.type == "const" and node.symbol != symbol_library.constant_symbol:
-            labelled[node.symbol] = term
+        if node.symbol != symbol_library.constant_symbol:
+            shared[node.symbol] = term
         return term
 
     best = to_num(tree)
@@ -867,17 +902,22 @@ def simplify(
     found: tuple[egg.EGraph, Any] | None = None  # the e-graph in which best was found, and its handle
     explored = False  # whether rules ran on the current e-graph without finding anything cheaper
     best_cost = math.inf
+    last_nodes = 0  # the size of the current e-graph after the previous step
     for _ in range(max_iterations):
         report = egraph.run(schedule)
+        nodes = sum(size for _, size in egraph.all_function_sizes())
         candidate, cost = egraph.extract(handle, include_cost=True)
         explored = True
         if cost < best_cost:
             best, best_cost = candidate, cost
             found = egraph, handle
             egraph, handle = new_egraph(best)
-            explored = False
-        elif not report.updated or sum(size for _, size in egraph.all_function_sizes()) > max_nodes:
+            explored, nodes = False, 0
+        # A step that added no node changed nothing that matters: a rule the back-off scheduler
+        # skipped (and so reported as an update) is skipped again in every later step.
+        elif not report.updated or nodes == last_nodes or nodes > max_nodes:
             break
+        last_nodes = nodes
         if max_time is not None and time.monotonic() - start > max_time:
             break
 
