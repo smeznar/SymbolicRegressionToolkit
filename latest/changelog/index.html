@@ -2997,6 +2997,9 @@
 </li>
 <li>A non-string <code>evaluator.backend</code> or <code>evaluator.fold_constants</code>, and a non-string <code>fold</code> / <code>mode</code> in <code>simplify</code>, <code>fold</code> and the <code>ExpressionSimplifier</code> augmenter, raise <code>TypeError</code> (they raised <code>ValueError</code>).</li>
 <li><code>Settings.from_dict</code> names the section in the error for a section that is not a dict.</li>
+<li>Grammars (<code>SRToolkit.utils.grammar</code>): <code>Rule</code> raises <code>ValueError</code> for an empty <code>rhs</code> (sampling emitted the non-terminal's name as a token) and for a negative weight (sampling failed inside NumPy). In the text notation (<code>Rule.from_line</code>, <code>Grammar.from_grammar_string</code>), an empty or weight-only alternative (<code>E -&gt; 'x' |</code>) raises <code>ValueError</code> instead of being dropped, a quoted <code>'|'</code> is a terminal (it split the line into two rules), and <code>#start: E</code> without a space is a start line (it was ignored). <code>Grammar.to_grammar_string</code> raises <code>ValueError</code> for a terminal containing <code>'</code> (it wrote text that could not be read back) and, for a PCFG, for a non-terminal whose weights are all zero (it raised <code>ZeroDivisionError</code>).</li>
+<li><code>Grammar.validate</code> returns <code>False</code> for a tree that is only a terminal leaf (it returned <code>True</code>).</li>
+<li><strong>Breaking:</strong> <code>Grammar.from_symbol_library</code> no longer takes <code>start</code>. It set the start symbol without renaming the top level, so the grammar could not generate anything. The start symbol is always the lowest level (<code>E</code> for standard libraries). The module docs list the rule names it creates, for scoping constraints with <code>rule_names</code>.</li>
 </ul>
 <h3 id="symbolicregressiontoolkit-160-2026-06-23">SymbolicRegressionToolkit-1.6.0 (2026-06-23)</h3>
 <ul>

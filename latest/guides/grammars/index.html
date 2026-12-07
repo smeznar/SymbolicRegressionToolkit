@@ -3254,7 +3254,7 @@
 <a id="__codelineno-9-6" name="__codelineno-9-6" href="#__codelineno-9-6"></a>
 <a id="__codelineno-9-7" name="__codelineno-9-7" href="#__codelineno-9-7"></a><span class="n">tokens</span> <span class="o">=</span> <span class="n">g</span><span class="o">.</span><span class="n">generate_one</span><span class="p">()</span>   <span class="c1"># e.g. ['X_0', '+', 'sin', '(', 'X_1', ')']</span>
 </code></pre></div>
-<p>The resulting grammar uses heuristic weights that favour shallower, more readable expressions. Rule names follow a predictable scheme that the constraint system relies on for fast classification:</p>
+<p>The resulting grammar uses heuristic weights that favour shallower, more readable expressions. Every rule gets a predictable name, which you can use to scope a constraint to particular rules (<code>rule_names</code>); the <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.utils.grammar.grammar&lt;/span&gt;" href="../../references/utils/grammar/grammar/#SRToolkit.utils.grammar.grammar">module documentation</a> describes the structure in full.</p>
 <table>
 <thead>
 <tr>
@@ -3280,27 +3280,43 @@
 <td>Power binary operator</td>
 </tr>
 <tr>
+<td><code>L_{p}_op_{op}</code></td>
+<td><code>L_5_op_%</code></td>
+<td>Binary operator at custom precedence <code>p</code></td>
+</tr>
+<tr>
+<td><code>{N}_to_{M}</code></td>
+<td><code>E_to_F</code>, <code>B_to_T</code>, <code>T_to_V</code></td>
+<td>Pass on to the next level, or choose a term branch (<code>R</code>, <code>K</code>, <code>V</code>)</td>
+</tr>
+<tr>
 <td><code>R_fn_{fn}</code></td>
 <td><code>R_fn_sin</code></td>
 <td>Prefix function</td>
 </tr>
 <tr>
-<td><code>R_postfix_{op}</code></td>
+<td><code>R_postfix_{fn}</code></td>
 <td><code>R_postfix_^2</code></td>
-<td>Postfix unary operator</td>
+<td>Postfix function</td>
 </tr>
 <tr>
-<td><code>V_{var}</code></td>
-<td><code>V_X_0</code></td>
-<td>Variable leaf</td>
+<td><code>R_paren</code></td>
+<td><code>R_paren</code></td>
+<td>Brackets around a subexpression</td>
 </tr>
 <tr>
 <td><code>K_{sym}</code></td>
 <td><code>K_C</code>, <code>K_pi</code></td>
 <td>Free constant or named constant leaf</td>
 </tr>
+<tr>
+<td><code>V_{var}</code></td>
+<td><code>V_X_0</code></td>
+<td>Variable leaf</td>
+</tr>
 </tbody>
 </table>
+<p>If a non-terminal name clashes with a library token, <code>_</code> is appended to it (<code>E_</code>, so <code>E__add_+</code>).</p>
 <h2 id="grammar-from-a-string">Grammar from a string</h2>
 <p>For quick prototyping, [Grammar.from_grammar_string][SRToolkit.utils.grammar.Grammar.from_grammar_string] parses NLTK production-rule notation:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="n">g</span> <span class="o">=</span> <span class="n">Grammar</span><span class="o">.</span><span class="n">from_grammar_string</span><span class="p">(</span><span class="s2">"""</span>
