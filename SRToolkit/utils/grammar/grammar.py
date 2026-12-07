@@ -4,6 +4,63 @@ Provides [Rule][SRToolkit.utils.grammar.Rule], [ParseTreeNode][SRToolkit.utils.g
 [ParseTree][SRToolkit.utils.grammar.ParseTree], and [Grammar][SRToolkit.utils.grammar.Grammar].
 For stateful expression generation see [Derivation][SRToolkit.utils.grammar.derivation.Derivation].
 
+## CFG and PCFG
+
+A grammar is a list of rules ``lhs -> rhs``. A symbol is a non-terminal if and only if it is the
+``lhs`` of some rule; every other symbol is a terminal (an expression token). Each rule has an
+unnormalised weight. When all weights are ``1.0`` the grammar is a CFG and sampling is uniform among
+the rules of a non-terminal; otherwise it is a PCFG and rules are sampled in proportion to their
+weights, normalised per non-terminal.
+
+## Randomness
+
+Sampling ([generate_one][SRToolkit.utils.grammar.Grammar.generate_one],
+[Derivation.generate][SRToolkit.utils.grammar.derivation.Derivation.generate]) uses NumPy's global
+random state; seed it with ``np.random.seed`` for reproducible samples.
+
+## Grammar notation
+
+[from_grammar_string][SRToolkit.utils.grammar.Grammar.from_grammar_string] and
+[to_grammar_string][SRToolkit.utils.grammar.Grammar.to_grammar_string] use NLTK production notation,
+one non-terminal per line:
+
+    # start: E
+    E -> E '+' F [0.4] | F [0.6]
+    F -> 'x'
+
+Alternatives are separated by ``|`` and their symbols by spaces. Single quotes only delimit a token
+and are stripped: whether a symbol is a terminal is decided by the rule above, not by the quotes.
+An optional ``[w]`` at the end of an alternative is its weight (default ``1.0``). The optional
+``# start:`` comment names the start symbol; other ``#`` lines are ignored. Rule names and
+constraints are not part of the notation.
+
+## Grammars from a symbol library
+
+[from_symbol_library][SRToolkit.utils.grammar.Grammar.from_symbol_library] builds one non-terminal
+per operator precedence level: ``E`` (additive), ``F`` (multiplicative), ``B`` (power) and
+``L_p`` for a custom precedence ``p``; only levels with operators are created. The lowest level is
+the start symbol. The chain ends in ``T`` (a term), which expands to ``V`` (variables), ``K``
+(constants) or ``R`` (prefix functions, postfix functions and brackets around the start symbol).
+Weights are heuristics (recursion about 30 % at ``E``, 40 % at ``F`` and custom levels, 5 % at
+``B``). The grammar is unambiguous with respect to
+[tokens_to_tree][SRToolkit.utils.expression_tree.tokens_to_tree]: every operator level recurses on
+the left, matching the parser's left grouping (``a ^ b ^ c`` is ``(a ^ b) ^ c``), and postfix
+functions bracket their argument (``( E ) ^2``).
+
+Every rule is named, so constraints can be scoped to rules by name (``rule_names``). With ``N``
+the level's non-terminal and ``M`` the next one up (``T`` after the highest level):
+
+- ``N_add_{op}``, ``N_mul_{op}``, ``N_pow_{op}``: a binary operator at the additive,
+  multiplicative or power level (``E_add_+``, ``F_mul_*``, ``B_pow_^``); custom levels use
+  ``op`` (``L_5_op_%``).
+- ``N_to_M``: a level passing on to the next one (``E_to_F``, ``B_to_T``), and ``T`` choosing
+  a branch (``T_to_R``, ``T_to_K``, ``T_to_V``).
+- ``R_fn_{f}``, ``R_postfix_{f}``, ``R_paren``: a prefix function, a postfix function, brackets.
+- ``K_{c}``: a free or named constant (``K_C``, ``K_pi``); ``V_{x}``: a variable (``V_X_0``).
+
+If a non-terminal name is also a token of the library, ``_`` is appended to it (``E_``) and the
+rule names follow.
+
 ## Free constants
 
 A terminal ``C`` is a new free constant at every occurrence. To generate shared constants, use
@@ -54,44 +111,35 @@ def _level_name(prec: int) -> str:
 
 @dataclass
 class Rule:
-    """A single production rule in a grammar.
-
-    A rule is a CFG production when weights remain 1 for all rules in the grammar;
-    when weights differ across rules, the grammar is treated as a PCFG and
-    productions are sampled proportionally. Weights are unnormalised — the
-    grammar normalises them at sampling time.
-
-    Examples:
-        >>> r = Rule("E", ["E", "+", "F"], weight=0.4, name="E_add_+")
-        >>> r.lhs
-        'E'
-        >>> r.rhs
-        ['E', '+', 'F']
-        >>> r.weight
-        0.4
-        >>> r.name
-        'E_add_+'
-        >>> Rule("E", ["F"]).weight
-        1.0
+    """A production rule ``lhs -> rhs`` with a sampling weight.
 
     Attributes:
         lhs: The non-terminal being expanded, e.g. ``"E"``.
-        rhs: Ordered sequence of symbols the non-terminal expands to. Each
-            element is either a terminal token (e.g. ``"+"`` or ``"sin"``) or
-            the name of another non-terminal. A symbol is treated as a
-            non-terminal if and only if it appears as the ``lhs`` of at least
-            one rule in the grammar.
-        weight: Unnormalised sampling weight.  Defaults to ``1.0``, which
-            produces uniform sampling within a group when all rules share the
-            same weight.
-        name: Optional stable identifier for this rule. Used by constraints
-            for scoping and identification.  ``None`` by default.
+        rhs: The symbols it expands to, in order: terminal tokens (``"+"``, ``"sin"``) or
+            non-terminals. A symbol is a non-terminal if it is the ``lhs`` of some rule in the
+            grammar (see the [module docs][SRToolkit.utils.grammar.grammar]).
+        weight: Unnormalised sampling weight, normalised per non-terminal when sampling.
+        name: Optional identifier, used by constraints to identify rules.
+
+    Raises:
+        ValueError: If ``rhs`` is empty or ``weight`` is negative.
+
+    Examples:
+        >>> Rule("E", ["E", "+", "F"], weight=0.4, name="E_add_+")
+        Rule(lhs='E', rhs=['E', '+', 'F'], weight=0.4, name='E_add_+')
     """
 
     lhs: str
     rhs: list[str]
     weight: float = 1.0
     name: str | None = None
+
+    def __post_init__(self) -> None:
+        """Reject an empty ``rhs`` and a negative ``weight``."""
+        if not self.rhs:
+            raise ValueError(f"Rule for {self.lhs!r} has an empty rhs.")
+        if self.weight < 0:
+            raise ValueError(f"Rule {self.lhs} -> {' '.join(self.rhs)} has a negative weight {self.weight}.")
 
     def to_dict(self) -> dict:
         """Serialize this rule to a JSON-safe dictionary.
@@ -103,11 +151,10 @@ class Rule:
 
     @classmethod
     def from_dict(cls, d: dict) -> "Rule":
-        """Reconstruct a rule from a dictionary produced by
-        [to_dict][SRToolkit.utils.grammar.grammar.Rule.to_dict].
+        """Reconstruct a rule from the output of [to_dict][SRToolkit.utils.grammar.grammar.Rule.to_dict].
 
         Args:
-            d: The serialized rule. ``weight`` defaults to ``1.0`` and ``name`` to ``None``.
+            d: The serialized rule.
 
         Returns:
             The reconstructed rule.
@@ -116,34 +163,28 @@ class Rule:
 
     @classmethod
     def from_line(cls, line: str) -> list["Rule"]:
-        """Parse one NLTK production line into a list of [Rule][SRToolkit.utils.grammar.Rule] objects.
+        """Parse one production line in NLTK notation into rules.
 
-        The line must have the form::
+        The notation is described in the [module docs][SRToolkit.utils.grammar.grammar]. Quotes
+        are stripped; names are ``None``.
 
-            LHS -> RHS_1 | RHS_2 | ...
+        Args:
+            line: One production line, e.g. ``"E -> E '+' F [0.4] | F [0.6]"``.
 
-        where each alternative is a space-separated sequence of symbols.
-        Terminals are enclosed in single quotes; unquoted tokens are non-terminals.
-        An optional weight in square brackets at the end of an alternative is parsed
-        as a ``float``; alternatives without a weight default to ``1.0``.
+        Returns:
+            One [Rule][SRToolkit.utils.grammar.Rule] per alternative, in order.
+
+        Raises:
+            ValueError: If the line is not a valid production, e.g. it has no ``->``, an
+                alternative is empty, or a weight is not a number.
+
+        See Also:
+            - [Grammar.from_grammar_string][SRToolkit.utils.grammar.Grammar.from_grammar_string]:
+              parse a whole grammar.
 
         Examples:
             >>> Rule.from_line("E -> E '+' F [0.4] | F [0.6]")
             [Rule(lhs='E', rhs=['E', '+', 'F'], weight=0.4, name=None), Rule(lhs='E', rhs=['F'], weight=0.6, name=None)]
-            >>> Rule.from_line("F -> 'x'")
-            [Rule(lhs='F', rhs=['x'], weight=1.0, name=None)]
-
-        Args:
-            line: A single non-empty, non-comment production line.
-
-        Returns:
-            List of [Rule][SRToolkit.utils.grammar.Rule] objects, one per alternative.
-
-        Raises:
-            ValueError: If ``line`` contains no ``->``.
-            ValueError: If the left-hand side is empty.
-            ValueError: If a weight token cannot be converted to ``float``.
-            ValueError: If no alternatives are parsed from the right-hand side.
         """
         line = line.strip()
         if "->" not in line:
@@ -153,10 +194,9 @@ class Rule:
         if not lhs:
             raise ValueError(f"Empty left-hand side in grammar line: {line!r}")
         rules = []
-        for alt in rhs_part.split("|"):
+        # Split on "|" outside quotes: one followed by an even number of quotes.
+        for alt in re.split(r"\|(?=(?:[^']*'[^']*')*[^']*$)", rhs_part):
             alt = alt.strip()
-            if not alt:
-                continue
             weight = 1.0
             m = re.search(r"\[([^\]]+)\]\s*$", alt)
             if m:
@@ -166,10 +206,9 @@ class Rule:
                     raise ValueError(f"Invalid weight {m.group(1)!r} in grammar line: {line!r}")
                 alt = alt[: m.start()].strip()
             tokens = [t[1:-1] if t.startswith("'") and t.endswith("'") else t for t in re.findall(r"'[^']*'|\S+", alt)]
-            if tokens:
-                rules.append(cls(lhs, tokens, weight=weight))
-        if not rules:
-            raise ValueError(f"No alternatives parsed from grammar line: {line!r}")
+            if not tokens:
+                raise ValueError(f"Empty alternative in grammar line: {line!r}")
+            rules.append(cls(lhs, tokens, weight=weight))
         return rules
 
 
@@ -196,43 +235,35 @@ class ParseTreeNode:
 class ParseTree:
     """Full derivation history of an expression under a grammar.
 
-    Unlike [Node][SRToolkit.utils.expression_tree.Node], which holds only terminal
-    symbols for expression evaluation, a [ParseTree][SRToolkit.utils.grammar.ParseTree]
-    retains every non-terminal and every production applied during the derivation.
+    Unlike [Node][SRToolkit.utils.expression_tree.Node], which holds only the expression's
+    tokens, a parse tree keeps every non-terminal and every rule applied. It is usually obtained
+    from [Derivation.to_parse_tree][SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree]
+    rather than built by hand.
+
+    Attributes:
+        root: The root node of the parse tree.
+
+    See Also:
+        - [Derivation.to_parse_tree][SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree]:
+          where parse trees come from.
 
     Examples:
         >>> r = Rule("E", ["x"])
-        >>> leaf = ParseTreeNode("x", None)
-        >>> root = ParseTreeNode("E", r, [leaf])
-        >>> pt = ParseTree(root)
+        >>> pt = ParseTree(ParseTreeNode("E", r, [ParseTreeNode("x", None)]))
         >>> pt.to_token_list()
         ['x']
         >>> pt.productions_used()
         [Rule(lhs='E', rhs=['x'], weight=1.0, name=None)]
-
-    Args:
-        root: The root node of the parse tree.
-
-    Attributes:
-        root: The root node of the parse tree.
     """
 
     def __init__(self, root: ParseTreeNode) -> None:
         self.root = root
 
     def to_token_list(self) -> list[str]:
-        """Collect all terminal tokens in left-to-right order.
-
-        Examples:
-            >>> leaf1 = ParseTreeNode("a", None)
-            >>> leaf2 = ParseTreeNode("+", None)
-            >>> leaf3 = ParseTreeNode("b", None)
-            >>> root = ParseTreeNode("E", Rule("E", ["a", "+", "b"]), [leaf1, leaf2, leaf3])
-            >>> ParseTree(root).to_token_list()
-            ['a', '+', 'b']
+        """Return the expression's tokens (the leaves) in left-to-right order.
 
         Returns:
-            Flat list of terminal tokens in left-to-right order.
+            The token list.
         """
         tokens: list[str] = []
         self._collect_tokens(self.root, tokens)
@@ -246,17 +277,10 @@ class ParseTree:
                 self._collect_tokens(child, tokens)
 
     def productions_used(self) -> list[Rule]:
-        """Return all rules applied in the derivation, in pre-order.
-
-        Examples:
-            >>> leaf = ParseTreeNode("x", None)
-            >>> r = Rule("E", ["x"])
-            >>> root = ParseTreeNode("E", r, [leaf])
-            >>> ParseTree(root).productions_used()
-            [Rule(lhs='E', rhs=['x'], weight=1.0, name=None)]
+        """Return the rules applied in the derivation, in pre-order (leftmost derivation order).
 
         Returns:
-            List of [Rule][SRToolkit.utils.grammar.Rule] objects in pre-order traversal order.
+            The list of [Rule][SRToolkit.utils.grammar.Rule] objects.
         """
         rules: list[Rule] = []
         self._collect_rules(self.root, rules)
@@ -270,53 +294,42 @@ class ParseTree:
 
 
 class Grammar:
-    """A context-free grammar (CFG) or probabilistic context-free grammar (PCFG).
+    """A context-free grammar (CFG) or probabilistic context-free grammar (PCFG) over expression tokens.
 
-    Rules are added via [add_rule][SRToolkit.utils.grammar.Grammar.add_rule]. The set of
-    non-terminals is derived automatically: a symbol is a non-terminal if and only
-    if it appears as the ``lhs`` of at least one rule.
+    The non-terminals are the ``lhs`` symbols of the rules; the grammar is a PCFG when any weight
+    differs from ``1.0`` (see the [module docs][SRToolkit.utils.grammar.grammar]). Constraints
+    added with [add_constraint][SRToolkit.utils.grammar.Grammar.add_constraint] restrict which
+    rules a derivation may apply.
 
-    A grammar is a CFG when every rule carries the default weight (``1.0``), making
-    sampling uniform within each group. It is a PCFG when any rule has a weight
-    that differs from ``1.0``.
+    Args:
+        rules: Rules to add, as with [add_rule][SRToolkit.utils.grammar.Grammar.add_rule].
+        start: Default start non-terminal for
+            [start_derivation][SRToolkit.utils.grammar.Grammar.start_derivation] and
+            [generate_one][SRToolkit.utils.grammar.Grammar.generate_one].
 
-    Constraints are registered via
-    [add_constraint][SRToolkit.utils.grammar.Grammar.add_constraint]. During a
-    derivation, [options][SRToolkit.utils.grammar.derivation.Derivation.options]
-    returns only rules that every constraint's
-    [allows][SRToolkit.utils.grammar.constraints.GrammarConstraint.allows] accepts.
-
-    Labelled constants (``C_0``) as terminals generate shared constants (see the
-    [module docs][SRToolkit.utils.grammar.grammar]).
+    Attributes:
+        start: The default start non-terminal, or ``None``.
 
     Examples:
         >>> g = Grammar([
         ...     Rule("E", ["E", "+", "F"], weight=0.4),
         ...     Rule("E", ["F"], weight=0.6),
         ...     Rule("F", ["x"]),
-        ... ])
-        >>> "E" in g.nonterminals
-        True
+        ... ], start="E")
+        >>> sorted(g.nonterminals)
+        ['E', 'F']
         >>> g.is_pcfg()
         True
-        >>> len(g.rules_for("E"))
-        2
-        >>> # A shared constant: C_0*X_0 + C_0 has one parameter
+
+        Labelled constants (``C_0``) as terminals give shared constants:
+
         >>> from SRToolkit.utils import Expression
         >>> g = Grammar([Rule("E", ["C_0", "*", "X_0", "+", "C_0"])], start="E")
-        >>> Expression(g.start_derivation().generate()).parameter_labels
+        >>> Expression(g.generate_one()).parameter_labels
         ('C_0',)
     """
 
     def __init__(self, rules: list[Rule] | None = None, start: str | None = None) -> None:
-        """Args:
-        rules: Optional list of [Rule][SRToolkit.utils.grammar.Rule] objects to add at
-            construction time. Equivalent to calling
-            [add_rule][SRToolkit.utils.grammar.Grammar.add_rule] for each entry.
-        start: Default start non-terminal used by
-            [start_derivation][SRToolkit.utils.grammar.Grammar.start_derivation]
-            when no ``start`` argument is given.
-        """
         self.start: str | None = start
         self._rules: list[Rule] = []
         self._rules_by_lhs: dict[str, list[Rule]] = {}
@@ -326,102 +339,82 @@ class Grammar:
 
     @property
     def nonterminals(self) -> set[str]:
-        """Set of all non-terminal symbols in the grammar.
-
-        A symbol is a non-terminal if and only if it appears as the ``lhs`` of
-        at least one rule.
-
-        Examples:
-            >>> g = Grammar()
-            >>> g.add_rule(Rule("E", ["F"]))
-            >>> g.add_rule(Rule("F", ["x"]))
-            >>> g.nonterminals == {"E", "F"}
-            True
-        """
+        """The non-terminals: every symbol that is the ``lhs`` of some rule."""
         return set(self._rules_by_lhs.keys())
 
     def add_rule(self, rule: Rule) -> None:
         """Add a production rule to the grammar.
 
-        Examples:
-            >>> g = Grammar()
-            >>> g.add_rule(Rule("E", ["x"]))
-            >>> len(g.rules_for("E"))
-            1
-
         Args:
-            rule: The [Rule][SRToolkit.utils.grammar.Rule] to register.
+            rule: The [Rule][SRToolkit.utils.grammar.Rule] to add.
         """
         self._rules.append(rule)
         self._rules_by_lhs.setdefault(rule.lhs, []).append(rule)
 
     def add_constraint(self, constraint: "GrammarConstraint") -> None:
-        """Register a [constraint][SRToolkit.utils.grammar.constraints.GrammarConstraint] applied at each derivation step.
+        """Add a constraint that every derivation step must satisfy.
 
-        A rule is offered as an option only when every registered constraint's
-        [allows][SRToolkit.utils.grammar.constraints.GrammarConstraint.allows] returns ``True``
-        for it.
+        A rule is offered at a derivation step only if every constraint's
+        [allows][SRToolkit.utils.grammar.constraints.GrammarConstraint.allows] accepts it.
+
+        Args:
+            constraint: A built-in constraint or a user-defined
+                [GrammarConstraint][SRToolkit.utils.grammar.constraints.GrammarConstraint] subclass.
+
+        See Also:
+            - [constraints][SRToolkit.utils.grammar.constraints]: the built-in constraints
+              (MaxDepth, MaxNodes, ...).
 
         Examples:
             >>> from SRToolkit.utils.grammar import MaxDepth
             >>> g = Grammar([Rule("E", ["E", "+", "E"]), Rule("E", ["x"])])
             >>> g.add_constraint(MaxDepth(0))
-            >>> d = g.start_derivation("E")
-            >>> [r.rhs for r in d.options()]
+            >>> [r.rhs for r in g.start_derivation("E").options()]
             [['x']]
-
-        Args:
-            constraint: A [GrammarConstraint][SRToolkit.utils.grammar.constraints.GrammarConstraint]
-                instance — typically a built-in such as
-                [MaxDepth][SRToolkit.utils.grammar.constraints.MaxDepth],
-                [MaxNodes][SRToolkit.utils.grammar.constraints.MaxNodes],
-                [MaxOccurrences][SRToolkit.utils.grammar.constraints.MaxOccurrences],
-                [NoNested][SRToolkit.utils.grammar.constraints.NoNested], or
-                [DimensionalConsistency][SRToolkit.utils.grammar.constraints.DimensionalConsistency],
-                or a user-defined subclass.
         """
         self._constraints.append(constraint)
 
     def rules_for(self, nonterminal: str) -> list[Rule]:
-        """Return all rules whose ``lhs`` matches ``nonterminal``.
-
-        Examples:
-            >>> g = Grammar()
-            >>> g.add_rule(Rule("E", ["F"]))
-            >>> g.add_rule(Rule("E", ["x"]))
-            >>> len(g.rules_for("E"))
-            2
-            >>> g.rules_for("Z")
-            []
+        """Return the rules that expand ``nonterminal``.
 
         Args:
             nonterminal: Non-terminal to look up.
 
         Returns:
-            List of matching [Rule][SRToolkit.utils.grammar.Rule] objects in insertion order.
+            The matching [Rule][SRToolkit.utils.grammar.Rule] objects in insertion order; empty if
+            ``nonterminal`` is not a non-terminal of this grammar.
+
+        Examples:
+            >>> g = Grammar([Rule("E", ["F"]), Rule("E", ["x"])])
+            >>> [r.rhs for r in g.rules_for("E")]
+            [['F'], ['x']]
         """
         return list(self._rules_by_lhs.get(nonterminal, []))
 
     def unknown_tokens(self, symbol_library: SymbolLibrary) -> set[str]:
         """Return the terminal tokens that expressions over ``symbol_library`` cannot contain.
 
-        A terminal is known if it is a symbol of the library or a labelled constant, a bracket or a number (any token
-        ``float()`` accepts except ``nan``, as in
-        [tokens_to_tree][SRToolkit.utils.expression_tree.tokens_to_tree]). Library symbols the
+        A terminal is known if it is a library symbol, a labelled constant, a bracket or a number
+        (any token ``float()`` accepts except ``nan``), as in
+        [tokens_to_tree][SRToolkit.utils.expression_tree.tokens_to_tree]. Library symbols the
         grammar does not use are fine.
-
-        Examples:
-            >>> lib = SymbolLibrary.from_symbol_list(["+"], num_variables=1)
-            >>> Grammar(Rule.from_line("E -> E '+' 'X_0' [0.5] | '2' [0.5]")).unknown_tokens(lib)
-            set()
-            >>> Grammar(Rule.from_line("E -> 'pi' [1.0]")).unknown_tokens(lib)
-            {'pi'}
 
         Args:
             symbol_library: The library the grammar's expressions are parsed with.
 
         Returns:
             The unknown terminal tokens; empty if the grammar fits the library.
+
+        See Also:
+            - [tokens_to_tree][SRToolkit.utils.expression_tree.tokens_to_tree]: the parser whose
+              tokens it checks against.
+
+        Examples:
+            >>> lib = SymbolLibrary.from_symbol_list(["+"], num_variables=1)
+            >>> Grammar(Rule.from_line("E -> E '+' 'X_0' | '2'")).unknown_tokens(lib)
+            set()
+            >>> Grammar(Rule.from_line("E -> 'pi'")).unknown_tokens(lib)
+            {'pi'}
         """
         unknown = set()
         for rule in self._rules:
@@ -437,17 +430,7 @@ class Grammar:
         return unknown
 
     def is_pcfg(self) -> bool:
-        """Return ``True`` if any rule deviates from the default weight of ``1.0``.
-
-        Examples:
-            >>> g = Grammar()
-            >>> g.add_rule(Rule("E", ["x"]))
-            >>> g.add_rule(Rule("E", ["y"]))
-            >>> g.is_pcfg()
-            False
-            >>> g.add_rule(Rule("F", ["z"], weight=0.3))
-            >>> g.is_pcfg()
-            True
+        """Return whether the grammar is a PCFG.
 
         Returns:
             ``True`` if at least one rule has a weight other than ``1.0``.
@@ -455,63 +438,33 @@ class Grammar:
         return any(r.weight != 1.0 for r in self._rules)
 
     def validate(self, parse_tree: ParseTree, require_start: bool = False) -> bool:
-        """Validate that ``parse_tree`` is structurally valid, uses only productions
-        from this grammar, and satisfies every registered constraint.
+        """Check whether a parse tree is a complete derivation under this grammar and its constraints.
 
-        By default the root of the tree may be **any non-terminal** in the grammar,
-        not just ``self.start``.  This lets you validate sub-trees (e.g. an
-        ``F``-rooted fragment) in addition to full expressions.  Pass
-        ``require_start=True`` to additionally enforce that the root symbol equals
-        ``self.start`` (useful when validating complete, top-level expressions).
-
-        The check replays the parse tree through a fresh
-        [Derivation][SRToolkit.utils.grammar.derivation.Derivation] rooted at
-        ``parse_tree.root.symbol``, walking nodes in leftmost order (mirroring the
-        derivation frontier).  At each internal node it checks that:
-
-        - The applied rule is permitted at the current frontier position — meaning
-          it exists in the grammar **and** every registered constraint accepts it.
-        - The number of children equals ``len(rule.rhs)``.
-        - Each ``children[i].symbol`` equals ``rule.rhs[i]``.
-
-        Terminal leaves are accepted when their symbol is not a non-terminal in
-        this grammar.  A non-terminal symbol appearing as a leaf (unexpanded) is
-        rejected.
-
-        Examples:
-            >>> g = Grammar(start="E")
-            >>> r = Rule("E", ["x"])
-            >>> g.add_rule(r)
-            >>> leaf = ParseTreeNode("x", None)
-            >>> root = ParseTreeNode("E", r, [leaf])
-            >>> g.validate(ParseTree(root))
-            True
-            >>> foreign = Rule("E", ["y"])
-            >>> root2 = ParseTreeNode("E", foreign, [ParseTreeNode("y", None)])
-            >>> g.validate(ParseTree(root2))
-            False
-            >>> g.add_rule(Rule("F", ["x"]))
-            >>> r_f = Rule("F", ["x"])
-            >>> g.add_rule(r_f)
-            >>> f_root = ParseTreeNode("F", r_f, [ParseTreeNode("x", None)])
-            >>> g.validate(ParseTree(f_root))
-            True
-            >>> g.validate(ParseTree(f_root), require_start=True)
-            False
+        Each node's children must match its rule's ``rhs``, every leaf must be a terminal, and
+        replaying the rules in derivation order must be allowed by every constraint. Rules are
+        compared by ``lhs``, ``rhs``, ``weight`` and ``name``, so a rebuilt
+        [Rule][SRToolkit.utils.grammar.Rule] equal to a grammar rule in all four counts. The root
+        may be any non-terminal, so sub-trees can be checked too, but it must have a rule applied.
 
         Args:
-            parse_tree: The [ParseTree][SRToolkit.utils.grammar.ParseTree] to validate.
-            require_start: When ``True``, return ``False`` if the root symbol does
-                not equal ``self.start``.  Raises ``ValueError`` if ``self.start``
-                is ``None`` and ``require_start`` is ``True``.
+            parse_tree: The [ParseTree][SRToolkit.utils.grammar.ParseTree] to check.
+            require_start: If ``True``, the root must also be ``self.start``.
 
         Returns:
-            ``True`` if the tree is structurally consistent, every production exists
-            in this grammar, and all constraints would have permitted the derivation
-            (and the root matches ``self.start`` when ``require_start=True``).
+            ``True`` if the tree could have been derived by this grammar, ``False`` otherwise.
 
         Raises:
-            ValueError: If ``require_start=True`` but ``self.start`` is ``None``.
+            ValueError: If ``require_start=True`` and ``self.start`` is ``None``.
+
+        See Also:
+            - [Derivation.to_parse_tree][SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree]:
+              where parse trees come from.
+
+        Examples:
+            >>> r = Rule("E", ["x"])
+            >>> g = Grammar([r], start="E")
+            >>> g.validate(ParseTree(ParseTreeNode("E", r, [ParseTreeNode("x", None)])))
+            True
         """
         if require_start:
             if self.start is None:
@@ -519,8 +472,6 @@ class Grammar:
             if parse_tree.root.symbol != self.start:
                 return False
         root = parse_tree.root
-        if root.rule_applied is None:
-            return len(root.children) == 0 and root.symbol not in self.nonterminals
         try:
             d = self.start_derivation(root.symbol)
         except ValueError:
@@ -528,11 +479,8 @@ class Grammar:
         stack = [root]
         while stack:
             node = stack.pop()
+            # Only non-terminal nodes are pushed, so a node without a rule is unexpanded.
             if node.rule_applied is None:
-                if node.symbol in self.nonterminals:
-                    return False
-                continue
-            if d.complete:
                 return False
             if node.rule_applied not in d.options():
                 return False
@@ -548,26 +496,27 @@ class Grammar:
         return d.complete
 
     def start_derivation(self, start: str | None = None) -> "Derivation":
-        """Begin a new derivation.
+        """Begin a new derivation from a start non-terminal.
+
+        Args:
+            start: Start non-terminal; ``None`` uses ``self.start``.
+
+        Returns:
+            A [Derivation][SRToolkit.utils.grammar.derivation.Derivation] before its first step.
+
+        Raises:
+            ValueError: If no start symbol is given or set, or it is not a non-terminal of this
+                grammar.
+
+        See Also:
+            - [generate_one][SRToolkit.utils.grammar.Grammar.generate_one]: sample a whole
+              expression in one call.
 
         Examples:
-            >>> g = Grammar(start="E")
-            >>> g.add_rule(Rule("E", ["x"]))
+            >>> g = Grammar([Rule("E", ["x"])], start="E")
             >>> d = g.start_derivation()
             >>> d.complete
             False
-
-        Args:
-            start: Start non-terminal.  Defaults to
-                ``self.start`` when
-                ``None``.
-
-        Returns:
-            A [Derivation][SRToolkit.utils.grammar.derivation.Derivation] at the first expansion step.
-
-        Raises:
-            ValueError: If the resolved start symbol is not a non-terminal in
-                this grammar.
         """
         from .derivation import Derivation
 
@@ -575,7 +524,7 @@ class Grammar:
 
         if s is None:
             raise ValueError(
-                "No start symbol. Either add it thorough the constructor or as parameter "
+                "No start symbol. Either add it through the constructor or as parameter "
                 "in the Grammar.start_derivation method."
             )
         if s not in self.nonterminals:
@@ -589,44 +538,37 @@ class Grammar:
         max_steps: int = 1000,
         max_retries: int = 10,
     ) -> list[str] | None:
-        """Generate a single expression by sampling the grammar to completion.
+        """Sample one expression from the grammar.
 
-        Convenience wrapper around
-        [start_derivation][SRToolkit.utils.grammar.grammar.Grammar.start_derivation]
-        and [Derivation.generate][SRToolkit.utils.grammar.derivation.Derivation.generate].
-
-        Each attempt runs a fresh derivation from scratch. When a derivation
-        exceeds ``max_steps`` rule applications (e.g. because random sampling
-        kept choosing recursive rules), or reaches a slot where the constraints
-        allow no rule, the attempt is discarded and a new one starts. ``None`` is
-        returned only when every attempt fails, signalling that the caller
-        should either relax the grammar or its constraints, or increase
-        ``max_steps`` / ``max_retries``.
-
-        Examples:
-            >>> from SRToolkit.utils.grammar import Grammar, Rule
-            >>> g = Grammar(start="E")
-            >>> g.add_rule(Rule("E", ["x"]))
-            >>> g.generate_one()
-            ['x']
-            >>> g.generate_one(max_steps=0, max_retries=1) is None
-            True
+        An attempt fails when it needs more than ``max_steps`` rule applications or reaches a
+        point where the constraints allow no rule; it is then restarted from scratch. Sampling
+        uses NumPy's global random state; seed it with ``np.random.seed`` for reproducible samples.
 
         Args:
-            start: Start non-terminal. Defaults to ``self.start`` when ``None``.
-            max_steps: Maximum rule applications per attempt. A negative number
-                means unlimited; attempts that reach a slot with no allowed rule
-                are still retried.
-            max_retries: Maximum number of fresh attempts before returning
-                ``None``. Must be at least ``1``.
+            start: Start non-terminal; ``None`` uses ``self.start``.
+            max_steps: Maximum rule applications per attempt; negative means unlimited.
+            max_retries: Maximum number of attempts; values below ``1`` act as ``1``.
 
         Returns:
-            A list of terminal tokens in left-to-right order, or ``None`` if
-            every attempt failed.
+            The expression's tokens in left-to-right order, or ``None`` if every attempt failed
+            (relax the constraints or raise ``max_steps`` / ``max_retries``).
 
         Raises:
-            ValueError: If the resolved start symbol is not a non-terminal in
-                this grammar.
+            ValueError: If no start symbol is given or set, or it is not a non-terminal of this
+                grammar.
+
+        See Also:
+            - [start_derivation][SRToolkit.utils.grammar.Grammar.start_derivation]: step-by-step
+              derivation.
+            - [Derivation.generate][SRToolkit.utils.grammar.derivation.Derivation.generate]:
+              generate from an existing derivation.
+
+        Examples:
+            >>> import numpy as np
+            >>> np.random.seed(0)
+            >>> g = Grammar([Rule("E", ["E", "+", "x"], weight=0.3), Rule("E", ["x"], weight=0.7)], start="E")
+            >>> g.generate_one()
+            ['x']
         """
         for _ in range(max(1, max_retries)):
             try:
@@ -636,14 +578,14 @@ class Grammar:
         return None
 
     def to_dict(self) -> dict:
-        """Serialise this grammar to a JSON-safe dictionary.
+        """Serialise this grammar, including its constraints, to a JSON-safe dictionary.
 
-        Constraints are serialised via their own ``to_dict`` method.  User-defined
-        constraint subclasses must implement ``to_dict``/``from_dict`` to survive the
-        round-trip; built-in constraints are fully supported.
+        Each constraint is stored with its fully-qualified class path, so a user-defined constraint
+        class must be importable at module level and implement ``to_dict`` and ``from_dict`` to
+        survive the round trip.
 
         Returns:
-            Dictionary with keys ``start``, ``rules``, and ``constraints``.
+            Dictionary with keys ``start``, ``rules`` and ``constraints``.
         """
         return {
             "start": self.start,
@@ -653,19 +595,15 @@ class Grammar:
 
     @classmethod
     def from_dict(cls, d: dict) -> "Grammar":
-        """Reconstruct a [Grammar][SRToolkit.utils.grammar.Grammar] from a dictionary
-        produced by [to_dict][SRToolkit.utils.grammar.Grammar.to_dict].
+        """Reconstruct a grammar from the output of [to_dict][SRToolkit.utils.grammar.Grammar.to_dict].
 
-        If ``d`` carries ``_bundle`` metadata (added by ``pack(..., configs=[...])``),
-        every ``*_class`` path — including nested ``constraint_class`` paths — is
-        rewritten to point at the installed bundle before reconstruction.
+        Configs from a bundle resolve their constraint classes to the bundled ones.
 
         Args:
-            d: Dictionary with keys ``start``, ``rules``, and ``constraints``.
+            d: Dictionary with keys ``start``, ``rules`` and ``constraints``.
 
         Returns:
-            A new [Grammar][SRToolkit.utils.grammar.Grammar] with all rules and
-            constraints registered.
+            A new [Grammar][SRToolkit.utils.grammar.Grammar] with its rules and constraints.
         """
         from .constraints import GrammarConstraint
 
@@ -680,55 +618,35 @@ class Grammar:
     def from_symbol_library(
         cls,
         symbol_library: SymbolLibrary | None = None,
-        start: str | None = None,
     ) -> "Grammar":
-        """Build a PCFG from a [SymbolLibrary][SRToolkit.utils.symbol_library.SymbolLibrary]
-        using a generic operator-precedence non-terminal hierarchy.
+        """Build the default expression PCFG for a symbol library.
 
-        One non-terminal is created per unique ``OP`` precedence level present in
-        the library.  Known precedences map to readable names; custom precedences
-        fall back to ``L_{p}``:
-
-        - ``OP_ADDITIVE`` → ``E``
-        - ``OP_MULTIPLICATIVE`` → ``F``
-        - ``OP_POWER`` → ``B``
-        - custom precedence *p* → ``L_{p}``
-
-        The chain runs from the lowest-precedence level (the grammar start) down
-        to ``T``, ``K``, ``R``, and ``V``.  Only levels that have at least one
-        operator are generated; there are no empty pass-through non-terminals.
-
-        Heuristic weights are calibrated against empirical expression distributions
-        (e.g. Wikipedia mathematical formulae): E recursion ~30 %, F recursion ~40 %,
-        B recursion ~5 %, custom-level recursion ~40 %.
-
-        The grammar is unambiguous: the tokens of every derived expression parse
-        ([tokens_to_tree][SRToolkit.utils.expression_tree.tokens_to_tree]) to the derived
-        structure. Every operator level recurses on the left, as the parser groups operators to the
-        left (``a ^ b ^ c`` is ``(a ^ b) ^ c``), and postfix functions bracket their argument
-        (``( E ) ^2``).
-
-        Examples:
-            >>> sl = SymbolLibrary.from_symbol_list(["+", "-", "*", "sin", "^2"], 2)
-            >>> g = Grammar.from_symbol_library(sl)
-            >>> "E" in g.nonterminals and "V" in g.nonterminals
-            True
-            >>> g.is_pcfg()
-            True
+        The grammar has one non-terminal per operator precedence level, then terms built from
+        functions, brackets, constants and variables, with heuristic weights (see the
+        [module docs][SRToolkit.utils.grammar.grammar] for the structure). Its start symbol is
+        the lowest level (``E`` for standard libraries), and every expression it generates
+        parses back unambiguously with [tokens_to_tree][SRToolkit.utils.expression_tree.tokens_to_tree].
 
         Args:
-            symbol_library: Token vocabulary.  Falls back to the active library
-                from the context manager when ``None``.
-            start: Override the name of the lowest-precedence non-terminal (and
-                ``g.start``).  When ``None`` (default) the name is auto-inferred
-                from the precedence constants (``"E"`` for standard libraries).
+            symbol_library: The tokens to build from; ``None`` uses the active library
+                ([SymbolLibrary.get_active][SRToolkit.utils.symbol_library.SymbolLibrary.get_active]).
 
         Returns:
             A [Grammar][SRToolkit.utils.grammar.Grammar] with heuristic PCFG weights.
 
         Raises:
-            ValueError: If the symbol library contains no variables, free constants,
-                or named constants, making it impossible to generate any terminal expression.
+            ValueError: If the library has no variables or constants, so no expression can end.
+            RuntimeError: If ``symbol_library`` is ``None`` and no library is active.
+
+        See Also:
+            - [from_grammar_string][SRToolkit.utils.grammar.Grammar.from_grammar_string]: a
+              hand-written grammar.
+
+        Examples:
+            >>> sl = SymbolLibrary.from_symbol_list(["+", "*", "sin"], num_variables=2)
+            >>> g = Grammar.from_symbol_library(sl)
+            >>> g.start, sorted(g.nonterminals)
+            ('E', ['E', 'F', 'K', 'R', 'T', 'V'])
         """
         if symbol_library is None:
             symbol_library = SymbolLibrary.get_active()
@@ -758,14 +676,6 @@ class Grammar:
         all_terminals: set[str] = {sym for ops_list in op_groups.values() for sym in ops_list}
         all_terminals.update(R_fns + P_fns + variables + consts + lits)
 
-        # If the caller explicitly chose a start name that is also a terminal symbol,
-        # that is an unresolvable conflict — raise immediately.
-        if start is not None and start in all_terminals:
-            raise ValueError(
-                f"start={start!r} is also a terminal symbol in the SymbolLibrary; "
-                f"choose a different start symbol (e.g. {start + '_'!r})."
-            )
-
         def _unique_nt(base: str, taken: set[str]) -> str:
             name = base
             while name in taken:
@@ -784,7 +694,7 @@ class Grammar:
         # top_nt is the topmost level of the hierarchy; functions recurse back here.
         top_nt = level_nts[sorted_precs[0]] if sorted_precs else t_nt
 
-        g = cls(start=start if start is not None else top_nt)
+        g = cls(start=top_nt)
 
         # Build operator-precedence chain.  Level i expands to itself OP level i+1;
         # the highest level chains to T.
@@ -859,66 +769,38 @@ class Grammar:
 
     @classmethod
     def from_grammar_string(cls, text: str, start: str | None = None) -> "Grammar":
-        """Construct a [Grammar][SRToolkit.utils.grammar.Grammar] from a string in
-        NLTK production-rule notation.
+        """Read a grammar written in NLTK production notation.
 
-        Each non-empty, non-comment line must have the form::
-
-            LHS -> RHS_1 | RHS_2 | ...
-
-        where each alternative is a space-separated sequence of symbols.
-        Terminals are enclosed in single quotes (e.g. ``'+'``); unquoted
-        tokens are treated as non-terminals.  An optional weight in square
-        brackets at the end of an alternative is parsed as a
-        ``float`` (e.g. ``E '+' F [0.4]``); alternatives without a weight
-        default to ``1.0``.
-
-        The start symbol may be embedded as a comment header emitted by
-        [to_grammar_string][SRToolkit.utils.grammar.Grammar.to_grammar_string]::
-
-            # start: E
-
-        The explicit ``start`` parameter takes precedence over this comment.
-        When ``start`` is ``None``, only the first ``# start:`` comment encountered
-        is used; subsequent ones are ignored along with all other comment lines.
-
-        Rule names are not preserved in NLTK notation and are set to ``None``
-        on all returned [Rule][SRToolkit.utils.grammar.Rule] objects.
-
-        Examples:
-            >>> g = Grammar.from_grammar_string("E -> E '+' F | F\\nF -> 'x'", start="E")
-            >>> sorted(g.nonterminals)
-            ['E', 'F']
-            >>> g.rules_for("F")[0].rhs
-            ['x']
-            >>> g.start
-            'E'
-
-            >>> g2 = Grammar.from_grammar_string(
-            ...     "# start: E\\nE -> E '+' F [0.4] | F [0.6]\\nF -> 'x' [1.0]"
-            ... )
-            >>> g2.start
-            'E'
-            >>> g2.is_pcfg()
-            True
+        The notation is described in the [module docs][SRToolkit.utils.grammar.grammar]. Quotes
+        are stripped, so a symbol is a non-terminal exactly when it has its own line. Rule names
+        are ``None``.
 
         Args:
-            text: Grammar specification in NLTK notation, optionally with a
-                ``# start: <symbol>`` header line.
-            start: Start non-terminal stored on the returned grammar.  Takes
-                precedence over a ``# start:`` comment in ``text``.  Required
-                when neither the parameter nor the comment is present.
+            text: The grammar, one non-terminal per line, optionally with a ``# start: <symbol>``
+                line.
+            start: Start non-terminal; overrides a ``# start:`` line. Needed if ``text`` has none.
 
         Returns:
-            A new [Grammar][SRToolkit.utils.grammar.Grammar] populated with
-            the parsed rules.
+            A new [Grammar][SRToolkit.utils.grammar.Grammar] with the parsed rules.
 
         Raises:
-            ValueError: If a content line contains no ``->``.
-            ValueError: If a weight token cannot be converted to ``float``.
-            ValueError: If ``text`` contains no parseable rules.
-            ValueError: If the start symbol cannot be determined from either
-                the parameter or the ``# start:`` comment.
+            ValueError: If a line is not a valid production (e.g. no ``->``, an empty
+                alternative or a non-numeric weight), ``text`` has no rules, or no start symbol
+                is given.
+
+        See Also:
+            - [to_grammar_string][SRToolkit.utils.grammar.Grammar.to_grammar_string]: write a
+              grammar in this notation.
+
+        Examples:
+            >>> text = '''
+            ... # start: E
+            ... E -> E '+' F [0.4] | F [0.6]
+            ... F -> 'x'
+            ... '''
+            >>> g = Grammar.from_grammar_string(text)
+            >>> g.start, sorted(g.nonterminals)
+            ('E', ['E', 'F'])
         """
         resolved_start = start
         rules: list[Rule] = []
@@ -927,8 +809,9 @@ class Grammar:
             if not line:
                 continue
             if line.startswith("#"):
-                if resolved_start is None and line.startswith("# start:"):
-                    resolved_start = line[len("# start:") :].strip()
+                header = re.match(r"#\s*start:(.*)", line)
+                if resolved_start is None and header:
+                    resolved_start = header.group(1).strip()
                 continue
             rules.extend(Rule.from_line(line))
         if not rules:
@@ -940,44 +823,34 @@ class Grammar:
         return cls(rules, start=resolved_start)
 
     def to_grammar_string(self) -> str:
-        """Serialise this grammar to a string in NLTK production-rule notation.
+        """Write this grammar in NLTK production notation.
 
-        All rules sharing the same left-hand side are written on a single
-        line, separated by `` | ``.  Symbols that are non-terminals (i.e.
-        appear as the ``lhs`` of at least one rule) are written unquoted;
-        all other symbols are enclosed in single quotes.  When
-        [is_pcfg][SRToolkit.utils.grammar.Grammar.is_pcfg] returns ``True``,
-        the probability of each alternative (its weight divided by the sum of
-        weights for that non-terminal) is appended in square brackets.
+        Terminals are quoted, and a ``# start:`` line is written whenever ``self.start`` is set.
+        When [is_pcfg][SRToolkit.utils.grammar.Grammar.is_pcfg] is ``True``, each alternative
+        carries its probability (weight normalised per non-terminal). Rule names and constraints
+        are not written.
 
-        Rule names and registered constraints are not included in the output.
-        When ``self.start`` is set, a ``# start: <symbol>`` comment is
-        prepended so that
-        [from_grammar_string][SRToolkit.utils.grammar.Grammar.from_grammar_string]
-        can reconstruct the grammar without requiring an explicit ``start``
-        argument.
+        Returns:
+            The grammar text, one non-terminal per line.
+
+        Raises:
+            ValueError: If a terminal contains a single quote, or the grammar is a PCFG and all
+                weights of one non-terminal are zero (the message names it).
+
+        See Also:
+            - [from_grammar_string][SRToolkit.utils.grammar.Grammar.from_grammar_string]: read it
+              back.
 
         Examples:
             >>> g = Grammar([
-            ...     Rule("E", ["E", "+", "F"]),
-            ...     Rule("E", ["F"]),
+            ...     Rule("E", ["E", "+", "F"], weight=1.0),
+            ...     Rule("E", ["F"], weight=3.0),
             ...     Rule("F", ["x"]),
             ... ], start="E")
             >>> print(g.to_grammar_string())
             # start: E
-            E -> E '+' F | F
-            F -> 'x'
-
-            >>> gp = Grammar([
-            ...     Rule("E", ["x"], weight=1.0),
-            ...     Rule("E", ["y"], weight=3.0),
-            ... ])
-            >>> print(gp.to_grammar_string())
-            E -> 'x' [0.25] | 'y' [0.75]
-
-        Returns:
-            Multi-line string in NLTK production-rule notation, optionally
-            preceded by a ``# start:`` header.
+            E -> E '+' F [0.25] | F [0.75]
+            F -> 'x' [1.0]
         """
         nts = self.nonterminals
         pcfg = self.is_pcfg()
@@ -988,7 +861,12 @@ class Grammar:
             parts: list[str] = []
             if pcfg:
                 total = sum(r.weight for r in rules)
+                if total == 0:
+                    raise ValueError(f"All weights of non-terminal {lhs!r} are zero.")
             for rule in rules:
+                for sym in rule.rhs:
+                    if sym not in nts and "'" in sym:
+                        raise ValueError(f"Terminal {sym!r} contains a single quote, which the notation cannot write.")
                 rhs_tokens = [sym if sym in nts else f"'{sym}'" for sym in rule.rhs]
                 alt = " ".join(rhs_tokens)
                 if pcfg:

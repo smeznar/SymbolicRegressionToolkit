@@ -145,17 +145,22 @@ g = Grammar.from_symbol_library(sl)
 tokens = g.generate_one()   # e.g. ['X_0', '+', 'sin', '(', 'X_1', ')']
 ```
 
-The resulting grammar uses heuristic weights that favour shallower, more readable expressions. Rule names follow a predictable scheme that the constraint system relies on for fast classification:
+The resulting grammar uses heuristic weights that favour shallower, more readable expressions. Every rule gets a predictable name, which you can use to scope a constraint to particular rules (`rule_names`); the [module documentation][SRToolkit.utils.grammar.grammar] describes the structure in full.
 
 | Pattern | Example | Meaning |
 |---|---|---|
 | `E_add_{op}` | `E_add_+` | Additive binary operator |
 | `F_mul_{op}` | `F_mul_*` | Multiplicative binary operator |
 | `B_pow_{op}` | `B_pow_^` | Power binary operator |
+| `L_{p}_op_{op}` | `L_5_op_%` | Binary operator at custom precedence `p` |
+| `{N}_to_{M}` | `E_to_F`, `B_to_T`, `T_to_V` | Pass on to the next level, or choose a term branch (`R`, `K`, `V`) |
 | `R_fn_{fn}` | `R_fn_sin` | Prefix function |
-| `R_postfix_{op}` | `R_postfix_^2` | Postfix unary operator |
-| `V_{var}` | `V_X_0` | Variable leaf |
+| `R_postfix_{fn}` | `R_postfix_^2` | Postfix function |
+| `R_paren` | `R_paren` | Brackets around a subexpression |
 | `K_{sym}` | `K_C`, `K_pi` | Free constant or named constant leaf |
+| `V_{var}` | `V_X_0` | Variable leaf |
+
+If a non-terminal name clashes with a library token, `_` is appended to it (`E_`, so `E__add_+`).
 
 ## Grammar from a string
 

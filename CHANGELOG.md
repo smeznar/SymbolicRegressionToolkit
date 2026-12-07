@@ -192,6 +192,10 @@
 - `BEDSettings.num_points_sampled` (settings `bed={"num_points_sampled": n}`) takes any negative value to mean every row of `X`, like the other count settings, where a negative value means no limit (only `-1` was accepted). `bed_gt` raises `TypeError` for a non-numeric array (it failed later, in the ranking).
 - A non-string `evaluator.backend` or `evaluator.fold_constants`, and a non-string `fold` / `mode` in `simplify`, `fold` and the `ExpressionSimplifier` augmenter, raise `TypeError` (they raised `ValueError`).
 - `Settings.from_dict` names the section in the error for a section that is not a dict.
+- Grammars (`SRToolkit.utils.grammar`): `Rule` raises `ValueError` for an empty `rhs` (sampling emitted the non-terminal's name as a token) and for a negative weight (sampling failed inside NumPy). In the text notation (`Rule.from_line`, `Grammar.from_grammar_string`), an empty or weight-only alternative (`E -> 'x' |`) raises `ValueError` instead of being dropped, a quoted `'|'` is a terminal (it split the line into two rules), and `#start: E` without a space is a start line (it was ignored). `Grammar.to_grammar_string` raises `ValueError` for a terminal containing `'` (it wrote text that could not be read back) and, for a PCFG, for a non-terminal whose weights are all zero (it raised `ZeroDivisionError`).
+- `Grammar.validate` returns `False` for a tree that is only a terminal leaf (it returned `True`).
+- **Breaking:** `Grammar.from_symbol_library` no longer takes `start`. It set the start symbol without renaming the top level, so the grammar could not generate anything. The start symbol is always the lowest level (`E` for standard libraries). The module docs list the rule names it creates, for scoping constraints with `rule_names`.
+
 ### SymbolicRegressionToolkit-1.6.0 (2026-06-23)
 - New backends for expression evaluations (about 1.5x speedup for parameter estimation)
 - SymbolLibrary can now be as a global default or used with the ContextManager (with SymbolLibrary()...:)
