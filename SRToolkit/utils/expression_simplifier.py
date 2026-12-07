@@ -623,7 +623,9 @@ _FOLD_MODES = ("none", "default", "keep")  # the modes of fold; see its docstrin
 
 
 def _check_fold_mode(mode: Any, name: str) -> None:
-    if not isinstance(mode, str) or mode not in _FOLD_MODES:
+    if not isinstance(mode, str):
+        raise TypeError(f"{name} must be a str, got {mode!r}.")
+    if mode not in _FOLD_MODES:
         raise ValueError(f"{name} must be one of {list(_FOLD_MODES)}, got {mode!r}.")
 
 
@@ -681,7 +683,8 @@ def fold(
         it still contains.
 
     Raises:
-        TypeError: If ``expr`` is neither a token list nor an ``Expression``.
+        TypeError: If ``expr`` is neither a token list nor an ``Expression``, or ``mode`` is not
+            a string.
         ExpressionParseError: If the tokens cannot be parsed.
         ValueError: If ``mode`` is unknown.
 
@@ -818,7 +821,8 @@ def simplify(
         label it still contains.
 
     Raises:
-        TypeError: If ``expr`` is neither a token list nor an ``Expression``.
+        TypeError: If ``expr`` is neither a token list nor an ``Expression``, or ``fold`` is not
+            a string.
         ExpressionParseError: If the tokens cannot be parsed.
         ValueError: If ``fold`` is unknown.
 

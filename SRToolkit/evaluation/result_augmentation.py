@@ -225,11 +225,12 @@ class ExpressionSimplifier(ResultAugmenter):
         Raises:
             TypeError: If ``rules`` is neither a
                 [SimplificationRules][SRToolkit.utils.expression_simplifier.SimplificationRules] nor
-                ``None``, or ``fold_aware`` is neither a ``bool`` nor ``None``.
+                ``None``, ``fold_aware`` is neither a ``bool`` nor ``None``, or ``fold`` is neither a
+                string nor ``None``.
             ValueError: If ``scope`` is not ``"best"``, ``"top"`` or ``"all"``; if
                 ``max_iterations`` or ``max_nodes`` is not a non-negative ``int`` or numpy integer
                 (``bool`` is rejected); if ``max_time`` is not ``None`` or a positive number
-                (``bool`` and ``nan`` are rejected); if ``fold`` is neither ``None`` nor
+                (``bool`` and ``nan`` are rejected); if ``fold`` is a string other than
                 ``"none"``, ``"default"`` or ``"keep"``.
         """
         super().__init__(name)

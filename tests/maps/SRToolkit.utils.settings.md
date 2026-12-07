@@ -1,0 +1,113 @@
+# SRToolkit.utils.settings
+
+Tests: `tests/utils/test_settings.py`
+
+Not tested anywhere, on purpose: the wording of error messages beyond the field or section name
+(decided); `Settings().get(SettingsSection)` (decided: misuse); `format_version=True` / `1.0` loading
+(decided: hand-edited files only); NaN or inf inside `bed_gt` (decided: accepted, BED handles it); the
+stored type of float fields (decided: only equality by value is pinned). What the evaluator, the
+parameter estimator and BED ranking do with these settings is tested in those modules.
+
+## SettingsSection, SettingsSection.changed, SettingsSection.to_dict, SettingsSection.from_dict, SettingsSection.__eq__
+
+**Behaviour**
+- `changed()` holds only fields whose saved form differs from the default. → `changed_lists_fields_differing_from_defaults`
+- A codec field is saved through its value's `to_dict()`. → `to_dict_saves_codec_field_through_its_to_dict`
+- `from_dict(to_dict())` rebuilds an equal section, custom ones too. → `from_dict_round_trips_each_section`
+- Equal iff same class and same `to_dict()`, arrays compared by value. → `section_equality`
+
+**Guarantees**
+- Sections are immutable and unhashable. → `settings_and_sections_are_immutable`, `settings_and_sections_are_unhashable`
+
+**Raises**
+- TypeError: unknown field or wrong type. → `section_from_dict_rejects_invalid[unknown_field]`, `section_from_dict_rejects_invalid[wrong_type]`
+- ValueError: value out of range. → `section_from_dict_rejects_invalid[out_of_range]`
+
+## EvaluatorSettings, EstimationSettings, MinimizeSettings, RMSESettings
+
+**Behaviour**
+- Each field has its documented default. → `sections_have_documented_defaults`, `default_simplify_rules_are_default_rules`
+- Each section's `name` is its key in `Settings`. → `builtin_section_names`
+- `method` in any letter case is stored in SciPy's spelling. → `method_is_stored_in_scipy_spelling`
+
+**Edge cases**
+- `max_constants=0` and `max_expr_length=0` are accepted; negative means no limit. → `sections_accept_domain_boundaries`
+- Smallest allowed values and every literal choice are accepted. → `sections_accept_domain_boundaries`
+- A numpy int is stored as a Python int. → `numpy_ints_are_stored_as_int`
+- `tol=1` equals `tol=1.0`; an `np.float32` tol survives JSON. → `float_fields_compare_by_value`
+
+**Raises**
+- TypeError: wrong type, bools in int and float fields included. → `evaluator_rejects_invalid`, `minimize_rejects_invalid`, `rejects_invalid_num_starts`
+- ValueError: out of range, `max_consecutive_skips=0`, unknown or unsupported method. → `evaluator_rejects_invalid`, `minimize_rejects_invalid`, `rejects_invalid_num_starts`
+
+**Regressions**
+- A non-str `backend` or `fold_constants` raised ValueError, not TypeError. → `rejects_non_str_choice`
+
+## BEDSettings
+
+**Behaviour**
+- Defaults and name as documented. → `sections_have_documented_defaults[BEDSettings-num_points_sampled-64]`, `builtin_section_names[bed]`
+- A 2-D `bed_gt` with `num_consts_sampled` columns is kept (array_like). → `bed_gt_with_matching_columns_is_kept`
+
+**Edge cases**
+- `bed_gt` is stored as a read-only copy. → `bed_gt_is_a_read_only_copy`
+
+**Raises**
+- TypeError: non-int counts. → `bed_rejects_invalid[points_float]`, `bed_rejects_invalid[points_bool]`, `bed_rejects_invalid[consts_str]`
+- ValueError: `num_points_sampled=0`, non-positive `num_consts_sampled`, wrong `bed_gt` shape. → `bed_rejects_invalid[points_0]`, `bed_rejects_invalid[consts_0]`, `bed_rejects_invalid[gt_wrong_columns]`
+
+**Regressions**
+- Only `-1` meant "every row of X"; now any negative value does. → `any_negative_num_points_sampled_is_accepted`
+- A non-numeric `bed_gt` was accepted; it now raises TypeError. → `rejects_non_numeric_bed_gt`
+
+## Settings, Settings.evaluator, Settings.estimation, Settings.minimize, Settings.rmse, Settings.bed, Settings.__eq__, Settings.__repr__, Settings.__reduce__, Settings.__setattr__
+
+**Behaviour**
+- A section is the given instance, a dict over defaults, or the defaults. → `section_properties_return_given_or_default`
+- `repr` shows only the changed fields of changed sections. → `repr_shows_only_changed_sections`
+- Equal iff their `to_dict` forms are equal. → `settings_equality`
+
+**Guarantees**
+- Immutable and unhashable. → `settings_and_sections_are_immutable[settings_section]`, `settings_and_sections_are_unhashable[settings]`
+- Copies and pickles are equal to the original. → `copy_and_pickle_preserve_settings`
+
+**Raises**
+- ValueError: key is not the class's name, wrong class or subclass, dict for a custom section. → `constructor_rejects_invalid`
+- TypeError: not a section, unknown field, wrong type, unsaveable value. → `constructor_rejects_invalid`
+
+## Settings.get
+
+**Behaviour**
+- Returns the stored section, or `cls()` when absent. → `get_returns_stored_section_or_defaults`
+
+**Raises**
+- TypeError: the section under `cls.name` is of another class. → `get_rejects_section_of_another_class`
+
+## Settings.replace
+
+**Behaviour**
+- An instance replaces or adds a section, a dict updates it, others are kept. → `replace_updates_or_replaces_sections`
+
+**Guarantees**
+- The settings it is called on are unchanged. → `replace_leaves_self_unchanged`
+
+**Raises**
+- TypeError and ValueError as the constructor; a dict for an absent custom section. → `replace_rejects_invalid`
+
+## Settings.to_dict, Settings.from_dict
+
+**Behaviour**
+- `to_dict` holds the format version and only changed fields. → `to_dict_saves_only_changed_fields`
+- `from_dict` rebuilds equal settings from JSON, input unchanged. → `from_dict_round_trips_through_json`
+- A `_bundle` key resolves custom sections to the bundle. → `from_dict_binds_bundle_section_classes`
+
+**Edge cases**
+- Saved settings without a `sections` key load as defaults (decided). → `from_dict_without_sections_gives_defaults`
+
+**Raises**
+- ValueError: unsupported version, unknown section without `section_class`. → `settings_from_dict_rejects_invalid[bad_version]`, `settings_from_dict_rejects_invalid[unknown_section]`
+- ImportError: `section_class` cannot be imported. → `settings_from_dict_rejects_invalid[class_not_importable]`
+- TypeError: malformed sections or a class that is not a section. → `settings_from_dict_rejects_invalid[sections_not_dict]`, `settings_from_dict_rejects_invalid[class_is_base]`
+
+**Regressions**
+- A non-dict section's error did not name the section. → `settings_from_dict_rejects_invalid[section_not_dict]`

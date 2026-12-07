@@ -1,6 +1,7 @@
-"""Spec tests for SRToolkit.utils.settings (sections, Settings, saving and loading)."""
+"""Spec tests for SRToolkit.utils.settings, written from the docstrings (quality review)."""
 
 import copy
+import dataclasses
 import json
 import pickle
 import sys
@@ -39,35 +40,18 @@ class _BEDChild(BEDSettings):
     pass
 
 
-_MY_PATH = f"{_MySection.__module__}.{_MySection.__qualname__}"
-_OTHER_PATH = f"{_OtherSection.__module__}.{_OtherSection.__qualname__}"
-_RULES = DefaultRules(exclude=["inverses"])
-_RULES_SAVED = {
-    "rules_class": "SRToolkit.utils.expression_simplifier.DefaultRules",
-    "exclude": ["inverses"],
-    "match_limit": 10_000,
-}
-_GT = np.array([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]])
+_MY_PATH = f"{_MySection.__module__}._MySection"
+_GT = np.arange(10.0).reshape(5, 2)
+
+
+def _pickled(obj):
+    return pickle.loads(pickle.dumps(obj))
 
 
 # --------------------------------------------------------------------------- #
-# Sections: names, defaults, validation
+# Shared section behaviour
 # --------------------------------------------------------------------------- #
 class TestSections:
-    @pytest.mark.parametrize(
-        "cls, name",
-        [
-            (EvaluatorSettings, "evaluator"),
-            (EstimationSettings, "estimation"),
-            (MinimizeSettings, "minimize"),
-            (RMSESettings, "rmse"),
-            (BEDSettings, "bed"),
-        ],
-        ids=["evaluator", "estimation", "minimize", "rmse", "bed"],
-    )
-    def test_builtin_section_names(self, cls, name):
-        assert cls.name == name
-
     @pytest.mark.parametrize(
         "cls, field, default",
         [
@@ -83,11 +67,11 @@ class TestSections:
             (EvaluatorSettings, "max_expr_length", -1),
             (EvaluatorSettings, "backend", "stack"),
             (EvaluatorSettings, "ranking_seed", None),
+            (EstimationSettings, "num_starts", 1),
             (MinimizeSettings, "method", "L-BFGS-B"),
             (MinimizeSettings, "tol", 1e-6),
             (MinimizeSettings, "gtol", 1e-3),
             (MinimizeSettings, "max_iter", 100),
-            (EstimationSettings, "num_starts", 1),
             (BEDSettings, "num_points_sampled", 64),
             (BEDSettings, "num_consts_sampled", 32),
             (BEDSettings, "bed_gt", None),
@@ -95,153 +79,100 @@ class TestSections:
         ids=lambda v: v if isinstance(v, str) else None,
     )
     def test_sections_have_documented_defaults(self, cls, field, default):
+        """Each field defaults to the value its docstring states. (clause)"""
         assert getattr(cls(), field) == default
 
-    @pytest.mark.parametrize(
-        "kwargs, exc, match",
-        [
-            ({"simplify_expr": 1}, TypeError, "evaluator.simplify_expr"),
-            ({"canonicalise_constants": "yes"}, TypeError, "evaluator.canonicalise_constants"),
-            ({"simplify_fold_aware": None}, TypeError, "evaluator.simplify_fold_aware"),
-            ({"simplify_rules": "default"}, TypeError, "evaluator.simplify_rules"),
-            ({"simplify_max_time": "5"}, TypeError, "evaluator.simplify_max_time"),
-            ({"simplify_max_time": True}, TypeError, "evaluator.simplify_max_time"),
-            ({"simplify_max_iterations": 3.0}, TypeError, "evaluator.simplify_max_iterations"),
-            ({"simplify_max_nodes": "10"}, TypeError, "evaluator.simplify_max_nodes"),
-            ({"max_consecutive_skips": 1.5}, TypeError, "evaluator.max_consecutive_skips"),
-            ({"max_constants": None}, TypeError, "evaluator.max_constants"),
-            ({"max_expr_length": 2.0}, TypeError, "evaluator.max_expr_length"),
-            ({"ranking_seed": 1.5}, TypeError, "evaluator.ranking_seed"),
-            ({"fold_constants": "all"}, ValueError, r"^\[Settings\] evaluator.fold_constants"),
-            ({"backend": "numba"}, ValueError, "evaluator.backend"),
-            ({"simplify_max_iterations": -1}, ValueError, "evaluator.simplify_max_iterations"),
-            ({"simplify_max_nodes": -1}, ValueError, "evaluator.simplify_max_nodes"),
-            ({"ranking_seed": -1}, ValueError, "evaluator.ranking_seed"),
-            ({"simplify_max_time": 0}, ValueError, "evaluator.simplify_max_time"),
-            ({"simplify_max_time": float("inf")}, ValueError, "evaluator.simplify_max_time"),
-            ({"max_consecutive_skips": 0}, ValueError, "evaluator.max_consecutive_skips"),
-        ],
-        ids=lambda v: "-".join(f"{k}={x}" for k, x in v.items()) if isinstance(v, dict) else "",
-    )
-    def test_evaluator_settings_rejects_invalid(self, kwargs, exc, match):
-        with pytest.raises(exc, match=match):
-            EvaluatorSettings(**kwargs)
+    def test_default_simplify_rules_are_default_rules(self):
+        """simplify_rules defaults to the built-in DefaultRules. (clause)"""
+        rules = EvaluatorSettings().simplify_rules
+        assert type(rules) is DefaultRules
+        assert rules.to_dict() == DefaultRules().to_dict()
 
     @pytest.mark.parametrize(
-        "kwargs, exc, match",
+        "cls, name",
         [
-            ({"method": 5}, TypeError, "minimize.method"),
-            ({"tol": "1e-6"}, TypeError, "minimize.tol"),
-            ({"tol": True}, TypeError, "minimize.tol"),
-            ({"gtol": None}, TypeError, "minimize.gtol"),
-            ({"max_iter": 1.5}, TypeError, "minimize.max_iter"),
-            ({"max_iter": True}, TypeError, "minimize.max_iter"),
-            ({"method": "foo"}, ValueError, "minimize.method"),
-            ({"method": "Newton-CG"}, ValueError, "minimize.method"),
-            ({"method": "newton-cg"}, ValueError, "minimize.method"),
-            ({"method": "dogleg"}, ValueError, "minimize.method"),
-            ({"method": "CG"}, ValueError, "minimize.method"),
-            ({"method": "bfgs"}, ValueError, "minimize.method"),
-            ({"method": "trust-ncg"}, ValueError, "minimize.method"),
-            ({"method": "trust-exact"}, ValueError, "minimize.method"),
-            ({"method": "trust-krylov"}, ValueError, "minimize.method"),
-            ({"tol": 0}, ValueError, "minimize.tol"),
-            ({"tol": float("nan")}, ValueError, "minimize.tol"),
-            ({"gtol": -1}, ValueError, "minimize.gtol"),
-            ({"gtol": float("inf")}, ValueError, "minimize.gtol"),
-            ({"max_iter": -1}, ValueError, "minimize.max_iter"),
+            (EvaluatorSettings, "evaluator"),
+            (EstimationSettings, "estimation"),
+            (MinimizeSettings, "minimize"),
+            (RMSESettings, "rmse"),
+            (BEDSettings, "bed"),
         ],
-        ids=lambda v: "-".join(f"{k}={x}" for k, x in v.items()) if isinstance(v, dict) else "",
+        ids=["evaluator", "estimation", "minimize", "rmse", "bed"],
     )
-    def test_minimize_settings_rejects_invalid(self, kwargs, exc, match):
-        with pytest.raises(exc, match=match):
-            MinimizeSettings(**kwargs)
-
-    # Reason: clause (num_starts Raises: TypeError if not an int, ValueError if below 1).
-    @pytest.mark.parametrize(
-        "value, exc",
-        [(0, ValueError), (-1, ValueError), (1.5, TypeError), (True, TypeError), ("2", TypeError)],
-        ids=["zero", "negative", "float", "bool", "str"],
-    )
-    def test_estimation_settings_rejects_invalid_num_starts(self, value, exc):
-        with pytest.raises(exc, match="estimation.num_starts"):
-            EstimationSettings(num_starts=value)
-
-    @pytest.mark.parametrize(
-        "kwargs, exc, match",
-        [
-            ({"num_points_sampled": 64.0}, TypeError, "bed.num_points_sampled"),
-            ({"num_consts_sampled": "32"}, TypeError, "bed.num_consts_sampled"),
-            ({"num_points_sampled": 0}, ValueError, "bed.num_points_sampled"),
-            ({"num_points_sampled": -2}, ValueError, "bed.num_points_sampled"),
-            ({"num_consts_sampled": 0}, ValueError, "bed.num_consts_sampled"),
-            ({"bed_gt": np.zeros(32)}, ValueError, "bed.bed_gt"),
-            ({"bed_gt": np.zeros((5, 31))}, ValueError, "bed.bed_gt"),
-            ({"bed_gt": np.zeros((5, 4)), "num_consts_sampled": 5}, ValueError, "bed.bed_gt"),
-        ],
-        ids=[
-            "points_float",
-            "consts_str",
-            "points_0",
-            "points_-2",
-            "consts_0",
-            "gt_1d",
-            "gt_31_cols",
-            "gt_4_of_5_cols",
-        ],
-    )
-    def test_bed_settings_rejects_invalid(self, kwargs, exc, match):
-        with pytest.raises(exc, match=match):
-            BEDSettings(**kwargs)
+    def test_builtin_section_names(self, cls, name):
+        """Each built-in section's name is its key in Settings. (clause)"""
+        assert cls.name == name
 
     @pytest.mark.parametrize(
         "cls, field, value",
         [
+            (EvaluatorSettings, "max_constants", 0),
+            (EvaluatorSettings, "max_constants", -1),
+            (EvaluatorSettings, "max_expr_length", 0),
+            (EvaluatorSettings, "max_expr_length", -5),
+            (EvaluatorSettings, "max_consecutive_skips", 1),
+            (EvaluatorSettings, "max_consecutive_skips", -1),
             (EvaluatorSettings, "simplify_max_iterations", 0),
             (EvaluatorSettings, "simplify_max_nodes", 0),
+            (EvaluatorSettings, "simplify_max_time", 1e-9),
+            (EvaluatorSettings, "simplify_max_time", 5),
             (EvaluatorSettings, "ranking_seed", 0),
-            (EvaluatorSettings, "max_consecutive_skips", -1),
-            (EvaluatorSettings, "max_constants", -1),
-            (EvaluatorSettings, "simplify_max_time", 1),
-            (EvaluatorSettings, "simplify_max_time", 0.5),
-            (MinimizeSettings, "max_iter", 0),
-            (MinimizeSettings, "tol", 1),
-            (BEDSettings, "num_points_sampled", -1),
-            (BEDSettings, "num_points_sampled", 1),
-            (EvaluatorSettings, "backend", "codegen"),
-            (EvaluatorSettings, "backend", "stack_py"),
             (EvaluatorSettings, "fold_constants", "default"),
             (EvaluatorSettings, "fold_constants", "keep"),
+            (EvaluatorSettings, "backend", "codegen"),
+            (EvaluatorSettings, "backend", "stack_py"),
+            (EstimationSettings, "num_starts", 1),
+            (MinimizeSettings, "max_iter", 0),
+            (BEDSettings, "num_points_sampled", 1),
+            (BEDSettings, "num_points_sampled", -1),
+            (BEDSettings, "num_consts_sampled", 1),
         ],
-        ids=lambda v: v if isinstance(v, str) else None,
+        ids=[
+            "max_constants_0",
+            "max_constants_neg",
+            "max_expr_length_0",
+            "max_expr_length_neg",
+            "skips_1",
+            "skips_neg",
+            "max_iterations_0",
+            "max_nodes_0",
+            "max_time_tiny",
+            "max_time_int",
+            "ranking_seed_0",
+            "fold_default",
+            "fold_keep",
+            "backend_codegen",
+            "backend_stack_py",
+            "num_starts_1",
+            "max_iter_0",
+            "points_1",
+            "points_minus_1",
+            "consts_1",
+        ],
     )
     def test_sections_accept_domain_boundaries(self, cls, field, value):
+        """Smallest, no-limit and literal values are accepted as given. (boundary)"""
         assert getattr(cls(**{field: value}), field) == value
 
-    # Reason: clause (the documented methods are accepted "in any letter case; stored in SciPy's spelling").
     @pytest.mark.parametrize(
-        "given, stored",
+        "obj, attr, exc",
         [
-            ("nelder-mead", "Nelder-Mead"),
-            ("NELDER-MEAD", "Nelder-Mead"),
-            ("powell", "Powell"),
-            ("l-bfgs-b", "L-BFGS-B"),
-            ("tnc", "TNC"),
-            ("cobyla", "COBYLA"),
-            ("cobyqa", "COBYQA"),
-            ("slsqp", "SLSQP"),
-            ("TRUST-CONSTR", "trust-constr"),
+            (MinimizeSettings(), "max_iter", dataclasses.FrozenInstanceError),
+            (Settings(), "minimize", AttributeError),
+            (Settings(), "new_attribute", AttributeError),
         ],
+        ids=["section_field", "settings_section", "settings_new_attr"],
     )
-    def test_method_is_stored_in_scipy_spelling(self, given, stored):
-        assert MinimizeSettings(method=given).method == stored
+    def test_settings_and_sections_are_immutable(self, obj, attr, exc):
+        """Sections and Settings cannot be assigned to. (implied)"""
+        with pytest.raises(exc):
+            setattr(obj, attr, MinimizeSettings(max_iter=5))
 
-    def test_method_in_other_letter_case_equals_default(self):
-        assert Settings(minimize={"method": "l-bfgs-b"}) == Settings()
-
-    def test_bed_accepts_one_constant_column(self):
-        gt = np.ones((3, 1))
-        np.testing.assert_array_equal(BEDSettings(num_consts_sampled=1, bed_gt=gt).bed_gt, gt)
+    @pytest.mark.parametrize("obj", [MinimizeSettings(), Settings()], ids=["section", "settings"])
+    def test_settings_and_sections_are_unhashable(self, obj):
+        """Equality by saved form makes both unhashable. (implied)"""
+        with pytest.raises(TypeError):
+            hash(obj)
 
     @pytest.mark.parametrize(
         "cls, field",
@@ -259,111 +190,344 @@ class TestSections:
         ],
         ids=lambda v: v if isinstance(v, str) else None,
     )
-    def test_numpy_ints_are_converted_to_int(self, cls, field):
+    def test_numpy_ints_are_stored_as_int(self, cls, field):
+        """A numpy int is accepted and stored as a Python int. (detail)"""
         value = getattr(cls(**{field: np.int64(5)}), field)
-        assert (type(value), value) == (int, 5)
-
-    @pytest.mark.parametrize(
-        "make",
-        [
-            lambda: BEDSettings(num_consts_sampled=1, bed_gt=[[1.0], [2.0]]),
-            lambda: BEDSettings.from_dict(BEDSettings(num_consts_sampled=1, bed_gt=[[1.0], [2.0]]).to_dict()),
-        ],
-        ids=["list_input", "from_dict"],
-    )
-    def test_bed_gt_is_stored_as_ndarray(self, make):
-        gt = make().bed_gt
-        assert isinstance(gt, np.ndarray)
-        np.testing.assert_array_equal(gt, [[1.0], [2.0]])
-
-    # Reason: clause (bed_gt "stored as a read-only copy").
-    def test_bed_gt_is_a_read_only_copy(self):
-        given = _GT.copy()
-        stored = BEDSettings(num_consts_sampled=2, bed_gt=given).bed_gt
-        given[0, 0] = 99.0
-        assert stored[0, 0] == 1.0
-        with pytest.raises(ValueError):
-            stored[0, 0] = 99.0
-
-    @pytest.mark.parametrize(
-        "obj, attr, value",
-        [
-            (MinimizeSettings(), "max_iter", 5),
-            (Settings(), "minimize", MinimizeSettings(max_iter=5)),
-            (Settings(), "foo", 1),
-        ],
-        ids=["section_field", "settings_property", "settings_new_attribute"],
-    )
-    def test_settings_and_sections_are_immutable(self, obj, attr, value):
-        with pytest.raises(AttributeError):
-            setattr(obj, attr, value)
+        assert type(value) is int
+        assert value == 5
 
 
 # --------------------------------------------------------------------------- #
-# SettingsSection: changed, to_dict, from_dict, equality
+# SettingsSection
 # --------------------------------------------------------------------------- #
 class TestSettingsSection:
     @pytest.mark.parametrize(
-        "section, expected",
+        "cls, kwargs, expected",
         [
-            (MinimizeSettings(), {}),
-            (MinimizeSettings(max_iter=100, tol=1e-6), {}),
-            (MinimizeSettings(max_iter=5), {"max_iter": 5}),
-            (EvaluatorSettings(simplify_rules=DefaultRules()), {}),
-            (EvaluatorSettings(simplify_rules=_RULES), {"simplify_rules": _RULES}),
-            (BEDSettings(), {}),
-            (RMSESettings(), {}),
+            (MinimizeSettings, {}, {}),
+            (MinimizeSettings, {"max_iter": 200, "tol": 1e-6}, {"max_iter": 200}),
+            (EvaluatorSettings, {"simplify_rules": DefaultRules()}, {}),
         ],
-        ids=["defaults", "given_at_default", "changed", "fresh_default_rules", "changed_rules", "bed", "rmse"],
+        ids=["defaults", "one_changed", "equal_saved_form"],
     )
-    def test_changed_lists_fields_differing_from_defaults(self, section, expected):
-        assert section.changed() == expected
+    def test_changed_lists_fields_differing_from_defaults(self, cls, kwargs, expected):
+        """changed() holds only fields whose saved form differs. (clause)"""
+        assert cls(**kwargs).changed() == expected
 
-    def test_section_to_dict_saves_codec_field_through_to_dict(self):
-        section = EvaluatorSettings(simplify_rules=_RULES, max_constants=3)
-        assert section.to_dict() == {"simplify_rules": _RULES_SAVED, "max_constants": 3}
+    def test_to_dict_saves_codec_field_through_its_to_dict(self):
+        """A codec field is saved as its value's to_dict(). (clause)"""
+        rules = DefaultRules(exclude=["inverses"])
+        assert EvaluatorSettings(simplify_rules=rules).to_dict() == {"simplify_rules": rules.to_dict()}
 
-    def test_section_from_dict_fills_missing_fields_with_defaults(self):
-        assert MinimizeSettings.from_dict({"max_iter": 5}) == MinimizeSettings(max_iter=5)
+    @pytest.mark.parametrize(
+        "cls, kwargs",
+        [
+            (EvaluatorSettings, {}),
+            (EstimationSettings, {}),
+            (MinimizeSettings, {}),
+            (RMSESettings, {}),
+            (BEDSettings, {}),
+            (
+                EvaluatorSettings,
+                {"simplify_rules": DefaultRules(exclude=["inverses"]), "max_constants": -1, "fold_constants": "keep"},
+            ),
+            (MinimizeSettings, {"method": "Powell", "tol": 1e-8, "max_iter": 7}),
+            (BEDSettings, {"num_consts_sampled": 2, "bed_gt": _GT}),
+            (_MySection, {"alpha": 0.3}),
+        ],
+        ids=[
+            "evaluator_default",
+            "estimation_default",
+            "minimize_default",
+            "rmse_default",
+            "bed_default",
+            "evaluator_changed",
+            "minimize_changed",
+            "bed_gt",
+            "custom",
+        ],
+    )
+    def test_from_dict_round_trips_each_section(self, cls, kwargs):
+        """from_dict(to_dict()) rebuilds an equal section. (clause)"""
+        section = cls(**kwargs)
+        assert cls.from_dict(section.to_dict()) == section
 
     @pytest.mark.parametrize(
         "data, exc, match",
         [
-            ({"maxiter": 5}, TypeError, "maxiter"),
-            ({"tol": -1}, ValueError, "minimize.tol"),
-            ({"max_iter": "5"}, TypeError, "minimize.max_iter"),
+            ({"nope": 1}, TypeError, "nope"),
+            ({"max_iter": "x"}, TypeError, "minimize.max_iter"),
+            ({"max_iter": -1}, ValueError, "minimize.max_iter"),
         ],
-        ids=["unknown_field", "out_of_range", "wrong_type"],
+        ids=["unknown_field", "wrong_type", "out_of_range"],
     )
     def test_section_from_dict_rejects_invalid(self, data, exc, match):
+        """Unknown fields, wrong types and bad values raise. (clause)"""
         with pytest.raises(exc, match=match):
             MinimizeSettings.from_dict(data)
 
     @pytest.mark.parametrize(
-        "left, right, expected",
+        "make_left, make_right, expected",
         [
-            (EvaluatorSettings(), EvaluatorSettings(), True),
-            (MinimizeSettings(max_iter=5), MinimizeSettings(max_iter=6), False),
-            (BEDSettings(num_consts_sampled=2, bed_gt=_GT), BEDSettings(num_consts_sampled=2, bed_gt=_GT.copy()), True),
-            (BEDSettings(num_consts_sampled=2, bed_gt=_GT), BEDSettings(num_consts_sampled=2, bed_gt=_GT + 1), False),
-            (BEDSettings(num_consts_sampled=2, bed_gt=_GT), BEDSettings(num_consts_sampled=2), False),
-            (BEDSettings(), _BEDChild(), False),
-            (_MySection(alpha=0.3), _OtherSection(alpha=0.3), False),
-            (BEDSettings(), None, False),
+            (lambda: MinimizeSettings(max_iter=100), lambda: MinimizeSettings(), True),
+            (lambda: MinimizeSettings(max_iter=200), lambda: MinimizeSettings(), False),
+            (lambda: _BEDChild(), lambda: BEDSettings(), False),
+            (
+                lambda: BEDSettings(num_consts_sampled=2, bed_gt=_GT),
+                lambda: BEDSettings(num_consts_sampled=2, bed_gt=_GT.copy()),
+                True,
+            ),
+            (
+                lambda: BEDSettings(num_consts_sampled=2, bed_gt=_GT),
+                lambda: BEDSettings(num_consts_sampled=2, bed_gt=_GT + 1),
+                False,
+            ),
+            (lambda: MinimizeSettings(max_iter=200), lambda: {"max_iter": 200}, False),
+        ],
+        ids=["default_given", "value_differs", "other_class", "equal_arrays", "different_arrays", "not_a_section"],
+    )
+    def test_section_equality(self, make_left, make_right, expected):
+        """Equal iff same class and same to_dict(). (clause)"""
+        assert (make_left() == make_right()) is expected
+
+
+# --------------------------------------------------------------------------- #
+# EvaluatorSettings / EstimationSettings / MinimizeSettings
+# --------------------------------------------------------------------------- #
+class TestEvaluatorSettings:
+    @pytest.mark.parametrize(
+        "kwargs, exc, match",
+        [
+            ({"simplify_expr": "yes"}, TypeError, "evaluator.simplify_expr"),
+            ({"simplify_expr": np.bool_(True)}, TypeError, "evaluator.simplify_expr"),
+            ({"simplify_rules": "x"}, TypeError, "evaluator.simplify_rules"),
+            ({"simplify_max_iterations": 1.5}, TypeError, "evaluator.simplify_max_iterations"),
+            ({"max_constants": 2.0}, TypeError, "evaluator.max_constants"),
+            ({"max_constants": True}, TypeError, "evaluator.max_constants"),
+            ({"ranking_seed": 1.0}, TypeError, "evaluator.ranking_seed"),
+            ({"fold_constants": "fold"}, ValueError, "evaluator.fold_constants"),
+            ({"backend": "c"}, ValueError, "evaluator.backend"),
+            ({"simplify_max_iterations": -1}, ValueError, "evaluator.simplify_max_iterations"),
+            ({"simplify_max_nodes": -1}, ValueError, "evaluator.simplify_max_nodes"),
+            ({"simplify_max_time": 0}, ValueError, "evaluator.simplify_max_time"),
+            ({"simplify_max_time": -1}, ValueError, "evaluator.simplify_max_time"),
+            ({"simplify_max_time": float("inf")}, ValueError, "evaluator.simplify_max_time"),
+            ({"max_consecutive_skips": 0}, ValueError, "evaluator.max_consecutive_skips"),
+            ({"max_consecutive_skips": 1.5}, TypeError, "evaluator.max_consecutive_skips"),
+            ({"max_expr_length": "10"}, TypeError, "evaluator.max_expr_length"),
+            ({"ranking_seed": -1}, ValueError, "evaluator.ranking_seed"),
+            ({"simplify_expr": 1}, TypeError, "evaluator.simplify_expr"),
+            ({"canonicalise_constants": "yes"}, TypeError, "evaluator.canonicalise_constants"),
+            ({"simplify_fold_aware": None}, TypeError, "evaluator.simplify_fold_aware"),
+            ({"simplify_max_time": "5"}, TypeError, "evaluator.simplify_max_time"),
+            ({"simplify_max_time": True}, TypeError, "evaluator.simplify_max_time"),
+            ({"simplify_max_nodes": "10"}, TypeError, "evaluator.simplify_max_nodes"),
         ],
         ids=[
-            "evaluator_defaults",
-            "diff_value",
-            "equal_arrays",
-            "diff_arrays",
-            "array_vs_none",
-            "subclass",
-            "other_class",
-            "not_section",
+            "expr_str",
+            "expr_np_bool",
+            "rules_str",
+            "iterations_float",
+            "constants_float",
+            "constants_bool",
+            "seed_float",
+            "fold_unknown",
+            "backend_unknown",
+            "iterations_neg",
+            "nodes_neg",
+            "time_0",
+            "time_neg",
+            "time_inf",
+            "skips_0",
+            "skips_float",
+            "length_str",
+            "seed_neg",
+            "expr_int",
+            "canonicalise_str",
+            "fold_aware_none",
+            "time_str",
+            "time_bool",
+            "nodes_str",
         ],
     )
-    def test_section_equality(self, left, right, expected):
-        assert (left == right) is expected
+    def test_evaluator_rejects_invalid(self, kwargs, exc, match):
+        """Wrong types raise TypeError, bad values ValueError. (clause)"""
+        with pytest.raises(exc, match=match):
+            EvaluatorSettings(**kwargs)
+
+    @pytest.mark.parametrize(
+        "kwargs, match",
+        [({"backend": 1}, "evaluator.backend"), ({"fold_constants": None}, "evaluator.fold_constants")],
+        ids=["backend_int", "fold_none"],
+    )
+    def test_rejects_non_str_choice(self, kwargs, match):
+        """A non-str backend or fold_constants raises TypeError. (clause)"""
+        with pytest.raises(TypeError, match=match):
+            EvaluatorSettings(**kwargs)
+
+
+class TestEstimationSettings:
+    @pytest.mark.parametrize(
+        "value, exc",
+        [(0, ValueError), (-1, ValueError), (1.5, TypeError), ("2", TypeError), (True, TypeError)],
+        ids=["zero", "negative", "float", "str", "bool"],
+    )
+    def test_rejects_invalid_num_starts(self, value, exc):
+        """num_starts must be an int of at least 1. (clause)"""
+        with pytest.raises(exc, match="estimation.num_starts"):
+            EstimationSettings(num_starts=value)
+
+
+class TestMinimizeSettings:
+    @pytest.mark.parametrize(
+        "given, stored",
+        [
+            ("nelder-mead", "Nelder-Mead"),
+            ("POWELL", "Powell"),
+            ("l-bfgs-b", "L-BFGS-B"),
+            ("tnc", "TNC"),
+            ("cobyla", "COBYLA"),
+            ("cobyqa", "COBYQA"),
+            ("slsqp", "SLSQP"),
+            ("TRUST-CONSTR", "trust-constr"),
+        ],
+        ids=lambda v: v,
+    )
+    def test_method_is_stored_in_scipy_spelling(self, given, stored):
+        """A method in any letter case is stored in SciPy's spelling. (clause)"""
+        assert MinimizeSettings(method=given).method == stored
+
+    @pytest.mark.parametrize(
+        "kwargs, exc, match",
+        [
+            ({"method": 1}, TypeError, "minimize.method"),
+            ({"tol": "1e-6"}, TypeError, "minimize.tol"),
+            ({"max_iter": 1.0}, TypeError, "minimize.max_iter"),
+            ({"max_iter": True}, TypeError, "minimize.max_iter"),
+            ({"method": "BFGS"}, ValueError, "minimize.method"),
+            ({"method": "CG"}, ValueError, "minimize.method"),
+            ({"method": "Newton-CG"}, ValueError, "minimize.method"),
+            ({"method": "dogleg"}, ValueError, "minimize.method"),
+            ({"method": "trust-ncg"}, ValueError, "minimize.method"),
+            ({"method": "trust-exact"}, ValueError, "minimize.method"),
+            ({"method": "trust-krylov"}, ValueError, "minimize.method"),
+            ({"method": "foo"}, ValueError, "minimize.method"),
+            ({"tol": 0}, ValueError, "minimize.tol"),
+            ({"tol": -1e-6}, ValueError, "minimize.tol"),
+            ({"tol": float("inf")}, ValueError, "minimize.tol"),
+            ({"tol": float("nan")}, ValueError, "minimize.tol"),
+            ({"gtol": 0}, ValueError, "minimize.gtol"),
+            ({"gtol": float("nan")}, ValueError, "minimize.gtol"),
+            ({"max_iter": -1}, ValueError, "minimize.max_iter"),
+            ({"gtol": None}, TypeError, "minimize.gtol"),
+            ({"tol": True}, TypeError, "minimize.tol"),
+        ],
+        ids=[
+            "method_int",
+            "tol_str",
+            "max_iter_float",
+            "max_iter_bool",
+            "bfgs",
+            "cg",
+            "newton_cg",
+            "dogleg",
+            "trust_ncg",
+            "trust_exact",
+            "trust_krylov",
+            "unknown",
+            "tol_0",
+            "tol_neg",
+            "tol_inf",
+            "tol_nan",
+            "gtol_0",
+            "gtol_nan",
+            "max_iter_neg",
+            "gtol_none",
+            "tol_bool",
+        ],
+    )
+    def test_minimize_rejects_invalid(self, kwargs, exc, match):
+        """Wrong types raise TypeError, bad values ValueError. (clause)"""
+        with pytest.raises(exc, match=match):
+            MinimizeSettings(**kwargs)
+
+    def test_float_fields_compare_by_value(self):
+        """tol=1 equals tol=1.0; a float32 tol survives JSON. (detail)"""
+        assert MinimizeSettings(tol=1) == MinimizeSettings(tol=1.0)
+        settings = Settings(minimize=MinimizeSettings(tol=np.float32(1e-3)))
+        assert Settings.from_dict(json.loads(json.dumps(settings.to_dict()))) == settings
+
+
+# --------------------------------------------------------------------------- #
+# BEDSettings
+# --------------------------------------------------------------------------- #
+class TestBEDSettings:
+    @pytest.mark.parametrize(
+        "kwargs, expected",
+        [
+            ({"bed_gt": np.ones((5, 32))}, np.ones((5, 32))),
+            ({"num_consts_sampled": 1, "bed_gt": np.ones((5, 1))}, np.ones((5, 1))),
+            ({"num_consts_sampled": 2, "bed_gt": [[1.0, 2.0], [3.0, 4.0]]}, np.array([[1.0, 2.0], [3.0, 4.0]])),
+            ({"num_consts_sampled": 2, "bed_gt": np.array([[1, 2]])}, np.array([[1, 2]])),
+        ],
+        ids=["default_consts", "one_const", "nested_list", "int_array"],
+    )
+    def test_bed_gt_with_matching_columns_is_kept(self, kwargs, expected):
+        """A 2-D bed_gt with num_consts_sampled columns is kept. (clause)"""
+        np.testing.assert_array_equal(BEDSettings(**kwargs).bed_gt, expected)
+
+    def test_bed_gt_is_a_read_only_copy(self):
+        """bed_gt is copied and cannot be written to. (detail)"""
+        given = _GT.copy()
+        section = BEDSettings(num_consts_sampled=2, bed_gt=given)
+        given[0, 0] = 99.0
+        np.testing.assert_array_equal(section.bed_gt, _GT)
+        with pytest.raises(ValueError):
+            section.bed_gt[0, 0] = 99.0
+
+    @pytest.mark.parametrize(
+        "kwargs, exc, match",
+        [
+            ({"num_points_sampled": 1.5}, TypeError, "bed.num_points_sampled"),
+            ({"num_points_sampled": True}, TypeError, "bed.num_points_sampled"),
+            ({"num_consts_sampled": "32"}, TypeError, "bed.num_consts_sampled"),
+            ({"num_points_sampled": 0}, ValueError, "bed.num_points_sampled"),
+            ({"num_consts_sampled": 0}, ValueError, "bed.num_consts_sampled"),
+            ({"num_consts_sampled": -1}, ValueError, "bed.num_consts_sampled"),
+            ({"bed_gt": np.ones(32)}, ValueError, "bed.bed_gt"),
+            ({"bed_gt": np.ones((5, 32, 1))}, ValueError, "bed.bed_gt"),
+            ({"bed_gt": np.ones((5, 3))}, ValueError, "bed.bed_gt"),
+        ],
+        ids=[
+            "points_float",
+            "points_bool",
+            "consts_str",
+            "points_0",
+            "consts_0",
+            "consts_neg",
+            "gt_1d",
+            "gt_3d",
+            "gt_wrong_columns",
+        ],
+    )
+    def test_bed_rejects_invalid(self, kwargs, exc, match):
+        """Wrong types raise TypeError, bad values ValueError. (clause)"""
+        with pytest.raises(exc, match=match):
+            BEDSettings(**kwargs)
+
+    def test_any_negative_num_points_sampled_is_accepted(self):
+        """Any negative num_points_sampled means every row of X. (clause)"""
+        assert BEDSettings(num_points_sampled=-5).num_points_sampled == -5
+
+    @pytest.mark.parametrize(
+        "bed_gt",
+        [np.full((5, 32), "a"), np.full((5, 32), None, dtype=object)],
+        ids=["strings", "objects"],
+    )
+    def test_rejects_non_numeric_bed_gt(self, bed_gt):
+        """A non-numeric bed_gt raises TypeError (maintainer decision). (detail)"""
+        with pytest.raises(TypeError, match="bed.bed_gt"):
+            BEDSettings(bed_gt=bed_gt)
 
 
 # --------------------------------------------------------------------------- #
@@ -371,220 +535,263 @@ class TestSettingsSection:
 # --------------------------------------------------------------------------- #
 class TestSettingsConstruction:
     @pytest.mark.parametrize(
-        "kwargs, prop, expected",
+        "kwargs, section, expected",
         [
-            ({}, "evaluator", EvaluatorSettings()),
             ({"minimize": {"max_iter": 200}}, "minimize", MinimizeSettings(max_iter=200)),
-            ({"rmse": None}, "rmse", RMSESettings()),
-            ({"rmse": RMSESettings()}, "rmse", RMSESettings()),
             ({"bed": BEDSettings(num_consts_sampled=4)}, "bed", BEDSettings(num_consts_sampled=4)),
-            ({"minimize": {}}, "minimize", MinimizeSettings()),
+            ({"evaluator": None}, "evaluator", EvaluatorSettings()),
+            ({}, "estimation", EstimationSettings()),
+            ({"rmse": RMSESettings()}, "rmse", RMSESettings()),
         ],
-        ids=["not_given", "dict_over_defaults", "none", "rmse_instance", "instance", "empty_dict"],
+        ids=["dict_over_defaults", "instance_kept", "none_is_default", "absent_is_default", "rmse_given"],
     )
-    def test_section_properties_return_given_or_default(self, kwargs, prop, expected):
-        assert getattr(Settings(**kwargs), prop) == expected
+    def test_section_properties_return_given_or_default(self, kwargs, section, expected):
+        """A section is the given instance, a dict over defaults or defaults. (clause)"""
+        assert getattr(Settings(**kwargs), section) == expected
 
     @pytest.mark.parametrize(
         "kwargs, exc, match",
         [
-            ({"other": _MySection()}, ValueError, "other"),
-            ({"minimize": EvaluatorSettings()}, ValueError, "minimize"),
+            ({"foo": _MySection()}, ValueError, "foo"),
+            ({"evaluator": MinimizeSettings()}, ValueError, "evaluator"),
             ({"bed": _BEDChild()}, ValueError, "bed"),
-            ({"my_ranking": {"alpha": 0.3}}, ValueError, "my_ranking"),
-            ({"minimize": {"tol": 0}}, ValueError, "minimize.tol"),
-            ({"minimize": 5}, TypeError, "minimize"),
-            ({"my_ranking": "x"}, TypeError, "my_ranking"),
-            ({"minimize": {"maxiter": 5}}, TypeError, "maxiter"),
-            ({"my_ranking": _MySection(alpha=1 + 2j)}, TypeError, "complex"),
-            ({"evaluator": {"simplify_expr": "yes"}}, TypeError, "evaluator.simplify_expr"),
+            ({"my_ranking": {"alpha": 1}}, ValueError, "my_ranking"),
+            ({"minimize": {"max_iter": -1}}, ValueError, "minimize.max_iter"),
+            ({"evaluator": 5}, TypeError, "evaluator"),
+            ({"minimize": {"nope": 1}}, TypeError, "nope"),
+            ({"minimize": {"max_iter": "x"}}, TypeError, "minimize.max_iter"),
+            ({"my_ranking": _MySection(alpha=object())}, TypeError, "my_ranking|alpha"),
         ],
         ids=[
-            "key_differs_from_name",
-            "builtin_key_other_class",
-            "builtin_key_subclass",
+            "key_not_name",
+            "other_class",
+            "subclass",
             "dict_for_custom",
-            "dict_out_of_range",
-            "not_section_or_dict",
-            "custom_not_section",
-            "dict_unknown_field",
-            "unsaveable_value",
-            "dict_wrong_type",
+            "out_of_range",
+            "not_a_section",
+            "unknown_field",
+            "wrong_type",
+            "unsaveable",
         ],
     )
-    def test_constructor_rejects_invalid_sections(self, kwargs, exc, match):
+    def test_constructor_rejects_invalid(self, kwargs, exc, match):
+        """Invalid sections raise ValueError or TypeError naming them. (clause)"""
         with pytest.raises(exc, match=match):
             Settings(**kwargs)
 
 
-class TestSettingsGetReplace:
+class TestSettingsGet:
     @pytest.mark.parametrize(
-        "settings, cls, expected",
+        "settings_kwargs, cls, expected",
         [
-            (Settings(my_ranking=_MySection(alpha=0.3)), _MySection, _MySection(alpha=0.3)),
-            (Settings(), _MySection, _MySection()),
-            (Settings(minimize={"max_iter": 5}), MinimizeSettings, MinimizeSettings(max_iter=5)),
+            ({"minimize": {"max_iter": 200}}, MinimizeSettings, MinimizeSettings(max_iter=200)),
+            ({"my_ranking": _MySection(alpha=0.3)}, _MySection, _MySection(alpha=0.3)),
+            ({}, _MySection, _MySection()),
+            ({"my_ranking": None}, _MySection, _MySection()),
         ],
-        ids=["stored_custom", "absent_custom_defaults", "builtin"],
+        ids=["builtin_stored", "custom_stored", "custom_absent", "custom_none"],
     )
-    def test_get_returns_stored_section_or_defaults(self, settings, cls, expected):
-        assert settings.get(cls) == expected
+    def test_get_returns_stored_section_or_defaults(self, settings_kwargs, cls, expected):
+        """get returns the stored section or cls(). (clause)"""
+        assert Settings(**settings_kwargs).get(cls) == expected
 
     def test_get_rejects_section_of_another_class(self):
-        with pytest.raises(TypeError):
+        """A section of another class under cls.name raises TypeError. (clause)"""
+        with pytest.raises(TypeError, match="my_ranking"):
             Settings(my_ranking=_MySection(alpha=0.3)).get(_OtherSection)
 
+
+class TestSettingsReplace:
     @pytest.mark.parametrize(
-        "start, kwargs, expected",
+        "start_kwargs, replace_kwargs, expected",
         [
             (
-                Settings(minimize={"max_iter": 200}),
+                {"minimize": {"max_iter": 200}},
                 {"minimize": {"tol": 1e-8}},
-                Settings(minimize={"max_iter": 200, "tol": 1e-8}),
+                MinimizeSettings(max_iter=200, tol=1e-8),
             ),
+            ({"minimize": {"max_iter": 200}}, {"minimize": MinimizeSettings()}, MinimizeSettings()),
             (
-                Settings(minimize={"max_iter": 200}),
-                {"minimize": MinimizeSettings(tol=1e-8)},
-                Settings(minimize={"tol": 1e-8}),
+                {"minimize": {"max_iter": 200}},
+                {"bed": {"num_consts_sampled": 4}},
+                MinimizeSettings(max_iter=200),
             ),
-            (
-                Settings(my_ranking=_MySection(alpha=0.3)),
-                {"my_ranking": {"alpha": 0.7}},
-                Settings(my_ranking=_MySection(alpha=0.7)),
-            ),
-            (Settings(), {"my_ranking": _MySection(alpha=0.3)}, Settings(my_ranking=_MySection(alpha=0.3))),
-            (
-                Settings(minimize={"max_iter": 200}, bed={"num_consts_sampled": 4}),
-                {"minimize": {"tol": 1e-8}},
-                Settings(minimize={"max_iter": 200, "tol": 1e-8}, bed={"num_consts_sampled": 4}),
-            ),
+            ({"my_ranking": _MySection(alpha=0.3)}, {"my_ranking": {"alpha": 0.7}}, _MySection(alpha=0.7)),
+            ({}, {"my_ranking": _MySection(alpha=0.3)}, _MySection(alpha=0.3)),
         ],
-        ids=["dict_updates_current", "instance_replaces", "custom_dict_updates", "custom_added", "unnamed_kept"],
+        ids=["dict_updates", "instance_replaces", "others_kept", "dict_updates_custom", "custom_added"],
     )
-    def test_replace_updates_or_replaces_sections(self, start, kwargs, expected):
-        assert start.replace(**kwargs) == expected
+    def test_replace_updates_or_replaces_sections(self, start_kwargs, replace_kwargs, expected):
+        """An instance replaces or adds, a dict updates, others are kept. (clause)"""
+        replaced = Settings(**start_kwargs).replace(**replace_kwargs)
+        assert replaced.get(type(expected)) == expected
 
     def test_replace_leaves_self_unchanged(self):
+        """replace does not change the settings it is called on. (clause)"""
         settings = Settings(minimize={"max_iter": 200}, my_ranking=_MySection(alpha=0.3))
-        settings.replace(minimize={"tol": 1e-8}, my_ranking={"alpha": 0.7})
-        assert settings.to_dict() == Settings(minimize={"max_iter": 200}, my_ranking=_MySection(alpha=0.3)).to_dict()
+        before = settings.to_dict()
+        settings.replace(minimize={"tol": 1e-8}, my_ranking=_MySection(alpha=0.9))
+        assert settings.to_dict() == before
 
     @pytest.mark.parametrize(
         "kwargs, exc, match",
         [
             ({"minimize": None}, TypeError, "minimize"),
-            ({"my_ranking": None}, TypeError, "my_ranking"),
-            ({"minimize": {"maxiter": 1}}, TypeError, "maxiter"),
-            ({"my_ranking": {"alpha": 0.7}}, ValueError, "my_ranking"),
-            ({"minimize": {"tol": -1}}, ValueError, "minimize.tol"),
-            ({"bed": _BEDChild()}, ValueError, "bed"),
+            ({"minimize": {"nope": 1}}, TypeError, "nope"),
+            ({"minimize": {"max_iter": -1}}, ValueError, "minimize.max_iter"),
+            ({"my_ranking": {"alpha": 1}}, ValueError, "my_ranking"),
+            ({"evaluator": MinimizeSettings()}, ValueError, "evaluator"),
         ],
-        ids=["builtin_none", "custom_none", "unknown_field", "dict_for_absent_custom", "out_of_range", "subclass"],
+        ids=["none", "unknown_field", "out_of_range", "dict_for_absent_custom", "other_class"],
     )
     def test_replace_rejects_invalid(self, kwargs, exc, match):
+        """Invalid replacements raise as the constructor does. (clause)"""
         with pytest.raises(exc, match=match):
             Settings().replace(**kwargs)
 
 
 class TestSettingsSaving:
     @pytest.mark.parametrize(
-        "settings, expected",
+        "kwargs, sections",
         [
-            (Settings(), {"format_version": 1, "sections": {}}),
+            ({}, {}),
+            ({"minimize": {"max_iter": 200}}, {"minimize": {"max_iter": 200}}),
+            ({"my_ranking": _MySection(alpha=0.3)}, {"my_ranking": {"alpha": 0.3, "section_class": _MY_PATH}}),
+            ({"my_ranking": _MySection()}, {}),
+            ({"minimize": {"max_iter": 100}, "bed": {"num_consts_sampled": 4}}, {"bed": {"num_consts_sampled": 4}}),
+        ],
+        ids=["default", "builtin_changed", "custom_changed", "custom_default", "unchanged_before_changed"],
+    )
+    def test_to_dict_saves_only_changed_fields(self, kwargs, sections):
+        """to_dict holds the format version and only the changed fields. (clause)"""
+        assert Settings(**kwargs).to_dict() == {"format_version": 1, "sections": sections}
+
+    @pytest.mark.parametrize(
+        "kwargs",
+        [
+            {},
+            {"minimize": {"max_iter": 200, "method": "Powell"}, "estimation": {"num_starts": 3}},
+            {"evaluator": {"simplify_rules": DefaultRules(exclude=["inverses"]), "simplify_expr": True}},
+            {"bed": {"num_consts_sampled": 2, "bed_gt": _GT}},
+            {"my_ranking": _MySection(alpha=0.3)},
+        ],
+        ids=["default", "several_sections", "rules", "bed_gt", "custom"],
+    )
+    def test_from_dict_round_trips_through_json(self, kwargs):
+        """from_dict rebuilds equal settings from JSON, input unchanged. (clause)"""
+        settings = Settings(**kwargs)
+        data = json.loads(json.dumps(settings.to_dict()))
+        snapshot = copy.deepcopy(data)
+        assert Settings.from_dict(data) == settings
+        assert data == snapshot
+
+    @pytest.mark.parametrize("clone", [copy.copy, copy.deepcopy, _pickled], ids=["copy", "deepcopy", "pickle"])
+    def test_copy_and_pickle_preserve_settings(self, clone):
+        """Copies and pickles of settings are equal to the original. (implied)"""
+        settings = Settings(my_ranking=_MySection(alpha=0.3), bed={"num_consts_sampled": 2, "bed_gt": _GT})
+        assert clone(settings) == settings
+
+    def test_from_dict_without_sections_gives_defaults(self):
+        """Saved settings without a sections key load as defaults. (detail)"""
+        loaded = Settings.from_dict({"format_version": 1})
+        assert loaded == Settings()
+        assert loaded.to_dict()["sections"] == {}
+
+    def test_from_dict_binds_bundle_section_classes(self, installed_section_bundle):
+        """A _bundle key resolves custom sections to the bundle. (clause)"""
+        data = {
+            "_bundle": installed_section_bundle,
+            "_version": "1.0.0",
+            "format_version": 1,
+            "sections": {"bundled": {"section_class": "bundled_section.BundledSection", "alpha": 0.3}},
+        }
+        section = Settings.from_dict(data).to_dict()["sections"]["bundled"]
+        assert section["section_class"].startswith("srtk_bundles.")
+        assert section["section_class"].endswith("bundled_section.BundledSection")
+        assert section["alpha"] == 0.3
+
+    @pytest.mark.parametrize(
+        "data, exc, match",
+        [
+            ({"format_version": 2, "sections": {}}, ValueError, "format_version"),
+            ({"format_version": 1, "sections": {"unknown": {"alpha": 1}}}, ValueError, "unknown"),
+            ({"format_version": 1, "sections": {"minimize": {"max_iter": -1}}}, ValueError, "minimize.max_iter"),
             (
-                Settings(minimize={"max_iter": 200, "tol": 1e-6}, bed={"num_consts_sampled": 4}, rmse=None),
-                {"format_version": 1, "sections": {"minimize": {"max_iter": 200}, "bed": {"num_consts_sampled": 4}}},
+                {"format_version": 1, "sections": {"x": {"section_class": "no_such_mod.X"}}},
+                ImportError,
+                "no_such_mod",
             ),
-        ],
-        ids=["defaults", "changed_fields_only"],
-    )
-    def test_to_dict_saves_only_changed_fields(self, settings, expected):
-        assert settings.to_dict() == expected
-
-    def test_to_dict_custom_section_has_import_path(self):
-        saved = Settings(my_ranking=_MySection(alpha=0.3)).to_dict()
-        assert saved["sections"]["my_ranking"] == {"section_class": _MY_PATH, "alpha": 0.3}
-
-    @pytest.mark.parametrize(
-        "settings",
-        [
-            Settings(),
-            Settings(evaluator={"simplify_rules": _RULES, "simplify_expr": True}),
-            Settings(minimize={"max_iter": 200, "method": "Nelder-Mead"}),
-            Settings(bed={"num_consts_sampled": 2, "num_points_sampled": -1, "bed_gt": _GT}),
-            Settings(my_ranking=_MySection(alpha=0.3)),
-        ],
-        ids=["defaults", "evaluator_rules", "minimize", "bed_gt", "custom"],
-    )
-    def test_from_dict_round_trips_through_json(self, settings):
-        assert Settings.from_dict(json.loads(json.dumps(settings.to_dict()))) == settings
-
-    # Reason: clause ("Copying and pickling go through to_dict / from_dict").
-    @pytest.mark.parametrize(
-        "copy_fn", [copy.deepcopy, lambda s: pickle.loads(pickle.dumps(s))], ids=["deepcopy", "pickle"]
-    )
-    def test_settings_copy_and_pickle(self, copy_fn):
-        settings = Settings(
-            minimize={"max_iter": 200},
-            bed={"num_consts_sampled": 2, "bed_gt": _GT},
-            my_ranking=_MySection(alpha=0.3),
-        )
-        copied = copy_fn(settings)
-        assert copied == settings and copied is not settings
-
-    def test_from_dict_does_not_mutate_input(self):
-        settings = Settings(minimize={"max_iter": 200}, my_ranking=_MySection(alpha=0.3))
-        data = settings.to_dict()
-        Settings.from_dict(data)
-        assert data == settings.to_dict()
-
-    @pytest.mark.parametrize(
-        "sections, version, exc, match",
-        [
-            ({}, 2, ValueError, "format_version"),
-            ({"foo": {"alpha": 1}}, 1, ValueError, "foo"),
-            ({"other": {"section_class": _MY_PATH}}, 1, ValueError, "other"),
-            ({"minimize": {"tol": -1}}, 1, ValueError, "minimize.tol"),
-            ({"my_ranking": {"section_class": "no_such_module.X"}}, 1, ImportError, "no_such_module"),
-            ({"my_ranking": {"section_class": "collections.OrderedDict"}}, 1, TypeError, "OrderedDict"),
             (
-                {"my_ranking": {"section_class": "SRToolkit.utils.settings.SettingsSection"}},
-                1,
+                {"format_version": 1, "sections": {"x": {"section_class": "builtins.dict"}}},
+                TypeError,
+                "builtins.dict",
+            ),
+            (
+                {
+                    "format_version": 1,
+                    "sections": {"x": {"section_class": "SRToolkit.utils.settings.SettingsSection"}},
+                },
                 TypeError,
                 "SettingsSection",
             ),
-            ({"minimize": {"maxiter": 1}}, 1, TypeError, "maxiter"),
-            ({"estimation": {"initialization": "random"}}, 1, TypeError, "initialization"),
-            (None, 1, TypeError, "sections"),
-            ({"minimize": 5}, 1, TypeError, "sections"),
+            ({"format_version": 1, "sections": [["minimize", {}]]}, TypeError, "sections"),
+            ({"format_version": 1, "sections": {"minimize": 5}}, TypeError, "Section 'minimize' must be a dict"),
         ],
         ids=[
-            "format_version",
-            "unknown_builtin",
-            "key_differs_from_name",
+            "bad_version",
+            "unknown_section",
             "out_of_range",
-            "unimportable",
-            "not_section_class",
-            "base_class",
-            "unknown_field",
-            "removed_initialization",
-            "sections_none",
+            "class_not_importable",
+            "class_not_section",
+            "class_is_base",
+            "sections_not_dict",
             "section_not_dict",
         ],
     )
-    def test_from_dict_rejects_invalid(self, sections, version, exc, match):
+    def test_settings_from_dict_rejects_invalid(self, data, exc, match):
+        """Malformed saved settings raise a clear error. (clause)"""
         with pytest.raises(exc, match=match):
-            Settings.from_dict({"format_version": version, "sections": sections})
+            Settings.from_dict(data)
+
+
+class TestSettingsRepr:
+    @pytest.mark.parametrize(
+        "kwargs, expected",
+        [
+            ({}, "Settings()"),
+            (
+                {"estimation": {"num_starts": 3}, "minimize": {"tol": 1e-3}},
+                "Settings(estimation={'num_starts': 3}, minimize={'tol': 0.001})",
+            ),
+        ],
+        ids=["defaults", "two_changed"],
+    )
+    def test_repr_shows_only_changed_sections(self, kwargs, expected):
+        """repr lists only the changed fields of changed sections. (detail)"""
+        assert repr(Settings(**kwargs)) == expected
+
+
+class TestSettingsEquality:
+    @pytest.mark.parametrize(
+        "make_left, make_right, expected",
+        [
+            (lambda: Settings(), lambda: Settings(minimize={"max_iter": 100}), True),
+            (lambda: Settings(), lambda: Settings(my_ranking=_MySection()), True),
+            (lambda: Settings(minimize={"max_iter": 200}), lambda: Settings(), False),
+            (lambda: Settings(), lambda: Settings().to_dict(), False),
+        ],
+        ids=["default_given", "custom_at_default", "value_differs", "not_settings"],
+    )
+    def test_settings_equality(self, make_left, make_right, expected):
+        """Settings are equal iff their to_dict forms are. (clause)"""
+        assert (make_left() == make_right()) is expected
 
 
 @pytest.fixture
 def installed_section_bundle(tmp_path, monkeypatch):
-    """Install a bundle holding ``bundled_section.BundledSection`` into an isolated store.
-
-    The source module is not importable afterwards, so only a bound path resolves.
-    """
+    """Install a bundle holding ``bundled_section.BundledSection`` into an isolated store."""
     monkeypatch.setattr(_store, "bundles_root", lambda: tmp_path / "store" / "srtk_bundles")
-    monkeypatch.setattr(sys, "path", [str(tmp_path / "store"), *sys.path])  # as import SRToolkit does
+    monkeypatch.setattr(sys, "path", [str(tmp_path / "store"), *sys.path])
     src = tmp_path / "src" / "bundled_section.py"
     src.parent.mkdir()
     src.write_text(
@@ -599,31 +806,3 @@ def installed_section_bundle(tmp_path, monkeypatch):
     pack(files=[str(src)], out_path=out, name="settings_bundle", version="1.0.0")
     install(out, yes=True)
     return "settings_bundle"
-
-
-def test_from_dict_binds_bundle_section_classes(installed_section_bundle):
-    data = {
-        "_bundle": installed_section_bundle,
-        "_version": "1.0.0",
-        "format_version": 1,
-        "sections": {"bundled": {"section_class": "bundled_section.BundledSection", "alpha": 0.3}},
-    }
-    section = Settings.from_dict(data).to_dict()["sections"]["bundled"]
-    assert section["section_class"].startswith("srtk_bundles.")
-    assert section["alpha"] == 0.3
-
-
-class TestSettingsEquality:
-    @pytest.mark.parametrize(
-        "left, right, expected",
-        [
-            (Settings(minimize={"max_iter": 100}), Settings(), True),
-            (Settings(my_ranking=_MySection()), Settings(), True),
-            (Settings(minimize={"max_iter": 5}), Settings(minimize={"max_iter": 6}), False),
-            (Settings(my_ranking=_MySection(alpha=0.3)), Settings(my_ranking=_OtherSection(alpha=0.3)), False),
-            (Settings(), Settings().to_dict(), False),
-        ],
-        ids=["given_at_default", "custom_at_default", "diff_value", "diff_custom_class", "not_settings"],
-    )
-    def test_settings_equality(self, left, right, expected):
-        assert (left == right) is expected

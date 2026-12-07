@@ -15,11 +15,14 @@ its class attribute ``name`` is its key in ``Settings``. The built-in sections a
 
 A section that is not given holds its defaults, so ``Settings()`` is the default run. Each
 component reads its own section and ignores the others, so one ``Settings`` can configure several
-rankings at once. A custom ranking adds its own section under its own name.
-
-Facts about the task (constant bounds, the default spec of free constants, samplers, the
-ground truth's constants) are not settings; they belong to the dataset and its
+rankings at once. A custom ranking adds its own section under its own name. Facts about the task
+(constant bounds, samplers, ...) are not settings but
 [BackgroundKnowledge][SRToolkit.dataset.background_knowledge.BackgroundKnowledge].
+
+Limits follow the library's convention: a count (``max_consecutive_skips``, ``max_constants``,
+``max_expr_length``) is unlimited when negative (``num_points_sampled``: every row of ``X``), and
+a time limit (``simplify_max_time``) when ``None``. The simplifier's effort limits are always
+finite. Where a field must be an int, numpy integers are accepted but bools are not.
 
 Only the fields that differ from their defaults are saved (``to_dict``), and two ``Settings`` are
 equal when their saved forms are.
@@ -81,6 +84,8 @@ def _check_positive_real(value: Any, name: str) -> None:
 
 
 def _check_choice(value: Any, choices: tuple[str, ...], name: str) -> None:
+    if not isinstance(value, str):
+        raise TypeError(f"[Settings] {name} must be a str, got {value!r}.")
     if value not in choices:
         raise ValueError(f"[Settings] {name} must be one of {list(choices)}, got {value!r}.")
 
@@ -93,15 +98,19 @@ class SettingsSection:
     It validates its fields in ``__post_init__``, raising ``TypeError`` for a value of the wrong
     type and ``ValueError`` for one out of range or not one of the allowed values, with a message
     naming ``<name>.<field>``. Field values must be saveable (see
-    [serialization][SRToolkit.utils.serialization]); a field holding an object with ``to_dict`` /
+    [serialization][SRToolkit.utils.serialization]), which is checked when the section is put in a
+    [Settings][SRToolkit.utils.settings.Settings]; a field holding an object with ``to_dict`` /
     ``from_dict`` declares that class as ``field(metadata={"codec": cls})``.
 
-    Two sections are equal when they have the same class and the same ``to_dict()``, as
-    ``Settings`` are. (Without ``eq=False``, the dataclass compares field by field instead.)
+    Two sections are equal when they have the same class and the same ``to_dict()`` (hence
+    ``eq=False``).
 
     Attributes:
         name: The section's key in [Settings][SRToolkit.utils.settings.Settings] (class
             attribute).
+
+    See Also:
+        - [Settings.get][SRToolkit.utils.settings.Settings.get]: how a ranking reads its section.
     """
 
     name: ClassVar[str] = ""
@@ -118,10 +127,7 @@ class SettingsSection:
         return to_json_safe(value, f"{self.name}.{f.name}")
 
     def changed(self) -> dict[str, Any]:
-        """Return the fields whose values differ from their defaults, as ``{field: value}``.
-
-        Values are compared by their saved form, so a value equal to the default is left out.
-        """
+        """Return the fields whose saved form differs from their default's, as ``{field: value}``."""
         result = {}
         for f in dataclasses.fields(self):  # type: ignore[arg-type]
             value = getattr(self, f.name)
@@ -154,9 +160,9 @@ class SettingsSection:
             The section.
 
         Raises:
-            TypeError: If ``data`` names a field the section does not have, or as for the
-                section's validation.
-            ValueError: As for the section's validation.
+            TypeError: If ``data`` names a field the section does not have, or a value has the
+                wrong type.
+            ValueError: If a value is out of range.
         """
         fields = {f.name: f for f in dataclasses.fields(cls)}  # type: ignore[arg-type]
         unknown = sorted(set(data) - set(fields))
@@ -174,63 +180,57 @@ class EvaluatorSettings(SettingsSection):
     """Settings of the evaluator: the stored form of expressions, limits and seeding.
 
     The ``simplify_*`` fields are the arguments of
-    [simplify][SRToolkit.utils.expression_simplifier.simplify] without the prefix.
+    [simplify][SRToolkit.utils.expression_simplifier.simplify] without the prefix, and take
+    effect only with ``simplify_expr``. How the stored form is built is described in the
+    [evaluator module][SRToolkit.evaluation.evaluator].
 
     Attributes:
         simplify_expr: Simplify every expression the evaluator scores or looks up, and score and
-            store the simplified form, so inputs that simplify alike share one cache entry.
-            Slower; the stored expression is never longer than the input (brackets aside).
-            Default ``False``.
-        canonicalise_constants: [Canonicalise][SRToolkit.utils.expression.canonicalise] every
-            expression after simplifying and folding, so ``C_1*X_0 + C_1`` after
-            ``C_0*X_0 + C_0`` is a cache hit. Not applied to an expression that still has
-            free-constant specs after simplifying and folding. Default ``False``.
+            store the simplified form. Slower. Default ``False``.
+        canonicalise_constants: Apply [canonicalise][SRToolkit.utils.expression.canonicalise] to
+            every expression after simplifying and folding, so ``C_1*X_0 + C_1`` after
+            ``C_0*X_0 + C_0`` is a cache hit. Default ``False``.
         fold_constants: ``mode`` of [fold][SRToolkit.utils.expression_simplifier.fold]
             (``"none"``, ``"default"`` or ``"keep"``) for every expression scored or looked up;
-            the folded form is a different hypothesis. With ``simplify_expr``, ``simplify`` folds
-            as part of simplifying. Default ``"none"``.
-        simplify_rules: Rewrite rules. Default
-            [DefaultRules][SRToolkit.utils.expression_simplifier.DefaultRules]``()``.
+            the folded form is a different hypothesis. Default ``"none"``.
+        simplify_rules: Rewrite rules. Default: the built-in
+            [DefaultRules][SRToolkit.utils.expression_simplifier.DefaultRules].
         simplify_max_iterations: Maximum number of rewrite steps, a non-negative int. Default
             ``30``.
         simplify_max_nodes: E-graph growth limit (see ``simplify``'s ``max_nodes``), a
             non-negative int. Default ``10_000``.
-        simplify_max_time: Time limit in seconds, a positive finite number, or ``None`` for none. With a
+        simplify_max_time: Time limit in seconds, a positive number, or ``None`` for none. With a
             time limit, what is scored can depend on the machine. Default ``None``.
-        simplify_fold_aware: Used when ``fold_constants`` is not ``"none"``: ``False`` is faster
-            and folds less. Default ``True``.
+        simplify_fold_aware: ``False`` is faster and folds less; acts only when ``simplify_expr``
+            is set and ``fold_constants`` is not ``"none"``. Default ``True``.
         max_consecutive_skips: Evaluation stops with the reason ``"max_consecutive_skips"`` after
             this many skips in a row (see
-            [count_skip][SRToolkit.evaluation.evaluator.Evaluator.count_skip]); negative for
-            no limit. Default ``10000``.
+            [count_skip][SRToolkit.evaluation.evaluator.Evaluator.count_skip]); nonzero, negative
+            for no limit. Default ``10000``.
         max_constants: Shorthand for the required constraint
-            [MaxConstants][SRToolkit.utils.expression_constraints.MaxConstants], an int; negative
-            for no limit. Default ``8``.
+            [MaxConstants][SRToolkit.utils.expression_constraints.MaxConstants]; negative for no
+            limit. Default ``8``.
         max_expr_length: Shorthand for the required constraint
             [MaxTokens][SRToolkit.utils.expression_constraints.MaxTokens] (infix tokens, brackets
-            included), an int; negative for no limit. Default ``-1``.
+            included); negative for no limit. Default ``-1``.
         backend: How expressions are compiled, by every ranking and the parameter estimator:
             ``"stack"`` (Cython stack machine), ``"codegen"`` (generated NumPy source) or
             ``"stack_py"`` (pure-Python stack machine, faster with many custom symbols).
             Default ``"stack"``.
-        ranking_seed: Seed of the ranking's randomness (BED's points and behaviours, the starting
-            points of fits), a non-negative int, in place of the evaluator's seed; ``None`` uses
-            the evaluator's seed.
+        ranking_seed: Seed of the ranking's randomness (BED's sampling, the fits' starting
+            points), a non-negative int; ``None`` uses the evaluator's seed.
             [Dataset.create_evaluator][SRToolkit.dataset.dataset.Dataset.create_evaluator]
             sets it to the dataset's seed unless the dataset resamples its objective each run.
             Default ``None``.
 
     Raises:
-        TypeError: If ``simplify_expr``, ``canonicalise_constants`` or ``simplify_fold_aware`` is
-            not a ``bool``; ``simplify_rules`` is not a
-            [SimplificationRules][SRToolkit.utils.expression_simplifier.SimplificationRules];
-            ``simplify_max_time`` is not a number or ``None``; or ``simplify_max_iterations``,
-            ``simplify_max_nodes``, ``max_consecutive_skips``, ``max_constants``,
-            ``max_expr_length`` or ``ranking_seed`` is not an int (``None`` allowed for
-            ``ranking_seed``).
-        ValueError: If ``fold_constants`` or ``backend`` is not one of its values,
-            ``simplify_max_iterations`` / ``simplify_max_nodes`` / ``ranking_seed`` is negative,
-            ``simplify_max_time`` is not positive and finite, or ``max_consecutive_skips`` is ``0``.
+        TypeError: If a field has the wrong type.
+        ValueError: If a field is out of range or not one of its values (e.g.
+            ``max_consecutive_skips=0``); the message names the field.
+
+    See Also:
+        - [simplify][SRToolkit.utils.expression_simplifier.simplify]: what the ``simplify_*``
+          fields configure.
     """
 
     name: ClassVar[str] = "evaluator"
@@ -291,21 +291,22 @@ _MINIMIZE_METHODS = {
 class EstimationSettings(SettingsSection):
     """Settings of the [parameter estimator][SRToolkit.evaluation.parameter_estimator].
 
-    The optimizer's own settings are in the ``minimize`` section
-    ([MinimizeSettings][SRToolkit.utils.settings.MinimizeSettings]).
-
     Attributes:
         num_starts: How many times each fit runs the optimizer, a positive int; the lowest finite
-            RMSE evaluated over all starts is kept. The first start is the single-start fit's
-            (a free constant's ``value`` if given); every further start draws every free
-            constant from its prior, ignoring any spec ``value``. More starts help when the error
-            is undefined in parts of the constants' range (e.g. ``sqrt(C - X_0)`` for ``C`` below
-            the data), where one start often fails; each fit costs about ``num_starts`` times as
-            much. Default ``1``.
+            RMSE over all starts is kept. Later starts draw the constants from their priors
+            (seeded). More starts help when the error is undefined in parts of the constants'
+            range (e.g. ``sqrt(C - X_0)`` for ``C`` below the data); each fit costs about
+            ``num_starts`` times as much. Default ``1``.
 
     Raises:
-        TypeError: If ``num_starts`` is not an int (a bool is rejected).
+        TypeError: If ``num_starts`` is not an int.
         ValueError: If ``num_starts`` is below 1.
+
+    See Also:
+        - [MinimizeSettings][SRToolkit.utils.settings.MinimizeSettings]: the optimizer's own
+          settings.
+        - [ParameterEstimator][SRToolkit.evaluation.parameter_estimator.ParameterEstimator]: reads
+          this section.
     """
 
     name: ClassVar[str] = "estimation"
@@ -337,10 +338,14 @@ class MinimizeSettings(SettingsSection):
     Raises:
         TypeError: If ``method`` is not a string, ``tol`` / ``gtol`` is not a number or
             ``max_iter`` is not an int.
-        ValueError: If ``method`` is not one of the methods above (methods that need a
-            Jacobian, such as Newton-CG, dogleg, trust-ncg, trust-exact and trust-krylov, and
-            CG and BFGS, which ignore bounds, are rejected), ``tol`` / ``gtol`` is not positive
-            and finite (``nan`` included) or ``max_iter`` is negative.
+        ValueError: If ``method`` is not one of the methods above, ``tol`` / ``gtol`` is not
+            positive and finite or ``max_iter`` is negative.
+
+    See Also:
+        - [EstimationSettings][SRToolkit.utils.settings.EstimationSettings]: the number of starts
+          per fit.
+        - [ParameterEstimator][SRToolkit.evaluation.parameter_estimator.ParameterEstimator]: runs
+          the optimizer.
     """
 
     name: ClassVar[str] = "minimize"
@@ -381,20 +386,22 @@ class BEDSettings(SettingsSection):
     Attributes:
         num_points_sampled: Number of points at which behaviours are compared (drawn from the
             samplers or subsampled from the rows of ``X``, see
-            [BEDRanking][SRToolkit.evaluation.ranking.BEDRanking]), a positive int; ``-1`` uses
+            [BEDRanking][SRToolkit.evaluation.ranking.BEDRanking]), a positive int; negative uses
             every row of ``X``. Default ``64``.
         num_consts_sampled: Number of constant vectors sampled per expression, a positive int.
             Default ``32``.
-        bed_gt: Precomputed target behaviour, an array of shape
-            ``(n_samples, num_consts_sampled)`` with one row per row of ``X`` (stored as a
-            read-only copy), or ``None`` to compute it from the ground truth or ``y``. Rows are checked
-            against ``X`` when the ranking is set up. Default ``None``.
+        bed_gt: Precomputed target behaviour, array_like of shape ``(len(X), num_consts_sampled)``
+            with one row per row of ``X`` (``num_points_sampled`` then picks rows of it), or
+            ``None`` to compute it from the ground truth or ``y``. Default ``None``.
 
     Raises:
-        TypeError: If ``num_points_sampled`` / ``num_consts_sampled`` is not an int.
-        ValueError: If ``num_points_sampled`` is neither positive nor ``-1``,
-            ``num_consts_sampled`` is not positive, or ``bed_gt`` is not 2-D with
-            ``num_consts_sampled`` columns.
+        TypeError: If ``num_points_sampled`` / ``num_consts_sampled`` is not an int, or ``bed_gt``
+            is not numeric.
+        ValueError: If ``num_points_sampled`` is ``0``, ``num_consts_sampled`` is not positive,
+            or ``bed_gt`` is not 2-D with ``num_consts_sampled`` columns.
+
+    See Also:
+        - [bed][SRToolkit.utils.measures.bed]: the measure itself.
     """
 
     name: ClassVar[str] = "bed"
@@ -405,13 +412,15 @@ class BEDSettings(SettingsSection):
 
     def __post_init__(self) -> None:
         points = _check_int(self.num_points_sampled, "bed.num_points_sampled")
-        if points < 1 and points != -1:
-            raise ValueError(f"[Settings] bed.num_points_sampled must be positive or -1, got {points}.")
+        if points == 0:
+            raise ValueError("[Settings] bed.num_points_sampled must be positive, or negative for every row of X.")
         consts = _check_int(self.num_consts_sampled, "bed.num_consts_sampled", 1)
         object.__setattr__(self, "num_points_sampled", points)
         object.__setattr__(self, "num_consts_sampled", consts)
         if self.bed_gt is not None:
             bed_gt = np.array(self.bed_gt)  # a copy, read-only below
+            if not np.issubdtype(bed_gt.dtype, np.number):
+                raise TypeError(f"[Settings] bed.bed_gt must be numeric, got dtype {bed_gt.dtype}.")
             if bed_gt.ndim != 2 or bed_gt.shape[1] != consts:
                 raise ValueError(
                     f"[Settings] bed.bed_gt must be a 2-D array with num_consts_sampled ({consts}) columns, "
@@ -457,11 +466,11 @@ class Settings:
     """The settings of a run, as named sections (see the [module][SRToolkit.utils.settings]).
 
     Immutable; change it with ``replace``. Two ``Settings`` are equal when their ``to_dict``
-    forms are, so a value given at its default equals one left out. Copying and pickling go
-    through ``to_dict`` / ``from_dict``, so custom section classes must be importable.
+    forms are, so a value given at its default equals one left out. Custom section classes must
+    be importable to copy, pickle or load the settings.
 
-    A built-in section is given as an instance of exactly its class or as a dict of fields applied
-    over its defaults; a section given as ``None`` or not given holds its defaults.
+    A built-in section is given as an instance of its class or as a dict of fields applied over
+    its defaults; a section given as ``None`` or not given holds its defaults.
 
     Args:
         evaluator: [EvaluatorSettings][SRToolkit.utils.settings.EvaluatorSettings] or a dict.
@@ -473,10 +482,13 @@ class Settings:
 
     Raises:
         ValueError: If a section's key differs from its ``name``, a built-in key holds an instance
-            of another class (a subclass included), or a dict is given for a custom section; as
-            for the section's validation.
+            of another class, a dict is given for a custom section, or a field is out of range.
         TypeError: If a section is neither a ``SettingsSection`` nor a dict, a dict names an
-            unknown field, or a field value cannot be saved; as for the section's validation.
+            unknown field, or a field value has the wrong type or cannot be saved.
+
+    See Also:
+        - [Evaluator][SRToolkit.evaluation.evaluator.Evaluator]: the main consumer.
+        - [SettingsSection][SRToolkit.utils.settings.SettingsSection]: to add a custom section.
     """
 
     __slots__ = ("_sections",)
@@ -556,15 +568,15 @@ class Settings:
 
         Args:
             **sections: Sections by name. An instance replaces the section; a dict of fields
-                updates the current one (a custom section only if it is present). ``None`` is not
-                accepted; reset a section with an instance of its defaults. Sections not named are
-                kept.
+                updates the current one (a custom section only if it is present). Reset a section
+                with an instance of its defaults (``None`` is not accepted). Sections not named
+                are kept.
 
         Returns:
             The new settings.
 
         Raises:
-            ValueError: As for the constructor (a dict for a custom section that is not present).
+            ValueError: As for the constructor, or if a dict is given for an absent custom section.
             TypeError: As for the constructor, or if a value is ``None``.
         """
         new = dict(self._sections)
@@ -611,18 +623,19 @@ class Settings:
             ValueError: If ``format_version`` is not ``1`` or a section without
                 ``"section_class"`` is not built in; as for the constructor.
             ImportError: If a ``"section_class"`` cannot be imported.
-            TypeError: If ``"sections"`` is not a dict of dicts, or a ``"section_class"`` is not a
-                subclass of ``SettingsSection`` or is ``SettingsSection`` itself; as for the
-                constructor.
+            TypeError: If ``data`` is malformed or a ``"section_class"`` is not a settings
+                section; as for the constructor.
         """
         data = _auto_bind(dict(data))
         if data.get("format_version") != 1:
             raise ValueError(f"[Settings] Unsupported format_version: {data.get('format_version')!r}. Expected 1.")
         sections: dict[str, Any] = {}
         sections_data = data.get("sections", {})
-        if not isinstance(sections_data, Mapping) or not all(isinstance(e, Mapping) for e in sections_data.values()):
-            raise TypeError("[Settings] 'sections' must be a dict of dicts, one per section.")
+        if not isinstance(sections_data, Mapping):
+            raise TypeError(f"[Settings] 'sections' must be a dict, got {type(sections_data).__name__}.")
         for name, entry in sections_data.items():
+            if not isinstance(entry, Mapping):
+                raise TypeError(f"[Settings] Section {name!r} must be a dict, got {type(entry).__name__}.")
             entry = dict(entry)
             path = entry.pop("section_class", None)
             if path is not None:
@@ -644,5 +657,6 @@ class Settings:
     __hash__ = None  # type: ignore[assignment]
 
     def __repr__(self) -> str:
-        parts = [f"{name}={section.changed()!r}" for name, section in self._sections.items() if section.changed()]
+        changed = {name: section.changed() for name, section in self._sections.items()}
+        parts = [f"{name}={fields!r}" for name, fields in changed.items() if fields]
         return f"Settings({', '.join(parts)})"

@@ -253,6 +253,14 @@ class TestGroundTruthConstants:
         expected = create_behavior_matrix(["X_0", "+", "C"], ranking.bed_X, 32, (-5, 5), sl, 0)
         np.testing.assert_array_equal(ranking.gt_behavior, expected)
 
+    # Reason: regression (only -1 meant "every row of X"; any negative num_points_sampled now does, also
+    # when samplers are given, which are then not used).
+    def test_bed_negative_num_points_sampled_uses_every_row(self):
+        """A negative num_points_sampled uses every row of X. (regression)"""
+        settings = Settings(bed={"num_points_sampled": -5})
+        ranking = _setup(BEDRanking(), _X10, None, _GT_C0, settings=settings, samplers=[UniformSampling(5, 6)])
+        np.testing.assert_array_equal(ranking.bed_X, _X10)
+
     # Reason: clause (BED uses the background knowledge's symbol_library). C_1 is the named constant 50
     # there, so the ground truth X_0 + C_1 is x + 50 in every column and the candidate X_0 is x: every
     # point is a shift by 50, BED 50. With another library C_1 would be a free constant drawn from

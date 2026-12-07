@@ -189,6 +189,9 @@
 - Expression constraints (`SRToolkit.utils.expression_constraints`): `RequiredVariables([])` raises `ValueError` (it was accepted and never failed; `None` means every variable). `MaxSymbolCount` counts a listed labelled constant such as `"C_1"` once however often it occurs, as it already did when the group lists `"C"`, and `NoNesting(["sin", "C_1"])` matches the token `C_1` (it never fired). `OutputBounds` raises `ValueError` for an empty interval, a `lower` of `+inf` or an `upper` of `-inf`, also at a single point (it was accepted and every model failed).
 - Constraint descriptions and messages (`describe`, which `BackgroundKnowledge` puts into LLM prompts, and the `CheckResult` messages) use the singular for one: `"at most 1 free constant"`, `"1 token, limit 0"`, `"sin at most 1 time"`, `"at 1 of 1 point"` (they said `"1 free constants"`, etc.). `MaxSymbolCount.describe` lists three or more symbols as `"cos, exp and sin"`, and `OutputBounds.describe` with a per-point bound reads `"output within per-point bounds at 3 given points"` (it gave `"output >= per-point bounds ..."`).
 
+- `BEDSettings.num_points_sampled` (settings `bed={"num_points_sampled": n}`) takes any negative value to mean every row of `X`, like the other count settings, where a negative value means no limit (only `-1` was accepted). `bed_gt` raises `TypeError` for a non-numeric array (it failed later, in the ranking).
+- A non-string `evaluator.backend` or `evaluator.fold_constants`, and a non-string `fold` / `mode` in `simplify`, `fold` and the `ExpressionSimplifier` augmenter, raise `TypeError` (they raised `ValueError`).
+- `Settings.from_dict` names the section in the error for a section that is not a dict.
 ### SymbolicRegressionToolkit-1.6.0 (2026-06-23)
 - New backends for expression evaluations (about 1.5x speedup for parameter estimation)
 - SymbolLibrary can now be as a global default or used with the ContextManager (with SymbolLibrary()...:)

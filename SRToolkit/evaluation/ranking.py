@@ -322,8 +322,8 @@ class BEDRanking(RankingFunction):
 
     For ``bed_gt`` and ``y``, the behavior is known only at the rows of ``X``, so the points are
     rows of ``X`` (the same rows are kept in the behavior) and ``samplers`` are not used. Rows of
-    ``X`` are subsampled without replacement to ``num_points_sampled``; ``-1`` uses all of them,
-    which is how to score on exactly a given set of points.
+    ``X`` are subsampled without replacement to ``num_points_sampled``; a negative
+    ``num_points_sampled`` uses all of them, which is how to score on exactly a given set of points.
 
     All randomness (points, behavior matrices, threshold) follows one seed: the
     ``evaluator.ranking_seed`` setting when set, otherwise the evaluator's seed.
@@ -428,8 +428,8 @@ class BEDRanking(RankingFunction):
             return
 
         # Ground-truth expression: points drawn from the samplers, or rows of X when there are none
-        # or num_points_sampled=-1 asks for all of X; the behaviour is computed over them.
-        if samplers is not None and self.num_points_sampled != -1:
+        # or a negative num_points_sampled asks for all of X; the behaviour is computed over them.
+        if samplers is not None and self.num_points_sampled > 0:
             if len(samplers) != X.shape[1]:
                 raise ValueError(f"Got {len(samplers)} samplers for {X.shape[1]} variables; give one per variable.")
             # One sampler per feature; each draws a column (cf. Dataset.resample). Samplers
@@ -456,9 +456,9 @@ class BEDRanking(RankingFunction):
 
     def _subsample_rows(self, n_rows: int) -> np.ndarray:
         # Subsample rows without replacement: each point contributes its own output distribution,
-        # so duplicate rows would add no information. -1 (or a count that meets/exceeds the data)
+        # so duplicate rows would add no information. A negative count (or one that meets/exceeds the data)
         # uses all rows.
-        if self.num_points_sampled == -1 or self.num_points_sampled >= n_rows:
+        if self.num_points_sampled < 0 or self.num_points_sampled >= n_rows:
             return np.arange(n_rows)
         rng = np.random.default_rng(self.seed)
         return rng.choice(n_rows, size=self.num_points_sampled, replace=False)

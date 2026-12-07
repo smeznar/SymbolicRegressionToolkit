@@ -543,20 +543,25 @@ class TestSimplifyLimits:
         ids=["one-step", "skipped-rule"],
     )
     def test_search_stays_small(self, expr, expected):
-        """The default search fits in 1.5 GB on inputs that once exhausted memory. (regression)"""
+        """The default search peaks below 1.2 GB on inputs that once exhausted memory. (regression)"""
         # one-step: (2+ln(0))^2 made one unbounded exploring pass grow the e-graph to 2.2 GB (fixed
         # with DefaultRules' match_limit). skipped-rule: a rule the match limit skips counts as an
         # update, so the search ran on to max_nodes (fixed by stopping when a step adds no node).
-        # A fresh interpreter, so the memory limit binds only this call.
+        # A fresh interpreter, so the peak RSS is this call's. RLIMIT_AS only guards the machine: it
+        # caps address space, which thread pools and allocators reserve unevenly across machines
+        # (1.5 GB failed on CI runners for a call using 0.6 GB), so the check is on the peak RSS.
         code = (
             "import resource\n"
-            "resource.setrlimit(resource.RLIMIT_AS, (1_500_000_000, 1_500_000_000))\n"
+            "resource.setrlimit(resource.RLIMIT_AS, (4_000_000_000, 4_000_000_000))\n"
             "from SRToolkit.utils.expression_simplifier import simplify\n"
             f"print(simplify({expr!r}.split()))\n"
+            "print(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)\n"
         )
         result = subprocess.run([sys.executable, "-c", code], timeout=60, capture_output=True, text=True)
         assert result.returncode == 0, result.stderr
-        assert result.stdout.strip() == expected
+        output, peak_kib = result.stdout.split()
+        assert output == expected
+        assert int(peak_kib) < 1_200_000
 
     @pytest.mark.parametrize("n", [0, -1], ids=["zero", "negative"])
     def test_zero_iterations_only_folds(self, n):
@@ -784,7 +789,7 @@ class TestFold:
             (lambda: fold(_t("C * X_7"), _SL1), ExpressionParseError, "X_7"),
             (lambda: fold(_t("foo ( C )"), _SL1), ExpressionParseError, "foo"),
             (lambda: fold(["X_0"], _SL, mode="all"), ValueError, "^mode must"),
-            (lambda: fold(["X_0"], _SL, mode=None), ValueError, "^mode must"),
+            (lambda: fold(["X_0"], _SL, mode=None), TypeError, "^mode must be a str"),
         ],
         ids=[
             "string",
