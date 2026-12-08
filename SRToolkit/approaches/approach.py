@@ -334,7 +334,7 @@ class Approach(ABC):
 
         A loaded state is not checked against the dataset: an existing file is used as is. To adapt
         again after the dataset changed, delete the file or call
-        [adapt_one][SRToolkit.experiments.ExperimentGrid.adapt_one] with ``force=True``.
+        [adapt_one][SRToolkit.experiments.experiment_grid.ExperimentGrid.adapt_one] with ``force=True``.
 
         Returns:
             ``"never"``, ``"once"`` or ``"experiment"``.
@@ -436,7 +436,7 @@ class Approach(ABC):
         search returns while evaluation goes on, ``run`` stops it with the reason ``"returned"``,
         so the checkpoint records the run as finished.
         [evaluate_approach][SRToolkit.dataset.dataset.Dataset.evaluate_approach] and
-        [ExperimentJob.run][SRToolkit.experiments.ExperimentJob.run] call it.
+        [ExperimentJob.run][SRToolkit.experiments.experiment_grid.ExperimentJob.run] call it.
 
         Args:
             evaluator: The evaluator, new or resumed.

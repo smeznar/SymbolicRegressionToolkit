@@ -86,7 +86,7 @@ The dispatchers that handle configs containing custom classes
 ([`Sampler.from_dict`][SRToolkit.dataset.sampling.Sampler.from_dict],
 [`DataSource.from_dict`][SRToolkit.dataset.data_source.DataSource.from_dict],
 [`GrammarConstraint.from_dict`][SRToolkit.utils.grammar.constraints.GrammarConstraint.from_dict],
-[`Grammar.from_dict`][SRToolkit.utils.grammar.Grammar.from_dict], and the approach loader
+[`Grammar.from_dict`][SRToolkit.utils.grammar.grammar.Grammar.from_dict], and the approach loader
 used by [`ExperimentGrid`][SRToolkit.experiments.ExperimentGrid]) detect the `_bundle` key
 and rewrite every `*_class` dotted path to the installed bundle's import prefix. Paths
 starting with `SRToolkit.` are left unchanged.
@@ -421,10 +421,10 @@ An [`ExperimentGrid`][SRToolkit.experiments.ExperimentGrid] is a *composite* con
 references all three axes at once — approach and callback configs, dataset configs (each with
 its `data_source`), and the run metadata. It serialises three ways:
 
-- **The recipe:** [`to_dict()`][SRToolkit.experiments.ExperimentGrid.to_dict] returns one
+- **The recipe:** [`to_dict()`][SRToolkit.experiments.experiment_grid.ExperimentGrid.to_dict] returns one
   JSON-safe dict with every dataset, approach and callback config inlined, and no data arrays
   or machine-local state (`results_dir`, `adapted_states` paths).
-  [`from_dict()`][SRToolkit.experiments.ExperimentGrid.from_dict] rebuilds the grid; the
+  [`from_dict()`][SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict] rebuilds the grid; the
   recipient must be able to reach the data and have any custom bundles installed.
 
   ```python
@@ -432,7 +432,7 @@ its `data_source`), and the run metadata. It serialises three ways:
   grid = ExperimentGrid.from_dict(config, results_dir="my_results")
   ```
 
-- **Local persistence:** [`checkpoint()`][SRToolkit.experiments.ExperimentGrid.checkpoint]
+- **Local persistence:** [`checkpoint()`][SRToolkit.experiments.experiment_grid.ExperimentGrid.checkpoint]
   writes the recipe plus your local `adapted_states` paths to `results_dir/grid.json`, and
   `from_dict("…/grid.json")` resumes it, with `results_dir` set to wherever the file now lives.
   This is for your own run, not for handing to someone else.

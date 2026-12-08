@@ -125,8 +125,8 @@ A grid serialises three different ways, each for a different audience:
 
 | Goal | Call | Produces |
 |---|---|---|
-| Resume your own run in place | [checkpoint][SRToolkit.experiments.ExperimentGrid.checkpoint] / [from_dict][SRToolkit.experiments.ExperimentGrid.from_dict] | one `results_dir/grid.json` (recipe + local `adapted_states`) |
-| Hand someone the recipe | [to_dict][SRToolkit.experiments.ExperimentGrid.to_dict] / [from_dict][SRToolkit.experiments.ExperimentGrid.from_dict] | one JSON dict, no local paths |
+| Resume your own run in place | [checkpoint][SRToolkit.experiments.experiment_grid.ExperimentGrid.checkpoint] / [from_dict][SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict] | one `results_dir/grid.json` (recipe + local `adapted_states`) |
+| Hand someone the recipe | [to_dict][SRToolkit.experiments.experiment_grid.ExperimentGrid.to_dict] / [from_dict][SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict] | one JSON dict, no local paths |
 | Hand someone everything | [share.save][SRToolkit.share.save] / [share.load][SRToolkit.share.load] | one `.zip`: recipe, data, custom code and, optionally, results |
 
 `checkpoint()` writes a single file and `from_dict` reads it back, with `results_dir` set to
@@ -139,7 +139,7 @@ grid = ExperimentGrid.from_dict("results/feynman_run/grid.json")
 ```
 
 To share the *setup* without your machine-local paths or results, pass the
-[to_dict][SRToolkit.experiments.ExperimentGrid.to_dict] recipe (a plain dict). The recipient
+[to_dict][SRToolkit.experiments.experiment_grid.ExperimentGrid.to_dict] recipe (a plain dict). The recipient
 needs the same datasets reachable (downloaded, regenerated from a seed, or already cached) and
 any custom `.srtk` bundles installed.
 

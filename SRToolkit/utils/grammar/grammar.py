@@ -14,14 +14,14 @@ weights, normalised per non-terminal.
 
 ## Randomness
 
-Sampling ([generate_one][SRToolkit.utils.grammar.Grammar.generate_one],
+Sampling ([generate_one][SRToolkit.utils.grammar.grammar.Grammar.generate_one],
 [Derivation.generate][SRToolkit.utils.grammar.derivation.Derivation.generate]) uses NumPy's global
 random state; seed it with ``np.random.seed`` for reproducible samples.
 
 ## Grammar notation
 
-[from_grammar_string][SRToolkit.utils.grammar.Grammar.from_grammar_string] and
-[to_grammar_string][SRToolkit.utils.grammar.Grammar.to_grammar_string] use NLTK production notation,
+[from_grammar_string][SRToolkit.utils.grammar.grammar.Grammar.from_grammar_string] and
+[to_grammar_string][SRToolkit.utils.grammar.grammar.Grammar.to_grammar_string] use NLTK production notation,
 one non-terminal per line:
 
     # start: E
@@ -36,7 +36,7 @@ constraints are not part of the notation.
 
 ## Grammars from a symbol library
 
-[from_symbol_library][SRToolkit.utils.grammar.Grammar.from_symbol_library] builds one non-terminal
+[from_symbol_library][SRToolkit.utils.grammar.grammar.Grammar.from_symbol_library] builds one non-terminal
 per operator precedence level: ``E`` (additive), ``F`` (multiplicative), ``B`` (power) and
 ``L_p`` for a custom precedence ``p``; only levels with operators are created. The lowest level is
 the start symbol. The chain ends in ``T`` (a term), which expands to ``V`` (variables), ``K``
@@ -66,7 +66,7 @@ rule names follow.
 A terminal ``C`` is a new free constant at every occurrence. To generate shared constants, use
 labelled constants (``C_0``, ``C_1``, ...) as terminals: every occurrence of one label in an
 expression is one parameter (see [free_constants][SRToolkit.utils.free_constants]).
-[from_symbol_library][SRToolkit.utils.grammar.Grammar.from_symbol_library] uses only ``C``.
+[from_symbol_library][SRToolkit.utils.grammar.grammar.Grammar.from_symbol_library] uses only ``C``.
 """
 
 from __future__ import annotations
@@ -179,7 +179,7 @@ class Rule:
                 alternative is empty, or a weight is not a number.
 
         See Also:
-            - [Grammar.from_grammar_string][SRToolkit.utils.grammar.Grammar.from_grammar_string]:
+            - [Grammar.from_grammar_string][SRToolkit.utils.grammar.grammar.Grammar.from_grammar_string]:
               parse a whole grammar.
 
         Examples:
@@ -298,14 +298,14 @@ class Grammar:
 
     The non-terminals are the ``lhs`` symbols of the rules; the grammar is a PCFG when any weight
     differs from ``1.0`` (see the [module docs][SRToolkit.utils.grammar.grammar]). Constraints
-    added with [add_constraint][SRToolkit.utils.grammar.Grammar.add_constraint] restrict which
+    added with [add_constraint][SRToolkit.utils.grammar.grammar.Grammar.add_constraint] restrict which
     rules a derivation may apply.
 
     Args:
-        rules: Rules to add, as with [add_rule][SRToolkit.utils.grammar.Grammar.add_rule].
+        rules: Rules to add, as with [add_rule][SRToolkit.utils.grammar.grammar.Grammar.add_rule].
         start: Default start non-terminal for
-            [start_derivation][SRToolkit.utils.grammar.Grammar.start_derivation] and
-            [generate_one][SRToolkit.utils.grammar.Grammar.generate_one].
+            [start_derivation][SRToolkit.utils.grammar.grammar.Grammar.start_derivation] and
+            [generate_one][SRToolkit.utils.grammar.grammar.Grammar.generate_one].
 
     Attributes:
         start: The default start non-terminal, or ``None``.
@@ -509,7 +509,7 @@ class Grammar:
                 grammar.
 
         See Also:
-            - [generate_one][SRToolkit.utils.grammar.Grammar.generate_one]: sample a whole
+            - [generate_one][SRToolkit.utils.grammar.grammar.Grammar.generate_one]: sample a whole
               expression in one call.
 
         Examples:
@@ -558,7 +558,7 @@ class Grammar:
                 grammar.
 
         See Also:
-            - [start_derivation][SRToolkit.utils.grammar.Grammar.start_derivation]: step-by-step
+            - [start_derivation][SRToolkit.utils.grammar.grammar.Grammar.start_derivation]: step-by-step
               derivation.
             - [Derivation.generate][SRToolkit.utils.grammar.derivation.Derivation.generate]:
               generate from an existing derivation.
@@ -595,7 +595,7 @@ class Grammar:
 
     @classmethod
     def from_dict(cls, d: dict) -> "Grammar":
-        """Reconstruct a grammar from the output of [to_dict][SRToolkit.utils.grammar.Grammar.to_dict].
+        """Reconstruct a grammar from the output of [to_dict][SRToolkit.utils.grammar.grammar.Grammar.to_dict].
 
         Configs from a bundle resolve their constraint classes to the bundled ones.
 
@@ -639,7 +639,7 @@ class Grammar:
             RuntimeError: If ``symbol_library`` is ``None`` and no library is active.
 
         See Also:
-            - [from_grammar_string][SRToolkit.utils.grammar.Grammar.from_grammar_string]: a
+            - [from_grammar_string][SRToolkit.utils.grammar.grammar.Grammar.from_grammar_string]: a
               hand-written grammar.
 
         Examples:
@@ -789,7 +789,7 @@ class Grammar:
                 is given.
 
         See Also:
-            - [to_grammar_string][SRToolkit.utils.grammar.Grammar.to_grammar_string]: write a
+            - [to_grammar_string][SRToolkit.utils.grammar.grammar.Grammar.to_grammar_string]: write a
               grammar in this notation.
 
         Examples:
@@ -826,7 +826,7 @@ class Grammar:
         """Write this grammar in NLTK production notation.
 
         Terminals are quoted, and a ``# start:`` line is written whenever ``self.start`` is set.
-        When [is_pcfg][SRToolkit.utils.grammar.Grammar.is_pcfg] is ``True``, each alternative
+        When [is_pcfg][SRToolkit.utils.grammar.grammar.Grammar.is_pcfg] is ``True``, each alternative
         carries its probability (weight normalised per non-terminal). Rule names and constraints
         are not written.
 
@@ -838,7 +838,7 @@ class Grammar:
                 weights of one non-terminal are zero (the message names it).
 
         See Also:
-            - [from_grammar_string][SRToolkit.utils.grammar.Grammar.from_grammar_string]: read it
+            - [from_grammar_string][SRToolkit.utils.grammar.grammar.Grammar.from_grammar_string]: read it
               back.
 
         Examples:

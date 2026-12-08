@@ -116,7 +116,9 @@ Apply the audit in the handoff file as amended by the user's decisions there.
   list it in the report as "moved to tests" so `spec-tester` pins it with the reason **detail**.
 - Removed doctests that covered edge cases: list them in the report (for `spec-tester`), don't delete
   them silently.
-- Cross-references use `[Name][full.dotted.path]`, never RST roles.
+- Cross-references use `[Name][full.dotted.path]`, never RST roles. The path names the module that
+  *defines* the object (`SRToolkit.utils.grammar.grammar.Grammar.add_rule`), not a package
+  re-export (`SRToolkit.utils.grammar.Grammar.add_rule`): re-export paths to members don't resolve.
 - Run and make pass:
   ```
   ruff check <module> --isolated --preview --select D,DOC --config 'lint.pydocstyle.convention="google"'

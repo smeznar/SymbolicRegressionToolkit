@@ -399,7 +399,7 @@ class BackgroundKnowledge:
 
         ``reference_grammar`` if it is set (logged at ``INFO`` level), otherwise a generic grammar
         for ``symbol_library``
-        ([Grammar.from_symbol_library][SRToolkit.utils.grammar.Grammar.from_symbol_library]).
+        ([Grammar.from_symbol_library][SRToolkit.utils.grammar.grammar.Grammar.from_symbol_library]).
 
         Returns:
             The grammar.

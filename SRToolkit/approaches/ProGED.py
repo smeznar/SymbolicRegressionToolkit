@@ -37,9 +37,9 @@ class ProGED(Approach):
 
         Args:
             grammar: Grammar to sample from: a [Grammar][SRToolkit.utils.grammar.Grammar], a string
-                for [Grammar.from_grammar_string][SRToolkit.utils.grammar.Grammar.from_grammar_string],
+                for [Grammar.from_grammar_string][SRToolkit.utils.grammar.grammar.Grammar.from_grammar_string],
                 a [SymbolLibrary][SRToolkit.utils.symbol_library.SymbolLibrary] (converted with
-                [Grammar.from_symbol_library][SRToolkit.utils.grammar.Grammar.from_symbol_library]),
+                [Grammar.from_symbol_library][SRToolkit.utils.grammar.grammar.Grammar.from_symbol_library]),
                 or ``None`` to let [adapt][SRToolkit.approaches.ProGED.ProGED.adapt] choose one per
                 task. Sample length is bounded only by the derivation limit of
                 [ask][SRToolkit.approaches.ProGED.ProGED.ask]; a ``MaxTokens`` required constraint

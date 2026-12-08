@@ -37,10 +37,10 @@ def generate_n_expressions(
               any registered constraints).
             - A [SymbolLibrary][SRToolkit.utils.symbol_library.SymbolLibrary] (a generic PCFG
               is built automatically via
-              [Grammar.from_symbol_library][SRToolkit.utils.grammar.Grammar.from_symbol_library]).
+              [Grammar.from_symbol_library][SRToolkit.utils.grammar.grammar.Grammar.from_symbol_library]).
             - A grammar string in the NLTK notation (with an optional ``# start: nonterminal``
               line where nonterminal indicates the start symbol) used by
-              [Grammar.from_grammar_string][SRToolkit.utils.grammar.Grammar.from_grammar_string].
+              [Grammar.from_grammar_string][SRToolkit.utils.grammar.grammar.Grammar.from_grammar_string].
 
         num_expressions: Number of expressions to generate.
         unique: If ``True``, every expression in the output is lexicographically distinct

@@ -14,9 +14,9 @@ Each job keeps its files in one directory (in a grid, ``results_dir/{dataset}/{a
 result ``exp_{seed}.json``, which marks it done; its checkpoint ``exp_{seed}.sqlite`` while it is
 unfinished (see [Checkpoints][SRToolkit.evaluation.evaluator]); and the lock file
 ``exp_{seed}.lock``, locked while it runs and deleted once its result is saved.
-[ExperimentJob.status][SRToolkit.experiments.ExperimentJob.status] reads the job's state from
+[ExperimentJob.status][SRToolkit.experiments.experiment_grid.ExperimentJob.status] reads the job's state from
 them, and running an unfinished job again resumes it.
-[ExperimentJob.extend][SRToolkit.experiments.ExperimentJob.extend] continues a job's run with new
+[ExperimentJob.extend][SRToolkit.experiments.experiment_grid.ExperimentJob.extend] continues a job's run with new
 limits (a larger budget, a longer time limit); a done job can be extended only if its checkpoint
 was kept (``keep_checkpoint=True``), and stays done with its old result until the extension
 finishes. The grid and ``grid.json`` keep the limits the grid was created with. Reading a running
@@ -109,7 +109,7 @@ class ExperimentInfo:
     expressions to keep, and — for approaches with ``adaptation_scope="once"`` — where
     the pre-adapted state is stored.
 
-    [ExperimentGrid.build_job][SRToolkit.experiments.ExperimentGrid.build_job] builds these; you need one
+    [ExperimentGrid.build_job][SRToolkit.experiments.experiment_grid.ExperimentGrid.build_job] builds these; you need one
     only to run an [ExperimentJob][SRToolkit.experiments.ExperimentJob] yourself.
 
     Examples:
@@ -155,14 +155,14 @@ class ExperimentInfo:
         Returns:
             A flat dictionary with keys ``seed``, ``result_path``, ``top_k``, ``adapted_state_path``,
             ``keep_checkpoint``, ``snapshot_interval`` and ``keep_all_models``, suitable for passing to
-            [from_dict][SRToolkit.experiments.ExperimentInfo.from_dict].
+            [from_dict][SRToolkit.experiments.experiment_grid.ExperimentInfo.from_dict].
         """
         return dataclasses.asdict(self)
 
     @classmethod
     def from_dict(cls, d: dict) -> "ExperimentInfo":
         """Restore an [ExperimentInfo][SRToolkit.experiments.ExperimentInfo] from a dictionary
-        produced by [to_dict][SRToolkit.experiments.ExperimentInfo.to_dict].
+        produced by [to_dict][SRToolkit.experiments.experiment_grid.ExperimentInfo.to_dict].
 
         Args:
             d: Dictionary with keys ``seed``, ``result_path``, ``top_k``, ``adapted_state_path``
@@ -185,7 +185,7 @@ class ExperimentJob:
                             ExperimentInfo(seed=0, result_path="/out/"))
         job.run()
 
-    In a grid, [build_job][SRToolkit.experiments.ExperimentGrid.build_job] builds them.
+    In a grid, [build_job][SRToolkit.experiments.experiment_grid.ExperimentGrid.build_job] builds them.
 
     Attributes:
         dataset_name: Name of the dataset, resolved at construction time.
@@ -195,7 +195,7 @@ class ExperimentJob:
         checkpoint_path: The job's checkpoint: ``result_path`` with the extension ``.sqlite``.
         info: The [ExperimentInfo][SRToolkit.experiments.ExperimentInfo] for this job.
         is_complete: ``True`` if the result file already exists on disk.
-        status: The job's state (see [status][SRToolkit.experiments.ExperimentJob.status]).
+        status: The job's state (see [status][SRToolkit.experiments.experiment_grid.ExperimentJob.status]).
     """
 
     def __init__(
@@ -210,7 +210,7 @@ class ExperimentJob:
             approach: An ``Approach``, or its ``to_dict()`` as a dict or the path of a JSON file.
             info: An [ExperimentInfo][SRToolkit.experiments.ExperimentInfo], or its ``to_dict()``
                 as a dict or the path of a JSON file.
-            callbacks: Callbacks for [run][SRToolkit.experiments.ExperimentJob.run]: an
+            callbacks: Callbacks for [run][SRToolkit.experiments.experiment_grid.ExperimentJob.run]: an
                 [Callback][SRToolkit.evaluation.callbacks.Callback], a callback's
                 ``to_dict()``, or a list of either. Stored as configs, so each run builds fresh
                 instances. ``None`` for none.
@@ -287,14 +287,14 @@ class ExperimentJob:
         [experiment_grid][SRToolkit.experiments.experiment_grid]):
 
         - ``"done"``: its result exists (even while a process holds its lock);
-        - ``"running"``: a process holds its lock (see [run][SRToolkit.experiments.ExperimentJob.run]);
+        - ``"running"``: a process holds its lock (see [run][SRToolkit.experiments.experiment_grid.ExperimentJob.run]);
         - ``"not started"``: it has no checkpoint;
         - ``"interrupted"``: its checkpoint records a stop by Ctrl-C or SIGTERM;
         - ``"crashed"``: it has another checkpoint: the process was killed or the search raised, its
           result was not saved, or the checkpoint cannot be read.
 
         Running an interrupted or crashed job resumes it. A done job whose
-        [extension][SRToolkit.experiments.ExperimentJob.extend] was interrupted or crashed stays
+        [extension][SRToolkit.experiments.experiment_grid.ExperimentJob.extend] was interrupted or crashed stays
         ``"done"``. Where files cannot be locked, a running job shows as ``"not started"`` or
         ``"crashed"``.
         """
@@ -466,7 +466,7 @@ class ExperimentJob:
 
         The run, done or not, continues from the job's checkpoint as in
         [extend_run][SRToolkit.dataset.dataset.Dataset.extend_run], under the job's lock and
-        after adapting as in [run][SRToolkit.experiments.ExperimentJob.run] (``"once"``: with
+        after adapting as in [run][SRToolkit.experiments.experiment_grid.ExperimentJob.run] (``"once"``: with
         ``info.adapted_state_path``). The result replaces the old one; the
         checkpoint is then kept compacted if ``info.keep_checkpoint``, else deleted. An interrupt
         keeps the checkpoint and raises ``KeyboardInterrupt``. A done job keeps its old result, and
@@ -588,11 +588,11 @@ class ExperimentGrid:
     [ExperimentJob][SRToolkit.experiments.ExperimentJob] that runs one approach on one
     dataset with one seed. Jobs can be executed locally (iterate and call
     ``.run()``) or on HPC clusters (generate a commands file with
-    [save_commands][SRToolkit.experiments.ExperimentGrid.save_commands]).
+    [save_commands][SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands]).
 
     The grid is written to ``results_dir/grid.json`` by
-    [checkpoint][SRToolkit.experiments.ExperimentGrid.checkpoint] and reloaded with
-    [from_dict][SRToolkit.experiments.ExperimentGrid.from_dict]; share it with
+    [checkpoint][SRToolkit.experiments.experiment_grid.ExperimentGrid.checkpoint] and reloaded with
+    [from_dict][SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict]; share it with
     [share.save][SRToolkit.share.save]. Results are saved per-experiment to
     ``results_dir/{dataset}/{approach}/exp_{seed}.json``, so parallel workers never write to
     the same file.
@@ -700,7 +700,7 @@ class ExperimentGrid:
 
         The approach is saved with [to_dict][SRToolkit.approaches.approach.Approach.to_dict] immediately (its ``adaptation_scope`` is
         recorded alongside) so the grid never caches a live instance. Safe to call after
-        [from_dict][SRToolkit.experiments.ExperimentGrid.from_dict] to extend a loaded grid.
+        [from_dict][SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict] to extend a loaded grid.
 
         Args:
             approach: The [Approach][SRToolkit.approaches.approach.Approach] to add.
@@ -724,7 +724,7 @@ class ExperimentGrid:
 
         Each dataset is serialised immediately to its config dict (no data arrays
         embedded). Safe to call after
-        [from_dict][SRToolkit.experiments.ExperimentGrid.from_dict] to extend a loaded grid.
+        [from_dict][SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict] to extend a loaded grid.
 
         Args:
             dataset: An [Dataset][SRToolkit.dataset.dataset.Dataset] or an
@@ -754,7 +754,7 @@ class ExperimentGrid:
         """Load every dataset once in this process, so its ``data_source`` fills the data cache
         before parallel workers only read it.
 
-        [save_commands][SRToolkit.experiments.ExperimentGrid.save_commands] calls this by default.
+        [save_commands][SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands] calls this by default.
 
         Raises:
             FileNotFoundError: If a ``null``-source dataset has no data in the local cache
@@ -801,7 +801,7 @@ class ExperimentGrid:
     def adapt_one(self, approach_name: str, dataset_name: str, force: bool = False) -> None:
         """Adapt one (approach, dataset) pair and save its state.
 
-        The ``adapt`` commands of [save_commands][SRToolkit.experiments.ExperimentGrid.save_commands] call it
+        The ``adapt`` commands of [save_commands][SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands] call it
         per pair, so pairs can adapt in parallel. Does nothing if the approach is not
         ``"once"``-scoped, has no state path for this dataset, or the state file exists (unless
         ``force``).
@@ -831,8 +831,8 @@ class ExperimentGrid:
 
     def adapt_if_missing(self):
         """Adapt, in this process, every ``"once"`` pair whose state file is missing (see
-        [adapt_one][SRToolkit.experiments.ExperimentGrid.adapt_one]). To adapt in parallel, use
-        [save_commands][SRToolkit.experiments.ExperimentGrid.save_commands].
+        [adapt_one][SRToolkit.experiments.experiment_grid.ExperimentGrid.adapt_one]). To adapt in parallel, use
+        [save_commands][SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands].
         """
         for approach_name, dataset_name in self._pairs_needing_adaptation():
             self.adapt_one(approach_name, dataset_name)
@@ -841,7 +841,7 @@ class ExperimentGrid:
         """Construct the single [ExperimentJob][SRToolkit.experiments.ExperimentJob] for one
         (dataset, approach, seed) triple, using this grid's stored configs.
 
-        [create_jobs][SRToolkit.experiments.ExperimentGrid.create_jobs] and the ``run_job`` CLI use it, so a
+        [create_jobs][SRToolkit.experiments.experiment_grid.ExperimentGrid.create_jobs] and the ``run_job`` CLI use it, so a
         worker needs only ``grid.json`` and the three identifiers.
 
         Args:
@@ -878,16 +878,16 @@ class ExperimentGrid:
         """Return the grid's jobs, one per (dataset, approach, seed) triple.
 
         Neither adapts nor loads data: call
-        [adapt_if_missing][SRToolkit.experiments.ExperimentGrid.adapt_if_missing] first for ``"once"``
-        approaches, and [materialize_data][SRToolkit.experiments.ExperimentGrid.materialize_data] before
-        running the jobs in parallel. [save_commands][SRToolkit.experiments.ExperimentGrid.save_commands]
+        [adapt_if_missing][SRToolkit.experiments.experiment_grid.ExperimentGrid.adapt_if_missing] first for ``"once"``
+        approaches, and [materialize_data][SRToolkit.experiments.experiment_grid.ExperimentGrid.materialize_data] before
+        running the jobs in parallel. [save_commands][SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands]
         does both.
 
         Args:
             skip_completed: If ``True`` (default), omit done and running jobs (see
-                [status][SRToolkit.experiments.ExperimentJob.status]); interrupted and crashed ones
+                [status][SRToolkit.experiments.experiment_grid.ExperimentJob.status]); interrupted and crashed ones
                 stay, and running them resumes them. ``False``: every job; the
-                [run][SRToolkit.experiments.ExperimentJob.run] of a done one does nothing unless
+                [run][SRToolkit.experiments.experiment_grid.ExperimentJob.run] of a done one does nothing unless
                 ``rerun=True``, and that of a running one raises ``RuntimeError``.
 
         Returns:
@@ -913,7 +913,7 @@ class ExperimentGrid:
     ) -> str | None:
         """Write the experiment commands file (and, if needed, a ``prepare`` commands file).
 
-        Calls [checkpoint][SRToolkit.experiments.ExperimentGrid.checkpoint] first to persist the grid
+        Calls [checkpoint][SRToolkit.experiments.experiment_grid.ExperimentGrid.checkpoint] first to persist the grid
         to ``results_dir/grid.json``. Every command line references that single file plus
         the identifiers needed to rebuild the work — no per-dataset, per-approach, or
         per-job files are written.
@@ -923,7 +923,7 @@ class ExperimentGrid:
         then the experiments file**:
 
         - ``path`` — one ``run_job`` line per job
-          [create_jobs][SRToolkit.experiments.ExperimentGrid.create_jobs] returns with the same
+          [create_jobs][SRToolkit.experiments.experiment_grid.ExperimentGrid.create_jobs] returns with the same
           ``skip_completed``; the line of a done job ends with ``--rerun``, so it reruns the job
           each time the file is run::
 
@@ -945,7 +945,7 @@ class ExperimentGrid:
             path: File path to write the experiment commands to.
             python_executable: Python executable to use in the commands.
             skip_completed: If ``True`` (default), omit jobs that are done or running, as
-                [create_jobs][SRToolkit.experiments.ExperimentGrid.create_jobs] does. ``False``:
+                [create_jobs][SRToolkit.experiments.experiment_grid.ExperimentGrid.create_jobs] does. ``False``:
                 every job, done ones with ``--rerun``.
             materialize_data: If ``True`` (default), resolve every dataset's data into the
                 local cache before writing commands. Set ``False`` to only (re)generate the
@@ -1004,7 +1004,7 @@ class ExperimentGrid:
         """Print a dataset × approach progress table to stdout.
 
         Each cell shows ``done/total`` for that pair (see
-        [status][SRToolkit.experiments.ExperimentJob.status]). If any job is running, interrupted or
+        [status][SRToolkit.experiments.experiment_grid.ExperimentJob.status]). If any job is running, interrupted or
         crashed, a blank line follows, then their counts (zero counts left out) and one line per
         interrupted or crashed job, in dataset, approach, seed order; running these again resumes
         them.
@@ -1077,9 +1077,9 @@ class ExperimentGrid:
 
         It holds every dataset, approach and callback config plus ``num_experiments``,
         ``initial_seed``, ``top_k``, ``keep_all_models``, ``keep_checkpoint`` and
-        ``snapshot_interval``; load it with [from_dict][SRToolkit.experiments.ExperimentGrid.from_dict].
+        ``snapshot_interval``; load it with [from_dict][SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict].
 
-        Unlike [checkpoint][SRToolkit.experiments.ExperimentGrid.checkpoint], it leaves out the machine-local
+        Unlike [checkpoint][SRToolkit.experiments.experiment_grid.ExperimentGrid.checkpoint], it leaves out the machine-local
         ``adapted_states`` paths, and ``results_dir`` is given when loading. Datasets hold no
         arrays; a dataset without a ``data_source`` must already be in the recipient's cache, or be
         shared with [share.save][SRToolkit.share.save].
@@ -1123,11 +1123,11 @@ class ExperimentGrid:
         Args:
             config: The recipe. One of:
 
-                - ``dict`` — the [to_dict][SRToolkit.experiments.ExperimentGrid.to_dict]
+                - ``dict`` — the [to_dict][SRToolkit.experiments.experiment_grid.ExperimentGrid.to_dict]
                   output directly. ``results_dir`` is then **required**.
                 - ``str`` / ``Path`` — path to a JSON file holding that dict, e.g. the
                   ``grid.json`` written by
-                  [checkpoint][SRToolkit.experiments.ExperimentGrid.checkpoint]. The
+                  [checkpoint][SRToolkit.experiments.experiment_grid.ExperimentGrid.checkpoint]. The
                   directory containing the file becomes the grid's ``results_dir``
                   unless ``results_dir`` is given explicitly.
 
@@ -1135,7 +1135,7 @@ class ExperimentGrid:
                 file-anchored default; required when ``config`` is a dict.
             adapted_states: As in the [class docstring][SRToolkit.experiments.ExperimentGrid].
                 ``None`` uses the paths stored in ``config`` by
-                [checkpoint][SRToolkit.experiments.ExperimentGrid.checkpoint], if any.
+                [checkpoint][SRToolkit.experiments.experiment_grid.ExperimentGrid.checkpoint], if any.
 
         Returns:
             A fully configured ``ExperimentGrid``.
@@ -1219,11 +1219,11 @@ class ExperimentGrid:
     def checkpoint(self) -> None:
         """Write the grid to ``results_dir/grid.json``.
 
-        Resume it with [from_dict][SRToolkit.experiments.ExperimentGrid.from_dict]. Creates ``results_dir`` if
+        Resume it with [from_dict][SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict]. Creates ``results_dir`` if
         needed and overwrites an existing ``grid.json``. The file is the
-        [to_dict][SRToolkit.experiments.ExperimentGrid.to_dict] recipe plus the machine-local
+        [to_dict][SRToolkit.experiments.experiment_grid.ExperimentGrid.to_dict] recipe plus the machine-local
         ``adapted_states`` paths. To share a grid with someone else, use
-        [share.save][SRToolkit.share.save]. [save_commands][SRToolkit.experiments.ExperimentGrid.save_commands]
+        [share.save][SRToolkit.share.save]. [save_commands][SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands]
         calls this.
         """
         os.makedirs(self.results_dir, exist_ok=True)

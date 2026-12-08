@@ -3,7 +3,7 @@
 A [GrammarConstraint][SRToolkit.utils.grammar.constraints.GrammarConstraint] is a hard filter: at
 each derivation step its [allows][SRToolkit.utils.grammar.constraints.GrammarConstraint.allows]
 method decides which candidate rules may be applied at the open slot. Register constraints with
-[Grammar.add_constraint][SRToolkit.utils.grammar.Grammar.add_constraint]; a rule is offered only if
+[Grammar.add_constraint][SRToolkit.utils.grammar.grammar.Grammar.add_constraint]; a rule is offered only if
 every constraint allows it. Grammar constraints are a tool of an approach that generates
 expressions, unlike the [ExpressionConstraint][SRToolkit.utils.expression_constraints.ExpressionConstraint]s
 of a task, which check finished expressions.
@@ -20,9 +20,9 @@ of a task, which check finished expressions.
 
 Constraints do not look ahead. A derivation can reach an open slot where no rule is allowed, e.g.
 under ``MaxDepth`` or ``MaxNodes`` in a grammar where a non-terminal needs several rule applications
-to finish, such as the one [Grammar.from_symbol_library][SRToolkit.utils.grammar.Grammar.from_symbol_library]
+to finish, such as the one [Grammar.from_symbol_library][SRToolkit.utils.grammar.grammar.Grammar.from_symbol_library]
 builds (``E -> F -> T -> V -> X_0``). [Derivation.generate][SRToolkit.utils.grammar.derivation.Derivation.generate]
-then raises ``RuntimeError``; [Grammar.generate_one][SRToolkit.utils.grammar.Grammar.generate_one]
+then raises ``RuntimeError``; [Grammar.generate_one][SRToolkit.utils.grammar.grammar.Grammar.generate_one]
 starts again and returns ``None`` if every attempt fails. ``MaxDepth`` and ``MaxNodes`` count
 parse-tree steps; to limit the expression itself, check finished expressions with
 [MaxTreeDepth][SRToolkit.utils.expression_constraints.MaxTreeDepth] or
@@ -214,7 +214,7 @@ class GrammarConstraint(Generic[L, G]):
     of a subclass; ``to_dict`` saves it and ``GrammarConstraint.from_dict`` restores it.
 
     See Also:
-        - [Grammar.add_constraint][SRToolkit.utils.grammar.Grammar.add_constraint]: register a
+        - [Grammar.add_constraint][SRToolkit.utils.grammar.grammar.Grammar.add_constraint]: register a
           constraint with a grammar.
 
     Examples:
@@ -350,7 +350,7 @@ class MaxDepth(GrammarConstraint[int, None]):
     depth 0, so every root-to-leaf path has at most ``limit + 1`` rule applications: with
     ``E -> E + E | x``, ``MaxDepth(1)`` generates ``x`` and ``x + x``. The depth counts rule
     applications, not expression nesting; in the grammar of
-    [Grammar.from_symbol_library][SRToolkit.utils.grammar.Grammar.from_symbol_library] a variable
+    [Grammar.from_symbol_library][SRToolkit.utils.grammar.grammar.Grammar.from_symbol_library] a variable
     alone takes four (``E -> F -> T -> V -> X_0``), and small limits often leave a slot with no
     allowed rule (see the module docstring).
 
@@ -404,7 +404,7 @@ class MaxNodes(GrammarConstraint[None, int]):
     open afterwards, are at most ``limit``. A derivation never exceeds ``limit`` (``MaxNodes(0)``
     generates nothing), but in a grammar where a non-terminal needs several applications to
     finish, such as that of
-    [Grammar.from_symbol_library][SRToolkit.utils.grammar.Grammar.from_symbol_library]
+    [Grammar.from_symbol_library][SRToolkit.utils.grammar.grammar.Grammar.from_symbol_library]
     (``E -> F -> T -> V -> X_0``), it can reach a slot with no allowed rule (see the module
     docstring).
 
@@ -583,12 +583,12 @@ class DimensionalConsistency(GrammarConstraint[Any, None]):
     and named constants without a unit are dimensionless. How an operator or function combines units
     is its [UnitRule][SRToolkit.utils.units.UnitRule] in ``symbol_library``. This holds for grammars
     whose parse tree is the tree of the emitted expression, as with
-    [Grammar.from_symbol_library][SRToolkit.utils.grammar.Grammar.from_symbol_library]. The module
+    [Grammar.from_symbol_library][SRToolkit.utils.grammar.grammar.Grammar.from_symbol_library]. The module
     docstring lists the supported rule shapes and how the required units pass down the tree.
 
     Generation can be slow for target units combining several dimensions: a derivation often
     reaches a slot whose required unit no allowed rule can produce, and
-    [Grammar.generate_one][SRToolkit.utils.grammar.Grammar.generate_one] starts again (e.g. 1-2 %
+    [Grammar.generate_one][SRToolkit.utils.grammar.grammar.Grammar.generate_one] starts again (e.g. 1-2 %
     of derivations succeed for ``m s^-1``). Every generated expression is correct; raise
     ``max_retries`` or give the grammar fewer choices.
 

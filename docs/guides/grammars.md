@@ -25,7 +25,7 @@ Import the building blocks:
 from SRToolkit.utils.grammar import Grammar, Rule
 ```
 
-Add rules at construction time or incrementally with [Grammar.add_rule][SRToolkit.utils.grammar.Grammar.add_rule]:
+Add rules at construction time or incrementally with [Grammar.add_rule][SRToolkit.utils.grammar.grammar.Grammar.add_rule]:
 
 ```python
 g = Grammar([
@@ -62,7 +62,7 @@ g.is_pcfg()             # True if any rule has weight != 1.0
 
 ## Generating expressions
 
-Call [Grammar.generate_one][SRToolkit.utils.grammar.Grammar.generate_one] for a single expression:
+Call [Grammar.generate_one][SRToolkit.utils.grammar.grammar.Grammar.generate_one] for a single expression:
 
 ```python
 tokens = g.generate_one()   # e.g. ['x', '+', 'y']
@@ -120,7 +120,7 @@ tree.productions_used()   # [Rule, ...] — applied rules in pre-order
 
 ## Validating a parse tree
 
-[Grammar.validate][SRToolkit.utils.grammar.Grammar.validate] checks that a `ParseTree` was produced by this grammar and satisfies all registered constraints:
+[Grammar.validate][SRToolkit.utils.grammar.grammar.Grammar.validate] checks that a `ParseTree` was produced by this grammar and satisfies all registered constraints:
 
 ```python
 ok = g.validate(tree)                    # root can be any NT
@@ -133,7 +133,7 @@ Derivation-generated trees always pass validation.
 
 ## Grammar from a SymbolLibrary
 
-[Grammar.from_symbol_library][SRToolkit.utils.grammar.Grammar.from_symbol_library] builds a PCFG automatically from a [SymbolLibrary][SRToolkit.utils.symbol_library.SymbolLibrary] using a standard operator-precedence hierarchy:
+[Grammar.from_symbol_library][SRToolkit.utils.grammar.grammar.Grammar.from_symbol_library] builds a PCFG automatically from a [SymbolLibrary][SRToolkit.utils.symbol_library.SymbolLibrary] using a standard operator-precedence hierarchy:
 
 ```python
 from SRToolkit.utils import SymbolLibrary
@@ -164,7 +164,7 @@ If a non-terminal name clashes with a library token, `_` is appended to it (`E_`
 
 ## Grammar from a string
 
-For quick prototyping, [Grammar.from_grammar_string][SRToolkit.utils.grammar.Grammar.from_grammar_string] parses NLTK production-rule notation:
+For quick prototyping, [Grammar.from_grammar_string][SRToolkit.utils.grammar.grammar.Grammar.from_grammar_string] parses NLTK production-rule notation:
 
 ```python
 g = Grammar.from_grammar_string("""
@@ -179,7 +179,7 @@ g = Grammar.from_grammar_string("""
 - A `# start: <NT>` comment line sets the start symbol (ignored if `start=` is passed explicitly).
 - Rule names are not preserved in this format.
 
-Convert back to the same notation with [Grammar.to_grammar_string][SRToolkit.utils.grammar.Grammar.to_grammar_string]:
+Convert back to the same notation with [Grammar.to_grammar_string][SRToolkit.utils.grammar.grammar.Grammar.to_grammar_string]:
 
 ```python
 print(g.to_grammar_string())
@@ -193,7 +193,7 @@ print(g.to_grammar_string())
 
 ## Adding constraints
 
-Constraints are hard filters applied at every derivation step. Register them with [Grammar.add_constraint][SRToolkit.utils.grammar.Grammar.add_constraint]:
+Constraints are hard filters applied at every derivation step. Register them with [Grammar.add_constraint][SRToolkit.utils.grammar.grammar.Grammar.add_constraint]:
 
 ```python
 from SRToolkit.utils.grammar import MaxDepth, MaxNodes, MaxOccurrences, NoNested
