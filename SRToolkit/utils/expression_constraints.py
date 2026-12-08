@@ -236,8 +236,7 @@ def _validate_limit(limit: int, name: str, allow_negative: bool = False) -> int:
     # Returns ``limit`` as an int if it is an int or numpy integer (bool rejected) and, unless
     # ``allow_negative``, non-negative; else raises ValueError naming ``name`` (the constraint class
     # or setting). Shared by the built-in limits and, with allow_negative=True (a negative value
-    # disables the limit), by Evaluator and ParameterEstimator for max_constants /
-    # max_expr_length.
+    # disables the limit), by Evaluator for max_constants / max_expr_length.
     if isinstance(limit, (bool, np.bool_)) or not isinstance(limit, (int, np.integer)):
         kind = "an int (a negative value disables the limit)" if allow_negative else "a non-negative int"
         raise ValueError(f"{name}: the limit must be {kind}, got {limit!r}.")
