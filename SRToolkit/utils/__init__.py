@@ -15,8 +15,7 @@ Modules:
         recorded (advisory) —
         [ExpressionConstraint][SRToolkit.utils.expression_constraints.ExpressionConstraint] and
         the built-in constraints.
-    expression_generator: PCFG construction from a [SymbolLibrary][SRToolkit.utils.symbol_library.SymbolLibrary] and Monte-Carlo
-        expression sampling.
+    expression_generator: Monte-Carlo sampling of expressions from a grammar or symbol library.
     grammar: CFG/PCFG representation, constraint protocol, and stateful derivation —
         [Rule][SRToolkit.utils.grammar.grammar.Rule],
         [Grammar][SRToolkit.utils.grammar.grammar.Grammar],

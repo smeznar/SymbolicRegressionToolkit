@@ -201,6 +201,9 @@
 - Sampling a derivation never picks a rule of weight 0, and having only weight-0 rules left is a dead end (`DerivationError`) that `generate_one` retries. Before, it raised `ZeroDivisionError`.
 - A constraint's `update` now sees the derivation as it was before the step, as documented (it saw the new children). An `apply` whose constraint `update` returns the wrong number of child states leaves the derivation unchanged (it left it broken), and the error names the constraint's class.
 - `MaxDepth`, `MaxNodes` and `MaxOccurrences` raise `ValueError` for a limit that is not a non-negative `int` (a negative limit acted as 0 and a string failed mid-derivation), and `NoNested` for an empty group (it did nothing), like `MaxTreeDepth`, `MaxTreeSize`, `MaxSymbolCount` and `NoNesting`.
+- `generate_n_expressions` raises `TypeError` for an `expression_description` that is not a `Grammar`, `SymbolLibrary` or `str`, and `RuntimeError` (naming `max_consecutive_generation_failures`) when too many derivation attempts in a row are invalid; both raised a bare `Exception`. The progress bar is closed when an exception passes through.
+- **Breaking:** `generate_n_expressions`'s `start` defaults to `None`, the grammar's own start symbol, and applies to every input. A grammar string's `# start:` line is used (the default `"E"` overrode it, so `# start: S` raised `ValueError`), and `start` also selects the start symbol of a `Grammar` or `SymbolLibrary` (it was ignored). A grammar string with neither a `# start:` line nor `start=` raises `ValueError`.
+- `generate_n_expressions(unique=True)` compares token lists: `['1', '2']` and `['12']` are different expressions (they counted as duplicates).
 
 ### SymbolicRegressionToolkit-1.6.0 (2026-06-23)
 - New backends for expression evaluations (about 1.5x speedup for parameter estimation)
