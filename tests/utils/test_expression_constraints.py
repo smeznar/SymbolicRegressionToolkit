@@ -767,9 +767,8 @@ class TestMaxSymbolCount:
             (["sin", "cos"], 1, "sin ( X_0 ) + cos ( X_0 )", fail("'cos', 'sin' occur 2 times together, limit 1", 1.0)),
             ("C", 1, "C_1 * X_0 + C_1 * X_1 + C", fail("'C' occurs 2 times, limit 1", 1.0)),
             ("(", 1, "( ( X_0 ) )", fail("'(' occurs 2 times, limit 1", 1.0)),
-            ("sni", 0, "sin ( X_0 )", PASS),
         ],
-        ids=["single", "at-limit", "group-together", "free-constants", "brackets-as-given", "unknown-symbol"],
+        ids=["single", "at-limit", "group-together", "free-constants", "brackets-as-given"],
     )
     def test_max_symbol_count_pre_check(self, symbols, limit, expr, expected):
         """Occurrences of the group are summed and checked. (clause)"""
@@ -795,6 +794,19 @@ class TestMaxSymbolCount:
         with pytest.raises(ValueError, match=rf"(?s)(?=.*{name})(?=.*empty)"):
             make()
 
+    @pytest.mark.parametrize("make", GROUP_MAKERS)
+    def test_group_constraints_setup_rejects_unknown_tokens(self, make):
+        """setup rejects tokens not in the library, naming them. (regression)"""
+        with pytest.raises(ValueError, match=r"(?s)(?=.*sinn)(?=.*X_9)"):
+            make(["sin", "sinn", "X_9"]).setup(lib(1))
+
+    @pytest.mark.parametrize("make", GROUP_MAKERS)
+    def test_group_constraints_setup_accepts_any_parsable_token(self, make):
+        """setup accepts brackets, numbers and labelled constants. (clause)"""
+        constraint = make(["(", ")", "2", "C_1", "sin"])
+        constraint.setup(lib(1))
+        assert constraint.symbol_library is not None
+
     def test_max_symbol_count_counts_listed_labelled_constant_once(self):
         """C_1 listed in the group counts once however often it occurs. (regression)"""
         assert set_up(MaxSymbolCount("C_1", 1), lib(1)).pre_check(tok("C_1 * X_0 + C_1")) == PASS
@@ -814,7 +826,6 @@ class TestNoNesting:
             ("sin", "sin ( exp ( sin ( X_0 ) ) )", fail("'sin' nested inside 'sin'", 1.0)),
             (["sin", "cos", "tan"], "sin ( cos ( tan ( X_0 ) ) )", fail("'cos' nested inside 'sin'", 2.0)),
             (["sin", "C"], "sin ( C_1 )", fail("'C_1' nested inside 'sin'", 1.0)),
-            ("sni", "sin ( sin ( X_0 ) )", PASS),
             ("sin", "sin ( C )", PASS),
             ("C", "sin ( C )", PASS),
             ("+", "X_0 + ( X_0 + X_0 )", fail("'+' nested inside '+'", 1.0)),
@@ -826,7 +837,6 @@ class TestNoNesting:
             "not-only-direct",
             "first-pair-pre-order",
             "labelled-const",
-            "unknown",
             "const-not-in-group",
             "const-alone-in-group",
             "right-operand",

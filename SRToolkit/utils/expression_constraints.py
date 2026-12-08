@@ -888,6 +888,26 @@ class RequiredVariables(ExpressionConstraint):
         return cls(d["variables"])
 
 
+def _check_symbols(constraint: ExpressionConstraint, symbols: frozenset, symbol_library: SymbolLibrary) -> None:
+    """Raise ValueError naming the tokens of ``symbols`` no expression over ``symbol_library`` can contain."""
+
+    def known(token: str) -> bool:
+        # The rule of Grammar.unknown_tokens: a symbol (labelled constants too), a bracket or a number.
+        if token in ("(", ")") or symbol_library.get(token) is not None:
+            return True
+        try:
+            return not math.isnan(float(token))
+        except ValueError:
+            return False
+
+    unknown = sorted(t for t in symbols if not known(t))
+    if unknown:
+        raise ValueError(
+            f"{type(constraint).__name__}: {', '.join(unknown)} {'is' if len(unknown) == 1 else 'are'} not "
+            f"a symbol of the symbol library, a bracket or a number."
+        )
+
+
 class MaxSymbolCount(ExpressionConstraint):
     """Limit how often a symbol, or a group of symbols together, occurs in an expression.
 
@@ -933,6 +953,19 @@ class MaxSymbolCount(ExpressionConstraint):
         if not self.symbols:
             raise ValueError("MaxSymbolCount: the group of symbols is empty.")
         self.limit = _validate_limit(limit, "MaxSymbolCount")
+
+    def setup(self, symbol_library: SymbolLibrary) -> None:
+        """Store the symbol library and check that every token in ``symbols`` is one of its symbols.
+
+        Args:
+            symbol_library: The symbol library.
+
+        Raises:
+            ValueError: If a token in ``symbols`` cannot occur in an expression over
+                ``symbol_library`` (e.g. a typo); the message names the tokens.
+        """
+        _check_symbols(self, self.symbols, symbol_library)
+        super().setup(symbol_library)
 
     def pre_check(self, expr: list[str] | Expression) -> CheckResult:
         """Fail if the symbols occur more than ``limit`` times in total.
@@ -1051,6 +1084,19 @@ class NoNesting(ExpressionConstraint):
         self.symbols: frozenset = frozenset({symbols}) if isinstance(symbols, str) else frozenset(symbols)
         if not self.symbols:
             raise ValueError("NoNesting: the group of symbols is empty.")
+
+    def setup(self, symbol_library: SymbolLibrary) -> None:
+        """Store the symbol library and check that every token in ``symbols`` is one of its symbols.
+
+        Args:
+            symbol_library: The symbol library.
+
+        Raises:
+            ValueError: If a token in ``symbols`` cannot occur in an expression over
+                ``symbol_library`` (e.g. a typo); the message names the tokens.
+        """
+        _check_symbols(self, self.symbols, symbol_library)
+        super().setup(symbol_library)
 
     def pre_check(self, expr: list[str] | Expression) -> CheckResult:
         """Fail if a group symbol occurs below a group symbol in the expression tree.

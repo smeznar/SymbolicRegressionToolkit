@@ -89,7 +89,7 @@ ParameterEstimator reviews).
 **Regressions**
 - An empty `variables` sequence was accepted. → `required_variables_rejects_empty`
 
-## MaxSymbolCount, MaxSymbolCount.pre_check, MaxSymbolCount.describe, MaxSymbolCount.to_dict, MaxSymbolCount.from_dict, NoNesting, NoNesting.pre_check, NoNesting.describe, NoNesting.to_dict, NoNesting.from_dict
+## MaxSymbolCount, MaxSymbolCount.pre_check, MaxSymbolCount.describe, MaxSymbolCount.to_dict, MaxSymbolCount.from_dict, NoNesting, NoNesting.pre_check, NoNesting.describe, NoNesting.to_dict, NoNesting.from_dict, MaxSymbolCount.setup, NoNesting.setup
 
 **Behaviour**
 - Occurrences of the group are summed and checked against the limit. → `max_symbol_count_pre_check`
@@ -98,12 +98,15 @@ ParameterEstimator reviews).
 - Nesting in a right operand counts. → `no_nesting_pre_check[right-operand]`
 - A constant matches only when `C` is in the group. → `no_nesting_pre_check[const-not-in-group]`, `no_nesting_pre_check[const-alone-in-group]`
 - `symbols` is stored as a frozenset; a string is one token. → `group_constraints_store_frozenset`
+- `setup` accepts brackets, numbers and labelled constants. → `group_constraints_setup_accepts_any_parsable_token`
 
 **Raises**
 - ValueError: an empty group. → `group_constraints_reject_empty_group`
+- ValueError: `setup` with tokens no expression over the library can contain. → `group_constraints_setup_rejects_unknown_tokens`
 
 **Regressions**
 - A listed labelled constant counted each occurrence. → `max_symbol_count_counts_listed_labelled_constant_once`
+- A misspelt token was accepted and silently never matched. → `group_constraints_setup_rejects_unknown_tokens`
 - Three or more symbols were joined with a bare 'and'. → `max_symbol_count_describe_lists_three_symbols`
 - A listed labelled constant never matched in NoNesting. → `no_nesting_matches_listed_labelled_constant`
 

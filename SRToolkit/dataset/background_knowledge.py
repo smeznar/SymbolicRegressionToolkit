@@ -17,16 +17,13 @@ dataset deliberately gives the approach that solves it:
   ([VariableInfo][SRToolkit.dataset.background_knowledge.VariableInfo]: name, description and
   physical [Unit][SRToolkit.utils.units.Unit]).
 
-Priors about the answer's form are advisory constraints: each has a text form
+Priors about the answer's form are given as advisory constraints. Each hint has a text form
 ([describe][SRToolkit.utils.expression_constraints.ExpressionConstraint.describe]) and a record form
-([summary][SRToolkit.utils.expression_constraints.ExpressionConstraint.summary]), and
-[priors][SRToolkit.dataset.background_knowledge.BackgroundKnowledge.priors] lists the records. A prior
-that cannot be checked is a constraint that implements neither check: the evaluator skips it, and it
-is still described. Anything else goes into ``description``.
+([summary][SRToolkit.utils.expression_constraints.ExpressionConstraint.summary], listed by
+[priors][SRToolkit.dataset.background_knowledge.BackgroundKnowledge.priors]). A hint the evaluator
+cannot check is still described. Anything else goes into ``description``.
 
-[Dataset][SRToolkit.dataset.dataset.Dataset] builds one from its arguments
-(``symbol_library=``, ``samplers=``, ``advisory_constraints=``, ``variables=``, ``named_constants=``,
-...).
+[Dataset][SRToolkit.dataset.dataset.Dataset] builds one from its arguments.
 
 Units are facts about the task: stating them does not constrain anything. To check expressions
 against them, build a
@@ -68,8 +65,7 @@ logger = logging.getLogger(__name__)
 class VariableInfo:
     """What the task says about one variable, named constant or the target.
 
-    All fields are optional; an empty ``VariableInfo()`` says nothing. Instances compare equal
-    when all fields are equal, and are hashable.
+    All fields are optional; an empty ``VariableInfo()`` says nothing.
 
     Args:
         name: Human-readable name, e.g. ``"v"`` or ``"velocity"``. This is not the token
@@ -79,13 +75,11 @@ class VariableInfo:
         unit: The physical unit, e.g. ``u.m / u.s``, or ``None`` if not stated.
 
     Raises:
-        TypeError: If ``name`` or ``description`` is not a ``str``, or ``unit`` is not a
-            [Unit][SRToolkit.utils.units.Unit] or ``None``.
+        TypeError: If a field has the wrong type.
 
-    Attributes:
-        name: The name, as given.
-        description: The description, as given.
-        unit: The unit, as given.
+    See Also:
+        - [ConsistentUnits.from_background_knowledge][SRToolkit.utils.expression_constraints.ConsistentUnits.from_background_knowledge]:
+          check expressions against the stated units.
 
     Examples:
         >>> from SRToolkit.utils import units as u
@@ -99,6 +93,7 @@ class VariableInfo:
     unit: Unit | None = None
 
     def __post_init__(self) -> None:
+        """Validate the fields."""
         for attr in ("name", "description"):
             if not isinstance(getattr(self, attr), str):
                 raise TypeError(f"[VariableInfo] '{attr}' must be a str, got {type(getattr(self, attr)).__name__}.")
@@ -122,21 +117,12 @@ class VariableInfo:
     def from_dict(cls, d: dict) -> "VariableInfo":
         """Rebuild a ``VariableInfo`` from the output of ``to_dict``.
 
-        Missing keys take their defaults; other keys are ignored. ``unit`` is read with
-        [Unit.from_dict][SRToolkit.utils.units.Unit.from_dict]; a missing or ``None`` unit gives
-        ``None``.
-
         Args:
             d: A dictionary produced by
                 [to_dict][SRToolkit.dataset.background_knowledge.VariableInfo.to_dict].
 
         Returns:
-            A ``VariableInfo`` equal to the one that was saved.
-
-        Raises:
-            TypeError: As for the constructor.
-            ValueError: If the saved unit is invalid (see
-                [Unit.from_dict][SRToolkit.utils.units.Unit.from_dict]).
+            A ``VariableInfo`` with the same ``to_dict()`` as the one saved.
         """
         unit = d.get("unit")
         return cls(
@@ -148,9 +134,7 @@ class VariableInfo:
     def describe(self) -> str:
         """Return a one-line description: ``"<name>: <description> [<unit>]"``.
 
-        If only one of ``name`` and ``description`` is non-empty, it is written alone, without
-        ``": "``. The unit, written with ``str``, is appended in brackets after a space, or alone if
-        both are empty; it is left out if ``None``.
+        Empty fields are left out; the unit is written as ``str(unit)``.
 
         Returns:
             The description, or ``""`` if all fields are empty.
@@ -178,13 +162,13 @@ class BackgroundKnowledge:
         symbol_library: The tokens expressions may use.
         samplers: One [Sampler][SRToolkit.dataset.sampling.Sampler] per variable of
             ``symbol_library``, as a mapping ``{token: sampler}`` or a list in the library's
-            variable order (the column order of ``X``). ``None`` if not given.
-        constant_bounds: ``(lower, upper)`` range of the default spec when ``default_constant`` is
-            ``None``
-            ([uniform_default(constant_bounds)][SRToolkit.utils.free_constants.uniform_default]);
-            also fills the unset ``prior`` or ``bounds`` of ``default_constant``. Finite, with
-            ``lower < upper``; validated even when ``default_constant`` sets both. Defaults to
-            ``(-5, 5)``.
+            variable order (the column order of ``X``). ``None``: the input distribution is not
+            stated, and ``describe`` leaves it out.
+        constant_bounds: Finite ``(lower, upper)`` with ``lower < upper``. Only builds the
+            default spec when ``default_constant`` is ``None``
+            ([uniform_default(constant_bounds)][SRToolkit.utils.free_constants.uniform_default]),
+            or fills its unset ``prior`` or ``bounds``; free constants are fitted in
+            ``default_constant.bounds``.
         constraints: Advisory constraints (hints).
         reference_grammar: A grammar an approach may start from. Its terminal tokens must be
             symbols of ``symbol_library``, brackets or numbers.
@@ -199,36 +183,32 @@ class BackgroundKnowledge:
             Named constants may be left out.
         default_constant: The default spec for free constants without a spec of their own: a
             [Constant][SRToolkit.utils.free_constants.Constant] without ``label`` or ``value``, e.g.
-            ``Constant(prior=LogUniformSampling(0.1, 10), bounds=(0, float("inf")))``. Its unset
-            ``prior`` or ``bounds`` come from ``uniform_default(constant_bounds)``, so set both for a
-            prior that matches the bounds. ``None``: ``uniform_default(constant_bounds)``.
+            ``Constant(prior=LogUniformSampling(0.1, 10), bounds=(0, float("inf")))``. Unset
+            ``prior`` or ``bounds`` come from ``uniform_default(constant_bounds)``, so set both for
+            a prior that matches the bounds. ``None``: ``uniform_default(constant_bounds)``.
 
     Raises:
-        TypeError: If an argument has the wrong type, e.g. a lone constraint or a string as
-            ``constraints``, a ``constant_bounds`` that is not a pair of real numbers (``bool`` is
-            not accepted), or a ``default_constant`` that is not a ``Constant``.
-        ValueError: If ``samplers`` does not give exactly one sampler per variable (the message
-            names missing or unknown tokens); ``constant_bounds`` is not finite with
-            ``lower < upper``; ``default_constant`` has a ``label``, a ``value`` or ``fixed=True``;
-            a key of ``variables`` is not a variable of ``symbol_library``, or a key of
-            ``named_constants`` is not one of its ``"lit"`` symbols; a constraint does not fit
-            ``symbol_library`` (raised by its ``setup``); or ``reference_grammar`` has a terminal
-            token that is not a symbol, bracket or number (the message names it). Errors about
-            ``constant_bounds`` or ``default_constant`` name the argument in the message.
+        TypeError: If an argument has the wrong type.
+        ValueError: If ``samplers`` does not give one sampler per variable; a key of
+            ``variables`` or ``named_constants`` is not a variable or ``"lit"`` symbol of
+            ``symbol_library``; ``constant_bounds`` is not finite with ``lower < upper``;
+            ``default_constant`` is not a template (has a ``label``, a ``value`` or
+            ``fixed=True``); ``reference_grammar`` uses tokens that are not in ``symbol_library``;
+            or a constraint does not fit ``symbol_library`` (raised by its ``setup``). Apart from
+            the constraint errors, the message names the argument.
 
     Attributes:
-        symbol_library: The symbol library, as given.
         samplers: The samplers as a tuple in the library's variable order, or ``None``.
-        constant_bounds: ``(lower, upper)`` as a tuple of two ``float``s.
-        default_constant: The default spec, complete (``prior`` and ``bounds`` set).
-        constraints: The advisory constraints, as a tuple.
-        reference_grammar: The grammar, as given, or ``None``.
-        description: The description, as given.
-        variables: A copy of ``variables`` as a dict from token to ``VariableInfo``, in the
-            library's variable order.
-        target: The target information, or ``None``.
-        named_constants: A copy of ``named_constants`` as a dict from token to ``VariableInfo``, in the
-            library's order of ``"lit"`` symbols.
+        constant_bounds: ``(lower, upper)`` as two ``float``s.
+        default_constant: The default spec, completed (``prior`` and ``bounds`` set).
+        constraints: Copies of the advisory constraints, set up for ``symbol_library``, as a
+            tuple. The caller's constraint objects are left untouched.
+        variables: ``variables`` in the library's variable order.
+        named_constants: ``named_constants`` in the library's order of ``"lit"`` symbols.
+
+    See Also:
+        - [Dataset][SRToolkit.dataset.dataset.Dataset]: builds it and holds the answer and the
+          required constraints.
 
     Examples:
         >>> from SRToolkit.utils import SymbolLibrary
@@ -262,6 +242,7 @@ class BackgroundKnowledge:
     default_constant: Constant | None = None
 
     def __post_init__(self) -> None:
+        """Validate and normalise the fields."""
         if not isinstance(self.symbol_library, SymbolLibrary):
             raise TypeError(
                 f"[BackgroundKnowledge] 'symbol_library' must be a SymbolLibrary, got "
@@ -270,14 +251,42 @@ class BackgroundKnowledge:
         var_tokens = list(self.symbol_library.get_symbols_of_type("var"))
 
         # Samplers: one per variable, stored in the library's variable order.
-        if self.samplers is not None:
-            object.__setattr__(self, "samplers", self._normalise_samplers(self.samplers, var_tokens))
+        samplers = self.samplers
+        if samplers is not None:
+            if isinstance(samplers, Mapping):
+                missing = [t for t in var_tokens if t not in samplers]
+                unknown = [t for t in samplers if t not in var_tokens]
+                if missing or unknown:
+                    raise ValueError(
+                        f"[BackgroundKnowledge] 'samplers' must give one sampler per variable; missing: {missing}, "
+                        f"unknown: {unknown}."
+                    )
+                ordered = [samplers[t] for t in var_tokens]
+            elif isinstance(samplers, Sequence) and not isinstance(samplers, str):
+                ordered = list(samplers)
+                if len(ordered) != len(var_tokens):
+                    raise ValueError(
+                        f"[BackgroundKnowledge] 'samplers' has {len(ordered)} samplers but the symbol library has "
+                        f"{len(var_tokens)} variables {var_tokens}."
+                    )
+            else:
+                # A set is rejected too: its order would assign samplers to variables at random.
+                raise TypeError(
+                    f"[BackgroundKnowledge] 'samplers' must be a mapping from token to Sampler, a list of Samplers "
+                    f"or None, got {type(samplers).__name__}."
+                )
+            for sampler in ordered:
+                if not isinstance(sampler, Sampler):
+                    raise TypeError(
+                        f"[BackgroundKnowledge] 'samplers' must hold Sampler objects, got {type(sampler).__name__}."
+                    )
+            object.__setattr__(self, "samplers", tuple(ordered))
 
         # Constant bounds (two finite reals, lower < upper) and the default spec built on them.
         try:
             uniform = uniform_default(self.constant_bounds)
         except (TypeError, ValueError) as e:
-            raise type(e)(f"[BackgroundKnowledge] 'constant_bounds': {e}") from None
+            raise type(e)(f"[BackgroundKnowledge] {e}") from None
         object.__setattr__(self, "constant_bounds", uniform.bounds)
         template = self.default_constant
         if template is None:
@@ -298,21 +307,6 @@ class BackgroundKnowledge:
             except ValueError as e:
                 raise ValueError(f"[BackgroundKnowledge] {e}") from None
         object.__setattr__(self, "default_constant", template)
-
-        # Advisory constraints.
-        constraints = self.constraints
-        try:
-            constraints = tuple(constraints)
-        except TypeError:
-            raise TypeError(
-                f"[BackgroundKnowledge] 'constraints' must be an iterable of ExpressionConstraints, got {type(constraints).__name__}."
-            ) from None
-        for c in constraints:
-            if not isinstance(c, ExpressionConstraint):
-                raise TypeError(
-                    f"[BackgroundKnowledge] every constraint must be an ExpressionConstraint, got {type(c).__name__}."
-                )
-        object.__setattr__(self, "constraints", tuple(_set_up_copy(c, self.symbol_library) for c in constraints))
 
         if self.reference_grammar is not None and not isinstance(self.reference_grammar, Grammar):
             raise TypeError(
@@ -369,30 +363,25 @@ class BackgroundKnowledge:
                 f"[BackgroundKnowledge] 'target' must be a VariableInfo or None, got {type(self.target).__name__}."
             )
 
-    @staticmethod
-    def _normalise_samplers(
-        samplers: Mapping[str, Sampler] | Sequence[Sampler], var_tokens: list[str]
-    ) -> tuple[Sampler, ...]:
-        """Return the samplers as a tuple in ``var_tokens`` order, validating coverage and types."""
-        if isinstance(samplers, Mapping):
-            missing = [t for t in var_tokens if t not in samplers]
-            unknown = [t for t in samplers if t not in var_tokens]
-            if missing or unknown:
-                raise ValueError(
-                    f"[BackgroundKnowledge] 'samplers' must give one sampler per variable; missing: {missing}, unknown: {unknown}."
+        # Advisory constraints, set up last: copying and setting up is the costly step.
+        constraints = self.constraints
+        if isinstance(constraints, str):
+            raise TypeError(
+                "[BackgroundKnowledge] 'constraints' must be an iterable of ExpressionConstraints, got str."
+            )
+        try:
+            constraints = tuple(constraints)
+        except TypeError:
+            raise TypeError(
+                f"[BackgroundKnowledge] 'constraints' must be an iterable of ExpressionConstraints, got "
+                f"{type(constraints).__name__}."
+            ) from None
+        for c in constraints:
+            if not isinstance(c, ExpressionConstraint):
+                raise TypeError(
+                    f"[BackgroundKnowledge] 'constraints' must hold ExpressionConstraint objects, got {type(c).__name__}."
                 )
-            ordered = [samplers[t] for t in var_tokens]
-        else:
-            ordered = list(samplers)
-            if len(ordered) != len(var_tokens):
-                raise ValueError(
-                    f"[BackgroundKnowledge] 'samplers' has {len(ordered)} samplers but the symbol library has "
-                    f"{len(var_tokens)} variables {var_tokens}."
-                )
-        for s in ordered:
-            if not isinstance(s, Sampler):
-                raise TypeError(f"[BackgroundKnowledge] every sampler must be a Sampler, got {type(s).__name__}.")
-        return tuple(ordered)
+        object.__setattr__(self, "constraints", tuple(_set_up_copy(c, self.symbol_library) for c in constraints))
 
     def sampling_grammar(self) -> Grammar:
         """Return the grammar to sample expressions from.
@@ -412,43 +401,23 @@ class BackgroundKnowledge:
     def describe(self, required_constraints: Iterable[ExpressionConstraint] = ()) -> str:
         r"""Return a plain-text description of the task for people and LLM prompts.
 
-        Contains nothing about the answer. Lines, in this order, each left out when its field is
-        empty or ``None``:
-
-        - ``Task: <description>``
-        - ``Target: <target.describe()>`` (also left out if that is ``""``)
-        - ``Variables:`` then one line ``  <token>: <VariableInfo.describe()>`` per entry of
-          ``variables``, in the library's variable order (just ``  <token>`` if it describes to
-          ``""``)
-        - ``Named constants:`` then one line ``  <token>: <VariableInfo.describe()>`` per entry of
-          ``named_constants``, in the library's order of ``"lit"`` symbols (just ``  <token>`` if it
-          describes to ``""``)
-        - ``Symbols: <str(symbol_library)>`` (always present)
-        - only if the library has a ``"const"`` symbol: ``Free constants are fitted in
-          [<lower>, <upper>].`` if the default spec equals ``uniform_default(constant_bounds)``
-          (compared by ``to_dict``), otherwise ``Free constants without a spec: <prior>, fitted in
-          [<lower>, <upper>].``, with ``<prior>`` the default spec's
-          ``prior.describe()`` and the bounds those of the default spec, each written with ``str``
-          of a ``float`` (e.g. ``[0.0, inf]``)
-        - ``Input distribution:`` then ``  <token>: <sampler>`` per variable (only with samplers)
-        - ``Enforced constraints (expressions that break them are rejected):`` then
-          ``  - <constraint>`` per required constraint
-        - ``Hints (advisory, may be ignored):`` then ``  - <constraint>`` per advisory constraint
-        - ``Reference grammar: given``
-
-        A constraint is written as its
-        [describe][SRToolkit.utils.expression_constraints.ExpressionConstraint.describe], e.g.
-        ``expression tree at most 4 levels deep``. A sampler is written as its
-        [describe][SRToolkit.dataset.sampling.Sampler.describe], e.g. ``uniform on [1, 5]``.
+        Contains nothing about the answer. Sections, in order: task, target, variables, named
+        constants, symbols, free-constant range (and prior, if not the default uniform one; only
+        when the library has a free-constant symbol), input distribution, enforced (required) constraints, hints (advisory constraints) and whether a
+        reference grammar is given. Empty sections are left out. Constraints and samplers are
+        written with their own ``describe``, e.g. ``expression tree at most 4 levels deep`` or
+        ``uniform on [1, 5]``.
 
         Args:
             required_constraints: The dataset's required constraints, listed apart from the
-                advisory ones. Empty when called on its own;
-                [Dataset.describe][SRToolkit.dataset.dataset.Dataset.describe] passes the
-                dataset's.
+                advisory ones.
 
         Returns:
             The description, lines separated by ``"\n"``, without a trailing newline.
+
+        See Also:
+            - [Dataset.describe][SRToolkit.dataset.dataset.Dataset.describe]: the same text with
+              the dataset's required constraints.
 
         Examples:
             >>> from SRToolkit.utils import SymbolLibrary
@@ -509,6 +478,12 @@ class BackgroundKnowledge:
         Returns:
             The records; ``[]`` without advisory constraints.
 
+        See Also:
+            - [ExpressionConstraint.summary][SRToolkit.utils.expression_constraints.ExpressionConstraint.summary]:
+              the record format.
+            - [Dataset.priors][SRToolkit.dataset.dataset.Dataset.priors]: advisory and required
+              records.
+
         Examples:
             >>> from SRToolkit.utils import SymbolLibrary
             >>> from SRToolkit.utils.expression_constraints import MaxTreeDepth, NoNesting
@@ -523,17 +498,10 @@ class BackgroundKnowledge:
         """Return a JSON-safe dictionary of this background knowledge.
 
         Returns:
-            A dictionary with ``"format_version": 1`` and one key per field, named as the field:
-            ``symbol_library``, ``reference_grammar`` (or ``None``) and each sampler and constraint
-            as their own ``to_dict``; ``samplers`` as a list in the library's variable order (or
-            ``None``); ``constant_bounds`` as ``[lower, upper]``; ``default_constant`` as its
-            [to_dict][SRToolkit.utils.free_constants.Constant.to_dict], only when that differs
-            from the ``to_dict`` of
-            [uniform_default(constant_bounds)][SRToolkit.utils.free_constants.uniform_default]
-            (so the dicts of tasks with the usual default spec have no such key); ``variables`` as
-            ``{token: VariableInfo.to_dict()}`` in the library's variable order;
-            ``named_constants`` likewise in the library's order of ``"lit"`` symbols (``{}`` if
-            empty); ``target`` as its ``to_dict`` (or ``None``); ``description`` as given.
+            ``"format_version": 1`` and one key per field, with nested objects as their own
+            ``to_dict``. The ``default_constant`` key is left out (not ``None``) when the default
+            spec equals
+            [uniform_default(constant_bounds)][SRToolkit.utils.free_constants.uniform_default].
         """
         d = {
             "format_version": 1,
@@ -560,25 +528,15 @@ class BackgroundKnowledge:
     def from_dict(cls, d: dict) -> "BackgroundKnowledge":
         """Rebuild background knowledge from the output of ``to_dict``.
 
-        Missing keys other than ``symbol_library`` take their defaults (a missing
-        ``format_version`` is read as ``1``, a missing ``default_constant`` as
-        ``uniform_default(constant_bounds)``); unknown keys are ignored.
-
         Args:
             d: A dictionary produced by
                 [to_dict][SRToolkit.dataset.background_knowledge.BackgroundKnowledge.to_dict].
 
         Returns:
-            Background knowledge whose ``to_dict`` equals ``d`` with missing keys filled in, nested
-            ones included (e.g. a variable's ``unit``), except ``default_constant``: it is written
-            only as described in ``to_dict``, so a missing one stays missing, one equal to the
-            usual default spec is dropped and a partial template comes back completed.
+            Background knowledge with the same ``to_dict()`` as the one saved.
 
         Raises:
-            KeyError: If ``symbol_library`` is missing.
-            ValueError: If ``format_version`` is not ``1``, or as for the constructor.
-            TypeError: As for the constructor.
-            ImportError: If a saved sampler or constraint class cannot be imported.
+            ValueError: If ``format_version`` is not ``1`` or a saved field is invalid.
         """
         fmt = d.get("format_version", 1)
         if fmt != 1:
