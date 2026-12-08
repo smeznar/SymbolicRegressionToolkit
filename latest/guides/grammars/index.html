@@ -3094,7 +3094,7 @@
 <p>Import the building blocks:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.utils.grammar</span><span class="w"> </span><span class="kn">import</span> <span class="n">Grammar</span><span class="p">,</span> <span class="n">Rule</span>
 </code></pre></div>
-<p>Add rules at construction time or incrementally with [Grammar.add_rule][SRToolkit.utils.grammar.Grammar.add_rule]:</p>
+<p>Add rules at construction time or incrementally with <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;add_rule&lt;/span&gt;" href="../../references/utils/grammar/grammar/#SRToolkit.utils.grammar.grammar.Grammar.add_rule">Grammar.add_rule</a>:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="n">g</span> <span class="o">=</span> <span class="n">Grammar</span><span class="p">([</span>
 <a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>    <span class="n">Rule</span><span class="p">(</span><span class="s2">"E"</span><span class="p">,</span> <span class="p">[</span><span class="s2">"E"</span><span class="p">,</span> <span class="s2">"+"</span><span class="p">,</span> <span class="s2">"F"</span><span class="p">],</span> <span class="n">weight</span><span class="o">=</span><span class="mf">0.4</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"E_add"</span><span class="p">),</span>
 <a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>    <span class="n">Rule</span><span class="p">(</span><span class="s2">"E"</span><span class="p">,</span> <span class="p">[</span><span class="s2">"F"</span><span class="p">],</span>            <span class="n">weight</span><span class="o">=</span><span class="mf">0.6</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"E_to_F"</span><span class="p">),</span>
@@ -3156,7 +3156,7 @@
 <a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="n">g</span><span class="o">.</span><span class="n">is_pcfg</span><span class="p">()</span>             <span class="c1"># True if any rule has weight != 1.0</span>
 </code></pre></div>
 <h2 id="generating-expressions">Generating expressions</h2>
-<p>Call [Grammar.generate_one][SRToolkit.utils.grammar.Grammar.generate_one] for a single expression:</p>
+<p>Call <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;generate_one&lt;/span&gt;" href="../../references/utils/grammar/grammar/#SRToolkit.utils.grammar.grammar.Grammar.generate_one">Grammar.generate_one</a> for a single expression:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="n">tokens</span> <span class="o">=</span> <span class="n">g</span><span class="o">.</span><span class="n">generate_one</span><span class="p">()</span>   <span class="c1"># e.g. ['x', '+', 'y']</span>
 </code></pre></div>
 <p><code>generate_one</code> retries up to <code>max_retries</code> times (default 10) if sampling exceeds <code>max_steps</code> (default 1000) applications. It returns <code>None</code> when every attempt fails — a signal to relax the grammar or increase the limits:</p>
@@ -3238,14 +3238,19 @@
 </code></pre></div>
 <p><code>productions_used()</code> is useful for counting operators, computing expression complexity, or feeding rule-usage statistics back to a search algorithm.</p>
 <h2 id="validating-a-parse-tree">Validating a parse tree</h2>
-<p>[Grammar.validate][SRToolkit.utils.grammar.Grammar.validate] checks that a <code>ParseTree</code> was produced by this grammar and satisfies all registered constraints:</p>
+<p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;validate&lt;/span&gt;" href="../../references/utils/grammar/grammar/#SRToolkit.utils.grammar.grammar.Grammar.validate">Grammar.validate</a> checks that a <code>ParseTree</code> was produced by this grammar and satisfies all registered constraints:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="n">ok</span> <span class="o">=</span> <span class="n">g</span><span class="o">.</span><span class="n">validate</span><span class="p">(</span><span class="n">tree</span><span class="p">)</span>                    <span class="c1"># root can be any NT</span>
 <a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="n">ok</span> <span class="o">=</span> <span class="n">g</span><span class="o">.</span><span class="n">validate</span><span class="p">(</span><span class="n">tree</span><span class="p">,</span> <span class="n">require_start</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>  <span class="c1"># root must equal g.start</span>
 </code></pre></div>
 <p>It returns <code>False</code> (never raises an exception) when the tree uses a foreign rule, has the wrong child count, contains an unexpanded non-terminal leaf, or violates a constraint. Passing <code>require_start=True</code> when <code>g.start is None</code> raises <code>ValueError</code>.</p>
 <p>Derivation-generated trees always pass validation.</p>
 <h2 id="grammar-from-a-symbollibrary">Grammar from a SymbolLibrary</h2>
-<p>[Grammar.from_symbol_library][SRToolkit.utils.grammar.Grammar.from_symbol_library] builds a PCFG automatically from a <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SymbolLibrary&lt;/span&gt;" href="../../references/utils/symbol_library/#SRToolkit.utils.symbol_library.SymbolLibrary">SymbolLibrary</a> using a standard operator-precedence hierarchy:</p>
+<p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;from_symbol_library&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-classmethod&quot;&gt;&lt;code&gt;classmethod&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt;" href="../../references/utils/grammar/grammar/#SRToolkit.utils.grammar.grammar.Grammar.from_symbol_library">Grammar.from_symbol_library</a> builds a PCFG automatically from a <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SymbolLibrary&lt;/span&gt;" href="../../references/utils/symbol_library/#SRToolkit.utils.symbol_library.SymbolLibrary">SymbolLibrary</a> using a standard operator-precedence hierarchy:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">SymbolLibrary</span>
 <a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.utils.grammar</span><span class="w"> </span><span class="kn">import</span> <span class="n">Grammar</span>
 <a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a>
@@ -3318,7 +3323,12 @@
 </table>
 <p>If a non-terminal name clashes with a library token, <code>_</code> is appended to it (<code>E_</code>, so <code>E__add_+</code>).</p>
 <h2 id="grammar-from-a-string">Grammar from a string</h2>
-<p>For quick prototyping, [Grammar.from_grammar_string][SRToolkit.utils.grammar.Grammar.from_grammar_string] parses NLTK production-rule notation:</p>
+<p>For quick prototyping, <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;from_grammar_string&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-classmethod&quot;&gt;&lt;code&gt;classmethod&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt;" href="../../references/utils/grammar/grammar/#SRToolkit.utils.grammar.grammar.Grammar.from_grammar_string">Grammar.from_grammar_string</a> parses NLTK production-rule notation:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="n">g</span> <span class="o">=</span> <span class="n">Grammar</span><span class="o">.</span><span class="n">from_grammar_string</span><span class="p">(</span><span class="s2">"""</span>
 <a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a><span class="s2">    # start: E</span>
 <a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a><span class="s2">    E -&gt; E '+' F [0.4] | F [0.6]</span>
@@ -3331,7 +3341,7 @@
 <li>A <code># start: &lt;NT&gt;</code> comment line sets the start symbol (ignored if <code>start=</code> is passed explicitly).</li>
 <li>Rule names are not preserved in this format.</li>
 </ul>
-<p>Convert back to the same notation with [Grammar.to_grammar_string][SRToolkit.utils.grammar.Grammar.to_grammar_string]:</p>
+<p>Convert back to the same notation with <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;to_grammar_string&lt;/span&gt;" href="../../references/utils/grammar/grammar/#SRToolkit.utils.grammar.grammar.Grammar.to_grammar_string">Grammar.to_grammar_string</a>:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="nb">print</span><span class="p">(</span><span class="n">g</span><span class="o">.</span><span class="n">to_grammar_string</span><span class="p">())</span>
 <a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a><span class="c1"># start: E</span>
 <a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a><span class="c1"># E -&gt; E '+' F [0.4] | F [0.6]</span>
@@ -3342,7 +3352,7 @@
 <p><code>to_grammar_string</code> / <code>from_grammar_string</code> round-trip preserves rules, weights (normalized), and the start symbol (via the <code># start:</code> comment). Rule names and constraints are dropped. Use <code>to_dict</code> / <code>from_dict</code> for a full round-trip.</p>
 </div>
 <h2 id="adding-constraints">Adding constraints</h2>
-<p>Constraints are hard filters applied at every derivation step. Register them with [Grammar.add_constraint][SRToolkit.utils.grammar.Grammar.add_constraint]:</p>
+<p>Constraints are hard filters applied at every derivation step. Register them with <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;add_constraint&lt;/span&gt;" href="../../references/utils/grammar/grammar/#SRToolkit.utils.grammar.grammar.Grammar.add_constraint">Grammar.add_constraint</a>:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.utils.grammar</span><span class="w"> </span><span class="kn">import</span> <span class="n">MaxDepth</span><span class="p">,</span> <span class="n">MaxNodes</span><span class="p">,</span> <span class="n">MaxOccurrences</span><span class="p">,</span> <span class="n">NoNested</span>
 <a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a>
 <a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a><span class="n">g</span><span class="o">.</span><span class="n">add_constraint</span><span class="p">(</span><span class="n">MaxDepth</span><span class="p">(</span><span class="mi">4</span><span class="p">))</span>          <span class="c1"># rules with non-terminals only at the first 4 parse-tree levels</span>

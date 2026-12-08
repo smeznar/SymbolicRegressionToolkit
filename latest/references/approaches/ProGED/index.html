@@ -2845,9 +2845,19 @@ argument, or the same task for <code>adapt</code>); a different one is not detec
           –
           <div class="doc-md-description">
             <p>Grammar to sample from: a <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Grammar&lt;/span&gt;" href="../../utils/grammar/grammar/#SRToolkit.utils.grammar.grammar.Grammar">Grammar</a>, a string
-for [Grammar.from_grammar_string][SRToolkit.utils.grammar.Grammar.from_grammar_string],
+for <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;from_grammar_string&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-classmethod&quot;&gt;&lt;code&gt;classmethod&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt;" href="../../utils/grammar/grammar/#SRToolkit.utils.grammar.grammar.Grammar.from_grammar_string">Grammar.from_grammar_string</a>,
 a <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SymbolLibrary&lt;/span&gt;" href="../../utils/symbol_library/#SRToolkit.utils.symbol_library.SymbolLibrary">SymbolLibrary</a> (converted with
-[Grammar.from_symbol_library][SRToolkit.utils.grammar.Grammar.from_symbol_library]),
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;from_symbol_library&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-classmethod&quot;&gt;&lt;code&gt;classmethod&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt;" href="../../utils/grammar/grammar/#SRToolkit.utils.grammar.grammar.Grammar.from_symbol_library">Grammar.from_symbol_library</a>),
 or <code>None</code> to let <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;adapt&lt;/span&gt;" href="#SRToolkit.approaches.ProGED.ProGED.adapt">adapt</a> choose one per
 task. Sample length is bounded only by the derivation limit of
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;ask&lt;/span&gt;" href="#SRToolkit.approaches.ProGED.ProGED.ask">ask</a>; a <code>MaxTokens</code> required constraint
@@ -3062,9 +3072,9 @@ so they use the budget and appear in the results as <code>"rejected"</code>.</p>
 <a id="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-37" name="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-37"></a>
 <a id="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-38" name="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-38"></a><span class="sd">    Args:</span>
 <a id="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-39" name="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-39"></a><span class="sd">        grammar: Grammar to sample from: a [Grammar][SRToolkit.utils.grammar.Grammar], a string</span>
-<a id="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-40" name="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-40"></a><span class="sd">            for [Grammar.from_grammar_string][SRToolkit.utils.grammar.Grammar.from_grammar_string],</span>
+<a id="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-40" name="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-40"></a><span class="sd">            for [Grammar.from_grammar_string][SRToolkit.utils.grammar.grammar.Grammar.from_grammar_string],</span>
 <a id="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-41" name="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-41"></a><span class="sd">            a [SymbolLibrary][SRToolkit.utils.symbol_library.SymbolLibrary] (converted with</span>
-<a id="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-42" name="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-42"></a><span class="sd">            [Grammar.from_symbol_library][SRToolkit.utils.grammar.Grammar.from_symbol_library]),</span>
+<a id="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-42" name="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-42"></a><span class="sd">            [Grammar.from_symbol_library][SRToolkit.utils.grammar.grammar.Grammar.from_symbol_library]),</span>
 <a id="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-43" name="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-43"></a><span class="sd">            or ``None`` to let [adapt][SRToolkit.approaches.ProGED.ProGED.adapt] choose one per</span>
 <a id="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-44" name="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-44"></a><span class="sd">            task. Sample length is bounded only by the derivation limit of</span>
 <a id="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-45" name="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-45"></a><span class="sd">            [ask][SRToolkit.approaches.ProGED.ProGED.ask]; a ``MaxTokens`` required constraint</span>

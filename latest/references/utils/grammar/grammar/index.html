@@ -3339,12 +3339,17 @@ unnormalised weight. When all weights are <code>1.0</code> the grammar is a CFG 
 the rules of a non-terminal; otherwise it is a PCFG and rules are sampled in proportion to their
 weights, normalised per non-terminal.</p>
 <h3 id="SRToolkit.utils.grammar.grammar--randomness">Randomness</h3>
-<p>Sampling ([generate_one][SRToolkit.utils.grammar.Grammar.generate_one],
+<p>Sampling (<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;generate_one&lt;/span&gt;" href="#SRToolkit.utils.grammar.grammar.Grammar.generate_one">generate_one</a>,
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;generate&lt;/span&gt;" href="../derivation/#SRToolkit.utils.grammar.derivation.Derivation.generate">Derivation.generate</a>) uses NumPy's global
 random state; seed it with <code>np.random.seed</code> for reproducible samples.</p>
 <h3 id="SRToolkit.utils.grammar.grammar--grammar-notation">Grammar notation</h3>
-<p>[from_grammar_string][SRToolkit.utils.grammar.Grammar.from_grammar_string] and
-[to_grammar_string][SRToolkit.utils.grammar.Grammar.to_grammar_string] use NLTK production notation,
+<p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;from_grammar_string&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-classmethod&quot;&gt;&lt;code&gt;classmethod&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt;" href="#SRToolkit.utils.grammar.grammar.Grammar.from_grammar_string">from_grammar_string</a> and
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;to_grammar_string&lt;/span&gt;" href="#SRToolkit.utils.grammar.grammar.Grammar.to_grammar_string">to_grammar_string</a> use NLTK production notation,
 one non-terminal per line:</p>
 <div class="highlight"><pre><span></span><code># start: E
 E -&gt; E '+' F [0.4] | F [0.6]
@@ -3356,7 +3361,12 @@ An optional <code>[w]</code> at the end of an alternative is its weight (default
 <code># start:</code> comment names the start symbol; other <code>#</code> lines are ignored. Rule names and
 constraints are not part of the notation.</p>
 <h3 id="SRToolkit.utils.grammar.grammar--grammars-from-a-symbol-library">Grammars from a symbol library</h3>
-<p>[from_symbol_library][SRToolkit.utils.grammar.Grammar.from_symbol_library] builds one non-terminal
+<p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;from_symbol_library&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-classmethod&quot;&gt;&lt;code&gt;classmethod&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt;" href="#SRToolkit.utils.grammar.grammar.Grammar.from_symbol_library">from_symbol_library</a> builds one non-terminal
 per operator precedence level: <code>E</code> (additive), <code>F</code> (multiplicative), <code>B</code> (power) and
 <code>L_p</code> for a custom precedence <code>p</code>; only levels with operators are created. The lowest level is
 the start symbol. The chain ends in <code>T</code> (a term), which expands to <code>V</code> (variables), <code>K</code>
@@ -3383,7 +3393,12 @@ rule names follow.</p>
 <p>A terminal <code>C</code> is a new free constant at every occurrence. To generate shared constants, use
 labelled constants (<code>C_0</code>, <code>C_1</code>, ...) as terminals: every occurrence of one label in an
 expression is one parameter (see <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.utils.free_constants&lt;/span&gt;" href="../../free_constants/#SRToolkit.utils.free_constants">free_constants</a>).
-[from_symbol_library][SRToolkit.utils.grammar.Grammar.from_symbol_library] uses only <code>C</code>.</p>
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;from_symbol_library&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-classmethod&quot;&gt;&lt;code&gt;classmethod&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt;" href="#SRToolkit.utils.grammar.grammar.Grammar.from_symbol_library">from_symbol_library</a> uses only <code>C</code>.</p>
 
 
 
@@ -3730,7 +3745,12 @@ alternative is empty, or a weight is not a number.</p>
 <details class="see-also" open>
   <summary>See Also</summary>
   <ul>
-<li>[Grammar.from_grammar_string][SRToolkit.utils.grammar.Grammar.from_grammar_string]:
+<li><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;from_grammar_string&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-classmethod&quot;&gt;&lt;code&gt;classmethod&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt;" href="#SRToolkit.utils.grammar.grammar.Grammar.from_grammar_string">Grammar.from_grammar_string</a>:
   parse a whole grammar.</li>
 </ul>
 </details>
@@ -3809,7 +3829,7 @@ alternative is empty, or a weight is not a number.</p>
 <a id="SRToolkit.utils.grammar.grammar.Rule.from_line--source--__codelineno-0-179" name="SRToolkit.utils.grammar.grammar.Rule.from_line--source--__codelineno-0-179"></a><span class="sd">            alternative is empty, or a weight is not a number.</span>
 <a id="SRToolkit.utils.grammar.grammar.Rule.from_line--source--__codelineno-0-180" name="SRToolkit.utils.grammar.grammar.Rule.from_line--source--__codelineno-0-180"></a>
 <a id="SRToolkit.utils.grammar.grammar.Rule.from_line--source--__codelineno-0-181" name="SRToolkit.utils.grammar.grammar.Rule.from_line--source--__codelineno-0-181"></a><span class="sd">    See Also:</span>
-<a id="SRToolkit.utils.grammar.grammar.Rule.from_line--source--__codelineno-0-182" name="SRToolkit.utils.grammar.grammar.Rule.from_line--source--__codelineno-0-182"></a><span class="sd">        - [Grammar.from_grammar_string][SRToolkit.utils.grammar.Grammar.from_grammar_string]:</span>
+<a id="SRToolkit.utils.grammar.grammar.Rule.from_line--source--__codelineno-0-182" name="SRToolkit.utils.grammar.grammar.Rule.from_line--source--__codelineno-0-182"></a><span class="sd">        - [Grammar.from_grammar_string][SRToolkit.utils.grammar.grammar.Grammar.from_grammar_string]:</span>
 <a id="SRToolkit.utils.grammar.grammar.Rule.from_line--source--__codelineno-0-183" name="SRToolkit.utils.grammar.grammar.Rule.from_line--source--__codelineno-0-183"></a><span class="sd">          parse a whole grammar.</span>
 <a id="SRToolkit.utils.grammar.grammar.Rule.from_line--source--__codelineno-0-184" name="SRToolkit.utils.grammar.grammar.Rule.from_line--source--__codelineno-0-184"></a>
 <a id="SRToolkit.utils.grammar.grammar.Rule.from_line--source--__codelineno-0-185" name="SRToolkit.utils.grammar.grammar.Rule.from_line--source--__codelineno-0-185"></a><span class="sd">    Examples:</span>
@@ -4176,7 +4196,7 @@ rather than built by hand.</p>
         <p>A context-free grammar (CFG) or probabilistic context-free grammar (PCFG) over expression tokens.</p>
 <p>The non-terminals are the <code>lhs</code> symbols of the rules; the grammar is a PCFG when any weight
 differs from <code>1.0</code> (see the <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.utils.grammar.grammar&lt;/span&gt;" href="#SRToolkit.utils.grammar.grammar">module docs</a>). Constraints
-added with [add_constraint][SRToolkit.utils.grammar.Grammar.add_constraint] restrict which
+added with <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;add_constraint&lt;/span&gt;" href="#SRToolkit.utils.grammar.grammar.Grammar.add_constraint">add_constraint</a> restrict which
 rules a derivation may apply.</p>
 
 
@@ -4194,7 +4214,7 @@ rules a derivation may apply.</p>
 )
           –
           <div class="doc-md-description">
-            <p>Rules to add, as with [add_rule][SRToolkit.utils.grammar.Grammar.add_rule].</p>
+            <p>Rules to add, as with <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;add_rule&lt;/span&gt;" href="#SRToolkit.utils.grammar.grammar.Grammar.add_rule">add_rule</a>.</p>
           </div>
         </li>
         <li class="doc-section-item field-body">
@@ -4205,8 +4225,8 @@ rules a derivation may apply.</p>
           –
           <div class="doc-md-description">
             <p>Default start non-terminal for
-[start_derivation][SRToolkit.utils.grammar.Grammar.start_derivation] and
-[generate_one][SRToolkit.utils.grammar.Grammar.generate_one].</p>
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;start_derivation&lt;/span&gt;" href="#SRToolkit.utils.grammar.grammar.Grammar.start_derivation">start_derivation</a> and
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;generate_one&lt;/span&gt;" href="#SRToolkit.utils.grammar.grammar.Grammar.generate_one">generate_one</a>.</p>
           </div>
         </li>
     </ul>
@@ -5026,7 +5046,7 @@ grammar.</p>
 <details class="see-also" open>
   <summary>See Also</summary>
   <ul>
-<li>[generate_one][SRToolkit.utils.grammar.Grammar.generate_one]: sample a whole
+<li><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;generate_one&lt;/span&gt;" href="#SRToolkit.utils.grammar.grammar.Grammar.generate_one">generate_one</a>: sample a whole
   expression in one call.</li>
 </ul>
 </details>
@@ -5090,7 +5110,7 @@ grammar.</p>
 <a id="SRToolkit.utils.grammar.grammar.Grammar.start_derivation--source--__codelineno-0-509" name="SRToolkit.utils.grammar.grammar.Grammar.start_derivation--source--__codelineno-0-509"></a><span class="sd">            grammar.</span>
 <a id="SRToolkit.utils.grammar.grammar.Grammar.start_derivation--source--__codelineno-0-510" name="SRToolkit.utils.grammar.grammar.Grammar.start_derivation--source--__codelineno-0-510"></a>
 <a id="SRToolkit.utils.grammar.grammar.Grammar.start_derivation--source--__codelineno-0-511" name="SRToolkit.utils.grammar.grammar.Grammar.start_derivation--source--__codelineno-0-511"></a><span class="sd">    See Also:</span>
-<a id="SRToolkit.utils.grammar.grammar.Grammar.start_derivation--source--__codelineno-0-512" name="SRToolkit.utils.grammar.grammar.Grammar.start_derivation--source--__codelineno-0-512"></a><span class="sd">        - [generate_one][SRToolkit.utils.grammar.Grammar.generate_one]: sample a whole</span>
+<a id="SRToolkit.utils.grammar.grammar.Grammar.start_derivation--source--__codelineno-0-512" name="SRToolkit.utils.grammar.grammar.Grammar.start_derivation--source--__codelineno-0-512"></a><span class="sd">        - [generate_one][SRToolkit.utils.grammar.grammar.Grammar.generate_one]: sample a whole</span>
 <a id="SRToolkit.utils.grammar.grammar.Grammar.start_derivation--source--__codelineno-0-513" name="SRToolkit.utils.grammar.grammar.Grammar.start_derivation--source--__codelineno-0-513"></a><span class="sd">          expression in one call.</span>
 <a id="SRToolkit.utils.grammar.grammar.Grammar.start_derivation--source--__codelineno-0-514" name="SRToolkit.utils.grammar.grammar.Grammar.start_derivation--source--__codelineno-0-514"></a>
 <a id="SRToolkit.utils.grammar.grammar.Grammar.start_derivation--source--__codelineno-0-515" name="SRToolkit.utils.grammar.grammar.Grammar.start_derivation--source--__codelineno-0-515"></a><span class="sd">    Examples:</span>
@@ -5201,7 +5221,7 @@ grammar.</p>
 <details class="see-also" open>
   <summary>See Also</summary>
   <ul>
-<li>[start_derivation][SRToolkit.utils.grammar.Grammar.start_derivation]: step-by-step
+<li><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;start_derivation&lt;/span&gt;" href="#SRToolkit.utils.grammar.grammar.Grammar.start_derivation">start_derivation</a>: step-by-step
   derivation.</li>
 <li><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;generate&lt;/span&gt;" href="../derivation/#SRToolkit.utils.grammar.derivation.Derivation.generate">Derivation.generate</a>:
   generate from an existing derivation.</li>
@@ -5288,7 +5308,7 @@ grammar.</p>
 <a id="SRToolkit.utils.grammar.grammar.Grammar.generate_one--source--__codelineno-0-558" name="SRToolkit.utils.grammar.grammar.Grammar.generate_one--source--__codelineno-0-558"></a><span class="sd">            grammar.</span>
 <a id="SRToolkit.utils.grammar.grammar.Grammar.generate_one--source--__codelineno-0-559" name="SRToolkit.utils.grammar.grammar.Grammar.generate_one--source--__codelineno-0-559"></a>
 <a id="SRToolkit.utils.grammar.grammar.Grammar.generate_one--source--__codelineno-0-560" name="SRToolkit.utils.grammar.grammar.Grammar.generate_one--source--__codelineno-0-560"></a><span class="sd">    See Also:</span>
-<a id="SRToolkit.utils.grammar.grammar.Grammar.generate_one--source--__codelineno-0-561" name="SRToolkit.utils.grammar.grammar.Grammar.generate_one--source--__codelineno-0-561"></a><span class="sd">        - [start_derivation][SRToolkit.utils.grammar.Grammar.start_derivation]: step-by-step</span>
+<a id="SRToolkit.utils.grammar.grammar.Grammar.generate_one--source--__codelineno-0-561" name="SRToolkit.utils.grammar.grammar.Grammar.generate_one--source--__codelineno-0-561"></a><span class="sd">        - [start_derivation][SRToolkit.utils.grammar.grammar.Grammar.start_derivation]: step-by-step</span>
 <a id="SRToolkit.utils.grammar.grammar.Grammar.generate_one--source--__codelineno-0-562" name="SRToolkit.utils.grammar.grammar.Grammar.generate_one--source--__codelineno-0-562"></a><span class="sd">          derivation.</span>
 <a id="SRToolkit.utils.grammar.grammar.Grammar.generate_one--source--__codelineno-0-563" name="SRToolkit.utils.grammar.grammar.Grammar.generate_one--source--__codelineno-0-563"></a><span class="sd">        - [Derivation.generate][SRToolkit.utils.grammar.derivation.Derivation.generate]:</span>
 <a id="SRToolkit.utils.grammar.grammar.Grammar.generate_one--source--__codelineno-0-564" name="SRToolkit.utils.grammar.grammar.Grammar.generate_one--source--__codelineno-0-564"></a><span class="sd">          generate from an existing derivation.</span>
@@ -5397,7 +5417,7 @@ survive the round trip.</p>
 
     <div class="doc doc-contents ">
 
-        <p>Reconstruct a grammar from the output of [to_dict][SRToolkit.utils.grammar.Grammar.to_dict].</p>
+        <p>Reconstruct a grammar from the output of <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;to_dict&lt;/span&gt;" href="#SRToolkit.utils.grammar.grammar.Grammar.to_dict">to_dict</a>.</p>
 <p>Configs from a bundle resolve their constraint classes to the bundled ones.</p>
 
 
@@ -5449,7 +5469,7 @@ survive the round trip.</p>
 <span class="normal"><a href="#SRToolkit.utils.grammar.grammar.Grammar.from_dict--source--__codelineno-0-614">614</a></span>
 <span class="normal"><a href="#SRToolkit.utils.grammar.grammar.Grammar.from_dict--source--__codelineno-0-615">615</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.utils.grammar.grammar.Grammar.from_dict--source--__codelineno-0-596" name="SRToolkit.utils.grammar.grammar.Grammar.from_dict--source--__codelineno-0-596"></a><span class="nd">@classmethod</span>
 <a id="SRToolkit.utils.grammar.grammar.Grammar.from_dict--source--__codelineno-0-597" name="SRToolkit.utils.grammar.grammar.Grammar.from_dict--source--__codelineno-0-597"></a><span class="k">def</span><span class="w"> </span><span class="nf">from_dict</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">d</span><span class="p">:</span> <span class="nb">dict</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="s2">"Grammar"</span><span class="p">:</span>
-<a id="SRToolkit.utils.grammar.grammar.Grammar.from_dict--source--__codelineno-0-598" name="SRToolkit.utils.grammar.grammar.Grammar.from_dict--source--__codelineno-0-598"></a><span class="w">    </span><span class="sd">"""Reconstruct a grammar from the output of [to_dict][SRToolkit.utils.grammar.Grammar.to_dict].</span>
+<a id="SRToolkit.utils.grammar.grammar.Grammar.from_dict--source--__codelineno-0-598" name="SRToolkit.utils.grammar.grammar.Grammar.from_dict--source--__codelineno-0-598"></a><span class="w">    </span><span class="sd">"""Reconstruct a grammar from the output of [to_dict][SRToolkit.utils.grammar.grammar.Grammar.to_dict].</span>
 <a id="SRToolkit.utils.grammar.grammar.Grammar.from_dict--source--__codelineno-0-599" name="SRToolkit.utils.grammar.grammar.Grammar.from_dict--source--__codelineno-0-599"></a>
 <a id="SRToolkit.utils.grammar.grammar.Grammar.from_dict--source--__codelineno-0-600" name="SRToolkit.utils.grammar.grammar.Grammar.from_dict--source--__codelineno-0-600"></a><span class="sd">    Configs from a bundle resolve their constraint classes to the bundled ones.</span>
 <a id="SRToolkit.utils.grammar.grammar.Grammar.from_dict--source--__codelineno-0-601" name="SRToolkit.utils.grammar.grammar.Grammar.from_dict--source--__codelineno-0-601"></a>
@@ -5553,7 +5573,12 @@ parses back unambiguously with <a class="autorefs autorefs-internal" title="&lt;
 <details class="see-also" open>
   <summary>See Also</summary>
   <ul>
-<li>[from_grammar_string][SRToolkit.utils.grammar.Grammar.from_grammar_string]: a
+<li><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;from_grammar_string&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-classmethod&quot;&gt;&lt;code&gt;classmethod&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt;" href="#SRToolkit.utils.grammar.grammar.Grammar.from_grammar_string">from_grammar_string</a>: a
   hand-written grammar.</li>
 </ul>
 </details>
@@ -5744,7 +5769,7 @@ parses back unambiguously with <a class="autorefs autorefs-internal" title="&lt;
 <a id="SRToolkit.utils.grammar.grammar.Grammar.from_symbol_library--source--__codelineno-0-639" name="SRToolkit.utils.grammar.grammar.Grammar.from_symbol_library--source--__codelineno-0-639"></a><span class="sd">        RuntimeError: If ``symbol_library`` is ``None`` and no library is active.</span>
 <a id="SRToolkit.utils.grammar.grammar.Grammar.from_symbol_library--source--__codelineno-0-640" name="SRToolkit.utils.grammar.grammar.Grammar.from_symbol_library--source--__codelineno-0-640"></a>
 <a id="SRToolkit.utils.grammar.grammar.Grammar.from_symbol_library--source--__codelineno-0-641" name="SRToolkit.utils.grammar.grammar.Grammar.from_symbol_library--source--__codelineno-0-641"></a><span class="sd">    See Also:</span>
-<a id="SRToolkit.utils.grammar.grammar.Grammar.from_symbol_library--source--__codelineno-0-642" name="SRToolkit.utils.grammar.grammar.Grammar.from_symbol_library--source--__codelineno-0-642"></a><span class="sd">        - [from_grammar_string][SRToolkit.utils.grammar.Grammar.from_grammar_string]: a</span>
+<a id="SRToolkit.utils.grammar.grammar.Grammar.from_symbol_library--source--__codelineno-0-642" name="SRToolkit.utils.grammar.grammar.Grammar.from_symbol_library--source--__codelineno-0-642"></a><span class="sd">        - [from_grammar_string][SRToolkit.utils.grammar.grammar.Grammar.from_grammar_string]: a</span>
 <a id="SRToolkit.utils.grammar.grammar.Grammar.from_symbol_library--source--__codelineno-0-643" name="SRToolkit.utils.grammar.grammar.Grammar.from_symbol_library--source--__codelineno-0-643"></a><span class="sd">          hand-written grammar.</span>
 <a id="SRToolkit.utils.grammar.grammar.Grammar.from_symbol_library--source--__codelineno-0-644" name="SRToolkit.utils.grammar.grammar.Grammar.from_symbol_library--source--__codelineno-0-644"></a>
 <a id="SRToolkit.utils.grammar.grammar.Grammar.from_symbol_library--source--__codelineno-0-645" name="SRToolkit.utils.grammar.grammar.Grammar.from_symbol_library--source--__codelineno-0-645"></a><span class="sd">    Examples:</span>
@@ -5953,7 +5978,7 @@ is given.</p>
 <details class="see-also" open>
   <summary>See Also</summary>
   <ul>
-<li>[to_grammar_string][SRToolkit.utils.grammar.Grammar.to_grammar_string]: write a
+<li><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;to_grammar_string&lt;/span&gt;" href="#SRToolkit.utils.grammar.grammar.Grammar.to_grammar_string">to_grammar_string</a>: write a
   grammar in this notation.</li>
 </ul>
 </details>
@@ -6047,7 +6072,7 @@ is given.</p>
 <a id="SRToolkit.utils.grammar.grammar.Grammar.from_grammar_string--source--__codelineno-0-789" name="SRToolkit.utils.grammar.grammar.Grammar.from_grammar_string--source--__codelineno-0-789"></a><span class="sd">            is given.</span>
 <a id="SRToolkit.utils.grammar.grammar.Grammar.from_grammar_string--source--__codelineno-0-790" name="SRToolkit.utils.grammar.grammar.Grammar.from_grammar_string--source--__codelineno-0-790"></a>
 <a id="SRToolkit.utils.grammar.grammar.Grammar.from_grammar_string--source--__codelineno-0-791" name="SRToolkit.utils.grammar.grammar.Grammar.from_grammar_string--source--__codelineno-0-791"></a><span class="sd">    See Also:</span>
-<a id="SRToolkit.utils.grammar.grammar.Grammar.from_grammar_string--source--__codelineno-0-792" name="SRToolkit.utils.grammar.grammar.Grammar.from_grammar_string--source--__codelineno-0-792"></a><span class="sd">        - [to_grammar_string][SRToolkit.utils.grammar.Grammar.to_grammar_string]: write a</span>
+<a id="SRToolkit.utils.grammar.grammar.Grammar.from_grammar_string--source--__codelineno-0-792" name="SRToolkit.utils.grammar.grammar.Grammar.from_grammar_string--source--__codelineno-0-792"></a><span class="sd">        - [to_grammar_string][SRToolkit.utils.grammar.grammar.Grammar.to_grammar_string]: write a</span>
 <a id="SRToolkit.utils.grammar.grammar.Grammar.from_grammar_string--source--__codelineno-0-793" name="SRToolkit.utils.grammar.grammar.Grammar.from_grammar_string--source--__codelineno-0-793"></a><span class="sd">          grammar in this notation.</span>
 <a id="SRToolkit.utils.grammar.grammar.Grammar.from_grammar_string--source--__codelineno-0-794" name="SRToolkit.utils.grammar.grammar.Grammar.from_grammar_string--source--__codelineno-0-794"></a>
 <a id="SRToolkit.utils.grammar.grammar.Grammar.from_grammar_string--source--__codelineno-0-795" name="SRToolkit.utils.grammar.grammar.Grammar.from_grammar_string--source--__codelineno-0-795"></a><span class="sd">    Examples:</span>
@@ -6100,7 +6125,7 @@ is given.</p>
 
         <p>Write this grammar in NLTK production notation.</p>
 <p>Terminals are quoted, and a <code># start:</code> line is written whenever <code>self.start</code> is set.
-When [is_pcfg][SRToolkit.utils.grammar.Grammar.is_pcfg] is <code>True</code>, each alternative
+When <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;is_pcfg&lt;/span&gt;" href="#SRToolkit.utils.grammar.grammar.Grammar.is_pcfg">is_pcfg</a> is <code>True</code>, each alternative
 carries its probability (weight normalised per non-terminal). Rule names and constraints
 are not written.</p>
 
@@ -6133,7 +6158,12 @@ weights of one non-terminal are zero (the message names it).</p>
 <details class="see-also" open>
   <summary>See Also</summary>
   <ul>
-<li>[from_grammar_string][SRToolkit.utils.grammar.Grammar.from_grammar_string]: read it
+<li><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;from_grammar_string&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-classmethod&quot;&gt;&lt;code&gt;classmethod&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt;" href="#SRToolkit.utils.grammar.grammar.Grammar.from_grammar_string">from_grammar_string</a>: read it
   back.</li>
 </ul>
 </details>
@@ -6208,7 +6238,7 @@ weights of one non-terminal are zero (the message names it).</p>
 <a id="SRToolkit.utils.grammar.grammar.Grammar.to_grammar_string--source--__codelineno-0-826" name="SRToolkit.utils.grammar.grammar.Grammar.to_grammar_string--source--__codelineno-0-826"></a><span class="w">    </span><span class="sd">"""Write this grammar in NLTK production notation.</span>
 <a id="SRToolkit.utils.grammar.grammar.Grammar.to_grammar_string--source--__codelineno-0-827" name="SRToolkit.utils.grammar.grammar.Grammar.to_grammar_string--source--__codelineno-0-827"></a>
 <a id="SRToolkit.utils.grammar.grammar.Grammar.to_grammar_string--source--__codelineno-0-828" name="SRToolkit.utils.grammar.grammar.Grammar.to_grammar_string--source--__codelineno-0-828"></a><span class="sd">    Terminals are quoted, and a ``# start:`` line is written whenever ``self.start`` is set.</span>
-<a id="SRToolkit.utils.grammar.grammar.Grammar.to_grammar_string--source--__codelineno-0-829" name="SRToolkit.utils.grammar.grammar.Grammar.to_grammar_string--source--__codelineno-0-829"></a><span class="sd">    When [is_pcfg][SRToolkit.utils.grammar.Grammar.is_pcfg] is ``True``, each alternative</span>
+<a id="SRToolkit.utils.grammar.grammar.Grammar.to_grammar_string--source--__codelineno-0-829" name="SRToolkit.utils.grammar.grammar.Grammar.to_grammar_string--source--__codelineno-0-829"></a><span class="sd">    When [is_pcfg][SRToolkit.utils.grammar.grammar.Grammar.is_pcfg] is ``True``, each alternative</span>
 <a id="SRToolkit.utils.grammar.grammar.Grammar.to_grammar_string--source--__codelineno-0-830" name="SRToolkit.utils.grammar.grammar.Grammar.to_grammar_string--source--__codelineno-0-830"></a><span class="sd">    carries its probability (weight normalised per non-terminal). Rule names and constraints</span>
 <a id="SRToolkit.utils.grammar.grammar.Grammar.to_grammar_string--source--__codelineno-0-831" name="SRToolkit.utils.grammar.grammar.Grammar.to_grammar_string--source--__codelineno-0-831"></a><span class="sd">    are not written.</span>
 <a id="SRToolkit.utils.grammar.grammar.Grammar.to_grammar_string--source--__codelineno-0-832" name="SRToolkit.utils.grammar.grammar.Grammar.to_grammar_string--source--__codelineno-0-832"></a>
@@ -6220,7 +6250,7 @@ weights of one non-terminal are zero (the message names it).</p>
 <a id="SRToolkit.utils.grammar.grammar.Grammar.to_grammar_string--source--__codelineno-0-838" name="SRToolkit.utils.grammar.grammar.Grammar.to_grammar_string--source--__codelineno-0-838"></a><span class="sd">            weights of one non-terminal are zero (the message names it).</span>
 <a id="SRToolkit.utils.grammar.grammar.Grammar.to_grammar_string--source--__codelineno-0-839" name="SRToolkit.utils.grammar.grammar.Grammar.to_grammar_string--source--__codelineno-0-839"></a>
 <a id="SRToolkit.utils.grammar.grammar.Grammar.to_grammar_string--source--__codelineno-0-840" name="SRToolkit.utils.grammar.grammar.Grammar.to_grammar_string--source--__codelineno-0-840"></a><span class="sd">    See Also:</span>
-<a id="SRToolkit.utils.grammar.grammar.Grammar.to_grammar_string--source--__codelineno-0-841" name="SRToolkit.utils.grammar.grammar.Grammar.to_grammar_string--source--__codelineno-0-841"></a><span class="sd">        - [from_grammar_string][SRToolkit.utils.grammar.Grammar.from_grammar_string]: read it</span>
+<a id="SRToolkit.utils.grammar.grammar.Grammar.to_grammar_string--source--__codelineno-0-841" name="SRToolkit.utils.grammar.grammar.Grammar.to_grammar_string--source--__codelineno-0-841"></a><span class="sd">        - [from_grammar_string][SRToolkit.utils.grammar.grammar.Grammar.from_grammar_string]: read it</span>
 <a id="SRToolkit.utils.grammar.grammar.Grammar.to_grammar_string--source--__codelineno-0-842" name="SRToolkit.utils.grammar.grammar.Grammar.to_grammar_string--source--__codelineno-0-842"></a><span class="sd">          back.</span>
 <a id="SRToolkit.utils.grammar.grammar.Grammar.to_grammar_string--source--__codelineno-0-843" name="SRToolkit.utils.grammar.grammar.Grammar.to_grammar_string--source--__codelineno-0-843"></a>
 <a id="SRToolkit.utils.grammar.grammar.Grammar.to_grammar_string--source--__codelineno-0-844" name="SRToolkit.utils.grammar.grammar.Grammar.to_grammar_string--source--__codelineno-0-844"></a><span class="sd">    Examples:</span>

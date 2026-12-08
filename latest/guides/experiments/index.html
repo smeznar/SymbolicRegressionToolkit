@@ -2872,12 +2872,22 @@ phases, no scheduler-specific dependencies needed:</p>
 <tbody>
 <tr>
 <td>Resume your own run in place</td>
-<td>[checkpoint][SRToolkit.experiments.ExperimentGrid.checkpoint] / [from_dict][SRToolkit.experiments.ExperimentGrid.from_dict]</td>
+<td><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;checkpoint&lt;/span&gt;" href="../../references/experiments/experiment_grid/#SRToolkit.experiments.experiment_grid.ExperimentGrid.checkpoint">checkpoint</a> / <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;from_dict&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-classmethod&quot;&gt;&lt;code&gt;classmethod&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt;" href="../../references/experiments/experiment_grid/#SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict">from_dict</a></td>
 <td>one <code>results_dir/grid.json</code> (recipe + local <code>adapted_states</code>)</td>
 </tr>
 <tr>
 <td>Hand someone the recipe</td>
-<td>[to_dict][SRToolkit.experiments.ExperimentGrid.to_dict] / [from_dict][SRToolkit.experiments.ExperimentGrid.from_dict]</td>
+<td><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;to_dict&lt;/span&gt;" href="../../references/experiments/experiment_grid/#SRToolkit.experiments.experiment_grid.ExperimentGrid.to_dict">to_dict</a> / <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;from_dict&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-classmethod&quot;&gt;&lt;code&gt;classmethod&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt;" href="../../references/experiments/experiment_grid/#SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict">from_dict</a></td>
 <td>one JSON dict, no local paths</td>
 </tr>
 <tr>
@@ -2894,7 +2904,7 @@ still resumes correctly:</p>
 <a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a><span class="n">grid</span> <span class="o">=</span> <span class="n">ExperimentGrid</span><span class="o">.</span><span class="n">from_dict</span><span class="p">(</span><span class="s2">"results/feynman_run/grid.json"</span><span class="p">)</span>
 </code></pre></div>
 <p>To share the <em>setup</em> without your machine-local paths or results, pass the
-[to_dict][SRToolkit.experiments.ExperimentGrid.to_dict] recipe (a plain dict). The recipient
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;to_dict&lt;/span&gt;" href="../../references/experiments/experiment_grid/#SRToolkit.experiments.experiment_grid.ExperimentGrid.to_dict">to_dict</a> recipe (a plain dict). The recipient
 needs the same datasets reachable (downloaded, regenerated from a seed, or already cached) and
 any custom <code>.srtk</code> bundles installed.</p>
 <p>To share <em>everything</em> in one file, use <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;save&lt;/span&gt;" href="../../references/share/#SRToolkit.share.save">share.save</a>:</p>

@@ -3182,9 +3182,14 @@
 result <code>exp_{seed}.json</code>, which marks it done; its checkpoint <code>exp_{seed}.sqlite</code> while it is
 unfinished (see <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.evaluation.evaluator&lt;/span&gt;" href="../../evaluation/evaluator/#SRToolkit.evaluation.evaluator">Checkpoints</a>); and the lock file
 <code>exp_{seed}.lock</code>, locked while it runs and deleted once its result is saved.
-[ExperimentJob.status][SRToolkit.experiments.ExperimentJob.status] reads the job's state from
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-attribute&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-attribute-name&quot;&gt;status&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-property&quot;&gt;&lt;code&gt;property&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt;" href="#SRToolkit.experiments.experiment_grid.ExperimentJob.status">ExperimentJob.status</a> reads the job's state from
 them, and running an unfinished job again resumes it.
-[ExperimentJob.extend][SRToolkit.experiments.ExperimentJob.extend] continues a job's run with new
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;extend&lt;/span&gt;" href="#SRToolkit.experiments.experiment_grid.ExperimentJob.extend">ExperimentJob.extend</a> continues a job's run with new
 limits (a larger budget, a longer time limit); a done job can be extended only if its checkpoint
 was kept (<code>keep_checkpoint=True</code>), and stays done with its old result until the extension
 finishes. The grid and <code>grid.json</code> keep the limits the grid was created with. Reading a running
@@ -3234,7 +3239,7 @@ job's checkpoint from another node over a network filesystem is not guaranteed t
 config: the random seed, the path where the result should be written, how many top
 expressions to keep, and — for approaches with <code>adaptation_scope="once"</code> — where
 the pre-adapted state is stored.</p>
-<p>[ExperimentGrid.build_job][SRToolkit.experiments.ExperimentGrid.build_job] builds these; you need one
+<p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;build_job&lt;/span&gt;" href="#SRToolkit.experiments.experiment_grid.ExperimentGrid.build_job">ExperimentGrid.build_job</a> builds these; you need one
 only to run an <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ExperimentJob&lt;/span&gt;" href="#SRToolkit.experiments.experiment_grid.ExperimentJob">ExperimentJob</a> yourself.</p>
 
 
@@ -3364,7 +3369,12 @@ saves only the <code>top_k</code> models and a summary of the run. Default <code
           <div class="doc-md-description">
             <p>A flat dictionary with keys <code>seed</code>, <code>result_path</code>, <code>top_k</code>, <code>adapted_state_path</code>,
 <code>keep_checkpoint</code>, <code>snapshot_interval</code> and <code>keep_all_models</code>, suitable for passing to
-[from_dict][SRToolkit.experiments.ExperimentInfo.from_dict].</p>
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;from_dict&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-classmethod&quot;&gt;&lt;code&gt;classmethod&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt;" href="#SRToolkit.experiments.experiment_grid.ExperimentInfo.from_dict">from_dict</a>.</p>
           </div>
         </li>
     </ul>
@@ -3386,7 +3396,7 @@ saves only the <code>top_k</code> models and a summary of the run. Default <code
 <a id="SRToolkit.experiments.experiment_grid.ExperimentInfo.to_dict--source--__codelineno-0-155" name="SRToolkit.experiments.experiment_grid.ExperimentInfo.to_dict--source--__codelineno-0-155"></a><span class="sd">    Returns:</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentInfo.to_dict--source--__codelineno-0-156" name="SRToolkit.experiments.experiment_grid.ExperimentInfo.to_dict--source--__codelineno-0-156"></a><span class="sd">        A flat dictionary with keys ``seed``, ``result_path``, ``top_k``, ``adapted_state_path``,</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentInfo.to_dict--source--__codelineno-0-157" name="SRToolkit.experiments.experiment_grid.ExperimentInfo.to_dict--source--__codelineno-0-157"></a><span class="sd">        ``keep_checkpoint``, ``snapshot_interval`` and ``keep_all_models``, suitable for passing to</span>
-<a id="SRToolkit.experiments.experiment_grid.ExperimentInfo.to_dict--source--__codelineno-0-158" name="SRToolkit.experiments.experiment_grid.ExperimentInfo.to_dict--source--__codelineno-0-158"></a><span class="sd">        [from_dict][SRToolkit.experiments.ExperimentInfo.from_dict].</span>
+<a id="SRToolkit.experiments.experiment_grid.ExperimentInfo.to_dict--source--__codelineno-0-158" name="SRToolkit.experiments.experiment_grid.ExperimentInfo.to_dict--source--__codelineno-0-158"></a><span class="sd">        [from_dict][SRToolkit.experiments.experiment_grid.ExperimentInfo.from_dict].</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentInfo.to_dict--source--__codelineno-0-159" name="SRToolkit.experiments.experiment_grid.ExperimentInfo.to_dict--source--__codelineno-0-159"></a><span class="sd">    """</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentInfo.to_dict--source--__codelineno-0-160" name="SRToolkit.experiments.experiment_grid.ExperimentInfo.to_dict--source--__codelineno-0-160"></a>    <span class="k">return</span> <span class="n">dataclasses</span><span class="o">.</span><span class="n">asdict</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span>
 </code></pre></div></td></tr></table></div>
@@ -3418,7 +3428,7 @@ saves only the <code>top_k</code> models and a summary of the run. Default <code
   &lt;span class=&quot;doc doc-labels&quot;&gt;
       &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
   &lt;/span&gt;" href="#SRToolkit.experiments.experiment_grid.ExperimentInfo">ExperimentInfo</a> from a dictionary
-produced by [to_dict][SRToolkit.experiments.ExperimentInfo.to_dict].</p>
+produced by <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;to_dict&lt;/span&gt;" href="#SRToolkit.experiments.experiment_grid.ExperimentInfo.to_dict">to_dict</a>.</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>
@@ -3476,7 +3486,7 @@ and, optionally, <code>keep_checkpoint</code> (default <code>False</code>), <cod
 <span class="normal"><a href="#SRToolkit.experiments.experiment_grid.ExperimentInfo.from_dict--source--__codelineno-0-175">175</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.experiments.experiment_grid.ExperimentInfo.from_dict--source--__codelineno-0-162" name="SRToolkit.experiments.experiment_grid.ExperimentInfo.from_dict--source--__codelineno-0-162"></a><span class="nd">@classmethod</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentInfo.from_dict--source--__codelineno-0-163" name="SRToolkit.experiments.experiment_grid.ExperimentInfo.from_dict--source--__codelineno-0-163"></a><span class="k">def</span><span class="w"> </span><span class="nf">from_dict</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">d</span><span class="p">:</span> <span class="nb">dict</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="s2">"ExperimentInfo"</span><span class="p">:</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentInfo.from_dict--source--__codelineno-0-164" name="SRToolkit.experiments.experiment_grid.ExperimentInfo.from_dict--source--__codelineno-0-164"></a><span class="w">    </span><span class="sd">"""Restore an [ExperimentInfo][SRToolkit.experiments.ExperimentInfo] from a dictionary</span>
-<a id="SRToolkit.experiments.experiment_grid.ExperimentInfo.from_dict--source--__codelineno-0-165" name="SRToolkit.experiments.experiment_grid.ExperimentInfo.from_dict--source--__codelineno-0-165"></a><span class="sd">    produced by [to_dict][SRToolkit.experiments.ExperimentInfo.to_dict].</span>
+<a id="SRToolkit.experiments.experiment_grid.ExperimentInfo.from_dict--source--__codelineno-0-165" name="SRToolkit.experiments.experiment_grid.ExperimentInfo.from_dict--source--__codelineno-0-165"></a><span class="sd">    produced by [to_dict][SRToolkit.experiments.experiment_grid.ExperimentInfo.to_dict].</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentInfo.from_dict--source--__codelineno-0-166" name="SRToolkit.experiments.experiment_grid.ExperimentInfo.from_dict--source--__codelineno-0-166"></a>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentInfo.from_dict--source--__codelineno-0-167" name="SRToolkit.experiments.experiment_grid.ExperimentInfo.from_dict--source--__codelineno-0-167"></a><span class="sd">    Args:</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentInfo.from_dict--source--__codelineno-0-168" name="SRToolkit.experiments.experiment_grid.ExperimentInfo.from_dict--source--__codelineno-0-168"></a><span class="sd">        d: Dictionary with keys ``seed``, ``result_path``, ``top_k``, ``adapted_state_path``</span>
@@ -3529,7 +3539,7 @@ each given as an instance, a dict or the path of a JSON file::</p>
                     ExperimentInfo(seed=0, result_path="/out/"))
 job.run()
 </code></pre></div>
-<p>In a grid, [build_job][SRToolkit.experiments.ExperimentGrid.build_job] builds them.</p>
+<p>In a grid, <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;build_job&lt;/span&gt;" href="#SRToolkit.experiments.experiment_grid.ExperimentGrid.build_job">build_job</a> builds them.</p>
 
 
 <p><span class="doc-section-title">Attributes:</span></p>
@@ -3606,7 +3616,12 @@ job.run()
               (<code><span title="typing.Literal">Literal</span>[&#39;done&#39;, &#39;running&#39;, &#39;not started&#39;, &#39;interrupted&#39;, &#39;crashed&#39;]</code>)
           –
           <div class="doc-md-description">
-            <p>The job's state (see [status][SRToolkit.experiments.ExperimentJob.status]).</p>
+            <p>The job's state (see <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-attribute&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-attribute-name&quot;&gt;status&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-property&quot;&gt;&lt;code&gt;property&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt;" href="#SRToolkit.experiments.experiment_grid.ExperimentJob.status">status</a>).</p>
           </div>
         </li>
     </ul>
@@ -3657,7 +3672,7 @@ as a dict or the path of a JSON file.</p>
 )
           –
           <div class="doc-md-description">
-            <p>Callbacks for [run][SRToolkit.experiments.ExperimentJob.run]: an
+            <p>Callbacks for <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;run&lt;/span&gt;" href="#SRToolkit.experiments.experiment_grid.ExperimentJob.run">run</a>: an
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Callback&lt;/span&gt;" href="../../evaluation/callbacks/#SRToolkit.evaluation.callbacks.Callback">Callback</a>, a callback's
 <code>to_dict()</code>, or a list of either. Stored as configs, so each run builds fresh
 instances. <code>None</code> for none.</p>
@@ -3773,7 +3788,7 @@ with <code>.json</code>.</p>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentJob--source--__codelineno-0-210" name="SRToolkit.experiments.experiment_grid.ExperimentJob--source--__codelineno-0-210"></a><span class="sd">        approach: An ``Approach``, or its ``to_dict()`` as a dict or the path of a JSON file.</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentJob--source--__codelineno-0-211" name="SRToolkit.experiments.experiment_grid.ExperimentJob--source--__codelineno-0-211"></a><span class="sd">        info: An [ExperimentInfo][SRToolkit.experiments.ExperimentInfo], or its ``to_dict()``</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentJob--source--__codelineno-0-212" name="SRToolkit.experiments.experiment_grid.ExperimentJob--source--__codelineno-0-212"></a><span class="sd">            as a dict or the path of a JSON file.</span>
-<a id="SRToolkit.experiments.experiment_grid.ExperimentJob--source--__codelineno-0-213" name="SRToolkit.experiments.experiment_grid.ExperimentJob--source--__codelineno-0-213"></a><span class="sd">        callbacks: Callbacks for [run][SRToolkit.experiments.ExperimentJob.run]: an</span>
+<a id="SRToolkit.experiments.experiment_grid.ExperimentJob--source--__codelineno-0-213" name="SRToolkit.experiments.experiment_grid.ExperimentJob--source--__codelineno-0-213"></a><span class="sd">        callbacks: Callbacks for [run][SRToolkit.experiments.experiment_grid.ExperimentJob.run]: an</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentJob--source--__codelineno-0-214" name="SRToolkit.experiments.experiment_grid.ExperimentJob--source--__codelineno-0-214"></a><span class="sd">            [Callback][SRToolkit.evaluation.callbacks.Callback], a callback's</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentJob--source--__codelineno-0-215" name="SRToolkit.experiments.experiment_grid.ExperimentJob--source--__codelineno-0-215"></a><span class="sd">            ``to_dict()``, or a list of either. Stored as configs, so each run builds fresh</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentJob--source--__codelineno-0-216" name="SRToolkit.experiments.experiment_grid.ExperimentJob--source--__codelineno-0-216"></a><span class="sd">            instances. ``None`` for none.</span>
@@ -3896,14 +3911,14 @@ with <code>.json</code>.</p>
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.experiments.experiment_grid&lt;/span&gt;" href="#SRToolkit.experiments.experiment_grid">experiment_grid</a>):</p>
 <ul>
 <li><code>"done"</code>: its result exists (even while a process holds its lock);</li>
-<li><code>"running"</code>: a process holds its lock (see [run][SRToolkit.experiments.ExperimentJob.run]);</li>
+<li><code>"running"</code>: a process holds its lock (see <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;run&lt;/span&gt;" href="#SRToolkit.experiments.experiment_grid.ExperimentJob.run">run</a>);</li>
 <li><code>"not started"</code>: it has no checkpoint;</li>
 <li><code>"interrupted"</code>: its checkpoint records a stop by Ctrl-C or SIGTERM;</li>
 <li><code>"crashed"</code>: it has another checkpoint: the process was killed or the search raised, its
   result was not saved, or the checkpoint cannot be read.</li>
 </ul>
 <p>Running an interrupted or crashed job resumes it. A done job whose
-[extension][SRToolkit.experiments.ExperimentJob.extend] was interrupted or crashed stays
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;extend&lt;/span&gt;" href="#SRToolkit.experiments.experiment_grid.ExperimentJob.extend">extension</a> was interrupted or crashed stays
 <code>"done"</code>. Where files cannot be locked, a running job shows as <code>"not started"</code> or
 <code>"crashed"</code>.</p>
 
@@ -4313,7 +4328,7 @@ any job file is changed; as for
         <p>Continue the job's run with new limits and save the result.</p>
 <p>The run, done or not, continues from the job's checkpoint as in
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;extend_run&lt;/span&gt;" href="../../dataset/dataset/#SRToolkit.dataset.dataset.Dataset.extend_run">extend_run</a>, under the job's lock and
-after adapting as in [run][SRToolkit.experiments.ExperimentJob.run] (<code>"once"</code>: with
+after adapting as in <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;run&lt;/span&gt;" href="#SRToolkit.experiments.experiment_grid.ExperimentJob.run">run</a> (<code>"once"</code>: with
 <code>info.adapted_state_path</code>). The result replaces the old one; the
 checkpoint is then kept compacted if <code>info.keep_checkpoint</code>, else deleted. An interrupt
 keeps the checkpoint and raises <code>KeyboardInterrupt</code>. A done job keeps its old result, and
@@ -4452,7 +4467,7 @@ checkpoint was not kept (rerun it instead). As for <code>extend_run</code>.</p>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentJob.extend--source--__codelineno-0-466" name="SRToolkit.experiments.experiment_grid.ExperimentJob.extend--source--__codelineno-0-466"></a>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentJob.extend--source--__codelineno-0-467" name="SRToolkit.experiments.experiment_grid.ExperimentJob.extend--source--__codelineno-0-467"></a><span class="sd">    The run, done or not, continues from the job's checkpoint as in</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentJob.extend--source--__codelineno-0-468" name="SRToolkit.experiments.experiment_grid.ExperimentJob.extend--source--__codelineno-0-468"></a><span class="sd">    [extend_run][SRToolkit.dataset.dataset.Dataset.extend_run], under the job's lock and</span>
-<a id="SRToolkit.experiments.experiment_grid.ExperimentJob.extend--source--__codelineno-0-469" name="SRToolkit.experiments.experiment_grid.ExperimentJob.extend--source--__codelineno-0-469"></a><span class="sd">    after adapting as in [run][SRToolkit.experiments.ExperimentJob.run] (``"once"``: with</span>
+<a id="SRToolkit.experiments.experiment_grid.ExperimentJob.extend--source--__codelineno-0-469" name="SRToolkit.experiments.experiment_grid.ExperimentJob.extend--source--__codelineno-0-469"></a><span class="sd">    after adapting as in [run][SRToolkit.experiments.experiment_grid.ExperimentJob.run] (``"once"``: with</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentJob.extend--source--__codelineno-0-470" name="SRToolkit.experiments.experiment_grid.ExperimentJob.extend--source--__codelineno-0-470"></a><span class="sd">    ``info.adapted_state_path``). The result replaces the old one; the</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentJob.extend--source--__codelineno-0-471" name="SRToolkit.experiments.experiment_grid.ExperimentJob.extend--source--__codelineno-0-471"></a><span class="sd">    checkpoint is then kept compacted if ``info.keep_checkpoint``, else deleted. An interrupt</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentJob.extend--source--__codelineno-0-472" name="SRToolkit.experiments.experiment_grid.ExperimentJob.extend--source--__codelineno-0-472"></a><span class="sd">    keeps the checkpoint and raises ``KeyboardInterrupt``. A done job keeps its old result, and</span>
@@ -4533,10 +4548,15 @@ checkpoint was not kept (rerun it instead). As for <code>extend_run</code>.</p>
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ExperimentJob&lt;/span&gt;" href="#SRToolkit.experiments.experiment_grid.ExperimentJob">ExperimentJob</a> that runs one approach on one
 dataset with one seed. Jobs can be executed locally (iterate and call
 <code>.run()</code>) or on HPC clusters (generate a commands file with
-[save_commands][SRToolkit.experiments.ExperimentGrid.save_commands]).</p>
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;save_commands&lt;/span&gt;" href="#SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands">save_commands</a>).</p>
 <p>The grid is written to <code>results_dir/grid.json</code> by
-[checkpoint][SRToolkit.experiments.ExperimentGrid.checkpoint] and reloaded with
-[from_dict][SRToolkit.experiments.ExperimentGrid.from_dict]; share it with
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;checkpoint&lt;/span&gt;" href="#SRToolkit.experiments.experiment_grid.ExperimentGrid.checkpoint">checkpoint</a> and reloaded with
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;from_dict&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-classmethod&quot;&gt;&lt;code&gt;classmethod&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt;" href="#SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict">from_dict</a>; share it with
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;save&lt;/span&gt;" href="../../share/#SRToolkit.share.save">share.save</a>. Results are saved per-experiment to
 <code>results_dir/{dataset}/{approach}/exp_{seed}.json</code>, so parallel workers never write to
 the same file.</p>
@@ -4842,7 +4862,12 @@ positive; <code>None</code>: a snapshot only when the approach's step loop ends.
         <p>Add an approach to the grid.</p>
 <p>The approach is saved with <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;to_dict&lt;/span&gt;" href="../../approaches/approach/#SRToolkit.approaches.approach.Approach.to_dict">to_dict</a> immediately (its <code>adaptation_scope</code> is
 recorded alongside) so the grid never caches a live instance. Safe to call after
-[from_dict][SRToolkit.experiments.ExperimentGrid.from_dict] to extend a loaded grid.</p>
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;from_dict&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-classmethod&quot;&gt;&lt;code&gt;classmethod&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt;" href="#SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict">from_dict</a> to extend a loaded grid.</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>
@@ -4900,7 +4925,7 @@ recorded alongside) so the grid never caches a live instance. Safe to call after
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.add_approach--source--__codelineno-0-700" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.add_approach--source--__codelineno-0-700"></a>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.add_approach--source--__codelineno-0-701" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.add_approach--source--__codelineno-0-701"></a><span class="sd">    The approach is saved with [to_dict][SRToolkit.approaches.approach.Approach.to_dict] immediately (its ``adaptation_scope`` is</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.add_approach--source--__codelineno-0-702" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.add_approach--source--__codelineno-0-702"></a><span class="sd">    recorded alongside) so the grid never caches a live instance. Safe to call after</span>
-<a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.add_approach--source--__codelineno-0-703" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.add_approach--source--__codelineno-0-703"></a><span class="sd">    [from_dict][SRToolkit.experiments.ExperimentGrid.from_dict] to extend a loaded grid.</span>
+<a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.add_approach--source--__codelineno-0-703" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.add_approach--source--__codelineno-0-703"></a><span class="sd">    [from_dict][SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict] to extend a loaded grid.</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.add_approach--source--__codelineno-0-704" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.add_approach--source--__codelineno-0-704"></a>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.add_approach--source--__codelineno-0-705" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.add_approach--source--__codelineno-0-705"></a><span class="sd">    Args:</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.add_approach--source--__codelineno-0-706" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.add_approach--source--__codelineno-0-706"></a><span class="sd">        approach: The [Approach][SRToolkit.approaches.approach.Approach] to add.</span>
@@ -4940,7 +4965,12 @@ recorded alongside) so the grid never caches a live instance. Safe to call after
         <p>Add a dataset, or every dataset in a benchmark, to the grid.</p>
 <p>Each dataset is serialised immediately to its config dict (no data arrays
 embedded). Safe to call after
-[from_dict][SRToolkit.experiments.ExperimentGrid.from_dict] to extend a loaded grid.</p>
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;from_dict&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-classmethod&quot;&gt;&lt;code&gt;classmethod&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt;" href="#SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict">from_dict</a> to extend a loaded grid.</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>
@@ -5007,7 +5037,7 @@ is neither an <code>Dataset</code> nor an <code>Benchmark</code>.</p>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.add_dataset--source--__codelineno-0-724" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.add_dataset--source--__codelineno-0-724"></a>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.add_dataset--source--__codelineno-0-725" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.add_dataset--source--__codelineno-0-725"></a><span class="sd">    Each dataset is serialised immediately to its config dict (no data arrays</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.add_dataset--source--__codelineno-0-726" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.add_dataset--source--__codelineno-0-726"></a><span class="sd">    embedded). Safe to call after</span>
-<a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.add_dataset--source--__codelineno-0-727" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.add_dataset--source--__codelineno-0-727"></a><span class="sd">    [from_dict][SRToolkit.experiments.ExperimentGrid.from_dict] to extend a loaded grid.</span>
+<a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.add_dataset--source--__codelineno-0-727" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.add_dataset--source--__codelineno-0-727"></a><span class="sd">    [from_dict][SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict] to extend a loaded grid.</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.add_dataset--source--__codelineno-0-728" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.add_dataset--source--__codelineno-0-728"></a>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.add_dataset--source--__codelineno-0-729" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.add_dataset--source--__codelineno-0-729"></a><span class="sd">    Args:</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.add_dataset--source--__codelineno-0-730" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.add_dataset--source--__codelineno-0-730"></a><span class="sd">        dataset: An [Dataset][SRToolkit.dataset.dataset.Dataset] or an</span>
@@ -5053,7 +5083,7 @@ is neither an <code>Dataset</code> nor an <code>Benchmark</code>.</p>
 
         <p>Load every dataset once in this process, so its <code>data_source</code> fills the data cache
 before parallel workers only read it.</p>
-<p>[save_commands][SRToolkit.experiments.ExperimentGrid.save_commands] calls this by default.</p>
+<p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;save_commands&lt;/span&gt;" href="#SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands">save_commands</a> calls this by default.</p>
 
 
 <p><span class="doc-section-title">Raises:</span></p>
@@ -5086,7 +5116,7 @@ before parallel workers only read it.</p>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.materialize_data--source--__codelineno-0-754" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.materialize_data--source--__codelineno-0-754"></a><span class="w">    </span><span class="sd">"""Load every dataset once in this process, so its ``data_source`` fills the data cache</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.materialize_data--source--__codelineno-0-755" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.materialize_data--source--__codelineno-0-755"></a><span class="sd">    before parallel workers only read it.</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.materialize_data--source--__codelineno-0-756" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.materialize_data--source--__codelineno-0-756"></a>
-<a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.materialize_data--source--__codelineno-0-757" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.materialize_data--source--__codelineno-0-757"></a><span class="sd">    [save_commands][SRToolkit.experiments.ExperimentGrid.save_commands] calls this by default.</span>
+<a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.materialize_data--source--__codelineno-0-757" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.materialize_data--source--__codelineno-0-757"></a><span class="sd">    [save_commands][SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands] calls this by default.</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.materialize_data--source--__codelineno-0-758" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.materialize_data--source--__codelineno-0-758"></a>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.materialize_data--source--__codelineno-0-759" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.materialize_data--source--__codelineno-0-759"></a><span class="sd">    Raises:</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.materialize_data--source--__codelineno-0-760" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.materialize_data--source--__codelineno-0-760"></a><span class="sd">        FileNotFoundError: If a ``null``-source dataset has no data in the local cache</span>
@@ -5114,7 +5144,7 @@ before parallel workers only read it.</p>
     <div class="doc doc-contents ">
 
         <p>Adapt one (approach, dataset) pair and save its state.</p>
-<p>The <code>adapt</code> commands of [save_commands][SRToolkit.experiments.ExperimentGrid.save_commands] call it
+<p>The <code>adapt</code> commands of <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;save_commands&lt;/span&gt;" href="#SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands">save_commands</a> call it
 per pair, so pairs can adapt in parallel. Does nothing if the approach is not
 <code>"once"</code>-scoped, has no state path for this dataset, or the state file exists (unless
 <code>force</code>).</p>
@@ -5205,7 +5235,7 @@ Defaults to <code>False</code>.</p>
 <span class="normal"><a href="#SRToolkit.experiments.experiment_grid.ExperimentGrid.adapt_one--source--__codelineno-0-830">830</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.adapt_one--source--__codelineno-0-801" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.adapt_one--source--__codelineno-0-801"></a><span class="k">def</span><span class="w"> </span><span class="nf">adapt_one</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">approach_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">dataset_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">force</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.adapt_one--source--__codelineno-0-802" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.adapt_one--source--__codelineno-0-802"></a><span class="w">    </span><span class="sd">"""Adapt one (approach, dataset) pair and save its state.</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.adapt_one--source--__codelineno-0-803" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.adapt_one--source--__codelineno-0-803"></a>
-<a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.adapt_one--source--__codelineno-0-804" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.adapt_one--source--__codelineno-0-804"></a><span class="sd">    The ``adapt`` commands of [save_commands][SRToolkit.experiments.ExperimentGrid.save_commands] call it</span>
+<a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.adapt_one--source--__codelineno-0-804" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.adapt_one--source--__codelineno-0-804"></a><span class="sd">    The ``adapt`` commands of [save_commands][SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands] call it</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.adapt_one--source--__codelineno-0-805" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.adapt_one--source--__codelineno-0-805"></a><span class="sd">    per pair, so pairs can adapt in parallel. Does nothing if the approach is not</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.adapt_one--source--__codelineno-0-806" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.adapt_one--source--__codelineno-0-806"></a><span class="sd">    ``"once"``-scoped, has no state path for this dataset, or the state file exists (unless</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.adapt_one--source--__codelineno-0-807" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.adapt_one--source--__codelineno-0-807"></a><span class="sd">    ``force``).</span>
@@ -5252,8 +5282,8 @@ Defaults to <code>False</code>.</p>
     <div class="doc doc-contents ">
 
         <p>Adapt, in this process, every <code>"once"</code> pair whose state file is missing (see
-[adapt_one][SRToolkit.experiments.ExperimentGrid.adapt_one]). To adapt in parallel, use
-[save_commands][SRToolkit.experiments.ExperimentGrid.save_commands].</p>
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;adapt_one&lt;/span&gt;" href="#SRToolkit.experiments.experiment_grid.ExperimentGrid.adapt_one">adapt_one</a>). To adapt in parallel, use
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;save_commands&lt;/span&gt;" href="#SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands">save_commands</a>.</p>
 
 
             <details class="mkdocstrings-source">
@@ -5266,8 +5296,8 @@ Defaults to <code>False</code>.</p>
 <span class="normal"><a href="#SRToolkit.experiments.experiment_grid.ExperimentGrid.adapt_if_missing--source--__codelineno-0-837">837</a></span>
 <span class="normal"><a href="#SRToolkit.experiments.experiment_grid.ExperimentGrid.adapt_if_missing--source--__codelineno-0-838">838</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.adapt_if_missing--source--__codelineno-0-832" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.adapt_if_missing--source--__codelineno-0-832"></a><span class="k">def</span><span class="w"> </span><span class="nf">adapt_if_missing</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.adapt_if_missing--source--__codelineno-0-833" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.adapt_if_missing--source--__codelineno-0-833"></a><span class="w">    </span><span class="sd">"""Adapt, in this process, every ``"once"`` pair whose state file is missing (see</span>
-<a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.adapt_if_missing--source--__codelineno-0-834" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.adapt_if_missing--source--__codelineno-0-834"></a><span class="sd">    [adapt_one][SRToolkit.experiments.ExperimentGrid.adapt_one]). To adapt in parallel, use</span>
-<a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.adapt_if_missing--source--__codelineno-0-835" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.adapt_if_missing--source--__codelineno-0-835"></a><span class="sd">    [save_commands][SRToolkit.experiments.ExperimentGrid.save_commands].</span>
+<a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.adapt_if_missing--source--__codelineno-0-834" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.adapt_if_missing--source--__codelineno-0-834"></a><span class="sd">    [adapt_one][SRToolkit.experiments.experiment_grid.ExperimentGrid.adapt_one]). To adapt in parallel, use</span>
+<a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.adapt_if_missing--source--__codelineno-0-835" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.adapt_if_missing--source--__codelineno-0-835"></a><span class="sd">    [save_commands][SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands].</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.adapt_if_missing--source--__codelineno-0-836" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.adapt_if_missing--source--__codelineno-0-836"></a><span class="sd">    """</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.adapt_if_missing--source--__codelineno-0-837" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.adapt_if_missing--source--__codelineno-0-837"></a>    <span class="k">for</span> <span class="n">approach_name</span><span class="p">,</span> <span class="n">dataset_name</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_pairs_needing_adaptation</span><span class="p">():</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.adapt_if_missing--source--__codelineno-0-838" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.adapt_if_missing--source--__codelineno-0-838"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">adapt_one</span><span class="p">(</span><span class="n">approach_name</span><span class="p">,</span> <span class="n">dataset_name</span><span class="p">)</span>
@@ -5292,7 +5322,7 @@ Defaults to <code>False</code>.</p>
 
         <p>Construct the single <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ExperimentJob&lt;/span&gt;" href="#SRToolkit.experiments.experiment_grid.ExperimentJob">ExperimentJob</a> for one
 (dataset, approach, seed) triple, using this grid's stored configs.</p>
-<p>[create_jobs][SRToolkit.experiments.ExperimentGrid.create_jobs] and the <code>run_job</code> CLI use it, so a
+<p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;create_jobs&lt;/span&gt;" href="#SRToolkit.experiments.experiment_grid.ExperimentGrid.create_jobs">create_jobs</a> and the <code>run_job</code> CLI use it, so a
 worker needs only <code>grid.json</code> and the three identifiers.</p>
 
 
@@ -5397,7 +5427,7 @@ worker needs only <code>grid.json</code> and the three identifiers.</p>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.build_job--source--__codelineno-0-841" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.build_job--source--__codelineno-0-841"></a><span class="w">    </span><span class="sd">"""Construct the single [ExperimentJob][SRToolkit.experiments.ExperimentJob] for one</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.build_job--source--__codelineno-0-842" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.build_job--source--__codelineno-0-842"></a><span class="sd">    (dataset, approach, seed) triple, using this grid's stored configs.</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.build_job--source--__codelineno-0-843" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.build_job--source--__codelineno-0-843"></a>
-<a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.build_job--source--__codelineno-0-844" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.build_job--source--__codelineno-0-844"></a><span class="sd">    [create_jobs][SRToolkit.experiments.ExperimentGrid.create_jobs] and the ``run_job`` CLI use it, so a</span>
+<a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.build_job--source--__codelineno-0-844" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.build_job--source--__codelineno-0-844"></a><span class="sd">    [create_jobs][SRToolkit.experiments.experiment_grid.ExperimentGrid.create_jobs] and the ``run_job`` CLI use it, so a</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.build_job--source--__codelineno-0-845" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.build_job--source--__codelineno-0-845"></a><span class="sd">    worker needs only ``grid.json`` and the three identifiers.</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.build_job--source--__codelineno-0-846" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.build_job--source--__codelineno-0-846"></a>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.build_job--source--__codelineno-0-847" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.build_job--source--__codelineno-0-847"></a><span class="sd">    Args:</span>
@@ -5450,9 +5480,9 @@ worker needs only <code>grid.json</code> and the three identifiers.</p>
 
         <p>Return the grid's jobs, one per (dataset, approach, seed) triple.</p>
 <p>Neither adapts nor loads data: call
-[adapt_if_missing][SRToolkit.experiments.ExperimentGrid.adapt_if_missing] first for <code>"once"</code>
-approaches, and [materialize_data][SRToolkit.experiments.ExperimentGrid.materialize_data] before
-running the jobs in parallel. [save_commands][SRToolkit.experiments.ExperimentGrid.save_commands]
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;adapt_if_missing&lt;/span&gt;" href="#SRToolkit.experiments.experiment_grid.ExperimentGrid.adapt_if_missing">adapt_if_missing</a> first for <code>"once"</code>
+approaches, and <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;materialize_data&lt;/span&gt;" href="#SRToolkit.experiments.experiment_grid.ExperimentGrid.materialize_data">materialize_data</a> before
+running the jobs in parallel. <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;save_commands&lt;/span&gt;" href="#SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands">save_commands</a>
 does both.</p>
 
 
@@ -5466,9 +5496,14 @@ does both.</p>
           –
           <div class="doc-md-description">
             <p>If <code>True</code> (default), omit done and running jobs (see
-[status][SRToolkit.experiments.ExperimentJob.status]); interrupted and crashed ones
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-attribute&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-attribute-name&quot;&gt;status&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-property&quot;&gt;&lt;code&gt;property&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt;" href="#SRToolkit.experiments.experiment_grid.ExperimentJob.status">status</a>); interrupted and crashed ones
 stay, and running them resumes them. <code>False</code>: every job; the
-[run][SRToolkit.experiments.ExperimentJob.run] of a done one does nothing unless
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;run&lt;/span&gt;" href="#SRToolkit.experiments.experiment_grid.ExperimentJob.run">run</a> of a done one does nothing unless
 <code>rerun=True</code>, and that of a running one raises <code>RuntimeError</code>.</p>
           </div>
         </li>
@@ -5522,16 +5557,16 @@ order, without the skipped ones.</p>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.create_jobs--source--__codelineno-0-878" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.create_jobs--source--__codelineno-0-878"></a><span class="w">    </span><span class="sd">"""Return the grid's jobs, one per (dataset, approach, seed) triple.</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.create_jobs--source--__codelineno-0-879" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.create_jobs--source--__codelineno-0-879"></a>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.create_jobs--source--__codelineno-0-880" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.create_jobs--source--__codelineno-0-880"></a><span class="sd">    Neither adapts nor loads data: call</span>
-<a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.create_jobs--source--__codelineno-0-881" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.create_jobs--source--__codelineno-0-881"></a><span class="sd">    [adapt_if_missing][SRToolkit.experiments.ExperimentGrid.adapt_if_missing] first for ``"once"``</span>
-<a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.create_jobs--source--__codelineno-0-882" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.create_jobs--source--__codelineno-0-882"></a><span class="sd">    approaches, and [materialize_data][SRToolkit.experiments.ExperimentGrid.materialize_data] before</span>
-<a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.create_jobs--source--__codelineno-0-883" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.create_jobs--source--__codelineno-0-883"></a><span class="sd">    running the jobs in parallel. [save_commands][SRToolkit.experiments.ExperimentGrid.save_commands]</span>
+<a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.create_jobs--source--__codelineno-0-881" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.create_jobs--source--__codelineno-0-881"></a><span class="sd">    [adapt_if_missing][SRToolkit.experiments.experiment_grid.ExperimentGrid.adapt_if_missing] first for ``"once"``</span>
+<a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.create_jobs--source--__codelineno-0-882" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.create_jobs--source--__codelineno-0-882"></a><span class="sd">    approaches, and [materialize_data][SRToolkit.experiments.experiment_grid.ExperimentGrid.materialize_data] before</span>
+<a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.create_jobs--source--__codelineno-0-883" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.create_jobs--source--__codelineno-0-883"></a><span class="sd">    running the jobs in parallel. [save_commands][SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands]</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.create_jobs--source--__codelineno-0-884" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.create_jobs--source--__codelineno-0-884"></a><span class="sd">    does both.</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.create_jobs--source--__codelineno-0-885" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.create_jobs--source--__codelineno-0-885"></a>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.create_jobs--source--__codelineno-0-886" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.create_jobs--source--__codelineno-0-886"></a><span class="sd">    Args:</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.create_jobs--source--__codelineno-0-887" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.create_jobs--source--__codelineno-0-887"></a><span class="sd">        skip_completed: If ``True`` (default), omit done and running jobs (see</span>
-<a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.create_jobs--source--__codelineno-0-888" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.create_jobs--source--__codelineno-0-888"></a><span class="sd">            [status][SRToolkit.experiments.ExperimentJob.status]); interrupted and crashed ones</span>
+<a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.create_jobs--source--__codelineno-0-888" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.create_jobs--source--__codelineno-0-888"></a><span class="sd">            [status][SRToolkit.experiments.experiment_grid.ExperimentJob.status]); interrupted and crashed ones</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.create_jobs--source--__codelineno-0-889" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.create_jobs--source--__codelineno-0-889"></a><span class="sd">            stay, and running them resumes them. ``False``: every job; the</span>
-<a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.create_jobs--source--__codelineno-0-890" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.create_jobs--source--__codelineno-0-890"></a><span class="sd">            [run][SRToolkit.experiments.ExperimentJob.run] of a done one does nothing unless</span>
+<a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.create_jobs--source--__codelineno-0-890" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.create_jobs--source--__codelineno-0-890"></a><span class="sd">            [run][SRToolkit.experiments.experiment_grid.ExperimentJob.run] of a done one does nothing unless</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.create_jobs--source--__codelineno-0-891" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.create_jobs--source--__codelineno-0-891"></a><span class="sd">            ``rerun=True``, and that of a running one raises ``RuntimeError``.</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.create_jobs--source--__codelineno-0-892" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.create_jobs--source--__codelineno-0-892"></a>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.create_jobs--source--__codelineno-0-893" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.create_jobs--source--__codelineno-0-893"></a><span class="sd">    Returns:</span>
@@ -5567,7 +5602,7 @@ order, without the skipped ones.</p>
     <div class="doc doc-contents ">
 
         <p>Write the experiment commands file (and, if needed, a <code>prepare</code> commands file).</p>
-<p>Calls [checkpoint][SRToolkit.experiments.ExperimentGrid.checkpoint] first to persist the grid
+<p>Calls <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;checkpoint&lt;/span&gt;" href="#SRToolkit.experiments.experiment_grid.ExperimentGrid.checkpoint">checkpoint</a> first to persist the grid
 to <code>results_dir/grid.json</code>. Every command line references that single file plus
 the identifiers needed to rebuild the work — no per-dataset, per-approach, or
 per-job files are written.</p>
@@ -5577,7 +5612,7 @@ then the experiments file</strong>:</p>
 <ul>
 <li>
 <p><code>path</code> — one <code>run_job</code> line per job
-  [create_jobs][SRToolkit.experiments.ExperimentGrid.create_jobs] returns with the same
+  <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;create_jobs&lt;/span&gt;" href="#SRToolkit.experiments.experiment_grid.ExperimentGrid.create_jobs">create_jobs</a> returns with the same
   <code>skip_completed</code>; the line of a done job ends with <code>--rerun</code>, so it reruns the job
   each time the file is run::</p>
 <p>python -m SRToolkit.experiments run_job \
@@ -5624,7 +5659,7 @@ it.</p>
           –
           <div class="doc-md-description">
             <p>If <code>True</code> (default), omit jobs that are done or running, as
-[create_jobs][SRToolkit.experiments.ExperimentGrid.create_jobs] does. <code>False</code>:
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;create_jobs&lt;/span&gt;" href="#SRToolkit.experiments.experiment_grid.ExperimentGrid.create_jobs">create_jobs</a> does. <code>False</code>:
 every job, done ones with <code>--rerun</code>.</p>
           </div>
         </li>
@@ -5761,7 +5796,7 @@ machine cannot reach the data).</p>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands--source--__codelineno-0-913" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands--source--__codelineno-0-913"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands--source--__codelineno-0-914" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands--source--__codelineno-0-914"></a><span class="w">    </span><span class="sd">"""Write the experiment commands file (and, if needed, a ``prepare`` commands file).</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands--source--__codelineno-0-915" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands--source--__codelineno-0-915"></a>
-<a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands--source--__codelineno-0-916" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands--source--__codelineno-0-916"></a><span class="sd">    Calls [checkpoint][SRToolkit.experiments.ExperimentGrid.checkpoint] first to persist the grid</span>
+<a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands--source--__codelineno-0-916" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands--source--__codelineno-0-916"></a><span class="sd">    Calls [checkpoint][SRToolkit.experiments.experiment_grid.ExperimentGrid.checkpoint] first to persist the grid</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands--source--__codelineno-0-917" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands--source--__codelineno-0-917"></a><span class="sd">    to ``results_dir/grid.json``. Every command line references that single file plus</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands--source--__codelineno-0-918" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands--source--__codelineno-0-918"></a><span class="sd">    the identifiers needed to rebuild the work — no per-dataset, per-approach, or</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands--source--__codelineno-0-919" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands--source--__codelineno-0-919"></a><span class="sd">    per-job files are written.</span>
@@ -5771,7 +5806,7 @@ machine cannot reach the data).</p>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands--source--__codelineno-0-923" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands--source--__codelineno-0-923"></a><span class="sd">    then the experiments file**:</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands--source--__codelineno-0-924" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands--source--__codelineno-0-924"></a>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands--source--__codelineno-0-925" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands--source--__codelineno-0-925"></a><span class="sd">    - ``path`` — one ``run_job`` line per job</span>
-<a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands--source--__codelineno-0-926" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands--source--__codelineno-0-926"></a><span class="sd">      [create_jobs][SRToolkit.experiments.ExperimentGrid.create_jobs] returns with the same</span>
+<a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands--source--__codelineno-0-926" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands--source--__codelineno-0-926"></a><span class="sd">      [create_jobs][SRToolkit.experiments.experiment_grid.ExperimentGrid.create_jobs] returns with the same</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands--source--__codelineno-0-927" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands--source--__codelineno-0-927"></a><span class="sd">      ``skip_completed``; the line of a done job ends with ``--rerun``, so it reruns the job</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands--source--__codelineno-0-928" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands--source--__codelineno-0-928"></a><span class="sd">      each time the file is run::</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands--source--__codelineno-0-929" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands--source--__codelineno-0-929"></a>
@@ -5793,7 +5828,7 @@ machine cannot reach the data).</p>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands--source--__codelineno-0-945" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands--source--__codelineno-0-945"></a><span class="sd">        path: File path to write the experiment commands to.</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands--source--__codelineno-0-946" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands--source--__codelineno-0-946"></a><span class="sd">        python_executable: Python executable to use in the commands.</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands--source--__codelineno-0-947" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands--source--__codelineno-0-947"></a><span class="sd">        skip_completed: If ``True`` (default), omit jobs that are done or running, as</span>
-<a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands--source--__codelineno-0-948" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands--source--__codelineno-0-948"></a><span class="sd">            [create_jobs][SRToolkit.experiments.ExperimentGrid.create_jobs] does. ``False``:</span>
+<a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands--source--__codelineno-0-948" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands--source--__codelineno-0-948"></a><span class="sd">            [create_jobs][SRToolkit.experiments.experiment_grid.ExperimentGrid.create_jobs] does. ``False``:</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands--source--__codelineno-0-949" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands--source--__codelineno-0-949"></a><span class="sd">            every job, done ones with ``--rerun``.</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands--source--__codelineno-0-950" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands--source--__codelineno-0-950"></a><span class="sd">        materialize_data: If ``True`` (default), resolve every dataset's data into the</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands--source--__codelineno-0-951" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands--source--__codelineno-0-951"></a><span class="sd">            local cache before writing commands. Set ``False`` to only (re)generate the</span>
@@ -5868,7 +5903,12 @@ machine cannot reach the data).</p>
 
         <p>Print a dataset × approach progress table to stdout.</p>
 <p>Each cell shows <code>done/total</code> for that pair (see
-[status][SRToolkit.experiments.ExperimentJob.status]). If any job is running, interrupted or
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-attribute&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-attribute-name&quot;&gt;status&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-property&quot;&gt;&lt;code&gt;property&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt;" href="#SRToolkit.experiments.experiment_grid.ExperimentJob.status">status</a>). If any job is running, interrupted or
 crashed, a blank line follows, then their counts (zero counts left out) and one line per
 interrupted or crashed job, in dataset, approach, seed order; running these again resumes
 them.</p>
@@ -5940,7 +5980,7 @@ crashed      NG-2 / ProGED / seed 3
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.progress--source--__codelineno-0-1004" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.progress--source--__codelineno-0-1004"></a><span class="w">    </span><span class="sd">"""Print a dataset × approach progress table to stdout.</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.progress--source--__codelineno-0-1005" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.progress--source--__codelineno-0-1005"></a>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.progress--source--__codelineno-0-1006" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.progress--source--__codelineno-0-1006"></a><span class="sd">    Each cell shows ``done/total`` for that pair (see</span>
-<a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.progress--source--__codelineno-0-1007" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.progress--source--__codelineno-0-1007"></a><span class="sd">    [status][SRToolkit.experiments.ExperimentJob.status]). If any job is running, interrupted or</span>
+<a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.progress--source--__codelineno-0-1007" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.progress--source--__codelineno-0-1007"></a><span class="sd">    [status][SRToolkit.experiments.experiment_grid.ExperimentJob.status]). If any job is running, interrupted or</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.progress--source--__codelineno-0-1008" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.progress--source--__codelineno-0-1008"></a><span class="sd">    crashed, a blank line follows, then their counts (zero counts left out) and one line per</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.progress--source--__codelineno-0-1009" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.progress--source--__codelineno-0-1009"></a><span class="sd">    interrupted or crashed job, in dataset, approach, seed order; running these again resumes</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.progress--source--__codelineno-0-1010" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.progress--source--__codelineno-0-1010"></a><span class="sd">    them.</span>
@@ -6108,8 +6148,13 @@ crashed      NG-2 / ProGED / seed 3
         <p>Return the grid as one self-contained, JSON-safe dict.</p>
 <p>It holds every dataset, approach and callback config plus <code>num_experiments</code>,
 <code>initial_seed</code>, <code>top_k</code>, <code>keep_all_models</code>, <code>keep_checkpoint</code> and
-<code>snapshot_interval</code>; load it with [from_dict][SRToolkit.experiments.ExperimentGrid.from_dict].</p>
-<p>Unlike [checkpoint][SRToolkit.experiments.ExperimentGrid.checkpoint], it leaves out the machine-local
+<code>snapshot_interval</code>; load it with <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;from_dict&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-classmethod&quot;&gt;&lt;code&gt;classmethod&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt;" href="#SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict">from_dict</a>.</p>
+<p>Unlike <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;checkpoint&lt;/span&gt;" href="#SRToolkit.experiments.experiment_grid.ExperimentGrid.checkpoint">checkpoint</a>, it leaves out the machine-local
 <code>adapted_states</code> paths, and <code>results_dir</code> is given when loading. Datasets hold no
 arrays; a dataset without a <code>data_source</code> must already be in the recipient's cache, or be
 shared with <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;save&lt;/span&gt;" href="../../share/#SRToolkit.share.save">share.save</a>.</p>
@@ -6164,9 +6209,9 @@ shared with <a class="autorefs autorefs-internal" title="&lt;code class=&quot;do
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.to_dict--source--__codelineno-0-1077" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.to_dict--source--__codelineno-0-1077"></a>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.to_dict--source--__codelineno-0-1078" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.to_dict--source--__codelineno-0-1078"></a><span class="sd">    It holds every dataset, approach and callback config plus ``num_experiments``,</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.to_dict--source--__codelineno-0-1079" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.to_dict--source--__codelineno-0-1079"></a><span class="sd">    ``initial_seed``, ``top_k``, ``keep_all_models``, ``keep_checkpoint`` and</span>
-<a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.to_dict--source--__codelineno-0-1080" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.to_dict--source--__codelineno-0-1080"></a><span class="sd">    ``snapshot_interval``; load it with [from_dict][SRToolkit.experiments.ExperimentGrid.from_dict].</span>
+<a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.to_dict--source--__codelineno-0-1080" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.to_dict--source--__codelineno-0-1080"></a><span class="sd">    ``snapshot_interval``; load it with [from_dict][SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict].</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.to_dict--source--__codelineno-0-1081" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.to_dict--source--__codelineno-0-1081"></a>
-<a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.to_dict--source--__codelineno-0-1082" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.to_dict--source--__codelineno-0-1082"></a><span class="sd">    Unlike [checkpoint][SRToolkit.experiments.ExperimentGrid.checkpoint], it leaves out the machine-local</span>
+<a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.to_dict--source--__codelineno-0-1082" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.to_dict--source--__codelineno-0-1082"></a><span class="sd">    Unlike [checkpoint][SRToolkit.experiments.experiment_grid.ExperimentGrid.checkpoint], it leaves out the machine-local</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.to_dict--source--__codelineno-0-1083" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.to_dict--source--__codelineno-0-1083"></a><span class="sd">    ``adapted_states`` paths, and ``results_dir`` is given when loading. Datasets hold no</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.to_dict--source--__codelineno-0-1084" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.to_dict--source--__codelineno-0-1084"></a><span class="sd">    arrays; a dataset without a ``data_source`` must already be in the recipient's cache, or be</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.to_dict--source--__codelineno-0-1085" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.to_dict--source--__codelineno-0-1085"></a><span class="sd">    shared with [share.save][SRToolkit.share.save].</span>
@@ -6231,11 +6276,11 @@ with <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbo
           <div class="doc-md-description">
             <p>The recipe. One of:</p>
 <ul>
-<li><code>dict</code> — the [to_dict][SRToolkit.experiments.ExperimentGrid.to_dict]
+<li><code>dict</code> — the <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;to_dict&lt;/span&gt;" href="#SRToolkit.experiments.experiment_grid.ExperimentGrid.to_dict">to_dict</a>
   output directly. <code>results_dir</code> is then <strong>required</strong>.</li>
 <li><code>str</code> / <code>Path</code> — path to a JSON file holding that dict, e.g. the
   <code>grid.json</code> written by
-  [checkpoint][SRToolkit.experiments.ExperimentGrid.checkpoint]. The
+  <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;checkpoint&lt;/span&gt;" href="#SRToolkit.experiments.experiment_grid.ExperimentGrid.checkpoint">checkpoint</a>. The
   directory containing the file becomes the grid's <code>results_dir</code>
   unless <code>results_dir</code> is given explicitly.</li>
 </ul>
@@ -6261,7 +6306,7 @@ file-anchored default; required when <code>config</code> is a dict.</p>
           <div class="doc-md-description">
             <p>As in the <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ExperimentGrid&lt;/span&gt;" href="#SRToolkit.experiments.experiment_grid.ExperimentGrid">class docstring</a>.
 <code>None</code> uses the paths stored in <code>config</code> by
-[checkpoint][SRToolkit.experiments.ExperimentGrid.checkpoint], if any.</p>
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;checkpoint&lt;/span&gt;" href="#SRToolkit.experiments.experiment_grid.ExperimentGrid.checkpoint">checkpoint</a>, if any.</p>
           </div>
         </li>
     </ul>
@@ -6425,11 +6470,11 @@ loading from a dict; if it has <code>keep_all_models</code> false and <code>top_
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict--source--__codelineno-0-1123" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict--source--__codelineno-0-1123"></a><span class="sd">    Args:</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict--source--__codelineno-0-1124" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict--source--__codelineno-0-1124"></a><span class="sd">        config: The recipe. One of:</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict--source--__codelineno-0-1125" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict--source--__codelineno-0-1125"></a>
-<a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict--source--__codelineno-0-1126" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict--source--__codelineno-0-1126"></a><span class="sd">            - ``dict`` — the [to_dict][SRToolkit.experiments.ExperimentGrid.to_dict]</span>
+<a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict--source--__codelineno-0-1126" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict--source--__codelineno-0-1126"></a><span class="sd">            - ``dict`` — the [to_dict][SRToolkit.experiments.experiment_grid.ExperimentGrid.to_dict]</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict--source--__codelineno-0-1127" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict--source--__codelineno-0-1127"></a><span class="sd">              output directly. ``results_dir`` is then **required**.</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict--source--__codelineno-0-1128" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict--source--__codelineno-0-1128"></a><span class="sd">            - ``str`` / ``Path`` — path to a JSON file holding that dict, e.g. the</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict--source--__codelineno-0-1129" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict--source--__codelineno-0-1129"></a><span class="sd">              ``grid.json`` written by</span>
-<a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict--source--__codelineno-0-1130" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict--source--__codelineno-0-1130"></a><span class="sd">              [checkpoint][SRToolkit.experiments.ExperimentGrid.checkpoint]. The</span>
+<a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict--source--__codelineno-0-1130" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict--source--__codelineno-0-1130"></a><span class="sd">              [checkpoint][SRToolkit.experiments.experiment_grid.ExperimentGrid.checkpoint]. The</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict--source--__codelineno-0-1131" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict--source--__codelineno-0-1131"></a><span class="sd">              directory containing the file becomes the grid's ``results_dir``</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict--source--__codelineno-0-1132" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict--source--__codelineno-0-1132"></a><span class="sd">              unless ``results_dir`` is given explicitly.</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict--source--__codelineno-0-1133" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict--source--__codelineno-0-1133"></a>
@@ -6437,7 +6482,7 @@ loading from a dict; if it has <code>keep_all_models</code> false and <code>top_
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict--source--__codelineno-0-1135" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict--source--__codelineno-0-1135"></a><span class="sd">            file-anchored default; required when ``config`` is a dict.</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict--source--__codelineno-0-1136" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict--source--__codelineno-0-1136"></a><span class="sd">        adapted_states: As in the [class docstring][SRToolkit.experiments.ExperimentGrid].</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict--source--__codelineno-0-1137" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict--source--__codelineno-0-1137"></a><span class="sd">            ``None`` uses the paths stored in ``config`` by</span>
-<a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict--source--__codelineno-0-1138" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict--source--__codelineno-0-1138"></a><span class="sd">            [checkpoint][SRToolkit.experiments.ExperimentGrid.checkpoint], if any.</span>
+<a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict--source--__codelineno-0-1138" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict--source--__codelineno-0-1138"></a><span class="sd">            [checkpoint][SRToolkit.experiments.experiment_grid.ExperimentGrid.checkpoint], if any.</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict--source--__codelineno-0-1139" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict--source--__codelineno-0-1139"></a>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict--source--__codelineno-0-1140" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict--source--__codelineno-0-1140"></a><span class="sd">    Returns:</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict--source--__codelineno-0-1141" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict--source--__codelineno-0-1141"></a><span class="sd">        A fully configured ``ExperimentGrid``.</span>
@@ -6537,11 +6582,16 @@ loading from a dict; if it has <code>keep_all_models</code> false and <code>top_
     <div class="doc doc-contents ">
 
         <p>Write the grid to <code>results_dir/grid.json</code>.</p>
-<p>Resume it with [from_dict][SRToolkit.experiments.ExperimentGrid.from_dict]. Creates <code>results_dir</code> if
+<p>Resume it with <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;from_dict&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-classmethod&quot;&gt;&lt;code&gt;classmethod&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt;" href="#SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict">from_dict</a>. Creates <code>results_dir</code> if
 needed and overwrites an existing <code>grid.json</code>. The file is the
-[to_dict][SRToolkit.experiments.ExperimentGrid.to_dict] recipe plus the machine-local
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;to_dict&lt;/span&gt;" href="#SRToolkit.experiments.experiment_grid.ExperimentGrid.to_dict">to_dict</a> recipe plus the machine-local
 <code>adapted_states</code> paths. To share a grid with someone else, use
-<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;save&lt;/span&gt;" href="../../share/#SRToolkit.share.save">share.save</a>. [save_commands][SRToolkit.experiments.ExperimentGrid.save_commands]
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;save&lt;/span&gt;" href="../../share/#SRToolkit.share.save">share.save</a>. <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;save_commands&lt;/span&gt;" href="#SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands">save_commands</a>
 calls this.</p>
 
 
@@ -6565,11 +6615,11 @@ calls this.</p>
 <span class="normal"><a href="#SRToolkit.experiments.experiment_grid.ExperimentGrid.checkpoint--source--__codelineno-0-1234">1234</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.checkpoint--source--__codelineno-0-1219" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.checkpoint--source--__codelineno-0-1219"></a><span class="k">def</span><span class="w"> </span><span class="nf">checkpoint</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.checkpoint--source--__codelineno-0-1220" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.checkpoint--source--__codelineno-0-1220"></a><span class="w">    </span><span class="sd">"""Write the grid to ``results_dir/grid.json``.</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.checkpoint--source--__codelineno-0-1221" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.checkpoint--source--__codelineno-0-1221"></a>
-<a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.checkpoint--source--__codelineno-0-1222" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.checkpoint--source--__codelineno-0-1222"></a><span class="sd">    Resume it with [from_dict][SRToolkit.experiments.ExperimentGrid.from_dict]. Creates ``results_dir`` if</span>
+<a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.checkpoint--source--__codelineno-0-1222" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.checkpoint--source--__codelineno-0-1222"></a><span class="sd">    Resume it with [from_dict][SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict]. Creates ``results_dir`` if</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.checkpoint--source--__codelineno-0-1223" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.checkpoint--source--__codelineno-0-1223"></a><span class="sd">    needed and overwrites an existing ``grid.json``. The file is the</span>
-<a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.checkpoint--source--__codelineno-0-1224" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.checkpoint--source--__codelineno-0-1224"></a><span class="sd">    [to_dict][SRToolkit.experiments.ExperimentGrid.to_dict] recipe plus the machine-local</span>
+<a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.checkpoint--source--__codelineno-0-1224" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.checkpoint--source--__codelineno-0-1224"></a><span class="sd">    [to_dict][SRToolkit.experiments.experiment_grid.ExperimentGrid.to_dict] recipe plus the machine-local</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.checkpoint--source--__codelineno-0-1225" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.checkpoint--source--__codelineno-0-1225"></a><span class="sd">    ``adapted_states`` paths. To share a grid with someone else, use</span>
-<a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.checkpoint--source--__codelineno-0-1226" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.checkpoint--source--__codelineno-0-1226"></a><span class="sd">    [share.save][SRToolkit.share.save]. [save_commands][SRToolkit.experiments.ExperimentGrid.save_commands]</span>
+<a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.checkpoint--source--__codelineno-0-1226" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.checkpoint--source--__codelineno-0-1226"></a><span class="sd">    [share.save][SRToolkit.share.save]. [save_commands][SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands]</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.checkpoint--source--__codelineno-0-1227" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.checkpoint--source--__codelineno-0-1227"></a><span class="sd">    calls this.</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.checkpoint--source--__codelineno-0-1228" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.checkpoint--source--__codelineno-0-1228"></a><span class="sd">    """</span>
 <a id="SRToolkit.experiments.experiment_grid.ExperimentGrid.checkpoint--source--__codelineno-0-1229" name="SRToolkit.experiments.experiment_grid.ExperimentGrid.checkpoint--source--__codelineno-0-1229"></a>    <span class="n">os</span><span class="o">.</span><span class="n">makedirs</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">results_dir</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>

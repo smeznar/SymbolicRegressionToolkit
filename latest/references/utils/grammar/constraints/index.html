@@ -3644,7 +3644,7 @@
 <p>A <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;GrammarConstraint&lt;/span&gt;" href="#SRToolkit.utils.grammar.constraints.GrammarConstraint">GrammarConstraint</a> is a hard filter: at
 each derivation step its <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;allows&lt;/span&gt;" href="#SRToolkit.utils.grammar.constraints.GrammarConstraint.allows">allows</a>
 method decides which candidate rules may be applied at the open slot. Register constraints with
-[Grammar.add_constraint][SRToolkit.utils.grammar.Grammar.add_constraint]; a rule is offered only if
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;add_constraint&lt;/span&gt;" href="../grammar/#SRToolkit.utils.grammar.grammar.Grammar.add_constraint">Grammar.add_constraint</a>; a rule is offered only if
 every constraint allows it. Grammar constraints are a tool of an approach that generates
 expressions, unlike the <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ExpressionConstraint&lt;/span&gt;" href="../../expression_constraints/#SRToolkit.utils.expression_constraints.ExpressionConstraint">ExpressionConstraint</a>s
 of a task, which check finished expressions.</p>
@@ -3681,9 +3681,14 @@ of a task, which check finished expressions.</p>
 </table>
 <p>Constraints do not look ahead. A derivation can reach an open slot where no rule is allowed, e.g.
 under <code>MaxDepth</code> or <code>MaxNodes</code> in a grammar where a non-terminal needs several rule applications
-to finish, such as the one [Grammar.from_symbol_library][SRToolkit.utils.grammar.Grammar.from_symbol_library]
+to finish, such as the one <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;from_symbol_library&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-classmethod&quot;&gt;&lt;code&gt;classmethod&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt;" href="../grammar/#SRToolkit.utils.grammar.grammar.Grammar.from_symbol_library">Grammar.from_symbol_library</a>
 builds (<code>E -&gt; F -&gt; T -&gt; V -&gt; X_0</code>). <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;generate&lt;/span&gt;" href="../derivation/#SRToolkit.utils.grammar.derivation.Derivation.generate">Derivation.generate</a>
-then raises <code>RuntimeError</code>; [Grammar.generate_one][SRToolkit.utils.grammar.Grammar.generate_one]
+then raises <code>RuntimeError</code>; <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;generate_one&lt;/span&gt;" href="../grammar/#SRToolkit.utils.grammar.grammar.Grammar.generate_one">Grammar.generate_one</a>
 starts again and returns <code>None</code> if every attempt fails. <code>MaxDepth</code> and <code>MaxNodes</code> count
 parse-tree steps; to limit the expression itself, check finished expressions with
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;MaxTreeDepth&lt;/span&gt;" href="../../expression_constraints/#SRToolkit.utils.expression_constraints.MaxTreeDepth">MaxTreeDepth</a> or
@@ -4123,7 +4128,7 @@ of a subclass; <code>to_dict</code> saves it and <code>GrammarConstraint.from_di
 <details class="see-also" open>
   <summary>See Also</summary>
   <ul>
-<li>[Grammar.add_constraint][SRToolkit.utils.grammar.Grammar.add_constraint]: register a
+<li><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;add_constraint&lt;/span&gt;" href="../grammar/#SRToolkit.utils.grammar.grammar.Grammar.add_constraint">Grammar.add_constraint</a>: register a
   constraint with a grammar.</li>
 </ul>
 </details>
@@ -4765,7 +4770,12 @@ order, and the new global state.</p>
 depth 0, so every root-to-leaf path has at most <code>limit + 1</code> rule applications: with
 <code>E -&gt; E + E | x</code>, <code>MaxDepth(1)</code> generates <code>x</code> and <code>x + x</code>. The depth counts rule
 applications, not expression nesting; in the grammar of
-[Grammar.from_symbol_library][SRToolkit.utils.grammar.Grammar.from_symbol_library] a variable
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;from_symbol_library&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-classmethod&quot;&gt;&lt;code&gt;classmethod&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt;" href="../grammar/#SRToolkit.utils.grammar.grammar.Grammar.from_symbol_library">Grammar.from_symbol_library</a> a variable
 alone takes four (<code>E -&gt; F -&gt; T -&gt; V -&gt; X_0</code>), and small limits often leave a slot with no
 allowed rule (see the module docstring).</p>
 
@@ -5240,7 +5250,12 @@ order, and the new global state.</p>
 open afterwards, are at most <code>limit</code>. A derivation never exceeds <code>limit</code> (<code>MaxNodes(0)</code>
 generates nothing), but in a grammar where a non-terminal needs several applications to
 finish, such as that of
-[Grammar.from_symbol_library][SRToolkit.utils.grammar.Grammar.from_symbol_library]
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;from_symbol_library&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-classmethod&quot;&gt;&lt;code&gt;classmethod&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt;" href="../grammar/#SRToolkit.utils.grammar.grammar.Grammar.from_symbol_library">Grammar.from_symbol_library</a>
 (<code>E -&gt; F -&gt; T -&gt; V -&gt; X_0</code>), it can reach a slot with no allowed rule (see the module
 docstring).</p>
 
@@ -6663,11 +6678,16 @@ is its <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-sym
       &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
   &lt;/span&gt;" href="../../units/#SRToolkit.utils.units.UnitRule">UnitRule</a> in <code>symbol_library</code>. This holds for grammars
 whose parse tree is the tree of the emitted expression, as with
-[Grammar.from_symbol_library][SRToolkit.utils.grammar.Grammar.from_symbol_library]. The module
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;from_symbol_library&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-classmethod&quot;&gt;&lt;code&gt;classmethod&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt;" href="../grammar/#SRToolkit.utils.grammar.grammar.Grammar.from_symbol_library">Grammar.from_symbol_library</a>. The module
 docstring lists the supported rule shapes and how the required units pass down the tree.</p>
 <p>Generation can be slow for target units combining several dimensions: a derivation often
 reaches a slot whose required unit no allowed rule can produce, and
-[Grammar.generate_one][SRToolkit.utils.grammar.Grammar.generate_one] starts again (e.g. 1-2 %
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;generate_one&lt;/span&gt;" href="../grammar/#SRToolkit.utils.grammar.grammar.Grammar.generate_one">Grammar.generate_one</a> starts again (e.g. 1-2 %
 of derivations succeed for <code>m s^-1</code>). Every generated expression is correct; raise
 <code>max_retries</code> or give the grammar fewer choices.</p>
 <p>The attributes are read-only after construction: to change a unit, create a new instance.</p>

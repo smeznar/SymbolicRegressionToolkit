@@ -3163,7 +3163,12 @@ The dispatchers that handle configs containing custom classes
   &lt;span class=&quot;doc doc-labels&quot;&gt;
       &lt;small class=&quot;doc doc-label doc-label-classmethod&quot;&gt;&lt;code&gt;classmethod&lt;/code&gt;&lt;/small&gt;
   &lt;/span&gt;" href="../../references/utils/grammar/constraints/#SRToolkit.utils.grammar.constraints.GrammarConstraint.from_dict"><code>GrammarConstraint.from_dict</code></a>,
-[<code>Grammar.from_dict</code>][SRToolkit.utils.grammar.Grammar.from_dict], and the approach loader
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;from_dict&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-classmethod&quot;&gt;&lt;code&gt;classmethod&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt;" href="../../references/utils/grammar/grammar/#SRToolkit.utils.grammar.grammar.Grammar.from_dict"><code>Grammar.from_dict</code></a>, and the approach loader
 used by <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ExperimentGrid&lt;/span&gt;" href="../../references/experiments/experiment_grid/#SRToolkit.experiments.experiment_grid.ExperimentGrid"><code>ExperimentGrid</code></a>) detect the <code>_bundle</code> key
 and rewrite every <code>*_class</code> dotted path to the installed bundle's import prefix. Paths
 starting with <code>SRToolkit.</code> are left unchanged.</p>
@@ -3464,10 +3469,15 @@ there without overwriting existing files. The archive layout is described in the
 references all three axes at once — approach and callback configs, dataset configs (each with
 its <code>data_source</code>), and the run metadata. It serialises three ways:</p>
 <ul>
-<li><strong>The recipe:</strong> [<code>to_dict()</code>][SRToolkit.experiments.ExperimentGrid.to_dict] returns one
+<li><strong>The recipe:</strong> <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;to_dict&lt;/span&gt;" href="../../references/experiments/experiment_grid/#SRToolkit.experiments.experiment_grid.ExperimentGrid.to_dict"><code>to_dict()</code></a> returns one
   JSON-safe dict with every dataset, approach and callback config inlined, and no data arrays
   or machine-local state (<code>results_dir</code>, <code>adapted_states</code> paths).
-  [<code>from_dict()</code>][SRToolkit.experiments.ExperimentGrid.from_dict] rebuilds the grid; the
+  <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;from_dict&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-classmethod&quot;&gt;&lt;code&gt;classmethod&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt;" href="../../references/experiments/experiment_grid/#SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict"><code>from_dict()</code></a> rebuilds the grid; the
   recipient must be able to reach the data and have any custom bundles installed.</li>
 </ul>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a><span class="n">config</span> <span class="o">=</span> <span class="n">grid</span><span class="o">.</span><span class="n">to_dict</span><span class="p">()</span>                       <span class="c1"># plain JSON — email it, commit it</span>
@@ -3475,7 +3485,7 @@ its <code>data_source</code>), and the run metadata. It serialises three ways:</
 </code></pre></div>
 <ul>
 <li>
-<p><strong>Local persistence:</strong> [<code>checkpoint()</code>][SRToolkit.experiments.ExperimentGrid.checkpoint]
+<p><strong>Local persistence:</strong> <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;checkpoint&lt;/span&gt;" href="../../references/experiments/experiment_grid/#SRToolkit.experiments.experiment_grid.ExperimentGrid.checkpoint"><code>checkpoint()</code></a>
   writes the recipe plus your local <code>adapted_states</code> paths to <code>results_dir/grid.json</code>, and
   <code>from_dict("…/grid.json")</code> resumes it, with <code>results_dir</code> set to wherever the file now lives.
   This is for your own run, not for handing to someone else.</p>
