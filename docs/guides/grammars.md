@@ -82,7 +82,7 @@ For more control, start a stateful [Derivation][SRToolkit.utils.grammar.Derivati
 d = g.start_derivation("E")
 
 # Option A — automatic: sample to completion, get tokens directly
-tokens = d.generate()                # default limit=1000
+tokens = d.generate()                # default max_steps=1000
 
 # Option B — manual: inspect and apply rules yourself
 d2 = g.start_derivation("E")
@@ -100,7 +100,7 @@ tree   = d2.to_parse_tree()          # ParseTree for structural analysis
 | `d.options()` | `list[Rule]` | Constraint-filtered candidates for the current slot |
 | `d.apply(rule)` | `None` | Apply one rule; raises if wrong lhs or already complete |
 | `d.sample()` | `None` | Apply one rule sampled by weight; raises if no candidates |
-| `d.generate(limit=1000)` | `list[str]` | Sample to completion, return token list |
+| `d.generate(max_steps=1000)` | `list[str]` | Sample to completion, return token list |
 | `d.to_token_list()` | `list[str]` | Token list of a *completed* derivation |
 | `d.to_parse_tree()` | `ParseTree` | Parse tree of a *completed* derivation |
 | `d.complete` | `bool` | `True` when no unexpanded non-terminals remain |

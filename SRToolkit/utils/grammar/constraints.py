@@ -22,7 +22,7 @@ Constraints do not look ahead. A derivation can reach an open slot where no rule
 under ``MaxDepth`` or ``MaxNodes`` in a grammar where a non-terminal needs several rule applications
 to finish, such as the one [Grammar.from_symbol_library][SRToolkit.utils.grammar.grammar.Grammar.from_symbol_library]
 builds (``E -> F -> T -> V -> X_0``). [Derivation.generate][SRToolkit.utils.grammar.derivation.Derivation.generate]
-then raises ``RuntimeError``; [Grammar.generate_one][SRToolkit.utils.grammar.grammar.Grammar.generate_one]
+then raises [DerivationError][SRToolkit.utils.grammar.derivation.DerivationError]; [Grammar.generate_one][SRToolkit.utils.grammar.grammar.Grammar.generate_one]
 starts again and returns ``None`` if every attempt fails. ``MaxDepth`` and ``MaxNodes`` count
 parse-tree steps; to limit the expression itself, check finished expressions with
 [MaxTreeDepth][SRToolkit.utils.expression_constraints.MaxTreeDepth] or

@@ -541,7 +541,9 @@ class Grammar:
         """Sample one expression from the grammar.
 
         An attempt fails when it needs more than ``max_steps`` rule applications or reaches a
-        point where the constraints allow no rule; it is then restarted from scratch. Sampling
+        point where the constraints allow no rule (a
+        [DerivationError][SRToolkit.utils.grammar.derivation.DerivationError]); it is then restarted
+        from scratch. Any other exception, e.g. one raised by a constraint, propagates. Sampling
         uses NumPy's global random state; seed it with ``np.random.seed`` for reproducible samples.
 
         Args:
@@ -570,10 +572,12 @@ class Grammar:
             >>> g.generate_one()
             ['x']
         """
+        from .derivation import DerivationError
+
         for _ in range(max(1, max_retries)):
             try:
-                return self.start_derivation(start).generate(limit=max_steps)
-            except RuntimeError:
+                return self.start_derivation(start).generate(max_steps=max_steps)
+            except DerivationError:
                 continue
         return None
 

@@ -10,6 +10,7 @@ import pytest
 
 from SRToolkit.utils import tokens_to_tree
 from SRToolkit.utils.grammar import (
+    DerivationError,
     Grammar,
     GrammarConstraint,
     MaxDepth,
@@ -56,14 +57,26 @@ class RejectY(GrammarConstraint):
 
 
 class _CountAttempts(GrammarConstraint):
-    """User constraint that fails every attempt and counts the attempts."""
+    """Rejects every rule (a dead end) and counts the calls, one per attempt on E -> x."""
 
     def __init__(self):
         self.calls = 0
 
     def allows(self, slot, rule, global_):
         self.calls += 1
-        raise RuntimeError("fail this attempt")
+        return False
+
+
+class _RaiseInAllows(GrammarConstraint):
+    """User constraint whose allows raises the given exception and counts the calls."""
+
+    def __init__(self, exc):
+        self.exc = exc
+        self.calls = 0
+
+    def allows(self, slot, rule, global_):
+        self.calls += 1
+        raise self.exc
 
 
 class TestRuleSpec:
@@ -438,12 +451,24 @@ class TestGenerateSpec:
     )
     def test_generate_one_attempt_count(self, kwargs, attempts):
         """max_retries failed attempts (default 10, below 1 acts as 1). (clause, detail)"""
-        # decided: a RuntimeError raised by a user constraint (the counter) is a failed attempt
         g = Grammar([Rule("E", ["x"])], start="E")
         counter = _CountAttempts()
         g.add_constraint(counter)
         assert g.generate_one(**kwargs) is None
         assert counter.calls == attempts
+
+    def test_generate_one_retries_only_derivation_errors(self):
+        """A constraint's DerivationError is retried; a RuntimeError propagates. (regression)"""
+        # decided: only dead ends and the step limit (DerivationError) are failed attempts
+        retried = _RaiseInAllows(DerivationError("dead end"))
+        g = Grammar([Rule("E", ["x"])], start="E")
+        g.add_constraint(retried)
+        assert g.generate_one(max_retries=3) is None
+        assert retried.calls == 3
+        g = Grammar([Rule("E", ["x"])], start="E")
+        g.add_constraint(_RaiseInAllows(RuntimeError("constraint bug")))
+        with pytest.raises(RuntimeError, match="constraint bug"):
+            g.generate_one()
 
     @pytest.mark.parametrize(
         "n_symbols, expected", [(999, ["x"] * 999), (1000, None)], ids=["1000-steps", "1001-steps"]

@@ -1,19 +1,36 @@
-"""CFG/PCFG grammar representation, constraint protocol, and stateful derivation engine.
+"""Grammars that generate expressions: build them, sample from them, restrict them.
 
-Provides:
-    [Rule][SRToolkit.utils.grammar.grammar.Rule],
-    [ParseTreeNode][SRToolkit.utils.grammar.grammar.ParseTreeNode],
-    [ParseTree][SRToolkit.utils.grammar.grammar.ParseTree],
-    [Grammar][SRToolkit.utils.grammar.grammar.Grammar],
-    [GrammarConstraint][SRToolkit.utils.grammar.constraints.GrammarConstraint],
-    [AncestorInfo][SRToolkit.utils.grammar.constraints.AncestorInfo],
-    [ExpansionContext][SRToolkit.utils.grammar.constraints.ExpansionContext],
-    [MaxDepth][SRToolkit.utils.grammar.constraints.MaxDepth],
-    [MaxNodes][SRToolkit.utils.grammar.constraints.MaxNodes],
-    [MaxOccurrences][SRToolkit.utils.grammar.constraints.MaxOccurrences],
-    [NoNested][SRToolkit.utils.grammar.constraints.NoNested],
-    [DimensionalConsistency][SRToolkit.utils.grammar.constraints.DimensionalConsistency],
-    [Derivation][SRToolkit.utils.grammar.derivation.Derivation].
+A grammar describes which token sequences are valid expressions and, with rule weights, how likely
+each one is. In SRToolkit, grammar-based approaches such as
+[ProGED][SRToolkit.approaches.ProGED.ProGED] sample candidate expressions from a grammar, and a
+dataset can carry a reference grammar in its
+[BackgroundKnowledge][SRToolkit.dataset.background_knowledge.BackgroundKnowledge].
+
+| To ... | use |
+|---|---|
+| build a grammar from a symbol library | [Grammar.from_symbol_library][SRToolkit.utils.grammar.grammar.Grammar.from_symbol_library] |
+| write one by hand | [Grammar.from_grammar_string][SRToolkit.utils.grammar.grammar.Grammar.from_grammar_string] or [Rule][SRToolkit.utils.grammar.grammar.Rule]s |
+| sample an expression | [Grammar.generate_one][SRToolkit.utils.grammar.grammar.Grammar.generate_one] |
+| choose each rule yourself (e.g. a custom search) | [Grammar.start_derivation][SRToolkit.utils.grammar.grammar.Grammar.start_derivation] → [Derivation][SRToolkit.utils.grammar.derivation.Derivation] |
+| restrict what is generated (depth, size, units, ...) | a [GrammarConstraint][SRToolkit.utils.grammar.constraints.GrammarConstraint], added with [Grammar.add_constraint][SRToolkit.utils.grammar.grammar.Grammar.add_constraint] |
+| check that a parse tree comes from a grammar | [Grammar.validate][SRToolkit.utils.grammar.grammar.Grammar.validate] |
+
+The submodules: [grammar][SRToolkit.utils.grammar.grammar] (rules, grammars, parse trees and the text
+notation), [constraints][SRToolkit.utils.grammar.constraints] (the built-in constraints and how to
+write your own) and [derivation][SRToolkit.utils.grammar.derivation] (step-by-step generation).
+The [Grammar-Guided Generation guide](../../../guides/grammars.md) walks through them in more detail.
+
+Examples:
+    >>> import numpy as np
+    >>> from SRToolkit.utils.grammar import Grammar, MaxOccurrences
+    >>> g = Grammar.from_grammar_string('''# start: E
+    ... E -> E '+' F [0.3] | F [0.7]
+    ... F -> F '*' V [0.3] | V [0.7]
+    ... V -> 'X_0' [0.5] | 'C' [0.5]''')
+    >>> g.add_constraint(MaxOccurrences("C", 1))   # at most one constant
+    >>> np.random.seed(1)
+    >>> [g.generate_one() for _ in range(3)]
+    [['X_0'], ['X_0', '*', 'C', '*', 'X_0', '*', 'X_0'], ['X_0', '*', 'C', '+', 'X_0', '*', 'X_0', '*', 'X_0']]
 """
 
 from .constraints import (
@@ -26,7 +43,7 @@ from .constraints import (
     MaxOccurrences,
     NoNested,
 )
-from .derivation import Derivation
+from .derivation import Derivation, DerivationError
 from .grammar import Grammar, ParseTree, ParseTreeNode, Rule
 
 __all__ = [
@@ -35,6 +52,7 @@ __all__ = [
     "ParseTree",
     "ParseTreeNode",
     "Derivation",
+    "DerivationError",
     "GrammarConstraint",
     "ExpansionContext",
     "AncestorInfo",

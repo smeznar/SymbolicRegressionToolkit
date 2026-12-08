@@ -196,6 +196,10 @@
 - `Grammar.validate` returns `False` for a tree that is only a terminal leaf (it returned `True`).
 - **Breaking:** `Grammar.from_symbol_library` no longer takes `start`. It set the start symbol without renaming the top level, so the grammar could not generate anything. The start symbol is always the lowest level (`E` for standard libraries). The module docs list the rule names it creates, for scoping constraints with `rule_names`.
 - Grammar constraints keep their scope when saved: `to_dict` stores `nonterminals` and `rule_names` and `GrammarConstraint.from_dict` (and so `Grammar.from_dict`) restores them. They were dropped, so a scoped constraint applied everywhere after reloading.
+- **Breaking:** `Derivation.generate(limit=)` is renamed `max_steps=`, as in `Grammar.generate_one`. `Derivation.local_stack` and `Derivation.global_state` are removed.
+- New `DerivationError` (a `RuntimeError`, exported from `SRToolkit.utils.grammar`) is raised when sampling reaches a dead end or the step limit. `Grammar.generate_one` retries only this error; any other exception, e.g. one raised by a grammar constraint, now propagates instead of counting as a failed attempt.
+- Sampling a derivation never picks a rule of weight 0, and having only weight-0 rules left is a dead end (`DerivationError`) that `generate_one` retries. Before, it raised `ZeroDivisionError`.
+- A constraint's `update` now sees the derivation as it was before the step, as documented (it saw the new children). An `apply` whose constraint `update` returns the wrong number of child states leaves the derivation unchanged (it left it broken), and the error names the constraint's class.
 - `MaxDepth`, `MaxNodes` and `MaxOccurrences` raise `ValueError` for a limit that is not a non-negative `int` (a negative limit acted as 0 and a string failed mid-derivation), and `NoNested` for an empty group (it did nothing), like `MaxTreeDepth`, `MaxTreeSize`, `MaxSymbolCount` and `NoNesting`.
 
 ### SymbolicRegressionToolkit-1.6.0 (2026-06-23)

@@ -2,896 +2,391 @@
 Tests for SRToolkit/utils/grammar/derivation.py.
 
 Covers: Derivation (complete, options, apply, sample, generate,
-to_token_list, to_parse_tree, local_stack, global_state, _slot_for),
-_scope_miss, and _Frame initialisation via the engine.
+to_token_list, to_parse_tree) and the errors it raises.
 
-Intentionally avoids duplicating constraint-behaviour tests that already
-live in tests/utils/test_constraints.py; the focus here is on the
-*engine mechanics* of the derivation loop.
+The ExpansionContext fields and the constraint scope are checked in
+test_constraints.py; seeding of whole-grammar generation in test_grammar.py.
 """
 
 from __future__ import annotations
 
+from collections import Counter
+
+import numpy as np
 import pytest
 
-from SRToolkit.utils.grammar import (
-    AncestorInfo,
-    Grammar,
-    GrammarConstraint,
-    MaxDepth,
-    MaxNodes,
-    MaxOccurrences,
-    ParseTree,
-    Rule,
-)
-from SRToolkit.utils.grammar.derivation import _scope_miss
-
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
-
-def _simple_grammar() -> Grammar:
-    """E -> E + E | x  (flat, self-recursive)"""
-    return Grammar(
-        [
-            Rule("E", ["E", "+", "E"], name="E_add"),
-            Rule("E", ["x"], name="E_x"),
-        ]
-    )
-
-
-def _two_level_grammar() -> Grammar:
-    """E -> E + F | F;  F -> x | y"""
-    return Grammar(
-        [
-            Rule("E", ["E", "+", "F"], name="E_add"),
-            Rule("E", ["F"], name="E_to_F"),
-            Rule("F", ["x"], name="F_x"),
-            Rule("F", ["y"], name="F_y"),
-        ]
-    )
+from SRToolkit.utils.grammar import DerivationError, Grammar, GrammarConstraint, Rule
+from SRToolkit.utils.grammar.derivation import Derivation
 
 
 class _RejectAll(GrammarConstraint):
     def allows(self, slot, rule, global_):
         return False
 
-    def update(self, slot, rule, global_):
-        n = sum(1 for s in rule.rhs if s in slot.nonterminals)
-        return [None] * n, None
+
+_E_ADD = Rule("E", ["E", "+", "E"], name="E_add")
+_E_X = Rule("E", ["x"], name="E_x")
+_E_Y = Rule("E", ["y"], name="E_y")
 
 
-class _CountCalls(GrammarConstraint):
-    """Counts how many times allows() is called."""
+def _sum_grammar() -> Grammar:
+    """E -> E + E | x | y"""
+    return Grammar([_E_ADD, _E_X, _E_Y], start="E")
 
-    def __init__(self):
-        self.call_count = 0
+
+def _chain_grammar() -> Grammar:
+    """E -> A, A -> B, B -> b: always exactly 3 steps."""
+    return Grammar([Rule("E", ["A"]), Rule("A", ["B"]), Rule("B", ["b"])], start="E")
+
+
+_EF_ADD = Rule("E", ["E", "+", "F"], name="E_add")
+_EF_TO_F = Rule("E", ["F"], name="E_to_F")
+_F_X = Rule("F", ["x"], name="F_x")
+_F_Y = Rule("F", ["y"], name="F_y")
+
+
+def _ef_grammar() -> Grammar:
+    """E -> E + F | F; F -> y | x (F_y added first)."""
+    return Grammar([_F_Y, _EF_ADD, _F_X, _EF_TO_F], start="E")
+
+
+def _n_children(slot, rule) -> int:
+    return sum(s in slot.nonterminals for s in rule.rhs)
+
+
+class _Reject(GrammarConstraint):
+    """Rejects rules whose rhs contains ``token``."""
+
+    def __init__(self, token):
+        self.token = token
 
     def allows(self, slot, rule, global_):
-        self.call_count += 1
-        return True
+        return self.token not in rule.rhs
 
-    def update(self, slot, rule, global_):
-        n = sum(1 for s in rule.rhs if s in slot.nonterminals)
-        return [None] * n, None
 
-
-# ---------------------------------------------------------------------------
-# Derivation.complete
-# ---------------------------------------------------------------------------
-
-
-class TestComplete:
-    def test_initially_false(self):
-        g = Grammar([Rule("E", ["x"])])
-        d = g.start_derivation("E")
-        assert d.complete is False
-
-    def test_true_after_terminal_rule(self):
-        g = Grammar([Rule("E", ["x"])])
-        d = g.start_derivation("E")
-        d.apply(d.options()[0])
-        assert d.complete is True
-
-    def test_false_while_nt_children_remain(self):
-        g = _two_level_grammar()
-        d = g.start_derivation("E")
-        d.apply(g.rules_for("E")[1])  # E -> F — one open slot left
-        assert d.complete is False
-
-    def test_complete_iff_frames_empty(self):
-        g = Grammar([Rule("E", ["x"])])
-        d = g.start_derivation("E")
-        assert len(d._frames) == 1
-        d.apply(d.options()[0])
-        assert len(d._frames) == 0
-        assert d.complete
-
-
-# ---------------------------------------------------------------------------
-# Derivation.options
-# ---------------------------------------------------------------------------
-
-
-class TestOptions:
-    def test_raises_when_complete(self):
-        g = Grammar([Rule("E", ["x"])])
-        d = g.start_derivation("E")
-        d.generate()
-        with pytest.raises(RuntimeError, match="complete"):
-            d.options()
-
-    def test_all_rules_returned_without_constraints(self):
-        g = Grammar([Rule("E", ["x"]), Rule("E", ["y"]), Rule("E", ["z"])])
-        d = g.start_derivation("E")
-        assert len(d.options()) == 3
-
-    def test_constraint_filters_candidates(self):
-        class RejectX(GrammarConstraint):
-            def allows(self, slot, rule, global_):
-                return "x" not in rule.rhs
-
-            def update(self, slot, rule, global_):
-                n = sum(1 for s in rule.rhs if s in slot.nonterminals)
-                return [None] * n, None
-
-        g = Grammar([Rule("E", ["x"]), Rule("E", ["y"])])
-        g.add_constraint(RejectX())
-        opts = g.start_derivation("E").options()
-        assert len(opts) == 1
-        assert opts[0].rhs == ["y"]
-
-    def test_returns_empty_list_when_all_filtered(self):
-        g = Grammar([Rule("E", ["x"])])
-        g.add_constraint(_RejectAll())
-        assert g.start_derivation("E").options() == []
-
-    def test_early_exit_skips_later_constraints(self):
-        """Once candidates is empty, subsequent constraints are not queried."""
-        counter = _CountCalls()
-        g = Grammar([Rule("E", ["x"])])
-        g.add_constraint(_RejectAll())  # empties the list
-        g.add_constraint(counter)  # should never be reached
-        g.start_derivation("E").options()
-        assert counter.call_count == 0
-
-    def test_options_target_leftmost_nonterminal(self):
-        """After E -> E + F the leftmost open slot is E, not F."""
-        g = _two_level_grammar()
-        d = g.start_derivation("E")
-        d.apply(g.rules_for("E")[0])  # E -> E + F
-        assert all(r.lhs == "E" for r in d.options())
-
-    def test_scope_miss_lets_rule_through_unfiltered(self):
-        """A constraint scoped to 'F' must not reject rules at an 'E' slot."""
-
-        class RejectAtF(GrammarConstraint):
-            nonterminals = frozenset({"F"})
-
-            def allows(self, slot, rule, global_):
-                return False  # always reject when in scope
-
-            def update(self, slot, rule, global_):
-                n = sum(1 for s in rule.rhs if s in slot.nonterminals)
-                return [None] * n, None
-
-        g = _two_level_grammar()
-        g.add_constraint(RejectAtF())
-        opts = g.start_derivation("E").options()
-        assert len(opts) == 2  # both E rules survive — scope missed
-
-
-# ---------------------------------------------------------------------------
-# Derivation.apply
-# ---------------------------------------------------------------------------
-
-
-class TestApply:
-    def test_raises_when_complete(self):
-        g = Grammar([Rule("E", ["x"])])
-        d = g.start_derivation("E")
-        d.generate()
-        with pytest.raises(RuntimeError, match="complete"):
-            d.apply(Rule("E", ["x"]))
-
-    def test_raises_on_wrong_lhs(self):
-        g = Grammar([Rule("E", ["x"]), Rule("F", ["y"])])
-        d = g.start_derivation("E")
-        with pytest.raises(ValueError, match="lhs"):
-            d.apply(g.rules_for("F")[0])
-
-    def test_terminal_only_rhs_completes_derivation(self):
-        g = Grammar([Rule("E", ["x", "+", "y"])])
-        d = g.start_derivation("E")
-        d.apply(d.options()[0])
-        assert d.complete
-
-    def test_sets_rule_applied_on_current_node(self):
-        r = Rule("E", ["x"])
-        g = Grammar([r])
-        d = g.start_derivation("E")
-        d.apply(r)
-        assert d._root.rule_applied is r
-
-    def test_children_appended_to_current_node(self):
-        r = Rule("E", ["a", "+", "b"])
-        g = Grammar([r])
-        d = g.start_derivation("E")
-        d.apply(r)
-        assert [c.symbol for c in d._root.children] == ["a", "+", "b"]
-
-    def test_steps_incremented(self):
-        g = Grammar([Rule("E", ["x"])])
-        d = g.start_derivation("E")
-        assert d._steps == 0
-        d.apply(d.options()[0])
-        assert d._steps == 1
-
-    def test_each_apply_increments_steps(self):
-        g = Grammar([Rule("E", ["E", "+", "E"]), Rule("E", ["x"])])
-        d = g.start_derivation("E")
-        d.apply(g.rules_for("E")[0])
-        assert d._steps == 1
-        d.apply(g.rules_for("E")[1])
-        assert d._steps == 2
-        d.apply(g.rules_for("E")[1])
-        assert d._steps == 3
-
-    def test_leftmost_nt_child_on_top_of_stack(self):
-        """After E -> E + F, _frames[-1] is the leftmost E child."""
-        g = Grammar([Rule("E", ["E", "+", "F"]), Rule("E", ["x"]), Rule("F", ["y"])])
-        d = g.start_derivation("E")
-        d.apply(g.rules_for("E")[0])
-        assert d._frames[-1].nonterminal == "E"
-        assert d._frames[-2].nonterminal == "F"
-
-    def test_nt_child_indices_assigned_in_order(self):
-        """NT children are numbered 0, 1, ... across rhs positions."""
-        g = Grammar([Rule("E", ["E", "+", "F"]), Rule("E", ["x"]), Rule("F", ["y"])])
-        d = g.start_derivation("E")
-        d.apply(g.rules_for("E")[0])
-        # _frames[-1] = E child (index 0), _frames[-2] = F child (index 1)
-        assert d._frames[-1].child_index == 0
-        assert d._frames[-2].child_index == 1
-
-    def test_parent_rule_set_on_child_frames(self):
-        r_add = Rule("E", ["E", "+", "F"])
-        g = Grammar([r_add, Rule("E", ["x"]), Rule("F", ["y"])])
-        d = g.start_derivation("E")
-        d.apply(r_add)
-        for frame in d._frames:
-            assert frame.parent_rule is r_add
-
-    def test_constraint_update_receives_pre_apply_frontier_size(self):
-        """slot.frontier_size inside update() is the count BEFORE new frames are pushed."""
-        captured = []
-
-        class CaptureFrontierSize(GrammarConstraint):
-            def update(self, slot, rule, global_):
-                captured.append(slot.frontier_size)
-                n = sum(1 for s in rule.rhs if s in slot.nonterminals)
-                return [None] * n, global_
-
-        g = Grammar([Rule("E", ["E", "+", "F"]), Rule("E", ["x"]), Rule("F", ["y"])])
-        g.add_constraint(CaptureFrontierSize())
-        d = g.start_derivation("E")
-        # Before apply: 1 open slot
-        d.apply(g.rules_for("E")[0])
-        assert captured[0] == 1  # pre-apply size was 1
-
-    def test_wrong_child_local_count_raises(self):
-        class BadUpdate(GrammarConstraint):
-            def update(self, slot, rule, global_):
-                return [None] * 99, None  # always wrong
-
-        g = Grammar([Rule("E", ["E", "+", "E"]), Rule("E", ["x"])])
-        g.add_constraint(BadUpdate())
-        d = g.start_derivation("E")
-        with pytest.raises(RuntimeError, match="child locals"):
-            d.apply(g.rules_for("E")[0])
-
-    def test_terminal_children_do_not_create_frames(self):
-        """Only NT symbols in rhs produce new frames."""
-        g = Grammar([Rule("E", ["x", "+", "y"])])
-        d = g.start_derivation("E")
-        assert len(d._frames) == 1
-        d.apply(d.options()[0])
-        assert len(d._frames) == 0  # terminals added no frames
-
-    def test_multiple_nt_children_all_enqueued(self):
-        g = Grammar([Rule("E", ["E", "+", "E"]), Rule("E", ["x"])])
-        d = g.start_derivation("E")
-        d.apply(g.rules_for("E")[0])  # E -> E + E
-        assert len(d._frames) == 2
-
-    def test_global_state_updated_through_constraint(self):
-        g = Grammar([Rule("E", ["E", "+", "E"]), Rule("E", ["x"])])
-        g.add_constraint(MaxNodes(10))
-        c = g._constraints[0]
-        d = g.start_derivation("E")
-        assert d.global_state(c) == 0
-        d.apply(g.rules_for("E")[0])
-        assert d.global_state(c) == 1
-
-
-# ---------------------------------------------------------------------------
-# Derivation.sample
-# ---------------------------------------------------------------------------
-
-
-class TestSample:
-    def test_raises_when_complete(self):
-        g = Grammar([Rule("E", ["x"])])
-        d = g.start_derivation("E")
-        d.generate()
-        with pytest.raises(RuntimeError):
-            d.sample()
-
-    def test_raises_when_no_candidates(self):
-        g = Grammar([Rule("E", ["x"])])
-        g.add_constraint(_RejectAll())
-        with pytest.raises(RuntimeError, match="No valid rules"):
-            g.start_derivation("E").sample()
-
-    def test_single_candidate_always_applied(self):
-        g = Grammar([Rule("E", ["x"])])
-        d = g.start_derivation("E")
-        d.sample()
-        assert d.complete
-
-    def test_increments_steps(self):
-        g = Grammar([Rule("E", ["x"])])
-        d = g.start_derivation("E")
-        d.sample()
-        assert d._steps == 1
-
-    def test_uniform_sampling_covers_all_options(self):
-        """With equal weights both terminals should appear across many samples."""
-        g = Grammar([Rule("E", ["x"]), Rule("E", ["y"])])
-        seen = set()
-        for _ in range(50):
-            seen.add(tuple(g.start_derivation("E").generate()))
-            if seen == {("x",), ("y",)}:
-                break
-        assert seen == {("x",), ("y",)}
-
-    def test_pcfg_heavy_rule_dominates(self):
-        """Rule with weight 0.99 should be sampled almost exclusively."""
-        g = Grammar([Rule("E", ["x"], weight=0.01), Rule("E", ["y"], weight=0.99)])
-        y_count = sum(1 for _ in range(100) if g.start_derivation("E").generate() == ["y"])
-        assert y_count >= 90
-
-    def test_applied_rule_is_from_options(self):
-        """The rule chosen by sample() must be one returned by options()."""
-        g = Grammar([Rule("E", ["x"]), Rule("E", ["y"])])
-        for _ in range(10):
-            d = g.start_derivation("E")
-            opts = d.options()
-            d.sample()
-            pt = d.to_parse_tree()
-            assert pt.productions_used()[0] in opts
-
-
-# ---------------------------------------------------------------------------
-# Derivation.generate
-# ---------------------------------------------------------------------------
-
-
-class TestGenerate:
-    def test_single_terminal_grammar(self):
-        g = Grammar([Rule("E", ["x"])])
-        assert g.start_derivation("E").generate() == ["x"]
-
-    def test_returns_list_of_strings(self):
-        g = Grammar([Rule("E", ["x"])])
-        result = g.start_derivation("E").generate()
-        assert isinstance(result, list)
-        assert all(isinstance(t, str) for t in result)
-
-    def test_completes_derivation(self):
-        g = _simple_grammar()
-        g.add_constraint(MaxDepth(4))
-        d = g.start_derivation("E")
-        d.generate(limit=500)
-        assert d.complete
-
-    def test_limit_zero_raises(self):
-        """limit=0 should raise immediately for any non-trivial grammar."""
-        g = Grammar([Rule("E", ["E", "+", "E"]), Rule("E", ["x"])])
-        with pytest.raises(RuntimeError, match="did not complete"):
-            g.start_derivation("E").generate(limit=0)
-
-    def test_limit_exactly_enough(self):
-        """A grammar that requires exactly 1 step completes with limit=1."""
-        g = Grammar([Rule("E", ["x"])])
-        assert g.start_derivation("E").generate(limit=1) == ["x"]
-
-    def test_limit_exceeded_raises(self):
-        """A grammar that needs more steps than the limit raises."""
-        # Grammar with no terminal rule can never complete
-        g2 = Grammar([Rule("E", ["E", "+", "E"])])
-        with pytest.raises(RuntimeError, match="did not complete"):
-            g2.start_derivation("E").generate(limit=2)
-
-    def test_tokens_match_grammar(self):
-        # _simple_grammar (E -> E + E | x) — E always has a terminal rule.
-        g = _simple_grammar()
-        g.add_constraint(MaxDepth(4))
-        allowed = {"x", "+"}
-        for _ in range(10):
-            tokens = g.start_derivation("E").generate(limit=200)
-            assert set(tokens).issubset(allowed)
-
-
-# ---------------------------------------------------------------------------
-# Derivation.to_token_list
-# ---------------------------------------------------------------------------
-
-
-class TestToTokenList:
-    def test_raises_when_incomplete(self):
-        g = Grammar([Rule("E", ["x"])])
-        d = g.start_derivation("E")
-        with pytest.raises(RuntimeError, match="not yet complete"):
-            d.to_token_list()
-
-    def test_single_terminal(self):
-        g = Grammar([Rule("E", ["x"])])
-        d = g.start_derivation("E")
-        d.generate()
-        assert d.to_token_list() == ["x"]
-
-    def test_multi_token_expression(self):
-        g = Grammar(
-            [
-                Rule("E", ["E", "+", "F"]),
-                Rule("E", ["F"]),
-                Rule("F", ["x"]),
-            ]
-        )
-        d = g.start_derivation("E")
-        d.apply(g.rules_for("E")[0])  # E -> E + F
-        d.apply(g.rules_for("E")[1])  # E -> F (leftmost)
-        d.apply(g.rules_for("F")[0])  # F -> x
-        d.apply(g.rules_for("F")[0])  # F -> x (remaining)
-        assert d.to_token_list() == ["x", "+", "x"]
-
-    def test_consistent_with_parse_tree(self):
-        g = _simple_grammar()
-        g.add_constraint(MaxDepth(3))
-        d = g.start_derivation("E")
-        d.generate(limit=200)
-        assert d.to_token_list() == d.to_parse_tree().to_token_list()
-
-
-# ---------------------------------------------------------------------------
-# Derivation.to_parse_tree
-# ---------------------------------------------------------------------------
-
-
-class TestToParseTree:
-    def test_raises_when_incomplete(self):
-        g = Grammar([Rule("E", ["x"])])
-        with pytest.raises(RuntimeError, match="not yet complete"):
-            g.start_derivation("E").to_parse_tree()
-
-    def test_returns_parse_tree(self):
-        g = Grammar([Rule("E", ["x"])])
-        d = g.start_derivation("E")
-        d.generate()
-        assert isinstance(d.to_parse_tree(), ParseTree)
-
-    def test_parse_tree_root_symbol(self):
-        g = Grammar([Rule("E", ["x"])], start="E")
-        d = g.start_derivation()
-        d.generate()
-        assert d.to_parse_tree().root.symbol == "E"
-
-    def test_parse_tree_validates_against_grammar(self):
-        g = _simple_grammar()
-        g.add_constraint(MaxDepth(3))
-        d = g.start_derivation("E")
-        d.generate(limit=200)
-        assert g.validate(d.to_parse_tree()) is True
-
-    def test_grammar_verify_round_trip(self):
-        # Use _simple_grammar (E -> E + E | x) — E always has a terminal rule,
-        # so MaxDepth(3) can never starve the derivation.
-        g = _simple_grammar()
-        g.add_constraint(MaxDepth(3))
-        for _ in range(10):
-            d = g.start_derivation("E")
-            d.generate(limit=200)
-            assert g.validate(d.to_parse_tree()) is True
-
-
-# ---------------------------------------------------------------------------
-# local_stack and global_state
-# ---------------------------------------------------------------------------
-
-
-class TestLocalStack:
-    def test_single_slot_returns_one_entry(self):
-        g = Grammar([Rule("E", ["x"])])
-        g.add_constraint(MaxDepth(5))
-        c = g._constraints[0]
-        d = g.start_derivation("E")
-        assert d.local_stack(c) == [5]
-
-    def test_leftmost_slot_is_first(self):
-        """local_stack[0] is the leftmost (current) slot's value."""
-
-        # Use an asymmetric constraint to distinguish left vs right child.
-        class AsymDepth(GrammarConstraint):
-            def initial_local(self, start):
-                return 10
-
-            def update(self, slot, rule, global_):
-                nt_syms = [s for s in rule.rhs if s in slot.nonterminals]
-                if len(nt_syms) == 2:
-                    return [slot.local - 1, slot.local - 2], None
-                return [slot.local - 1] * len(nt_syms), None
-
-        g = Grammar([Rule("E", ["E", "+", "F"]), Rule("E", ["x"]), Rule("F", ["y"])])
-        c = AsymDepth()
-        g.add_constraint(c)
-        d = g.start_derivation("E")
-        d.apply(g.rules_for("E")[0])  # E -> E + F
-        stack = d.local_stack(c)
-        assert stack[0] == 9  # E (leftmost, local-1)
-        assert stack[1] == 8  # F (local-2)
-
-    def test_stack_length_matches_open_slots(self):
-        g = Grammar([Rule("E", ["E", "+", "E"]), Rule("E", ["x"])])
-        g.add_constraint(MaxDepth(5))
-        c = g._constraints[0]
-        d = g.start_derivation("E")
-        d.apply(g.rules_for("E")[0])  # opens two slots
-        assert len(d.local_stack(c)) == 2
-
-    def test_independent_across_derivations(self):
-        g = Grammar([Rule("E", ["E", "+", "E"]), Rule("E", ["x"])])
-        g.add_constraint(MaxDepth(5))
-        c = g._constraints[0]
-        d1 = g.start_derivation("E")
-        d2 = g.start_derivation("E")
-        d1.apply(g.rules_for("E")[0])  # d1 now has two open slots at depth 4
-        assert d1.local_stack(c) == [4, 4]
-        assert d2.local_stack(c) == [5]  # d2 untouched
-
-    def test_depth_decrements_cascade(self):
-        """Expanding leftmost slot again pushes its children at local-1."""
-        g = Grammar([Rule("E", ["E", "+", "E"]), Rule("E", ["x"])])
-        g.add_constraint(MaxDepth(3))
-        c = g._constraints[0]
-        d = g.start_derivation("E")
-        d.apply(g.rules_for("E")[0])  # root E(3) → [E(2), E(2)]
-        d.apply(g.rules_for("E")[0])  # leftmost E(2) → [E(1), E(1)]
-        stack = d.local_stack(c)
-        assert stack == [1, 1, 2]  # leftmost first, outer-right last
-
-
-class TestGlobalState:
-    def test_initial_global_state(self):
-        g = Grammar([Rule("E", ["x"])])
-        g.add_constraint(MaxNodes(10))
-        c = g._constraints[0]
-        assert g.start_derivation("E").global_state(c) == 0
-
-    def test_increments_on_apply(self):
-        g = Grammar([Rule("E", ["E", "+", "E"]), Rule("E", ["x"])])
-        g.add_constraint(MaxNodes(10))
-        c = g._constraints[0]
-        d = g.start_derivation("E")
-        d.apply(g.rules_for("E")[0])
-        assert d.global_state(c) == 1
-
-    def test_independent_across_derivations(self):
-        g = Grammar([Rule("E", ["x"])])
-        g.add_constraint(MaxNodes(10))
-        c = g._constraints[0]
-        d1 = g.start_derivation("E")
-        d2 = g.start_derivation("E")
-        d1.apply(d1.options()[0])
-        assert d1.global_state(c) == 1
-        assert d2.global_state(c) == 0
-
-
-# ---------------------------------------------------------------------------
-# Frontier size in ExpansionContext
-# ---------------------------------------------------------------------------
-
-
-class TestFrontierSize:
-    def test_frontier_size_in_options_reflects_open_slots(self):
-        """slot.frontier_size passed to allows() equals the current open-slot count."""
-        observed = []
-
-        class ObserveFrontierSize(GrammarConstraint):
-            def allows(self, slot, rule, global_):
-                observed.append(slot.frontier_size)
-                return True
-
-            def update(self, slot, rule, global_):
-                n = sum(1 for s in rule.rhs if s in slot.nonterminals)
-                return [None] * n, global_
-
-        g = Grammar([Rule("E", ["E", "+", "E"]), Rule("E", ["x"])])
-        g.add_constraint(ObserveFrontierSize())
-        d = g.start_derivation("E")
-        d.options()  # one open slot
-        assert observed[-1] == 1
-        d.apply(g.rules_for("E")[0])  # now two open slots
-        d.options()
-        assert observed[-1] == 2
-
-    def test_frontier_size_in_update_is_pre_apply(self):
-        """update() sees the frontier size from BEFORE new frames were pushed."""
-        observed_in_update = []
-
-        class ObserveUpdate(GrammarConstraint):
-            def update(self, slot, rule, global_):
-                observed_in_update.append(slot.frontier_size)
-                n = sum(1 for s in rule.rhs if s in slot.nonterminals)
-                return [None] * n, global_
-
-        g = Grammar([Rule("E", ["E", "+", "E"]), Rule("E", ["x"])])
-        g.add_constraint(ObserveUpdate())
-        d = g.start_derivation("E")
-        d.apply(g.rules_for("E")[0])  # pre-apply frontier = 1
-        assert observed_in_update[0] == 1
-
-        d.apply(g.rules_for("E")[1])  # pre-apply frontier = 2 (after first apply)
-        assert observed_in_update[1] == 2
-
-
-# ---------------------------------------------------------------------------
-# Ancestor chain
-# ---------------------------------------------------------------------------
-
-
-class TestAncestorChain:
-    def test_root_slot_has_empty_ancestors(self):
-        g = Grammar([Rule("E", ["x"])])
-        d = g.start_derivation("E")
-        assert d._frames[-1].ancestors == ()
-
-    def test_child_slot_has_one_ancestor(self):
-        r_add = Rule("E", ["E", "+", "F"])
-        g = Grammar([r_add, Rule("E", ["x"]), Rule("F", ["y"])])
-        d = g.start_derivation("E")
-        d.apply(r_add)
-        e_frame = d._frames[-1]  # leftmost child (E)
-        assert len(e_frame.ancestors) == 1
-        anc = e_frame.ancestors[0]
-        assert anc.nonterminal == "E"  # parent was E
-        assert anc.rule is r_add
-        assert anc.child_index == 0  # first NT child
-
-    def test_right_child_ancestor_index(self):
-        r_add = Rule("E", ["E", "+", "F"])
-        g = Grammar([r_add, Rule("E", ["x"]), Rule("F", ["y"])])
-        d = g.start_derivation("E")
-        d.apply(r_add)
-        f_frame = d._frames[-2]  # second (F) child
-        assert f_frame.ancestors[0].child_index == 1
-
-    def test_ancestors_accumulate_with_depth(self):
-        r_add = Rule("E", ["E", "+", "E"], name="add")
-        g = Grammar([r_add, Rule("E", ["x"])])
-        d = g.start_derivation("E")
-        d.apply(r_add)  # depth 1
-        d.apply(r_add)  # depth 2 on leftmost E
-        leftmost = d._frames[-1]
-        assert len(leftmost.ancestors) == 2
-
-    def test_ancestor_info_fields(self):
-        """AncestorInfo captures nonterminal, rule, and nt-child index."""
-        r_add = Rule("E", ["E", "+", "E"])
-        g = Grammar([r_add, Rule("E", ["x"])])
-        d = g.start_derivation("E")
-        d.apply(r_add)
-        anc: AncestorInfo = d._frames[-1].ancestors[0]
-        assert isinstance(anc, AncestorInfo)
-        assert anc.nonterminal == "E"
-        assert anc.rule is r_add
-        assert isinstance(anc.child_index, int)
-
-
-# ---------------------------------------------------------------------------
-# ExpansionContext.siblings
-# ---------------------------------------------------------------------------
-
-
-class _RecordSiblings(GrammarConstraint):
-    """Records (non-terminal, siblings, partial_tree) at every applied slot, and what the siblings
-    had derived at that moment."""
+class _StepCounter(GrammarConstraint):
+    """Global state counts applied rules; allows logs the global state it sees."""
 
     def __init__(self):
         self.seen = []
-        self.derived_then = {}
-        self.fields = {}
+
+    def initial_global(self):
+        return 0
+
+    def allows(self, slot, rule, global_):
+        self.seen.append(global_)
+        return True
 
     def update(self, slot, rule, global_):
-        self.seen.append((slot.nonterminal, slot.siblings, slot.partial_tree))
-        self.fields[slot.nonterminal] = (slot.steps, slot.parent_rule, slot.child_index, slot.ancestors)
-        self.derived_then[slot.nonterminal] = [[c.symbol for c in sib.children] for sib in slot.siblings]
-        n = sum(1 for s in rule.rhs if s in slot.nonterminals)
-        return [None] * n, None
+        return [slot.local] * _n_children(slot, rule), global_ + 1
 
 
-class TestSiblings:
-    def test_siblings_are_earlier_complete_nt_children(self):
-        s_rule = Rule("S", ["A", "x", "B", "C"])
-        rules = [s_rule, Rule("A", ["a"]), Rule("B", ["b"]), Rule("C", ["c"])]
-        g = Grammar(rules)
-        recorder = _RecordSiblings()
-        g.add_constraint(recorder)
-        g.start_derivation("S").generate()
-        by_nt = {nt: siblings for nt, siblings, _ in recorder.seen}
-        root = recorder.seen[-1][2]
-        node_a, node_b = root.children[0], root.children[2]  # "x" is a terminal, not a sibling
-        assert by_nt["S"] == ()
-        assert by_nt["A"] == ()
-        assert len(by_nt["B"]) == 1 and by_nt["B"][0] is node_a
-        assert len(by_nt["C"]) == 2 and by_nt["C"][0] is node_a and by_nt["C"][1] is node_b
-        assert recorder.derived_then["C"] == [["a"], ["b"]]  # complete when C is expanded
-        # The other fields of the context a constraint receives, at B: S and A were applied before.
-        steps, parent_rule, child_index, ancestors = recorder.fields["B"]
-        assert (steps, child_index) == (2, 1)
-        assert parent_rule is s_rule
-        assert ancestors == (AncestorInfo("S", s_rule, 1),)
+class _ChildTagger(GrammarConstraint):
+    """Child i of rule R gets local state 'R.i'; allows logs the local state."""
+
+    def __init__(self):
+        self.seen = []
+
+    def allows(self, slot, rule, global_):
+        self.seen.append(slot.local)
+        return True
+
+    def update(self, slot, rule, global_):
+        return [f"{rule.name}.{i}" for i in range(_n_children(slot, rule))], global_
 
 
-# ---------------------------------------------------------------------------
-# Depth-first leftmost ordering
-# ---------------------------------------------------------------------------
+class _RecordUpdateSlot(GrammarConstraint):
+    """update logs (steps, frontier_size, root children, root rule) of its slot."""
+
+    def __init__(self):
+        self.seen = []
+
+    def update(self, slot, rule, global_):
+        tree = slot.partial_tree
+        self.seen.append((slot.steps, slot.frontier_size, [c.symbol for c in tree.children], tree.rule_applied))
+        return super().update(slot, rule, global_)
 
 
-class TestFrontierOrdering:
-    def test_left_branch_fully_expanded_before_right(self):
-        """After E -> E + E -> (E + E) + E, the deepest left slot is current."""
-        r_add = Rule("E", ["E", "+", "E"])
-        r_x = Rule("E", ["x"])
-        g = Grammar([r_add, r_x])
-        d = g.start_derivation("E")
-        d.apply(r_add)  # root E → [E_left, E_right]
-        d.apply(r_add)  # E_left → [E_ll, E_lr]
-        # leftmost is E_ll; E_lr and E_right are pending
-        assert d._frames[-1].nonterminal == "E"
-        assert len(d._frames) == 3
+class _BadUpdate(GrammarConstraint):
+    """update returns no child states, whatever the rule."""
 
-    def test_complete_leftmost_derivation(self):
-        """Full manual derivation produces correct token order."""
-        r_add = Rule("E", ["E", "+", "E"])
-        r_x = Rule("E", ["x"])
-        g = Grammar([r_add, r_x])
-        d = g.start_derivation("E")
-        # Build (x + x) + x deterministically
-        d.apply(r_add)  # E -> E + E
-        d.apply(r_add)  # leftmost E -> E + E
-        d.apply(r_x)  # innermost left E -> x
-        d.apply(r_x)  # inner right E -> x
-        d.apply(r_x)  # outer right E -> x
+    def update(self, slot, rule, global_):
+        return [], global_
+
+
+class TestDerivation:
+    def test_constraint_state_is_per_derivation(self):
+        """A new derivation starts from fresh constraint state. (clause)"""
+        g = _sum_grammar()
+        counter = _StepCounter()
+        g.add_constraint(counter)
+        d1 = g.start_derivation()
+        d1.apply(_E_ADD)
+        d1.apply(_E_X)
+        d2 = g.start_derivation()
+        counter.seen.clear()
+        d2.options()
+        assert counter.seen == [0, 0, 0]
+        counter.seen.clear()
+        d1.options()
+        assert counter.seen == [2, 2, 2]
+
+    def test_derivation_starts_from_given_nonterminal(self):
+        """Derivation(g, 'F') derives from F; initial_local gets F. (clause)"""
+        seen = []
+
+        class _StartLocal(GrammarConstraint):
+            def initial_local(self, start):
+                return f"start={start}"
+
+            def allows(self, slot, rule, global_):
+                seen.append(slot.local)
+                return True
+
+        g = _ef_grammar()
+        g.add_constraint(_StartLocal())
+        np.random.seed(0)
+        d = Derivation(g, "F")
+        assert [r.rhs for r in d.options()] == [["y"], ["x"]]
+        assert seen == ["start=F", "start=F"]
+        assert d.generate() in (["x"], ["y"])
+
+
+class TestComplete:
+    def test_complete_only_after_last_nonterminal_expanded(self):
+        """complete turns True only when no open non-terminal is left. (clause)"""
+        d = _ef_grammar().start_derivation()
+        states = [d.complete]
+        d.apply(_EF_ADD)
+        states.append(d.complete)
+        d.apply(_EF_TO_F)
+        states.append(d.complete)
+        d.apply(_F_X)
+        states.append(d.complete)
+        d.apply(_F_Y)
+        states.append(d.complete)
+        assert states == [False, False, False, False, True]
+
+
+class TestOptions:
+    def test_options_are_leftmost_rules_in_grammar_order(self):
+        """Options are the leftmost slot's rules, in added order. (clause)"""
+        d = _ef_grammar().start_derivation()
+        assert d.options() == [_EF_ADD, _EF_TO_F]
+        d.apply(_EF_ADD)  # open: E, F -> leftmost is E
+        assert d.options() == [_EF_ADD, _EF_TO_F]
+        d.apply(_EF_TO_F)  # open: F, F
+        assert d.options() == [_F_Y, _F_X]
+
+    @pytest.mark.parametrize(
+        "constraints, expected",
+        [
+            ([_Reject("a"), _Reject("b")], [["c"]]),
+            ([_RejectAll()], []),
+        ],
+        ids=["two-constraints", "reject-all"],
+    )
+    def test_options_filtered_by_all_constraints(self, constraints, expected):
+        """Only rules every constraint allows; empty at a dead end. (clause)"""
+        g = Grammar([Rule("E", ["a"]), Rule("E", ["b"]), Rule("E", ["c"])], start="E")
+        for c in constraints:
+            g.add_constraint(c)
+        assert [r.rhs for r in g.start_derivation().options()] == expected
+
+
+class TestApply:
+    def test_apply_does_not_check_constraints(self):
+        """apply accepts a rule the constraints reject. (clause)"""
+        g = Grammar([_E_X], start="E")
+        g.add_constraint(_RejectAll())
+        d = g.start_derivation()
+        assert d.options() == []
+        d.apply(_E_X)
         assert d.complete
-        assert d.to_token_list() == ["x", "+", "x", "+", "x"]
+        assert d.to_token_list() == ["x"]
 
-    def test_frame_count_after_branching(self):
-        g = Grammar([Rule("E", ["E", "+", "E"]), Rule("E", ["x"])])
-        d = g.start_derivation("E")
-        assert len(d._frames) == 1
-        d.apply(g.rules_for("E")[0])
-        assert len(d._frames) == 2
-        d.apply(g.rules_for("E")[1])  # close left branch
-        assert len(d._frames) == 1
-        d.apply(g.rules_for("E")[1])  # close right branch
-        assert len(d._frames) == 0
+    def test_update_child_states_reach_children_in_order(self):
+        """update's i-th child state is the local of the i-th child slot. (clause)"""
+        g = _sum_grammar()
+        tagger = _ChildTagger()
+        g.add_constraint(tagger)
+        d = g.start_derivation()
+        d.apply(_E_ADD)
+        tagger.seen.clear()
+        d.options()
+        assert set(tagger.seen) == {"E_add.0"}
+        d.apply(_E_X)
+        tagger.seen.clear()
+        d.options()
+        assert set(tagger.seen) == {"E_add.1"}
 
+    def test_child_index_counts_nonterminal_children(self):
+        """child_index is the slot's place among the rule's NTs, from 0. (clause)"""
+        seen = []
 
-# ---------------------------------------------------------------------------
-# _scope_miss
-# ---------------------------------------------------------------------------
+        class _RecordIndex(GrammarConstraint):
+            def allows(self, slot, rule, global_):
+                seen.append(slot.child_index)
+                return True
 
+        triple = Rule("E", ["E", "+", "E", "+", "E"], name="E_triple")
+        g = Grammar([triple, _E_X], start="E")
+        g.add_constraint(_RecordIndex())
+        d = g.start_derivation()
+        d.apply(triple)
+        seen.clear()
+        d.options()
+        d.apply(_E_X)
+        d.options()
+        d.apply(_E_X)
+        d.options()
+        assert seen == [0, 0, 1, 1, 2, 2]
 
-class TestScopeMiss:
-    def _c(self, nonterminals=None, rule_names=None) -> GrammarConstraint:
-        c = GrammarConstraint()
-        c.nonterminals = nonterminals
-        c.rule_names = rule_names
-        return c
+    def test_update_sees_slot_before_application(self):
+        """update sees the slot and tree as before the rule. (clause)"""
+        # constraints spec: update's slot is "as it was before the application"
+        g = _sum_grammar()
+        rec = _RecordUpdateSlot()
+        g.add_constraint(rec)
+        d = g.start_derivation()
+        d.apply(_E_ADD)
+        d.apply(_E_X)
+        d.apply(_E_X)
+        assert rec.seen == [(0, 1, [], None), (1, 2, ["E", "+", "E"], _E_ADD), (2, 1, ["E", "+", "E"], _E_ADD)]
 
-    def test_no_restrictions_never_misses(self):
-        c = self._c()
-        assert _scope_miss(c, "E", Rule("E", ["x"])) is False
-        assert _scope_miss(c, "F", Rule("E", ["x"])) is False
+    @pytest.mark.parametrize(
+        "constraint, rule, exc, match",
+        [
+            (None, _F_X, ValueError, r"\bF\b"),
+            (_BadUpdate(), _E_ADD, RuntimeError, "_BadUpdate"),
+        ],
+        ids=["wrong-lhs", "update-wrong-child-count"],
+    )
+    def test_apply_invalid_rule_raises(self, constraint, rule, exc, match):
+        """Wrong lhs: ValueError; bad update child count: RuntimeError. (clause)"""
+        g = _sum_grammar()
+        if constraint is not None:
+            g.add_constraint(constraint)
+        with pytest.raises(exc, match=match):
+            g.start_derivation().apply(rule)
 
-    def test_nt_restriction_hit(self):
-        c = self._c(nonterminals=frozenset({"E"}))
-        assert _scope_miss(c, "E", Rule("E", ["x"])) is False
-
-    def test_nt_restriction_miss(self):
-        c = self._c(nonterminals=frozenset({"E"}))
-        assert _scope_miss(c, "F", Rule("E", ["x"])) is True
-
-    def test_rule_name_restriction_hit(self):
-        c = self._c(rule_names=frozenset({"add"}))
-        assert _scope_miss(c, "E", Rule("E", ["x"], name="add")) is False
-
-    def test_rule_name_restriction_miss(self):
-        c = self._c(rule_names=frozenset({"add"}))
-        assert _scope_miss(c, "E", Rule("E", ["x"], name="mul")) is True
-
-    def test_rule_name_none_not_in_set(self):
-        """A nameless rule does not match a frozenset of names."""
-        c = self._c(rule_names=frozenset({"add"}))
-        assert _scope_miss(c, "E", Rule("E", ["x"])) is True  # name=None ∉ {"add"}
-
-    def test_nt_miss_short_circuits_rule_name_check(self):
-        """When the NT check triggers a miss the rule_names check is never reached."""
-        c = self._c(nonterminals=frozenset({"E"}), rule_names=frozenset({"add"}))
-        # nt="F" misses the NT scope → True regardless of rule_name
-        assert _scope_miss(c, "F", Rule("E", ["x"], name="add")) is True
-
-    def test_both_in_scope_returns_false(self):
-        c = self._c(nonterminals=frozenset({"E"}), rule_names=frozenset({"add"}))
-        assert _scope_miss(c, "E", Rule("E", ["x"], name="add")) is False
-
-    def test_nt_hit_rule_name_miss(self):
-        c = self._c(nonterminals=frozenset({"E"}), rule_names=frozenset({"add"}))
-        assert _scope_miss(c, "E", Rule("E", ["x"], name="mul")) is True
-
-
-# ---------------------------------------------------------------------------
-# GrammarConstraint state initialisation in __init__
-# ---------------------------------------------------------------------------
-
-
-class TestDerivationInit:
-    def test_no_constraints_no_globals(self):
-        g = Grammar([Rule("E", ["x"])])
-        d = g.start_derivation("E")
-        assert d._globals == {}
-
-    def test_constraints_initialised(self):
-        g = Grammar([Rule("E", ["x"])])
-        g.add_constraint(MaxDepth(5))
-        g.add_constraint(MaxNodes(10))
-        d = g.start_derivation("E")
-        assert len(d._globals) == 2
-
-    def test_initial_local_set_on_first_frame(self):
-        g = Grammar([Rule("E", ["x"])])
-        g.add_constraint(MaxDepth(7))
-        c = g._constraints[0]
-        d = g.start_derivation("E")
-        cid = id(c)
-        assert d._frames[-1].locals[cid] == 7
-
-    def test_nonterminals_frozen_at_construction(self):
-        g = Grammar([Rule("E", ["x"])])
-        d = g.start_derivation("E")
-        assert isinstance(d._nonterminals, frozenset)
-        assert d._nonterminals == frozenset({"E"})
-
-    def test_root_node_has_start_symbol(self):
-        g = Grammar([Rule("E", ["x"])])
-        d = g.start_derivation("E")
-        assert d._root.symbol == "E"
-        assert d._root.rule_applied is None  # not yet applied
+    def test_failed_apply_leaves_derivation_unchanged(self):
+        """A failed apply changes nothing; a later apply works. (regression)"""
+        # decided: an update child-count mismatch must leave the derivation as it was
+        g = _sum_grammar()
+        g.add_constraint(_BadUpdate())
+        d = g.start_derivation()
+        with pytest.raises(RuntimeError):
+            d.apply(_E_ADD)
+        assert d.options() == [_E_ADD, _E_X, _E_Y]
+        d.apply(_E_X)
+        assert d.to_token_list() == ["x"]
 
 
-# ---------------------------------------------------------------------------
-# Multiple constraints — all must pass
-# ---------------------------------------------------------------------------
+class TestSample:
+    def test_sample_follows_weights_of_allowed_rules(self):
+        """Allowed rules by weight; rejected and weight-0 never chosen. (clause)"""
+        # b: 3 / (3 + 1) = 0.75 among allowed positive-weight rules; sigma ~ 0.01 for n = 2000
+        g = Grammar(
+            [Rule("E", ["a"], 6.0), Rule("E", ["b"], 3.0), Rule("E", ["c"], 1.0), Rule("E", ["d"], 0.0)],
+            start="E",
+        )
+        g.add_constraint(_Reject("a"))
+        np.random.seed(0)
+        counts = Counter(g.start_derivation().generate()[0] for _ in range(2000))
+        assert counts["a"] == counts["d"] == 0
+        assert counts["b"] / 2000 == pytest.approx(0.75, abs=0.05)
 
 
-class TestMultipleConstraints:
-    def test_both_must_pass(self):
-        g = Grammar([Rule("E", ["x"]), Rule("E", ["y"]), Rule("E", ["z"])])
-        g.add_constraint(MaxOccurrences("x", 0))
-        g.add_constraint(MaxOccurrences("y", 0))
-        d = g.start_derivation("E")
-        opts = d.options()
-        assert len(opts) == 1
-        assert opts[0].rhs == ["z"]
+class TestGenerate:
+    def test_generate_continues_from_current_state(self):
+        """generate keeps rules applied earlier. (clause)"""
+        # a restart would give 'q' with probability 1000/1001
+        e_p = Rule("E", ["P"], 1.0)
+        g = Grammar([e_p, Rule("E", ["Q"], 1000.0), Rule("P", ["p"]), Rule("Q", ["q"])], start="E")
+        np.random.seed(0)
+        d = g.start_derivation()
+        d.apply(e_p)
+        assert d.generate() == ["p"]
+        assert d.to_token_list() == ["p"]
+
+    @pytest.mark.parametrize(
+        "earlier_steps, limit",
+        [(0, 3), (1, 2), (0, -1), (3, 0)],
+        ids=["exact-limit", "earlier-steps-not-counted", "negative-unlimited", "already-complete"],
+    )
+    def test_generate_completes_within_step_limit(self, earlier_steps, limit):
+        """The limit counts only this call's steps; negative is unlimited. (clause)"""
+        d = _chain_grammar().start_derivation()
+        for _ in range(earlier_steps):
+            d.apply(d.options()[0])
+        assert d.generate(limit) == ["b"]
+
+
+class TestToParseTree:
+    def test_parse_tree_records_leftmost_derivation(self):
+        """Tree rooted at start, rules in application order, same tokens. (clause)"""
+        d = _sum_grammar().start_derivation()
+        d.apply(_E_ADD)
+        d.apply(_E_Y)
+        d.apply(_E_X)
+        tree = d.to_parse_tree()
+        assert tree.root.symbol == "E"
+        assert tree.productions_used() == [_E_ADD, _E_Y, _E_X]
+        assert tree.to_token_list() == d.to_token_list() == ["y", "+", "x"]
+
+
+def _dead_end_sample():
+    g = Grammar([_E_X], start="E")
+    g.add_constraint(_RejectAll())
+    g.start_derivation().sample()
+
+
+def _dead_end_generate():
+    g = Grammar([_E_X], start="E")
+    g.add_constraint(_RejectAll())
+    g.start_derivation().generate()
+
+
+def _step_limit_generate():
+    _chain_grammar().start_derivation().generate(2)
+
+
+def _only_zero_weight_sample():
+    Grammar([Rule("E", ["a"], 0.0)], start="E").start_derivation().sample()
+
+
+class TestDerivationErrors:
+    @pytest.mark.parametrize(
+        "fail, match",
+        [
+            pytest.param(_dead_end_sample, r"\bE\b", id="sample-no-options"),
+            pytest.param(_dead_end_generate, r"\bE\b", id="generate-dead-end"),
+            pytest.param(_step_limit_generate, "max_steps", id="generate-step-limit"),
+            pytest.param(_only_zero_weight_sample, r"\bE\b", id="sample-only-zero-weight"),
+        ],
+    )
+    def test_failures_raise_derivation_error(self, fail, match):
+        """Dead ends and the step limit raise DerivationError. (clause)"""
+        with pytest.raises(DerivationError, match=match):
+            fail()
+
+    @pytest.mark.parametrize(
+        "method, args, complete",
+        [
+            ("options", (), True),
+            ("apply", (_E_X,), True),
+            ("sample", (), True),
+            ("to_token_list", (), False),
+            ("to_parse_tree", (), False),
+        ],
+        ids=["options-complete", "apply-complete", "sample-complete", "tokens-incomplete", "tree-incomplete"],
+    )
+    def test_misuse_raises_runtime_error(self, method, args, complete):
+        """Misuse raises a plain RuntimeError, not DerivationError. (clause)"""
+        d = Grammar([_E_X], start="E").start_derivation()
+        if complete:
+            d.apply(_E_X)
+        with pytest.raises(RuntimeError, match="complete") as exc:
+            getattr(d, method)(*args)
+        assert type(exc.value) is RuntimeError

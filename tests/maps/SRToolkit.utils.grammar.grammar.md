@@ -119,7 +119,7 @@ mutation survivors of the review (69 after the bug fixes).
 **Edge cases**
 - Default max_steps is 1000 rule applications. → `generate_one_default_max_steps`
 - max_retries below 1 acts as 1 (decided). → `generate_one_attempt_count[zero-acts-as-one]`, `generate_one_attempt_count[negative-acts-as-one]`
-- A RuntimeError from a user constraint is a failed attempt (decided). → `generate_one_attempt_count`
+- A DerivationError from a user constraint is a failed attempt; a plain RuntimeError propagates (decided). → `generate_one_retries_only_derivation_errors`
 
 **Raises**
 - ValueError: no start, unknown start, terminal start. → `start_symbol_errors`
