@@ -2589,45 +2589,85 @@
 
     <div class="doc doc-contents first">
 
-        <p>CFG/PCFG grammar representation, constraint protocol, and stateful derivation engine.</p>
-
-
-<details class="provides" open>
-  <summary>Provides</summary>
-  <p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Rule&lt;/span&gt;
-
-
-  &lt;span class=&quot;doc doc-labels&quot;&gt;
-      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt;" href="grammar/#SRToolkit.utils.grammar.grammar.Rule">Rule</a>,
-<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ParseTreeNode&lt;/span&gt;
+        <p>Grammars that generate expressions: build them, sample from them, restrict them.</p>
+<p>A grammar describes which token sequences are valid expressions and, with rule weights, how likely
+each one is. In SRToolkit, grammar-based approaches such as
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ProGED&lt;/span&gt;" href="../../approaches/ProGED/#SRToolkit.approaches.ProGED.ProGED">ProGED</a> sample candidate expressions from a grammar, and a
+dataset can carry a reference grammar in its
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;BackgroundKnowledge&lt;/span&gt;
 
 
   &lt;span class=&quot;doc doc-labels&quot;&gt;
       &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt;" href="grammar/#SRToolkit.utils.grammar.grammar.ParseTreeNode">ParseTreeNode</a>,
-<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ParseTree&lt;/span&gt;" href="grammar/#SRToolkit.utils.grammar.grammar.ParseTree">ParseTree</a>,
-<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Grammar&lt;/span&gt;" href="grammar/#SRToolkit.utils.grammar.grammar.Grammar">Grammar</a>,
-<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;GrammarConstraint&lt;/span&gt;" href="constraints/#SRToolkit.utils.grammar.constraints.GrammarConstraint">GrammarConstraint</a>,
-<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;AncestorInfo&lt;/span&gt;
+  &lt;/span&gt;" href="../../dataset/background_knowledge/#SRToolkit.dataset.background_knowledge.BackgroundKnowledge">BackgroundKnowledge</a>.</p>
+<table>
+<thead>
+<tr>
+<th>To ...</th>
+<th>use</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>build a grammar from a symbol library</td>
+<td><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;from_symbol_library&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-classmethod&quot;&gt;&lt;code&gt;classmethod&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt;" href="grammar/#SRToolkit.utils.grammar.grammar.Grammar.from_symbol_library">Grammar.from_symbol_library</a></td>
+</tr>
+<tr>
+<td>write one by hand</td>
+<td><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;from_grammar_string&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-classmethod&quot;&gt;&lt;code&gt;classmethod&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt;" href="grammar/#SRToolkit.utils.grammar.grammar.Grammar.from_grammar_string">Grammar.from_grammar_string</a> or <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Rule&lt;/span&gt;
 
 
   &lt;span class=&quot;doc doc-labels&quot;&gt;
       &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt;" href="constraints/#SRToolkit.utils.grammar.constraints.AncestorInfo">AncestorInfo</a>,
-<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ExpansionContext&lt;/span&gt;
+  &lt;/span&gt;" href="grammar/#SRToolkit.utils.grammar.grammar.Rule">Rule</a>s</td>
+</tr>
+<tr>
+<td>sample an expression</td>
+<td><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;generate_one&lt;/span&gt;" href="grammar/#SRToolkit.utils.grammar.grammar.Grammar.generate_one">Grammar.generate_one</a></td>
+</tr>
+<tr>
+<td>choose each rule yourself (e.g. a custom search)</td>
+<td><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;start_derivation&lt;/span&gt;" href="grammar/#SRToolkit.utils.grammar.grammar.Grammar.start_derivation">Grammar.start_derivation</a> → <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Derivation&lt;/span&gt;" href="derivation/#SRToolkit.utils.grammar.derivation.Derivation">Derivation</a></td>
+</tr>
+<tr>
+<td>restrict what is generated (depth, size, units, ...)</td>
+<td>a <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;GrammarConstraint&lt;/span&gt;" href="constraints/#SRToolkit.utils.grammar.constraints.GrammarConstraint">GrammarConstraint</a>, added with <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;add_constraint&lt;/span&gt;" href="grammar/#SRToolkit.utils.grammar.grammar.Grammar.add_constraint">Grammar.add_constraint</a></td>
+</tr>
+<tr>
+<td>check that a parse tree comes from a grammar</td>
+<td><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;validate&lt;/span&gt;" href="grammar/#SRToolkit.utils.grammar.grammar.Grammar.validate">Grammar.validate</a></td>
+</tr>
+</tbody>
+</table>
+<p>The submodules: <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.utils.grammar.grammar&lt;/span&gt;" href="grammar/#SRToolkit.utils.grammar.grammar">grammar</a> (rules, grammars, parse trees and the text
+notation), <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.utils.grammar.constraints&lt;/span&gt;" href="constraints/#SRToolkit.utils.grammar.constraints">constraints</a> (the built-in constraints and how to
+write your own) and <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.utils.grammar.derivation&lt;/span&gt;" href="derivation/#SRToolkit.utils.grammar.derivation">derivation</a> (step-by-step generation).
+The <a href="../../../guides/grammars/">Grammar-Guided Generation guide</a> walks through them in more detail.</p>
 
 
-  &lt;span class=&quot;doc doc-labels&quot;&gt;
-      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt;" href="constraints/#SRToolkit.utils.grammar.constraints.ExpansionContext">ExpansionContext</a>,
-<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;MaxDepth&lt;/span&gt;" href="constraints/#SRToolkit.utils.grammar.constraints.MaxDepth">MaxDepth</a>,
-<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;MaxNodes&lt;/span&gt;" href="constraints/#SRToolkit.utils.grammar.constraints.MaxNodes">MaxNodes</a>,
-<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;MaxOccurrences&lt;/span&gt;" href="constraints/#SRToolkit.utils.grammar.constraints.MaxOccurrences">MaxOccurrences</a>,
-<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;NoNested&lt;/span&gt;" href="constraints/#SRToolkit.utils.grammar.constraints.NoNested">NoNested</a>,
-<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;DimensionalConsistency&lt;/span&gt;" href="constraints/#SRToolkit.utils.grammar.constraints.DimensionalConsistency">DimensionalConsistency</a>,
-<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Derivation&lt;/span&gt;" href="derivation/#SRToolkit.utils.grammar.derivation.Derivation">Derivation</a>.</p>
-</details>
+<p><span class="doc-section-title">Examples:</span></p>
+    <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="gp">&gt;&gt;&gt; </span><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="gp">&gt;&gt;&gt; </span><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.utils.grammar</span><span class="w"> </span><span class="kn">import</span> <span class="n">Grammar</span><span class="p">,</span> <span class="n">MaxOccurrences</span>
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="gp">&gt;&gt;&gt; </span><span class="n">g</span> <span class="o">=</span> <span class="n">Grammar</span><span class="o">.</span><span class="n">from_grammar_string</span><span class="p">(</span><span class="s1">'''# start: E</span>
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="gp">... </span><span class="s1">E -&gt; E '+' F [0.3] | F [0.7]</span>
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="gp">... </span><span class="s1">F -&gt; F '*' V [0.3] | V [0.7]</span>
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="gp">... </span><span class="s1">V -&gt; 'X_0' [0.5] | 'C' [0.5]'''</span><span class="p">)</span>
+<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="gp">&gt;&gt;&gt; </span><span class="n">g</span><span class="o">.</span><span class="n">add_constraint</span><span class="p">(</span><span class="n">MaxOccurrences</span><span class="p">(</span><span class="s2">"C"</span><span class="p">,</span> <span class="mi">1</span><span class="p">))</span>   <span class="c1"># at most one constant</span>
+<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a><span class="gp">&gt;&gt;&gt; </span><span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">seed</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span>
+<a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a><span class="gp">&gt;&gt;&gt; </span><span class="p">[</span><span class="n">g</span><span class="o">.</span><span class="n">generate_one</span><span class="p">()</span> <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">3</span><span class="p">)]</span>
+<a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a><span class="go">[['X_0'], ['X_0', '*', 'C', '*', 'X_0', '*', 'X_0'], ['X_0', '*', 'C', '+', 'X_0', '*', 'X_0', '*', 'X_0']]</span>
+</code></pre></div>
+
 
 
 
