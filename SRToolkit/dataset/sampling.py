@@ -84,9 +84,9 @@ def _intervals(low: float, high: float, mirror: bool) -> str:
     return f"[{-high:.15g}, {-low:.15g}] ∪ [{low:.15g}, {high:.15g}]"
 
 
-def _sample_inputs(samplers, n: int) -> np.ndarray:
-    """Draw ``n`` input rows, one column per sampler: the single place inputs are sampled."""
-    return np.column_stack([s(n) for s in samplers])
+def _sample_inputs(samplers, n: int, rng: np.random.Generator | None = None) -> np.ndarray:
+    """Draw ``n`` input rows, one column per sampler, from ``rng`` (NumPy's global state if ``None``)."""
+    return np.column_stack([s(n, rng) for s in samplers])
 
 
 _MAX_BATCH = 100_000  # most rows drawn at once when redrawing rows with a non-finite target

@@ -187,10 +187,9 @@ class TestSREvaluatorInitRmse:
         se = Evaluator(_X, _y, seed=0, success_threshold=0.05)
         assert se.success_threshold == 0.05
 
-    def test_invalid_ranking_function_warns_and_falls_back(self):
-        with pytest.warns(UserWarning, match="not supported"):
-            se = Evaluator(_X, _y, seed=0, ranking_function="invalid")
-        assert se.ranking_function == "rmse"
+    def test_invalid_ranking_function_raises(self):
+        with pytest.raises(ValueError, match="'invalid' is not supported"):
+            Evaluator(_X, _y, seed=0, ranking_function="invalid")
 
     def test_num_points_sampled_minus_one_uses_x_row_count(self):
         se = Evaluator(

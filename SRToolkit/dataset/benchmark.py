@@ -288,7 +288,7 @@ class Benchmark:
         except (TypeError, ValueError) as e:
             raise type(e)(f"[Benchmark.add_dataset] {e}") from None
         try:
-            ranking = build_ranking(ranking_function, fallback=None)
+            ranking = build_ranking(ranking_function)
         except ValueError as e:
             raise ValueError(f"[Benchmark.add_dataset] {e}") from None
         # A ranking that needs targets generates y from the ground truth for a bare X or a SampleSource:

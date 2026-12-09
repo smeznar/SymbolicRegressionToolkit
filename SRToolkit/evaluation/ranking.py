@@ -11,9 +11,24 @@ its own section (``rmse``, ``bed``, or a custom
 ``evaluator.backend``. Facts about the task (the default spec of constants, the input samplers)
 reach it through the evaluator's
 [BackgroundKnowledge][SRToolkit.dataset.background_knowledge.BackgroundKnowledge].
+
+**Seeding.** A ranking's randomness (RMSE's starting points, BED's points and constant draws)
+follows the ``evaluator.ranking_seed`` setting when set, otherwise the evaluator's seed; with
+neither it is random.
+[Dataset.create_evaluator][SRToolkit.dataset.dataset.Dataset.create_evaluator] sets
+``ranking_seed`` (when the settings do not) to the dataset's seed, so every run on a dataset is
+scored by the same objective, unless the dataset sets
+[ranking_resample][SRToolkit.dataset.dataset.Dataset].
+
+**Writing a ranking.** Subclass [RankingFunction][SRToolkit.evaluation.ranking.RankingFunction]
+with a constructor that takes no arguments (it is rebuilt from its class path alone). Keep its
+options in a [SettingsSection][SRToolkit.utils.settings.SettingsSection] and read it in
+[setup][SRToolkit.evaluation.ranking.RankingFunction.setup] with ``settings.get(MySection)``;
+return a [RankingResult][SRToolkit.evaluation.ranking.RankingResult] from
+[score][SRToolkit.evaluation.ranking.RankingFunction.score]. Pass it to the evaluator by its
+import path (``"my_package.MyRanking"``) or as an instance.
 """
 
-import warnings
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
@@ -32,10 +47,45 @@ if TYPE_CHECKING:
     from SRToolkit.dataset.background_knowledge import BackgroundKnowledge
 
 
+def _check_finite_targets(y: np.ndarray, source: str) -> None:
+    """Check that the targets ``y`` are finite.
+
+    Raises:
+        ValueError: If ``y`` has non-finite values; the message counts them.
+    """
+    n_bad = int(np.count_nonzero(~np.isfinite(np.asarray(y, dtype=float))))
+    if n_bad:
+        raise ValueError(
+            f"y{source} has {n_bad} non-finite values (of {np.size(y)}); every expression would score nan."
+        )
+
+
 @dataclass
 class RankingResult:
-    """The outcome of scoring a single expression with a
-    [RankingFunction][SRToolkit.evaluation.ranking.RankingFunction].
+    """The outcome of scoring one expression with a [RankingFunction][SRToolkit.evaluation.ranking.RankingFunction].
+
+    Attributes:
+        score: The lower-is-better scalar. With status ``"ok"`` it becomes the model's error, which
+            orders models and is compared with ``success_threshold``; with any other status the
+            error is ``+inf``.
+        parameters: Fitted values (RMSE), one per parameter in the order of
+            [parameter_labels][SRToolkit.utils.expression.Expression.parameter_labels], fixed values
+            included (empty when it has none); ``None`` when the ranking fits nothing (BED). Stored as
+            [ModelResult.parameters][SRToolkit.utils.types.ModelResult].
+        extra: Freeform payload beyond ``parameters`` (e.g. fit diagnostics), stored as
+            [ModelResult.ranking_data][SRToolkit.utils.types.ModelResult]. Its values must be
+            saveable (see [serialization][SRToolkit.utils.serialization]).
+        status: Set only when the ranking knows it could not score the expression: ``"rejected"``
+            (the expression breaks a rule the ranking enforces) or ``"undefined"`` (no finite
+            score). Left ``None``, a finite ``score`` gives ``"ok"`` and anything else
+            ``"undefined"``. To report an ``"error"``, raise from ``score``. See
+            [Status][SRToolkit.utils.types.Status].
+        status_detail: The reason, stored as
+            [ModelResult.status_detail][SRToolkit.utils.types.ModelResult]; without it the
+            evaluator writes a generic one (e.g. ``"rmse score is nan"``).
+
+    See Also:
+        - [ModelResult][SRToolkit.utils.types.ModelResult]: what the evaluator stores from it.
 
     Examples:
         >>> r = RankingResult(score=0.5, parameters=np.array([1.0, 2.0]))
@@ -43,36 +93,6 @@ class RankingResult:
         0.5
         >>> r.parameters.tolist()
         [1.0, 2.0]
-        >>> RankingResult(score=float("nan")).parameters is None
-        True
-
-    Attributes:
-        score: The lower-is-better scalar. It becomes the model's error when the status is
-            ``"ok"``, and so drives ordering, the ``success_threshold`` comparison and
-            best-tracking; with any other status the error is ``+inf`` and the score is ignored.
-        parameters: Fitted values (RMSE), one per parameter in the order of
-            [parameter_labels][SRToolkit.utils.expression.Expression.parameter_labels], fixed values
-            included. ``None`` when the ranking fits nothing (BED). This is threaded into
-            [ModelResult.parameters][SRToolkit.utils.types.ModelResult] and reused for held-out
-            scoring.
-        extra: Freeform, ranking-owned payload for anything beyond ``parameters``
-            (diagnostics, auxiliary fitted arrays, …). Threaded into
-            [ModelResult.ranking_data][SRToolkit.utils.types.ModelResult]. Its values must be
-            ones that can be saved (see [serialization][SRToolkit.utils.serialization]);
-            otherwise the evaluator stores the model with status ``"error"``, error ``inf``,
-            empty ``ranking_data`` and ``parameters`` ``None``. A ranking that wants *typed*
-            richness may instead subclass ``RankingResult``; the evaluator reads only
-            ``score``, ``parameters``, ``status`` and ``status_detail``.
-        status: Set only when the ranking knows that it could not score the expression:
-            ``"rejected"`` (the expression breaks a rule the ranking enforces) or ``"undefined"``
-            (it has no finite score). Leave it ``None`` and the evaluator decides: a finite
-            ``score`` is ``"ok"``, anything else ``"undefined"``. ``"invalid"`` and ``"error"``
-            cannot be set here: the evaluator marks unparseable expressions ``"invalid"`` before
-            ``score`` is called, and a ranking reports an ``"error"`` by raising an exception.
-            See [Status][SRToolkit.utils.types.Status].
-        status_detail: The reason, stored as
-            [ModelResult.status_detail][SRToolkit.utils.types.ModelResult]. Optional; without it
-            the evaluator writes a generic one (e.g. ``"rmse score is nan"``).
     """
 
     score: float
@@ -83,19 +103,28 @@ class RankingResult:
 
 
 class RankingFunction(ABC):
-    """Abstract single-objective ranking strategy for
-    [Evaluator][SRToolkit.evaluation.evaluator.Evaluator].
+    """Base class of the objective an [Evaluator][SRToolkit.evaluation.evaluator.Evaluator] ranks expressions by.
 
-    Subclasses own all of their data-derived state (built in
-    [setup][SRToolkit.evaluation.ranking.RankingFunction.setup]) and implement
-    [score][SRToolkit.evaluation.ranking.RankingFunction.score]. See
-    [RMSERanking][SRToolkit.evaluation.ranking.RMSERanking] and
-    [BEDRanking][SRToolkit.evaluation.ranking.BEDRanking].
+    A subclass builds its data-dependent state in
+    [setup][SRToolkit.evaluation.ranking.RankingFunction.setup], which the evaluator calls once,
+    and scores each new expression in [score][SRToolkit.evaluation.ranking.RankingFunction.score].
+    To be saved and restored with [to_dict][SRToolkit.evaluation.ranking.RankingFunction.to_dict]
+    and [from_dict][SRToolkit.evaluation.ranking.RankingFunction.from_dict], it must be
+    constructible with no arguments; its options belong in a settings section (see the module
+    description). An instance is set up by the evaluator it is given to: use one instance per
+    evaluator.
 
     Attributes:
-        name: Registry key and serialized tag (``"rmse"``, ``"bed"``).
-        needs_targets: Whether the ranking requires ``y`` (drives data-shape checks).
-        needs_ground_truth: Whether the ranking requires a ``ground_truth``.
+        name: Display name, used in [describe][SRToolkit.evaluation.ranking.RankingFunction.describe]
+            and generic status messages (``"rmse"``, ``"bed"``).
+        needs_targets: Whether the ranking requires ``y``; datasets and benchmarks then load or
+            generate it.
+        needs_ground_truth: Whether the ranking requires a ``ground_truth``; benchmarks reject
+            datasets without one.
+
+    See Also:
+        - [Evaluator][SRToolkit.evaluation.evaluator.Evaluator]: runs a ranking.
+        - [build_ranking][SRToolkit.evaluation.ranking.build_ranking]: how a ranking is referenced.
     """
 
     name: str = "ranking"
@@ -112,121 +141,113 @@ class RankingFunction(ABC):
         seed: int | None,
         settings: Settings,
     ) -> None:
-        """Validate required inputs and precompute all ranking-specific state.
+        """Validate the inputs and precompute the state ``score`` needs.
 
         Args:
             X: Input data of shape ``(n_samples, n_features)``.
-            y: Target values; required when ``needs_targets``.
+            y: Targets of shape ``(n_samples,)``; required when ``needs_targets``.
             ground_truth: Target expression, with the specs of its labelled constants (see
                 [Constant][SRToolkit.utils.free_constants.Constant]), in the library of
-                ``background_knowledge``; required when ``needs_ground_truth``.
+                ``background_knowledge``; required when ``needs_ground_truth``. The evaluator
+                always passes an ``Expression``, so a custom ranking need not accept token lists.
             background_knowledge: The task, e.g. its ``symbol_library``, ``default_constant``
-                (the default spec of free constants, already complete) and ``samplers`` (the input distribution, or ``None``).
-            seed: Seed for the ranking's randomness. The evaluator passes the
-                ``evaluator.ranking_seed`` setting when set, otherwise its own seed.
-            settings: The run's [Settings][SRToolkit.utils.settings.Settings]. A ranking reads its
-                own section (a custom one with ``settings.get(MySection)``, which gives the
-                section's defaults when the run did not set it) and shared ones such as
-                ``settings.evaluator.backend``.
+                (the default spec of free constants) and ``samplers`` (the input distribution,
+                or ``None``).
+            seed: Seed for the ranking's randomness (see the module description).
+            settings: The run's [Settings][SRToolkit.utils.settings.Settings]. Read the ranking's
+                own section (``settings.get(MySection)`` gives its defaults when the run did not
+                set it) and shared ones such as ``settings.evaluator.backend``.
         """
 
     @abstractmethod
     def score(self, expr: Expression) -> RankingResult:
-        """Score a single expression. Lower is better.
+        """Score one expression; lower is better.
 
-        The evaluator calls it with the stored form, after checking that it parses and running the
-        pre-checks of its required constraints. It may raise; the evaluator then records the
-        status ``"error"`` with the error ``+inf``.
+        Called once per new valid expression. It may raise; the evaluator then records the status
+        ``"error"`` with the error ``+inf``.
 
         Args:
             expr: The [Expression][SRToolkit.utils.expression.Expression], in the background
-                knowledge's symbol library. Read its ``tokens``, its ``tree`` (shared with the
-                constraints, so do not change it) and its ``free_constants``: the specs of its
-                labelled constants, sorted by label and already checked against
-                ``default_constant``. Parameters without a spec, and a spec's unset ``prior`` or
-                ``bounds``, use the background knowledge's ``default_constant`` (see
+                knowledge's symbol library; do not modify it. Its ``free_constants`` are the specs
+                of its labelled constants; parameters without a spec use ``default_constant`` (see
                 [Expression.resolve][SRToolkit.utils.expression.Expression.resolve]).
 
         Returns:
-            A [RankingResult][SRToolkit.evaluation.ranking.RankingResult] whose ``score`` drives
-            ordering.
+            The [RankingResult][SRToolkit.evaluation.ranking.RankingResult].
         """
 
     def default_success_threshold(self) -> float | None:
-        """The success threshold to use when the evaluator was not given an explicit one.
+        """Return the success threshold used when the evaluator is given none.
 
         Returns:
-            A scalar threshold, or ``None`` for no default. Called only when the user passed no
-            ``success_threshold``.
+            The threshold, or ``None`` for no default (the base class).
         """
         return None
 
     def describe(self, success_threshold: float | None) -> str:
-        """Human-readable description for [Dataset][SRToolkit.dataset.dataset.Dataset]
-        ``__str__``. Each subclass describes itself correctly.
+        """Return a human-readable description of the ranking, as shown by ``print(dataset)``.
 
         Args:
-            success_threshold: The active success threshold, for inclusion in the text.
+            success_threshold: The active success threshold, mentioned in the text.
 
         Returns:
-            A description string.
+            The description.
         """
-        return f"Expressions are ranked based on the {self.name.upper()} ranking function."
+        text = f"Expressions are ranked based on the {self.name.upper()} ranking function.\n"
+        if success_threshold is not None:
+            text += (
+                f"Expressions are deemed successful if the {self.name.upper()} score is less than "
+                f"{success_threshold}. However, we advise that you check the best performing "
+                "expressions manually to ensure they are correct."
+            )
+        return text
 
     def to_dict(self) -> dict:
-        """JSON-safe config: the ``ranking_class`` import path (plus any scalar params a subclass
-        adds). No arrays.
+        """Return the ranking's JSON-safe config: its class import path under ``"ranking_class"``.
 
         Returns:
-            A dictionary sufficient to reconstruct the ranking via
-            [from_dict][SRToolkit.evaluation.ranking.RankingFunction.from_dict].
+            A dictionary that [from_dict][SRToolkit.evaluation.ranking.RankingFunction.from_dict]
+            rebuilds the ranking from.
         """
         return {"ranking_class": f"{type(self).__module__}.{type(self).__qualname__}"}
 
     @classmethod
     def from_dict(cls, data: dict) -> "RankingFunction":
-        """Reconstruct a ranking from its [to_dict][SRToolkit.evaluation.ranking.RankingFunction.to_dict]
-        form.
+        """Rebuild a ranking from its [to_dict][SRToolkit.evaluation.ranking.RankingFunction.to_dict] form.
 
-        Mirrors [Sampler.from_dict][SRToolkit.dataset.sampling.Sampler.from_dict] and
-        [Approach.from_dict][SRToolkit.approaches.approach.Approach.from_dict]:
-        binds the config to any installed ``.srtk`` bundle, then resolves ``ranking_class`` (a
-        fully-qualified import path or a built-in alias) via
-        [build_ranking][SRToolkit.evaluation.ranking.build_ranking].
+        The class is constructed with no arguments. An import path from an installed ``.srtk``
+        bundle also resolves. Raises as [build_ranking][SRToolkit.evaluation.ranking.build_ranking].
 
         Args:
-            data: A dict with a ``"ranking_class"`` import path (or built-in alias).
+            data: A dict with a ``"ranking_class"`` import path or built-in alias.
 
         Returns:
-            The reconstructed ranking instance (un-``setup``).
+            The ranking, not yet set up.
+
+        See Also:
+            - [build_ranking][SRToolkit.evaluation.ranking.build_ranking]: the same resolution
+              from a string.
         """
         data = _auto_bind(data)
         return build_ranking(data["ranking_class"])
 
 
 class RMSERanking(RankingFunction):
-    """Ranks expressions by the root-mean-squared error of the best constant fit.
+    """Rank expressions by the root-mean-square error of their best constant fit to ``y`` (alias ``"rmse"``).
 
-    Owns a [ParameterEstimator][SRToolkit.evaluation.parameter_estimator.ParameterEstimator]
-    (built in [setup][SRToolkit.evaluation.ranking.RankingFunction.setup]); ``score`` returns the
-    RMSE together with the fitted ``parameters``, and in ``extra`` (stored as
-    [ModelResult.ranking_data][SRToolkit.utils.types.ModelResult]) how the fit went: whether the
-    optimizer converged, how many RMSE evaluations and iterations it took over all starts, its
-    message when it did not converge, and with ``estimation.num_starts`` above 1 which start gave
-    the result. ``extra`` is empty when no constants were fitted. See
-    [estimate_parameters_with_info][SRToolkit.evaluation.parameter_estimator.ParameterEstimator.estimate_parameters_with_info].
+    The default ranking. Constants are fitted with the ``estimation`` and ``minimize`` settings;
+    ``score`` returns the RMSE with the fitted ``parameters``, and in ``extra`` how the fit went
+    (see
+    [estimate_parameters_with_info][SRToolkit.evaluation.parameter_estimator.ParameterEstimator.estimate_parameters_with_info];
+    empty when nothing was fitted). Without ``y``, targets are generated by evaluating
+    ``ground_truth`` on ``X`` with the fixed values of its constants. The fits' random starting
+    points follow the seed: for a given seed, the same expression always gets the same ones (see
+    the module description).
 
-    Constants are fitted with the ``estimation`` and ``minimize`` settings. When ``y`` is not
-    provided, targets are generated by evaluating ``ground_truth`` over ``X``, with the fixed
-    values of its specs for its free constants.
-
-    The random starting points of the fits are seeded by the ``evaluator.ranking_seed`` setting
-    when set, otherwise by the evaluator's seed, combined with each expression's tokens and specs;
-    with neither seed they are random.
-    [Dataset.create_evaluator][SRToolkit.dataset.dataset.Dataset.create_evaluator] sets
-    ``ranking_seed`` (when the settings do not) to the dataset's seed, so every run on a dataset
-    is scored by the same objective, unless the dataset sets
-    [ranking_resample][SRToolkit.dataset.dataset.Dataset].
+    See Also:
+        - [ParameterEstimator][SRToolkit.evaluation.parameter_estimator.ParameterEstimator]: the
+          constant fit.
+        - [BEDRanking][SRToolkit.evaluation.ranking.BEDRanking]: ranking without fitting.
     """
 
     name = "rmse"
@@ -246,22 +267,22 @@ class RMSERanking(RankingFunction):
 
         Args:
             X: Input data of shape ``(n_samples, n_features)``.
-            y: Target values. If ``None``, they are generated by evaluating ``ground_truth`` on
-                ``X``; each of its free constants then needs a fixed value in its specs.
+            y: Targets of shape ``(n_samples,)``. If ``None``, they are generated by evaluating
+                ``ground_truth`` on ``X``; each of its free constants then needs a fixed value.
             ground_truth: Target expression, as a token list or an
-                [Expression][SRToolkit.utils.expression.Expression] with its specs, read in the
-                library of ``background_knowledge``; used only to generate ``y`` when it is missing.
+                [Expression][SRToolkit.utils.expression.Expression] with its specs, in the library
+                of ``background_knowledge``; used only to generate a missing ``y``.
             background_knowledge: Its ``symbol_library`` and ``default_constant`` are used.
-            seed: Seed for the random initial values of the constants.
+            seed: Seed for the random starting values of the constants.
             settings: The ``estimation`` and ``minimize`` sections and ``evaluator.backend`` are used.
 
         Raises:
-            TypeError: If ``y`` must be generated and ``ground_truth`` is neither a token list nor an
-                ``Expression``.
-            ValueError: If neither ``y`` nor ``ground_truth`` is given, or ``y`` must be generated
-                from ``ground_truth`` and one of its free constants has no fixed value.
-            ExpressionParseError: If ``y`` must be generated from ``ground_truth`` and it does not
-                parse.
+            ValueError: If neither ``y`` nor ``ground_truth`` is given, ``y`` (given or generated)
+                does not have one finite value per row of ``X``, or ``y`` must be generated and a
+                free constant of ``ground_truth`` has no fixed value.
+            TypeError: If ``y`` must be generated and ``ground_truth`` is neither a token list nor
+                an ``Expression``.
+            ExpressionParseError: If ``y`` must be generated and ``ground_truth`` does not parse.
         """
         symbol_library = background_knowledge.symbol_library
         if y is None:
@@ -271,6 +292,9 @@ class RMSERanking(RankingFunction):
                 )
             ground_truth = _as_expression(ground_truth, symbol_library, "ground_truth")
             y = compile_expr(ground_truth)(X, _ground_truth_parameters(ground_truth, "[RMSERanking]"))
+            _check_finite_targets(y, " (generated from the ground truth)")
+        else:
+            _check_finite_targets(y, "")
         self.parameter_estimator = ParameterEstimator(
             X, y, symbol_library, seed, settings, background_knowledge.default_constant
         )
@@ -281,9 +305,11 @@ class RMSERanking(RankingFunction):
         return RankingResult(score=error, parameters=parameters, extra=info)
 
     def default_success_threshold(self) -> float | None:
+        """Return ``1e-7``, an absolute RMSE: exact recovery up to numerical noise, whatever the scale of ``y``."""
         return 1e-7
 
     def describe(self, success_threshold: float | None) -> str:
+        """Return a description of RMSE ranking and, if given, of ``success_threshold``."""
         text = "Expressions are ranked based on the RMSE ranking function.\n"
         if success_threshold is not None:
             text += (
@@ -295,47 +321,38 @@ class RMSERanking(RankingFunction):
 
 
 class BEDRanking(RankingFunction):
-    """Ranks expressions by their Behavior-aware Expression Dissimilarity (BED) to a target behavior.
+    """Rank expressions by their Behavior-aware Expression Dissimilarity (BED) to a target behavior (alias ``"bed"``).
 
-    BED compares what two expressions do rather than how they are written. Each expression is
-    evaluated at a fixed set of points ``bed_X`` under ``num_consts_sampled`` random draws of its
-    free parameters, each drawn from its spec's prior, or the default spec's (see
-    [score][SRToolkit.evaluation.ranking.RankingFunction.score]); fixed values are kept. The output
-    distributions at each point are compared with the target behavior there. No parameters are
-    fitted, so ``score`` returns only the distance and ``parameters`` is ``None``. See
-    [bed][SRToolkit.utils.measures.bed]. The settings read are the ``bed`` section
-    (``num_points_sampled``, ``num_consts_sampled``, ``bed_gt``) and ``evaluator.backend``.
+    BED compares what expressions do rather than how they are written: each expression is
+    evaluated at fixed points under ``num_consts_sampled`` draws of its free parameters (from
+    their specs' priors; fixed values are kept), and its output distribution at each point is
+    compared with the target behavior there. Nothing is fitted, so ``parameters`` is ``None``.
+    Settings: the ``bed`` section and ``evaluator.backend``.
 
-    [setup][SRToolkit.evaluation.ranking.RankingFunction.setup] fixes the points ``bed_X`` and the
-    target behavior once. The target behavior comes from the first available of:
+    The target behavior comes from the first available of:
 
-    1. **A precomputed ``bed_gt`` matrix**, one row per row of ``X`` and ``num_consts_sampled``
-       columns. If a ``ground_truth`` is also given, it is used only for the default threshold.
-    2. **The ``ground_truth`` expression**, possibly with free parameters, evaluated over
-       ``bed_X``; its parameters follow its specs (fixed values, priors), and the default spec
-       otherwise. With the background knowledge's ``samplers`` (the input distribution, one
-       [Sampler][SRToolkit.dataset.sampling.Sampler] per variable) and ``num_points_sampled > 0``,
-       the points are ``num_points_sampled`` fresh draws from them; otherwise they are rows of
-       ``X``.
-    3. **The observed targets ``y``**, treated as a deterministic behavior. This lets BED rank
-       expressions on measured data with no known expression.
+    1. **A precomputed ``bed_gt`` matrix** of shape ``(n_samples, num_consts_sampled)``, one row
+       per row of ``X``.
+    2. **The ``ground_truth`` expression**, its free parameters drawn like an expression's. The
+       points are ``num_points_sampled`` fresh draws from the background knowledge's
+       ``samplers`` when it has them and ``num_points_sampled > 0``, otherwise rows of ``X``.
+    3. **The observed targets ``y``**, repeated in every column as a deterministic behavior: BED
+       on measured data, which for a candidate without free parameters is its mean absolute error.
 
-    For ``bed_gt`` and ``y``, the behavior is known only at the rows of ``X``, so the points are
-    rows of ``X`` (the same rows are kept in the behavior) and ``samplers`` are not used. Rows of
-    ``X`` are subsampled without replacement to ``num_points_sampled``; a negative
-    ``num_points_sampled`` uses all of them, which is how to score on exactly a given set of points.
+    When the points are rows of ``X``, at most ``num_points_sampled`` of them are drawn without
+    replacement; a negative ``num_points_sampled`` uses all rows. All randomness follows the seed
+    (see the module description): with a given seed, the points, and the score of each
+    expression, are the same on every ``setup``.
 
-    All randomness (points, behavior matrices, threshold) follows one seed: the
-    ``evaluator.ranking_seed`` setting when set, otherwise the evaluator's seed.
-    [Dataset.create_evaluator][SRToolkit.dataset.dataset.Dataset.create_evaluator] sets
-    ``ranking_seed`` (when the settings do not) to the dataset's seed, so every run on a dataset
-    is scored by the same objective, unless the dataset sets
-    [ranking_resample][SRToolkit.dataset.dataset.Dataset].
+    The default success threshold is the ground truth's noise floor: its largest BED to the
+    target behavior over 100 resamplings of its unfixed parameters, times 1.1, and at least
+    ``1e-7``. Without a ground-truth expression there is no default; set one.
 
-    The default success threshold is the ground truth's own noise floor: its largest BED to
-    itself over 100 resamplings of its unfixed parameters, times 1.1, and at least ``1e-7`` (so a
-    ground truth without unfixed parameters gets ``1e-7``). Without a ground-truth expression
-    there is nothing to resample, so there is no default threshold; set one.
+    See Also:
+        - [bed][SRToolkit.utils.measures.bed]: the distance.
+        - [create_behavior_matrix][SRToolkit.utils.measures.create_behavior_matrix]: how
+          behaviors are sampled.
+        - [RMSERanking][SRToolkit.evaluation.ranking.RMSERanking]: ranking by a constant fit.
     """
 
     name = "bed"
@@ -353,32 +370,27 @@ class BEDRanking(RankingFunction):
     ) -> None:
         """Fix the evaluation points and the target behavior that expressions are compared against.
 
-        See the class description for the order in which the target behavior (``bed_gt``,
-        ``ground_truth``, ``y``) and the points (``samplers`` or rows of ``X``) are chosen.
+        The class description gives how the target behavior and the points are chosen.
 
         Args:
-            X: Input data of shape ``(n_samples, n_features)``; the points are taken from its rows
-                unless samplers are used.
-            y: Observed targets, used as the target behavior when neither ``bed_gt`` nor
+            X: Input data of shape ``(n_samples, n_features)``.
+            y: Observed targets of shape ``(n_samples,)``, used when neither ``bed_gt`` nor
                 ``ground_truth`` is given.
             ground_truth: Target expression, possibly with free parameters, as a token list or an
-                [Expression][SRToolkit.utils.expression.Expression] with its specs, read in the
-                library of ``background_knowledge``.
+                [Expression][SRToolkit.utils.expression.Expression] with its specs, in the library
+                of ``background_knowledge``.
             background_knowledge: Its ``symbol_library``, ``samplers`` and ``default_constant``
                 are used.
-            seed: Seed for all of BED's randomness.
+            seed: Seed for all of BED's randomness; NumPy's global random state is left untouched.
             settings: The ``bed`` section and ``evaluator.backend`` are used.
 
         Raises:
+            ValueError: If no target behavior can be built, ``bed_gt`` or ``y`` does not have one
+                row per row of ``X``, ``y`` has non-finite values, there is not one sampler per
+                column of ``X``, or a spec of
+                ``ground_truth`` does not fit the default spec; the message names it.
             TypeError: If ``ground_truth`` is neither a token list nor an ``Expression``.
-            ValueError: If no target behavior can be built; ``bed_gt`` does not have one row per row
-                of ``X``; ``y`` is not 1-D with one value per row of ``X``; the number of
-                ``samplers`` is not the number of columns of ``X`` (when they are used); or the
-                target behavior comes from ``ground_truth`` and a spec of it that is not fixed has
-                a ``value`` outside the bounds it takes from the default spec (see
-                [Expression.resolve][SRToolkit.utils.expression.Expression.resolve]).
-            ExpressionParseError: If the target behavior comes from ``ground_truth`` and it does
-                not parse.
+            ExpressionParseError: If ``ground_truth`` does not parse.
         """
         self.symbol_library = background_knowledge.symbol_library
         if ground_truth is not None:
@@ -411,6 +423,7 @@ class BEDRanking(RankingFunction):
                 raise ValueError(
                     f"Targets y must be 1-D with one value per row of X ({X.shape[0]}), got shape {y.shape}."
                 )
+            _check_finite_targets(y, "")
             row_behavior = np.repeat(y[:, None], self.num_consts_sampled, axis=1)
         else:
             raise ValueError(
@@ -432,14 +445,10 @@ class BEDRanking(RankingFunction):
         if samplers is not None and self.num_points_sampled > 0:
             if len(samplers) != X.shape[1]:
                 raise ValueError(f"Got {len(samplers)} samplers for {X.shape[1]} variables; give one per variable.")
-            # One sampler per feature; each draws a column (cf. Dataset.resample). Samplers
-            # draw from the global np.random state, so seed it here for reproducibility.
-            if self.seed is not None:
-                np.random.seed(self.seed)
             # Imported here: SRToolkit.dataset imports this module.
             from SRToolkit.dataset.sampling import _sample_inputs
 
-            self.bed_X = _sample_inputs(samplers, self.num_points_sampled)
+            self.bed_X = _sample_inputs(samplers, self.num_points_sampled, np.random.default_rng(self.seed))
         else:
             self.bed_X = X[self._subsample_rows(X.shape[0]), :]
 
@@ -466,7 +475,7 @@ class BEDRanking(RankingFunction):
     def score(self, expr: Expression) -> RankingResult:
         """Return the BED of ``expr``, its constants sampled under its specs, to the target behavior."""
         error = bed(
-            expr,  # also a token list, as RMSERanking takes
+            expr,
             self.gt_behavior,
             self.bed_X,
             num_consts_sampled=self.num_consts_sampled,
@@ -506,6 +515,7 @@ class BEDRanking(RankingFunction):
         return float(max(np.max(distances) * 1.1, 1e-7))
 
     def describe(self, success_threshold: float | None) -> str:
+        """Return a description of BED ranking and, if given, of ``success_threshold``."""
         text = "Expressions are ranked based on the BED ranking function.\n"
         if success_threshold is not None:
             text += (
@@ -523,25 +533,32 @@ _RANKING_ALIASES: dict[str, type] = {
 }
 
 
-def build_ranking(spec: str | RankingFunction, fallback: str | None = "rmse") -> RankingFunction:
-    """Resolve a ranking specification to an (un-``setup``) instance.
+def build_ranking(spec: str | RankingFunction) -> RankingFunction:
+    """Return the ranking named by ``spec``, not yet set up.
 
     Args:
-        spec: A [RankingFunction][SRToolkit.evaluation.ranking.RankingFunction] instance (returned
-            as-is), a built-in alias (``"rmse"``, ``"bed"``), or a fully-qualified
-            ``"module.ClassName"`` import path resolved via ``importlib``.
-        fallback: Alias to fall back to (with a warning) when ``spec`` is an unknown bare name;
-            ``None`` raises instead.
+        spec: A built-in alias (``"rmse"``, ``"bed"``), the ``"module.ClassName"`` import path of
+            a [RankingFunction][SRToolkit.evaluation.ranking.RankingFunction] subclass
+            (constructed with no arguments), or an instance, returned as-is. The evaluator that
+            receives an instance sets it up: use one instance per evaluator.
 
     Returns:
-        A ranking instance, not yet ``setup``.
+        The ranking.
 
     Raises:
-        ValueError: If ``spec`` is an unknown bare name and ``fallback`` is ``None``.
-        TypeError: If ``spec`` is neither a string nor a ``RankingFunction``, or an import-path
-            ``spec`` names something that is not a ``RankingFunction`` subclass.
-        ImportError: If an import-path ``spec`` cannot be imported (e.g. its ``.srtk`` bundle
-            is not installed).
+        ValueError: If ``spec`` is a name without a dot that is not an alias.
+        TypeError: If ``spec`` is neither a string nor a ``RankingFunction``, or its import path
+            names something that is not a ``RankingFunction`` subclass.
+        ImportError: If the import path cannot be imported (e.g. its ``.srtk`` bundle is not
+            installed).
+
+    See Also:
+        - [RankingFunction.from_dict][SRToolkit.evaluation.ranking.RankingFunction.from_dict]:
+          rebuild a saved ranking.
+
+    Examples:
+        >>> build_ranking("bed").name
+        'bed'
     """
     if isinstance(spec, RankingFunction):
         return spec
@@ -557,10 +574,7 @@ def build_ranking(spec: str | RankingFunction, fallback: str | None = "rmse") ->
     if "." in spec:
         return _import_class(spec, "ranking", RankingFunction)()
 
-    if fallback is None:
-        raise ValueError(
-            f"ranking_function '{spec}' is not supported: use one of {sorted(_RANKING_ALIASES)} "
-            "or the import path of a RankingFunction."
-        )
-    warnings.warn(f"ranking_function '{spec}' not supported. Using {fallback} instead.")
-    return _RANKING_ALIASES[fallback]()
+    raise ValueError(
+        f"ranking_function '{spec}' is not supported: use one of {sorted(_RANKING_ALIASES)} "
+        "or the import path of a RankingFunction."
+    )
