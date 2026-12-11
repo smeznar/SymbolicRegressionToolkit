@@ -6,10 +6,12 @@ import hashlib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from SRToolkit.utils.serialization import _slug
+
 
 def _install_name(name: str, version: str) -> str:
     """Return ``<name>_<version>`` with ``-`` and ``.`` replaced by ``_``: the install directory and import name."""
-    return f"{name}_{version}".replace("-", "_").replace(".", "_")
+    return _slug(f"{name}_{version}")
 
 
 def _sha256(path: Path) -> str:

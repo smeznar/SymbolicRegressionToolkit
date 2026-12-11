@@ -118,6 +118,27 @@ def test_add_dataset_v5_entry_builds_dataset():
     assert ds.original_equation == "z = x + y"
 
 
+def test_benchmark_dict_json_roundtrip_keeps_name_version(tmp_path, monkeypatch):
+    """Name, version and datasets survive to_dict/JSON/from_dict. (clause)"""
+    monkeypatch.setattr("SRToolkit.dataset.data_cache.data_root", lambda: tmp_path / "cache")
+    sl = SymbolLibrary.from_symbol_list(["+", "-", "*", "/", "u-", "sqrt", "sin", "cos", "exp", "ln", "C"], 2)
+    bm = Benchmark("bench2", version="1.0.0")
+    bm.add_dataset(
+        sl,
+        None,
+        dataset_name="ds_a",
+        ranking_function="rmse",
+        ground_truth=["X_0", "*", "X_1"],
+        original_equation="y = x0 * x1",
+        samplers=[UniformSampling(0, 1), UniformSampling(0, 1)],
+        data_source=SampleSource(n_samples=5, seed=1),
+    )
+    bm2 = Benchmark.from_dict(json.loads(json.dumps(bm.to_dict())))
+    assert (bm2.benchmark_name, bm2.version) == ("bench2", "1.0.0")
+    assert "ds_a" in bm2.datasets
+    assert bm2.create_dataset("ds_a").X.shape[1] == 2
+
+
 def _lib_sq():
     # "sq" is not a default symbol, so y can only be computed with this library.
     lib = SymbolLibrary.from_symbol_list(["+"], num_variables=2)
@@ -594,6 +615,14 @@ def test_builtin_scores_unchanged(benchmark, name):
     # Last: reaching the success threshold stops the evaluator.
     assert ev.evaluate_expr(ds.ground_truth).error < 1e-9
     assert ev.models[-1].status == "ok"
+
+
+def test_builtin_benchmarks_use_fallback_source():
+    """Built-ins carry a FallbackSource (download, then sample); force_generate pins sampling. (clause)"""
+    src = Feynman().datasets["I.16.6"]["data_source"]
+    assert src["source_class"].endswith("FallbackSource")
+    assert [s["source_class"].split(".")[-1] for s in src["sources"]] == ["UrlSource", "SampleSource"]
+    assert Feynman(force_generate=True).datasets["I.16.6"]["data_source"]["source_class"].endswith("SampleSource")
 
 
 # ── Regression tests for older Benchmark behaviour (fixed with stage C) ────

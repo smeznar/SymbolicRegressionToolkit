@@ -61,6 +61,7 @@ testpaths = ["SRToolkit", "tests"]
 markers = [
     "benchmark: tests requiring downloaded benchmark data (run with: pytest tests/)",
     "slow: tests taking more than ~1 s (deselect with: -m 'not slow')",
+    "real_data_root: keep the real data folder (data_root, XDG_DATA_HOME); only for tests that read paths, never write",
 ]
 filterwarnings = [
     "ignore:Symbol library not provided",

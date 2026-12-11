@@ -10,7 +10,7 @@ import warnings
 
 import numpy as np
 import pytest
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 from scipy.stats import wasserstein_distance
 from strategies import infix_expressions, matrix_pairs, regression_data
@@ -767,6 +767,10 @@ class TestRegressionMetrics:
 
     @FAST
     @given(data=regression_data())
+    # A large negative R^2, where r2 and 1 - nrmse**2 differ by float rounding (2 ulp at ~-5e6).
+    @example(data=(np.zeros((20, 1)), np.eye(1, 20)[0], np.full(20, 486.0)))
+    # An error so small that its square underflows to 0, so rmse is 0 while mae is not.
+    @example(data=(np.zeros((2, 1)), np.array([1.0, 0.0]), np.array([1.0, 1.39031617e-216])))
     def test_metrics_consistent(self, data):
         """Metrics match NumPy formulas and each other. (implied)"""
         X, y, y_pred = data
@@ -776,8 +780,8 @@ class TestRegressionMetrics:
         assert mae(predict, X, y) == pytest.approx(np.mean(np.abs(e)))
         assert rmse(predict, X, y) == pytest.approx(np.sqrt(mse(predict, X, y)))
         assert nrmse(predict, X, y) == pytest.approx(rmse(predict, X, y) / np.std(y))
-        assert r2(predict, X, y) == pytest.approx(1 - nrmse(predict, X, y) ** 2, abs=1e-9)
-        assert mae(predict, X, y) <= rmse(predict, X, y) * (1 + 1e-12)
+        assert r2(predict, X, y) == pytest.approx(1 - nrmse(predict, X, y) ** 2, rel=1e-9, abs=1e-9)
+        assert mae(predict, X, y) <= rmse(predict, X, y) * (1 + 1e-12) + 1e-150
 
     @pytest.mark.parametrize(
         "y_pred, y, expected",

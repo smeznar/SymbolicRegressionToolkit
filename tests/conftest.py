@@ -50,6 +50,22 @@ def _reset_default_symbol_library():
     assert not leftover, f"test left {len(leftover)} SymbolLibrary with block(s) active"
 
 
+@pytest.fixture(scope="session")
+def _session_data_root(tmp_path_factory):
+    """One temporary data cache shared by the whole test session."""
+    return tmp_path_factory.mktemp("srtk_data")
+
+
+@pytest.fixture(autouse=True)
+def _isolated_data_cache(request, monkeypatch, _session_data_root):
+    """Point the data cache at a temporary folder, so no test writes to the user's real cache."""
+    if request.node.get_closest_marker("real_data_root"):
+        return
+    # Subprocesses (CLI tests) do not see the monkeypatch; on Linux, platformdirs reads XDG_DATA_HOME.
+    monkeypatch.setenv("XDG_DATA_HOME", str(_session_data_root / "xdg"))
+    monkeypatch.setattr("SRToolkit.dataset.data_cache.data_root", lambda: _session_data_root)
+
+
 @pytest.fixture
 def http_dir(tmp_path):
     """Serve a fresh directory over HTTP on localhost; yield ``(directory, base_url)``."""

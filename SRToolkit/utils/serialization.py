@@ -77,6 +77,11 @@ from typing import Any
 import numpy as np
 
 
+def _slug(text: str) -> str:
+    """Return ``text`` with ``.`` and ``-`` replaced by ``_`` (cache and bundle folder names)."""
+    return text.replace(".", "_").replace("-", "_")
+
+
 def to_json_safe(obj: Any, path: str = "obj") -> Any:
     """Encode ``obj`` into JSON-compatible Python objects, losslessly.
 

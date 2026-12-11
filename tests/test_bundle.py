@@ -803,6 +803,7 @@ class TestPackageSurface:
         }
         assert type(read_manifest(make_bundle())) is SRToolkit.bundle.BundleManifest
 
+    @pytest.mark.real_data_root
     def test_import_srtoolkit_puts_store_on_sys_path(self):
         """import SRToolkit puts the store's parent on sys.path. (clause)"""
         assert user_data_dir("SRToolkit") in sys.path

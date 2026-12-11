@@ -340,21 +340,17 @@ for entry in data_cache.list():
 p = data_cache.dataset_path("feynman", "1.0.0", "I.16.6")
 
 # Remove a single dataset, a whole version, or an entire benchmark
-data_cache.remove("feynman", "1.0.0", "I.16.6")   # one dataset (+ its _gt.npy / .meta.json)
+data_cache.remove("feynman", "1.0.0", "I.16.6")   # one dataset (+ its .meta.json and test/aux data)
 data_cache.remove("feynman", "1.0.0")             # one version
 data_cache.remove("feynman")                      # the whole benchmark
 
 # Garbage-collect: keep only the latest version per benchmark (or wipe everything)
 data_cache.gc()                  # drop all but the latest version of each benchmark
 data_cache.gc(keep_latest=False) # wipe the entire cache
-
-# Force-refresh a single dataset from a URL source
-from SRToolkit.dataset.data_source import UrlSource
-data_cache.refresh("feynman", "1.0.0", "I.16.6", source=UrlSource("https://..."))
 ```
 
-You can also refresh through the `Dataset` instance (required for a `SampleSource`, which
-needs the dataset's samplers, and the only option when `data_source` is set):
+To regenerate a dataset's cached data (e.g. after a "config has changed" warning), refresh it
+through its `Dataset`:
 
 ```python
 ds = bm.create_dataset("I.16.6")

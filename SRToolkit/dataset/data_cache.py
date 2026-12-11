@@ -1,10 +1,20 @@
-"""Persistent cache for symbolic regression benchmark datasets.
+"""Persistent on-disk cache for benchmark datasets.
 
-Datasets are stored as ``.npz`` files in a platform-appropriate data directory,
-keyed by benchmark name, version, and dataset name. This module is the public
-interface for locating, listing, refreshing, and garbage-collecting cached
-datasets, and also houses the materialisation engine used internally by the
-``dataset`` subpackage.
+Datasets live under [data_root][SRToolkit.dataset.data_cache.data_root] (a per-user data folder)
+as ``<benchmark>/<version_slug>/<key>.npz``, where the version slug replaces ``.`` and ``-`` with
+``_`` (``"1.0.0"`` becomes ``1_0_0``). A dataset's test and aux data sit in a folder named after
+it: ``<key>/test.npz`` and ``<key>/aux/<name>.npz``.
+
+Drift detection: next to each file, a ``.meta.json`` sidecar records a hash of the parts of the
+dataset config that generate the data: its data source, its samplers (in its background
+knowledge) and its ground truth. When a dataset is loaded with a config
+that no longer matches, [resolve][SRToolkit.dataset.data_cache.resolve] warns, and
+[Dataset.refresh][SRToolkit.dataset.dataset.Dataset.refresh] regenerates the data.
+
+Most users reach the cache through [Dataset][SRToolkit.dataset.dataset.Dataset] and
+[Benchmark][SRToolkit.dataset.benchmark.Benchmark]; use [list][SRToolkit.dataset.data_cache.list],
+[remove][SRToolkit.dataset.data_cache.remove] and [gc][SRToolkit.dataset.data_cache.gc] to inspect
+and clean it.
 """
 
 from __future__ import annotations
@@ -15,48 +25,51 @@ import json
 import shutil
 import warnings
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
-from packaging.version import Version as PkgVersion
+from packaging.version import InvalidVersion, Version
 from platformdirs import user_data_dir
+
+from SRToolkit.utils.serialization import _slug
 
 from .data_source import _config_samplers
 
-if TYPE_CHECKING:
-    from SRToolkit.dataset.data_source import DataSource
-
 
 def data_root() -> Path:
-    """Return ``<user_data_dir>/SRToolkit/data`` as a Path."""
+    """Return the folder holding the data cache.
+
+    The location is fixed: ``platformdirs.user_data_dir("SRToolkit") / "data"``, e.g.
+    ``~/.local/share/SRToolkit/data`` on Linux and ``~/Library/Application Support/SRToolkit/data``
+    on macOS. It cannot be changed.
+    """
     return Path(user_data_dir("SRToolkit")) / "data"
 
 
-def _version_slug(version: str) -> str:
-    """Replace dots and hyphens with underscores (mirrors bundle _store.py)."""
-    return version.replace(".", "_").replace("-", "_")
-
-
 def dataset_path(benchmark: str, version: str, key: str) -> Path:
-    """Return the expected cache path for a dataset (the file may not exist yet).
+    """Return the cache path of a dataset's ``.npz`` file (the file may not exist yet).
 
     Args:
         benchmark: Benchmark name (e.g. ``"feynman"``).
-        version: Version string (e.g. ``"1.0.0"``).
-        key: Dataset key / name (e.g. ``"I.16.6"``).
+        version: Version string (e.g. ``"1.0.0"``); ``.`` and ``-`` become ``_`` in the folder name.
+        key: Dataset key (e.g. ``"I.16.6"``). Test and aux splits use ``"<key>/test"`` and
+            ``"<key>/aux/<name>"``, which places them in a subfolder named after the dataset.
 
     Returns:
-        The ``Path`` to the ``.npz`` file that would hold this dataset.
+        ``data_root() / benchmark / <version_slug> / "<key>.npz"``.
+
+    See Also:
+        - [resolve][SRToolkit.dataset.data_cache.resolve]: get the file, materialising it if missing.
+
+    Examples:
+        >>> dataset_path("feynman", "1.0.0", "I.16.6").parts[-3:]
+        ('feynman', '1_0_0', 'I.16.6.npz')
     """
-    slug = _version_slug(version)
+    slug = _slug(version)
     return data_root() / benchmark / slug / f"{key}.npz"
 
 
 def _drift_hash(config: dict) -> str:
-    """Return a 16-character SHA-256 digest of the parts of ``config`` that generate the data.
-
-    The parts are ``data_source``, ``samplers`` (read from either layout), ``ground_truth`` and
-    ``ground_truth_constants``; empty constants hash like missing ones.
-    """
+    """Return a 16-character SHA-256 digest of the source, samplers and ground truth in ``config``."""
     payload = {
         "data_source": config.get("data_source"),
         # Read in either layout, so a v3 config and its migration hash the same.
@@ -64,7 +77,7 @@ def _drift_hash(config: dict) -> str:
         "ground_truth": config.get("ground_truth"),
         "ground_truth_constants": config.get("ground_truth_constants") or None,
     }
-    return hashlib.sha256(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()[:16]
+    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()[:16]
 
 
 def _meta_path(cache_path: Path) -> Path:
@@ -78,9 +91,10 @@ def _read_meta(cache_path: Path) -> dict | None:
     mp = _meta_path(cache_path)
     if mp.exists():
         try:
-            return json.loads(mp.read_text())
+            meta = json.loads(mp.read_text())
         except (json.JSONDecodeError, OSError):
             return None
+        return meta if isinstance(meta, dict) else None
     return None
 
 
@@ -102,42 +116,35 @@ def resolve(
     *,
     force: bool = False,
 ) -> Path:
-    """Return the cache path for ``<benchmark>/<version>/<key>.npz``, materialising it if needed.
+    """Return the cached file for a dataset, generating or downloading it first if missing.
 
-    The data source is reconstructed from ``config["data_source"]`` via
-    [DataSource.from_dict][SRToolkit.dataset.data_source.DataSource.from_dict]. Passing
-    ``config=None`` (or a config whose ``"data_source"`` is ``None``) is valid only when
-    the cache entry already exists — it asserts presence without triggering
-    materialisation.
-
-    On a cache hit (file exists and ``force`` is ``False``): if the source is *volatile*
-    (e.g. [SampleSource][SRToolkit.dataset.data_source.SampleSource]), the stored sidecar
-    ``.meta.json`` hash is compared against the current ``data_source``, ``samplers``,
-    ``ground_truth`` and ``ground_truth_constants``. A mismatch emits a warning telling the user
-    to call ``refresh()``. The samplers are read from either config layout (see ``config``), and
-    the hash does not depend on the layout, so a format 2/3 config and its migration hash the
-    same.
-
-    On a cache miss (or ``force=True``): the data is materialised by calling the source's
-    [materialize][SRToolkit.dataset.data_source.DataSource.materialize].
+    On a cache hit the file is returned as is; if the data source, samplers or ground truth in
+    ``config`` changed since the file was built, a ``UserWarning`` names the dataset and says to
+    call [Dataset.refresh][SRToolkit.dataset.dataset.Dataset.refresh]. On a miss, or with
+    ``force=True``, the data source in ``config`` writes the ``.npz`` (a
+    [UrlSource][SRToolkit.dataset.data_source.UrlSource] extracts every file of its archive into
+    the version folder) and the config's hash replaces the recorded one, so later calls with the
+    same config do not warn. Errors from the source (e.g. a failed download) propagate.
 
     Args:
         benchmark: Benchmark name (e.g. ``"feynman"``).
         version: Version string (e.g. ``"1.0.0"``).
-        key: Dataset key / name (e.g. ``"I.16.6"``).
-        config: Full dataset config dict containing a ``"data_source"`` key, in format 4
-            (symbol library and samplers inside ``"background_knowledge"``, as written by
-            [Dataset.to_dict][SRToolkit.dataset.dataset.Dataset.to_dict]) or in the
-            format 2/3 layout (``"symbol_library"`` and ``"samplers"`` at the top level).
-            ``None`` (or a config with ``data_source=None``) is valid only when
-            the cache entry already exists.
-        force: If ``True``, re-materialise even when the cache entry exists.
+        key: Dataset key (e.g. ``"I.16.6"``, or ``"I.16.6/test"`` for its test split).
+        config: The dataset's config as written by
+            [Dataset.to_dict][SRToolkit.dataset.dataset.Dataset.to_dict] (older layouts
+            accepted). Only its top-level ``"data_source"`` is used, so for a test or aux
+            split, set it to that split's source. ``None`` only when the file is already cached.
+        force: If ``True``, regenerate the data even when it is cached.
 
     Returns:
-        Path to the ``.npz`` file in the cache.
+        Path to the cached ``.npz`` file.
 
     Raises:
-        FileNotFoundError: If the cache entry is absent and no source is available.
+        FileNotFoundError: If the file is not cached and ``config`` has no data source.
+
+    See Also:
+        - [dataset_path][SRToolkit.dataset.data_cache.dataset_path]: the path without materialising.
+        - [Dataset.refresh][SRToolkit.dataset.dataset.Dataset.refresh]: regenerate after a drift warning.
     """
     from SRToolkit.dataset.data_source import DataSource
 
@@ -154,8 +161,9 @@ def resolve(
             meta = _read_meta(cache_path)
             if meta is not None and meta.get("source_hash") != _drift_hash(config):
                 warnings.warn(
-                    f"[dataset.data_cache.resolve] The config that generates the data for '{benchmark}/{key}' "
-                    f"has changed since the cache was built. Call refresh() to regenerate the data.",
+                    f"[dataset.data_cache.resolve] The config that generates the data for "
+                    f"'{benchmark}/{version}/{key}' has changed since the cache was built. "
+                    f"Call Dataset.refresh() to regenerate the data.",
                     stacklevel=3,
                 )
         return cache_path
@@ -167,21 +175,34 @@ def resolve(
             f"and data_source is None. Provide a data_source or import the data manually."
         )
 
-    source.materialize(cache_path, config)
+    was_cached = cache_path.exists()
+    try:
+        source.materialize(cache_path, config)
+    except BaseException:
+        # A failed miss leaves nothing behind, so the next call does not treat a partial file as cached.
+        if not was_cached:
+            cache_path.unlink(missing_ok=True)
+            _meta_path(cache_path).unlink(missing_ok=True)
+        raise
     _write_meta(cache_path, config)
 
     return cache_path
 
 
 def list() -> builtins.list[dict[str, Any]]:
-    """List all datasets currently stored in the cache.
-
-    Walks ``data_root()`` and returns one dict per cached dataset (its main ``.npz``; a
-    dataset's test and aux data in its subfolder are not listed separately).
+    """List the datasets stored in the cache.
 
     Returns:
-        A list of dicts, each with keys ``benchmark``, ``version``, ``key``,
-        ``path``, and ``size_bytes``.
+        One dict per cached dataset, with keys ``benchmark``, ``version``, ``key``, ``path`` (the
+        ``Path`` of its ``.npz``) and ``size_bytes``; empty if nothing is cached. A dataset's test and aux data
+        are not listed separately: ``size_bytes`` is the total size of everything
+        ``remove(benchmark, version, key)`` deletes for it. ``version`` is rebuilt from the
+        folder name, so ``"1.0.0-rc1"`` reads ``"1.0.0.rc1"``; it still works with
+        [remove][SRToolkit.dataset.data_cache.remove].
+
+    See Also:
+        - [remove][SRToolkit.dataset.data_cache.remove]: delete a benchmark, version or dataset.
+        - [gc][SRToolkit.dataset.data_cache.gc]: drop old versions to free disk space.
     """
     root = data_root()
     entries: builtins.list[dict[str, Any]] = []
@@ -195,32 +216,53 @@ def list() -> builtins.list[dict[str, Any]]:
         for version_dir in sorted(benchmark_dir.iterdir()):
             if not version_dir.is_dir():
                 continue
-            version_slug = version_dir.name
-            # Convert slug back to version string (underscores → dots)
-            version = version_slug.replace("_", ".")
+            version = version_dir.name.replace("_", ".")
             for npz_file in sorted(version_dir.glob("*.npz")):
+                size = 0
+                for target in _dataset_files(version_dir, npz_file.stem):
+                    files = target.rglob("*") if target.is_dir() else [target]
+                    size += sum(f.stat().st_size for f in files if f.is_file())
                 entries.append(
                     {
                         "benchmark": benchmark,
                         "version": version,
                         "key": npz_file.stem,
-                        "path": str(npz_file),
-                        "size_bytes": npz_file.stat().st_size,
+                        "path": npz_file,
+                        "size_bytes": size,
                     }
                 )
     return entries
 
 
+def _version_order(version_dir: Path) -> tuple:
+    """Return the sort key of a version folder: non-versions first, then PEP 440 order, ties by name."""
+    try:
+        return (1, Version(version_dir.name.replace("_", ".")), version_dir.name)
+    except InvalidVersion:
+        return (0, version_dir.name)
+
+
+def _dataset_files(version_dir: Path, key: str) -> builtins.list[Path]:
+    """Return the existing files and folders of a dataset: ``.npz``, sidecar, splits folder, legacy ``_gt.npy``."""
+    npz_path = version_dir / f"{key}.npz"
+    targets = (npz_path, version_dir / f"{key}_gt.npy", _meta_path(npz_path), version_dir / key)
+    return [t for t in targets if t.exists()]
+
+
 def gc(keep_latest: bool = True) -> builtins.list[Path]:
-    """Garbage-collect the data cache.
+    """Delete old benchmark versions from the cache to free disk space.
 
     Args:
-        keep_latest: If ``True`` (default), retain only the latest version
-            (by semantic version ordering) per benchmark and delete all older
-            versions. If ``False``, wipes the entire cache.
+        keep_latest: If ``True``, keep only the highest version folder of each benchmark (PEP 440
+            ordering); version folders whose name is not a valid version count as older than any
+            valid version and are deleted. If ``False``, delete every version folder. Benchmark
+            folders are kept.
 
     Returns:
-        A list of ``Path`` objects that were removed.
+        The version folders removed; empty if nothing was removed.
+
+    See Also:
+        - [remove][SRToolkit.dataset.data_cache.remove]: delete a specific benchmark, version or dataset.
     """
     root = data_root()
     removed: builtins.list[Path] = []
@@ -231,28 +273,8 @@ def gc(keep_latest: bool = True) -> builtins.list[Path]:
         if not benchmark_dir.is_dir():
             continue
 
-        version_dirs = [d for d in benchmark_dir.iterdir() if d.is_dir()]
-        if not version_dirs:
-            continue
-
-        if not keep_latest:
-            for vdir in version_dirs:
-                shutil.rmtree(vdir)
-                removed.append(vdir)
-            continue
-
-        # Determine latest version
-        def _slug_to_version(slug: str) -> Any:
-            ver_str = slug.replace("_", ".")
-            if PkgVersion is not None:
-                try:
-                    return PkgVersion(ver_str)
-                except Exception:
-                    return ver_str
-            return ver_str
-
-        sorted_dirs = sorted(version_dirs, key=lambda d: _slug_to_version(d.name))
-        for vdir in sorted_dirs[:-1]:
+        version_dirs = sorted((d for d in benchmark_dir.iterdir() if d.is_dir()), key=_version_order)
+        for vdir in version_dirs if not keep_latest else version_dirs[:-1]:
             shutil.rmtree(vdir)
             removed.append(vdir)
 
@@ -260,27 +282,31 @@ def gc(keep_latest: bool = True) -> builtins.list[Path]:
 
 
 def remove(benchmark: str, version: str | None = None, key: str | None = None) -> builtins.list[Path]:
-    """Remove a specific cached benchmark, version, or dataset.
+    """Delete a cached benchmark, version or dataset.
 
-    The deletion granularity widens as fewer arguments are given:
+    The fewer arguments, the more is deleted:
 
-    - ``remove("feynman")`` — delete every cached version of the benchmark.
-    - ``remove("feynman", "1.0.0")`` — delete just that version directory.
-    - ``remove("feynman", "1.0.0", "I.16.6")`` — delete a single dataset: its ``.npz``, its
-      ``.meta.json`` sidecar, and its folder holding the test and aux data (plus a ``_gt.npy``
-      left by older versions).
-
-    Targeting something that is not in the cache is a no-op (returns an empty list);
-    nothing is raised.
+    - ``remove("feynman")``: every cached version of the benchmark.
+    - ``remove("feynman", "1.0.0")``: that version.
+    - ``remove("feynman", "1.0.0", "I.16.6")``: a single dataset with its test and aux data.
 
     Args:
         benchmark: Benchmark name (e.g. ``"feynman"``).
         version: Version string. If ``None``, the whole benchmark is removed.
-        key: Dataset key / name. If ``None``, the whole version directory is removed.
+        key: Dataset key. If ``None``, the whole version is removed.
 
     Returns:
-        List of paths that were removed.
+        The removed files and folders; empty if nothing matched.
+
+    Raises:
+        ValueError: If ``key`` is given without ``version``; the message names ``key``.
+
+    See Also:
+        - [gc][SRToolkit.dataset.data_cache.gc]: drop all old versions at once.
+        - [list][SRToolkit.dataset.data_cache.list]: see what is cached.
     """
+    if key is not None and version is None:
+        raise ValueError(f"[dataset.data_cache.remove] key={key!r} needs a version; pass version= as well.")
     removed: builtins.list[Path] = []
     root = data_root()
     if not root.exists():
@@ -295,7 +321,7 @@ def remove(benchmark: str, version: str | None = None, key: str | None = None) -
         removed.append(benchmark_dir)
         return removed
 
-    version_dir = benchmark_dir / _version_slug(version)
+    version_dir = benchmark_dir / _slug(version)
     if not version_dir.is_dir():
         return removed
 
@@ -303,31 +329,11 @@ def remove(benchmark: str, version: str | None = None, key: str | None = None) -
         shutil.rmtree(version_dir)
         removed.append(version_dir)
     else:
-        npz_path = version_dir / f"{key}.npz"
-        for target in (npz_path, version_dir / f"{key}_gt.npy", _meta_path(npz_path)):
-            if target.exists():
+        for target in _dataset_files(version_dir, key):
+            if target.is_dir():
+                shutil.rmtree(target)
+            else:
                 target.unlink()
-                removed.append(target)
-        # The dataset's test and aux data live in a folder named after it.
-        splits_dir = version_dir / key
-        if splits_dir.is_dir():
-            shutil.rmtree(splits_dir)
-            removed.append(splits_dir)
+            removed.append(target)
 
     return removed
-
-
-def refresh(benchmark: str, version: str, key: str, source: "DataSource") -> None:
-    """Force-refresh a cached dataset entry by re-materialising it from ``source``.
-
-    Args:
-        benchmark: Benchmark name.
-        version: Version string.
-        key: Dataset key / name.
-        source: A [DataSource][SRToolkit.dataset.data_source.DataSource] describing the
-            origin of the data (e.g. [UrlSource][SRToolkit.dataset.data_source.UrlSource]).
-            For a [SampleSource][SRToolkit.dataset.data_source.SampleSource] — which needs the
-            dataset's samplers — use
-            [Dataset.refresh][SRToolkit.dataset.dataset.Dataset.refresh] instead.
-    """
-    resolve(benchmark, version, key, {"data_source": source.to_dict()}, force=True)

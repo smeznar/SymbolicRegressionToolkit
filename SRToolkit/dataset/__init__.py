@@ -26,7 +26,7 @@ Modules:
         dataset's cached data originates.
     data_split: [DataSplit][SRToolkit.dataset.data_split.DataSplit] — named arrays (e.g. a
         dataset's held-out test data) with an optional data source.
-    data_cache: dataset cache management — list, gc, remove, refresh, dataset_path —
+    data_cache: dataset cache management — list, gc, remove, dataset_path —
         plus the materialisation engine used internally by the dataset machinery.
 """
 

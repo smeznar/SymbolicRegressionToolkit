@@ -282,6 +282,14 @@ class TestSRDatasetRefresh:
         with pytest.raises(ValueError, match="data_source is null"):
             simple_dataset.refresh()
 
+    def test_refresh_null_benchmark_raises(self, simple_dataset):
+        """refresh without a benchmark name raises ValueError. (clause)"""
+        simple_dataset.benchmark = None
+        simple_dataset.version = "1.0.0"
+        simple_dataset.data_source = SampleSource(n_samples=2, seed=0)
+        with pytest.raises(ValueError, match="benchmark"):
+            simple_dataset.refresh()
+
     def test_refresh_reruns_sampling(self, serialisable_dataset):
         serialisable_dataset.refresh()
         # After refresh the cache should be regenerated; X should be reloaded

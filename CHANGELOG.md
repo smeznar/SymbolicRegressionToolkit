@@ -37,6 +37,11 @@
 - `SampleSource` raises `TypeError` for an `n_samples` that is not an int and `ValueError` for one below 1 (it was accepted and failed or misbehaved when generating).
 - `UrlSource` raises `RuntimeError` when the archive has no file for the dataset, also when an older copy is cached (`refresh()` kept the old data and marked it as current), and writes nothing when it raises. It extracts only `.npz` and `.npy` files and a top-level README (it extracted every file in the archive).
 - **Breaking:** `DataSource.is_volatile` is removed; nothing read it.
+- **Breaking:** `data_cache.refresh` is removed; use `Dataset.refresh` (it recorded the change-check fingerprint from the data source alone, so the next load warned that the config had changed, and it could not regenerate a `SampleSource`).
+- `data_cache.list()` gives each entry's `path` as a `Path` (it was a `str`), and `size_bytes` counts all of a dataset's cached data: its `.npz`, fingerprint file and test/aux data (it counted only the `.npz`).
+- `data_cache.gc()` no longer raises `TypeError` when a benchmark has a folder whose name is not a version (e.g. `latest`); such folders are deleted like older versions. Of two folders with the same version (`1_0` and `1_0_0`), the last by name is kept.
+- `data_cache.remove(benchmark, key=...)` without a version raises `ValueError` (it ignored `key` and deleted the whole benchmark).
+- `data_cache.resolve`: a data source that fails leaves no partial file behind (the next load read it as cached data), a fingerprint file holding JSON that is not an object is ignored like an unreadable one (it raised `AttributeError`), and the "config has changed" warning names the version and points to `Dataset.refresh()`.
 - `RMSERanking`, and `BEDRanking` ranking against observed targets, raise `ValueError` at set-up for targets `y` with non-finite values, also for `y` generated from a ground truth that is undefined on rows of `X` (every expression then scored `nan`, so no run could succeed).
 - The description of a custom ranking (`print(dataset)`) mentions the success threshold.
 - `evaluate_expr(verbose=1)` logs the fitted parameters again.
