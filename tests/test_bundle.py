@@ -34,7 +34,6 @@ from SRToolkit.bundle import (
 )
 from SRToolkit.bundle._install import _repack
 from SRToolkit.bundle._relocate import _auto_bind, _class_refs, _import_class, bundle_class_index
-from SRToolkit.dataset.data_source import DataSource
 from SRToolkit.dataset.sampling import Sampler, UniformSampling
 from SRToolkit.evaluation.callbacks import Callback
 from SRToolkit.utils.grammar import Grammar, Rule
@@ -932,11 +931,10 @@ class TestInternalApi:
     @pytest.mark.parametrize(
         "load, key",
         [
-            (DataSource.from_dict, "source_class"),
             (Approach.from_dict, "approach_class"),
             (Callback.from_config_dict, "callback_class"),
         ],
-        ids=["data-source", "approach", "callback"],
+        ids=["approach", "callback"],
     )
     def test_loaders_reject_wrong_kind(self, load, key):
         """Each loader rejects a class of another kind. (implied)"""

@@ -93,8 +93,10 @@ _MAX_BATCH = 100_000  # most rows drawn at once when redrawing rows with a non-f
 _MAX_DRAWN = 1000  # give up after drawing this many times n rows (finite share below 0.1 %)
 
 
-def _sample_finite(samplers, n: int, target, context: str) -> tuple[np.ndarray, np.ndarray]:
-    """Draw ``n`` rows whose ``target(X)`` is finite, redrawing the others.
+def _sample_finite(
+    samplers, n: int, target, context: str, rng: np.random.Generator | None = None
+) -> tuple[np.ndarray, np.ndarray]:
+    """Draw ``n`` rows whose ``target(X)`` is finite from ``rng``, redrawing the others.
 
     Each redraw draws enough rows for the finite share seen so far, plus 10 %, at most ``_MAX_BATCH``
     and what is left of the ``_MAX_DRAWN * n`` budget.
@@ -102,7 +104,7 @@ def _sample_finite(samplers, n: int, target, context: str) -> tuple[np.ndarray, 
     Raises:
         ValueError: If fewer than ``n`` finite rows are found among ``_MAX_DRAWN * n`` drawn rows.
     """
-    X = _sample_inputs(samplers, n)
+    X = _sample_inputs(samplers, n, rng)
     drawn = n
     with np.errstate(all="ignore"):
         y = target(X)
@@ -111,7 +113,7 @@ def _sample_finite(samplers, n: int, target, context: str) -> tuple[np.ndarray, 
     while len(y) < n and drawn < _MAX_DRAWN * n:
         want = 1.1 * (n - len(y)) * drawn / len(y) if len(y) else _MAX_BATCH
         size = int(min(np.ceil(want), _MAX_BATCH, _MAX_DRAWN * n - drawn))
-        X_new = _sample_inputs(samplers, size)
+        X_new = _sample_inputs(samplers, size, rng)
         drawn += size
         with np.errstate(all="ignore"):
             y_new = target(X_new)

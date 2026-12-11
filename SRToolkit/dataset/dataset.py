@@ -1174,7 +1174,8 @@ class Dataset:
 
         Args:
             n: Number of rows.
-            seed: Seeds NumPy's global random state before the draw; ``None`` leaves it as is.
+            seed: Seed of a local random generator, so the same seed gives the same data. ``None``
+                gives different data each time. NumPy's global random state is never touched.
 
         Returns:
             ``(X, y)`` with ``y`` of shape ``(n,)`` if the ranking needs targets, otherwise ``X`` of
@@ -1193,16 +1194,15 @@ class Dataset:
                 f"[Dataset.resample] Dataset '{self.dataset_name}' has no samplers defined. "
                 "Provide samplers when constructing the dataset."
             )
-        if seed is not None:
-            np.random.seed(seed)
+        rng = np.random.default_rng(seed)
         if not build_ranking(self.ranking_function).needs_targets:
-            return _sample_inputs(self.samplers, n)
+            return _sample_inputs(self.samplers, n, rng)
         if self.ground_truth is None:
             raise ValueError(f"[Dataset.resample] Dataset '{self.dataset_name}' has no ground truth to compute y from.")
 
         context = f"[Dataset.resample] Dataset '{self.dataset_name}'"
         f, parameters = compile_expr(self.ground_truth), _ground_truth_parameters(self.ground_truth, context)
-        return _sample_finite(self.samplers, n, lambda X: f(X, parameters), context)
+        return _sample_finite(self.samplers, n, lambda X: f(X, parameters), context, rng)
 
     def resample_inplace(self, n: int, seed: int | None = None) -> "Dataset":
         """Replace ``X`` and ``y`` with data from [resample][SRToolkit.dataset.dataset.Dataset.resample].

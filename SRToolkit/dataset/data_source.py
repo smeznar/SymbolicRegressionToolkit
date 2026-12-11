@@ -7,30 +7,31 @@ define what the inputs of the problem look like and power
 [resample][SRToolkit.dataset.dataset.Dataset.resample], and remain available no
 matter where the data originated.
 
-Two concrete sources ship with the toolkit:
+Three concrete sources ship with the toolkit:
 
-- [UrlSource][SRToolkit.dataset.data_source.UrlSource] — download a ``.zip`` from a URL
+- [UrlSource][SRToolkit.dataset.data_source.UrlSource]: download a ``.zip`` from a URL
   and extract it into the cache.
-- [SampleSource][SRToolkit.dataset.data_source.SampleSource] — generate the data by
+- [SampleSource][SRToolkit.dataset.data_source.SampleSource]: generate the data by
   drawing ``n_samples`` points from the dataset's ``samplers``.
+- [FallbackSource][SRToolkit.dataset.data_source.FallbackSource]: try several sources in
+  order. The built-in benchmarks use ``[UrlSource, SampleSource]``; because the chain is
+  saved in the dataset config, any machine loading it downloads the canonical data first
+  and samples only when the download fails.
 
 A ``data_source`` of ``None`` means the data was supplied directly (e.g. as arrays) and
 already lives in the cache; nothing needs to be materialised.
 
-Sources serialize via a ``"source_class"`` key holding the fully-qualified class path,
-mirroring other custom classes, e.g., [Sampler][SRToolkit.dataset.sampling.Sampler]. As a result
+Sources serialize with a ``"source_class"`` key holding the fully-qualified class path, so
 [DataSource.from_dict][SRToolkit.dataset.data_source.DataSource.from_dict] can reconstruct any
-subclass — **including user-defined ones** — via ``importlib`` without a central
-registry: subclass [DataSource][SRToolkit.dataset.data_source.DataSource], implement
-``to_dict`` / ``from_dict`` / ``materialize``, and it round-trips. Custom sources only
-travel to other machines via the bundle mechanism (their code must be importable on the
-other end). Because reconstruction imports the class named in the config, only load
-configs you trust.
+subclass, **including user-defined ones**, without a central registry: subclass
+[DataSource][SRToolkit.dataset.data_source.DataSource], implement ``to_dict`` / ``from_dict`` /
+``materialize``, and it round-trips. Custom sources only travel to other machines via the
+bundle mechanism (their code must be importable on the other end). Because reconstruction
+imports the class named in the config, only load configs you trust.
 """
 
 from __future__ import annotations
 
-import json
 import shutil
 import tempfile
 import warnings
@@ -53,7 +54,7 @@ _URL_TIMEOUT = 60  # seconds without data before a download fails
 
 
 def _config_samplers(config: dict) -> list | None:
-    """The saved samplers of a dataset config, from ``background_knowledge`` (formats 4, 5) or the top level (2, 3)."""
+    """Return the saved samplers of a dataset config (``background_knowledge`` in formats 4-5, top level in 2-3)."""
     bk = config.get("background_knowledge")
     if isinstance(bk, dict):
         return bk.get("samplers")
@@ -63,61 +64,48 @@ def _config_samplers(config: dict) -> list | None:
 class DataSource(ABC):
     """Abstract base class describing the origin of a dataset's cached data.
 
-    Concrete subclasses must implement
+    To write a custom source, subclass it and implement
     [to_dict][SRToolkit.dataset.data_source.DataSource.to_dict],
-    [from_dict][SRToolkit.dataset.data_source.DataSource.from_dict], and
-    [materialize][SRToolkit.dataset.data_source.DataSource.materialize]. The dict produced
-    by ``to_dict`` must include a ``"source_class"`` key holding the fully-qualified class
-    path (e.g. ``"SRToolkit.dataset.data_source.UrlSource"``) so that
-    [DataSource.from_dict][SRToolkit.dataset.data_source.DataSource.from_dict] can reconstruct it
-    via ``importlib`` without a central registry.
+    [from_dict][SRToolkit.dataset.data_source.DataSource.from_dict] and
+    [materialize][SRToolkit.dataset.data_source.DataSource.materialize].
 
-    The cache layer stores a hash of every source's ``data_source`` + ``samplers`` config
-    and warns when it drifts from what the cache was built with — regardless of this flag —
-    so a changed ``url``, changed ``n_samples``/``seed``, or a switch between source kinds is
-    always surfaced.
-
-    Attributes:
-        is_volatile: Informational hint: ``True`` when the materialised output depends on
-            parameters that can change between runs (e.g. sampler ranges or seed), as opposed
-            to a fixed external artifact (a pinned ``url``). Defaults to ``False``. Does not
-            affect drift detection, which runs for all sources.
+    See Also:
+        - [data_cache.resolve][SRToolkit.dataset.data_cache.resolve]: calls ``materialize``
+          when a dataset's data is missing from the cache.
     """
-
-    is_volatile: bool = False
 
     @abstractmethod
     def to_dict(self) -> dict:
         """Serialize this source to a JSON-compatible dictionary.
 
-        The returned dict **must** include ``"source_class"`` set to the fully-qualified
-        class path of this source.
+        Returns:
+            The source's parameters plus a ``"source_class"`` key holding the fully-qualified
+            class path (e.g. ``"SRToolkit.dataset.data_source.UrlSource"``).
         """
 
     @classmethod
     def from_dict(cls, d: dict | None) -> "DataSource" | None:
-        """Reconstruct a source from a dict produced by
-        [to_dict][SRToolkit.dataset.data_source.DataSource.to_dict].
+        """Reconstruct a source from a dict produced by its ``to_dict``.
 
-        When called on the base [DataSource][SRToolkit.dataset.data_source.DataSource]
-        class, dispatches to the concrete subclass named by the ``"source_class"`` key
-        using ``importlib`` — both built-in and user-defined subclasses round-trip without
-        a central registry. When called on a concrete subclass, that subclass must override
-        this method.
+        Called on the base class, it imports the class named by ``"source_class"`` and
+        delegates to that class's ``from_dict``. Subclasses override it and may assume ``d``
+        is not ``None``.
 
         Args:
-            d: Dictionary with a ``"source_class"`` key (fully-qualified class path) and the
-                source's parameters, or ``None`` (data is already cached / supplied directly).
+            d: A dict produced by ``to_dict``, or ``None`` (data supplied directly).
 
         Returns:
-            A reconstructed [DataSource][SRToolkit.dataset.data_source.DataSource] instance,
-            or ``None`` if ``d`` is ``None``.
+            The reconstructed source, or ``None`` if ``d`` is ``None``.
 
         Raises:
-            KeyError: If ``"source_class"`` is missing from ``d`` (dispatch path).
-            ImportError: If the class cannot be imported (dispatch path).
-            TypeError: If the class is not a DataSource subclass (dispatch path).
-            NotImplementedError: If called on a subclass that has not overridden this method.
+            KeyError: If ``d`` has no ``"source_class"`` key.
+            ImportError: If the class cannot be imported.
+            TypeError: If the class is not a [DataSource][SRToolkit.dataset.data_source.DataSource].
+
+        Examples:
+            >>> d = UrlSource("https://example.org/data.zip").to_dict()
+            >>> DataSource.from_dict(d).url
+            'https://example.org/data.zip'
         """
         if cls is DataSource:
             if d is None:
@@ -129,19 +117,16 @@ class DataSource(ABC):
 
     @abstractmethod
     def materialize(self, cache_path: Path, config: dict) -> None:
-        """Produce the dataset's data at ``cache_path``.
+        """Write the dataset's data to ``cache_path``.
 
-        The file is an ``.npz`` with ``X`` and, for RMSE datasets, ``y``.
+        The file is an ``.npz`` holding ``X`` and, when the dataset's ranking needs targets
+        (e.g. RMSE; BED does not), ``y``.
 
         Args:
             cache_path: Target ``.npz`` path inside the data cache.
             config: The full serialised dataset config (see
-                [Dataset.to_dict][SRToolkit.dataset.dataset.Dataset.to_dict]).
-                Sources that generate data (e.g.
-                [SampleSource][SRToolkit.dataset.data_source.SampleSource]) read the
-                dataset's samplers, symbol library, ``"ground_truth"`` and
-                ``"ranking_function"`` from it. The samplers and symbol library are read from
-                ``"background_knowledge"`` (format 4) or from the top level (formats 2 and 3).
+                [Dataset.to_dict][SRToolkit.dataset.dataset.Dataset.to_dict]), from which a
+                source can read the samplers, symbol library, ground truth and ranking.
         """
 
 
@@ -151,29 +136,34 @@ class UrlSource(DataSource):
     The archive holds ``<key>.npz`` files (``<key>`` is ``<name>``, ``<name>/test`` or
     ``<name>/aux/<k>``) at its root or under ``data/`` (as the built-in benchmarks host them),
     or it is an archive written by [share.save][SRToolkit.share.save], of which only the part
-    for the dataset's own benchmark and version is taken. Every data file in the taken part is
-    written to the cache (overwriting files of the same name), so the other datasets in it load
-    without another download.
+    for the dataset's own benchmark and version is taken. Every ``.npz`` and ``.npy`` file in the
+    taken part, and a ``README`` file at its top, is written to the cache (overwriting files of the
+    same name), so the other datasets in it load without another download. Other files are skipped.
 
     Args:
         url: URL of a ``.zip`` archive.
-    """
 
-    is_volatile = False
+    See Also:
+        - [share.save][SRToolkit.share.save]: writes archives a ``UrlSource`` can point at.
+    """
 
     def __init__(self, url: str):
         self.url = url
 
     def to_dict(self) -> dict:
-        """Serialize this source to a JSON-compatible dictionary."""
+        """Serialize this source to a JSON-compatible dictionary.
+
+        Returns:
+            ``{"source_class": ..., "url": ...}``.
+        """
         return {"source_class": "SRToolkit.dataset.data_source.UrlSource", "url": self.url}
 
     @classmethod
     def from_dict(cls, d: dict | None) -> "UrlSource":
-        """Deserialize a [UrlSource][SRToolkit.dataset.data_source.UrlSource] from a dictionary produced by its ``to_dict``.
+        """Reconstruct a [UrlSource][SRToolkit.dataset.data_source.UrlSource] from its ``to_dict`` output.
 
         Args:
-            d: The serialized source (its ``url``).
+            d: A dict produced by ``to_dict``.
 
         Returns:
             The reconstructed source.
@@ -190,16 +180,18 @@ class UrlSource(DataSource):
 
         Args:
             cache_path: Target path, as given by
-                [dataset_path][SRToolkit.dataset.data_cache.dataset_path]. The archive is extracted
-                into the version folder of its benchmark, also for test and aux keys.
+                [dataset_path][SRToolkit.dataset.data_cache.dataset_path]. The dataset key,
+                benchmark and version are read from it, and the archive is extracted into that
+                version folder.
             config: The dataset's config dict (unused).
 
         Raises:
             urllib.error.URLError: If the archive cannot be downloaded.
             TimeoutError: If the server sends nothing for 60 seconds.
             RuntimeError: If the archive has no file for this dataset's key.
-            ValueError: If an archive member would land outside the version folder; nothing is
-                written then.
+            ValueError: If an archive member would land outside the version folder.
+
+        Nothing is written when it raises.
         """
         from SRToolkit.dataset import data_cache
 
@@ -224,54 +216,68 @@ class UrlSource(DataSource):
                 # The archive may come from an untrusted URL: check every destination before writing any.
                 targets = {}
                 for name in names:
-                    if not name.startswith(prefix) or name.endswith("/"):
+                    rel = name[len(prefix) :]
+                    is_data = rel.endswith((".npz", ".npy"))
+                    is_readme = "/" not in rel and rel.lower().startswith("readme")
+                    if not name.startswith(prefix) or not (is_data or is_readme):
                         continue
-                    target = version_dir / name[len(prefix) :]
+                    target = version_dir / rel
                     if not target.resolve().is_relative_to(version_dir.resolve()):
                         raise ValueError(
                             f"[UrlSource.materialize] Refusing to extract {name!r}: it leads outside {str(version_dir)!r}."
                         )
                     targets[name] = target
+                if cache_path not in targets.values():
+                    raise RuntimeError(
+                        f"[UrlSource.materialize] The archive at '{self.url}' has no file for "
+                        f"'{cache_path.relative_to(version_dir).as_posix()}'."
+                    )
                 for name, target in targets.items():
                     target.parent.mkdir(parents=True, exist_ok=True)
                     target.write_bytes(zf.read(name))
-                    # Its drift sidecar described the replaced data (resolve writes a new one for cache_path).
-                    data_cache._meta_path(target).unlink(missing_ok=True)
-
-        if not cache_path.exists():
-            raise RuntimeError(
-                f"[UrlSource.materialize] After downloading from '{self.url}', the expected "
-                f"file '{cache_path}' still does not exist."
-            )
+                    if target.suffix == ".npz":
+                        # Its drift sidecar described the replaced data (resolve writes a new one for cache_path).
+                        data_cache._meta_path(target).unlink(missing_ok=True)
 
 
 class SampleSource(DataSource):
     """Data generated by drawing ``n_samples`` points from the dataset's ``samplers``.
 
-    This source does **not** own the samplers — it carries only the generation parameters
-    and reads the samplers from the dataset config at materialisation time. The dataset
-    must therefore define ``samplers`` (one per input variable). For RMSE datasets with a
-    token-list ground truth, the targets ``y`` are produced by evaluating that expression
-    on the generated inputs; rows where it is not finite (e.g. the square root of a negative
-    number) are redrawn.
-
-    Because the output depends on the samplers and seed, this source is *volatile*: the
-    cache layer records a hash and warns when the configuration drifts (call
-    [refresh][SRToolkit.dataset.dataset.Dataset.refresh] to regenerate).
+    The dataset must define ``samplers`` (one per input variable). When its ranking needs
+    targets (e.g. RMSE; BED does not), ``y`` is the ground-truth expression evaluated on the
+    inputs; rows where it is not finite (e.g. the square root of a negative number) are
+    redrawn.
 
     Args:
-        n_samples: Number of input rows to generate. Defaults to ``10000``.
-        seed: Random seed for reproducible generation. ``None`` means no seed is set.
+        n_samples: Number of rows to generate, at least 1. Defaults to ``10000``.
+        seed: Seed of a local random generator, so the same seed gives the same data. ``None``
+            gives different data each time. NumPy's global random state is never touched.
+
+    Raises:
+        TypeError: If ``n_samples`` is not an ``int`` (a ``bool`` is rejected).
+        ValueError: If ``n_samples`` is less than 1.
+
+    See Also:
+        - [Sampler][SRToolkit.dataset.sampling.Sampler]: the per-variable input distributions
+          it draws from.
+        - [Dataset.refresh][SRToolkit.dataset.dataset.Dataset.refresh]: regenerate cached data
+          after changing ``n_samples`` or ``seed``.
     """
 
-    is_volatile = True
-
     def __init__(self, n_samples: int = 10000, seed: int | None = None):
+        if isinstance(n_samples, bool) or not isinstance(n_samples, int):
+            raise TypeError(f"[SampleSource] n_samples must be an int, got {type(n_samples).__name__}.")
+        if n_samples < 1:
+            raise ValueError(f"[SampleSource] n_samples must be at least 1, got {n_samples}.")
         self.n_samples = n_samples
         self.seed = seed
 
     def to_dict(self) -> dict:
-        """Serialize this source to a JSON-compatible dictionary."""
+        """Serialize this source to a JSON-compatible dictionary.
+
+        Returns:
+            ``{"source_class": ..., "n_samples": ..., "seed": ...}``.
+        """
         return {
             "source_class": "SRToolkit.dataset.data_source.SampleSource",
             "n_samples": self.n_samples,
@@ -280,10 +286,10 @@ class SampleSource(DataSource):
 
     @classmethod
     def from_dict(cls, d: dict | None) -> "SampleSource":
-        """Deserialize a [SampleSource][SRToolkit.dataset.data_source.SampleSource] from a dictionary produced by its ``to_dict``.
+        """Reconstruct a [SampleSource][SRToolkit.dataset.data_source.SampleSource] from its ``to_dict`` output.
 
         Args:
-            d: The serialized source (its ``n_samples`` and ``seed``).
+            d: A dict produced by ``to_dict``.
 
         Returns:
             The reconstructed source.
@@ -300,18 +306,14 @@ class SampleSource(DataSource):
 
         Args:
             cache_path: Target ``.npz`` path inside the data cache.
-            config: The dataset's config dict; its samplers, ``ranking_function``,
-                ``ground_truth``, ``ground_truth_constants`` and symbol library are used to generate
-                the data. A config without ``"ranking_function"`` is treated as ``"rmse"``. The
-                samplers and symbol library are read from ``"background_knowledge"`` (format 4) or
-                from the top level (formats 2 and 3).
+            config: The dataset's config dict; its samplers, ranking function, ground truth (with
+                its constants) and symbol library are used to generate the data.
 
         Raises:
-            ValueError: If the config has no samplers, or the ranking needs targets and
-                ``ground_truth`` is missing, an ndarray, or has a free constant without a fixed value
-                in ``ground_truth_constants``, or its ``ground_truth_constants`` do not fit it (a
-                spec without a label, two specs with one label, or a label that is not a labelled
-                constant of it), or fewer than 1 in 1000 sampled rows has a finite target.
+            ValueError: If the config has no samplers or names an unknown ranking alias; or the
+                ranking needs targets and the ground truth is missing or cannot be evaluated with
+                its constants; or fewer than ``n_samples`` of ``1000 * n_samples`` drawn rows have
+                a finite target. The message names the problem.
             TypeError: If an import-path ``ranking_function`` does not name a
                 [RankingFunction][SRToolkit.evaluation.ranking.RankingFunction].
             ImportError: If an import-path ``ranking_function`` cannot be imported.
@@ -323,9 +325,7 @@ class SampleSource(DataSource):
                 "'samplers'. A SampleSource requires samplers (one per input variable)."
             )
 
-        if self.seed is not None:
-            np.random.seed(self.seed)
-
+        rng = np.random.default_rng(self.seed)
         samplers = [Sampler.from_dict(s) for s in samplers_raw]
         ranking = build_ranking(config.get("ranking_function", "rmse"))
         ground_truth = config.get("ground_truth")
@@ -340,13 +340,7 @@ class SampleSource(DataSource):
                     "inputs, so a ground truth is required. Provide one, or supply X/y "
                     "directly (data_source=None)."
                 )
-            if isinstance(ground_truth, np.ndarray):
-                raise ValueError(
-                    f"[SampleSource.materialize] Ranking '{ranking.name}' needs targets but "
-                    "'ground_truth' is a numpy array (a behaviour matrix), which cannot be "
-                    "evaluated to produce targets 'y'. Provide the ground truth as a token list."
-                )
-            # Format 4 keeps the symbol library in "background_knowledge"; formats 2 and 3 at the top level.
+            # Formats 4-5 keep the symbol library in "background_knowledge"; formats 2 and 3 at the top level.
             bk = config.get("background_knowledge")
             sl_dict = bk.get("symbol_library") if isinstance(bk, dict) else config.get("symbol_library")
             if sl_dict is not None:
@@ -360,9 +354,9 @@ class SampleSource(DataSource):
             except ValueError as e:
                 raise ValueError(f"{context} 'ground_truth_constants': {e}") from None
             f, parameters = compile_expr(expr), _ground_truth_parameters(expr, context)
-            X, y = _sample_finite(samplers, self.n_samples, lambda X: f(X, parameters), context)
+            X, y = _sample_finite(samplers, self.n_samples, lambda X: f(X, parameters), context, rng)
         else:
-            X = _sample_inputs(samplers, self.n_samples)
+            X = _sample_inputs(samplers, self.n_samples, rng)
 
         cache_path.parent.mkdir(parents=True, exist_ok=True)
         if y is not None:
@@ -374,34 +368,34 @@ class SampleSource(DataSource):
 class FallbackSource(DataSource):
     """A chain of data sources tried in order until one succeeds.
 
-    [materialize][SRToolkit.dataset.data_source.FallbackSource.materialize] attempts each
-    source's ``materialize`` in turn; if one raises, a warning is emitted and the next is
-    tried. The first to succeed wins; if all fail, a ``RuntimeError`` chaining the last
-    error is raised.
-
-    The built-in benchmarks use this to prefer canonical downloaded data while keeping a
-    network-free fallback —
-    ``FallbackSource([UrlSource(archive), SampleSource(seed=...)])`` downloads the
-    authoritative archive when reachable and regenerates from the dataset's samplers
-    otherwise. Because the whole chain is serialised in the config, the preference
-    **travels**: a grid recipe, a [share.save][SRToolkit.share.save] archive, or
-    a cold worker each download the canonical data first and only sample if it is
-    unavailable — unlike a bare ``SampleSource``, which would always regenerate.
+    The built-in benchmarks use
+    ``FallbackSource([UrlSource(archive), SampleSource(seed=...)])``: download the canonical
+    archive when reachable, sample from the dataset's samplers otherwise. The chain is saved in
+    the dataset config, so every machine that loads the config follows the same preference.
 
     Args:
-        sources: Ordered, non-empty list of
-            [DataSource][SRToolkit.dataset.data_source.DataSource] to try.
+        sources: Non-empty list of [DataSource][SRToolkit.dataset.data_source.DataSource]
+            objects, in the order to try them.
+
+    Raises:
+        ValueError: If ``sources`` is empty.
+
+    See Also:
+        - [UrlSource][SRToolkit.dataset.data_source.UrlSource]: the usual first source.
+        - [SampleSource][SRToolkit.dataset.data_source.SampleSource]: the usual offline fallback.
     """
 
     def __init__(self, sources: list[DataSource]):
         if not sources:
             raise ValueError("[FallbackSource] requires at least one source.")
         self.sources = list(sources)
-        # ``True`` if any source in the chain is volatile (e.g. a ``SampleSource``).
-        self.is_volatile = any(s.is_volatile for s in self.sources)
 
     def to_dict(self) -> dict:
-        """Serialize this source and its whole chain to a JSON-compatible dictionary."""
+        """Serialize this source and its whole chain to a JSON-compatible dictionary.
+
+        Returns:
+            ``{"source_class": ..., "sources": [...]}``, with each source's own ``to_dict``.
+        """
         return {
             "source_class": "SRToolkit.dataset.data_source.FallbackSource",
             "sources": [s.to_dict() for s in self.sources],
@@ -409,37 +403,34 @@ class FallbackSource(DataSource):
 
     @classmethod
     def from_dict(cls, d: dict | None) -> "FallbackSource":
-        """Deserialize a [FallbackSource][SRToolkit.dataset.data_source.FallbackSource] from a dictionary produced by its ``to_dict``.
+        """Reconstruct a [FallbackSource][SRToolkit.dataset.data_source.FallbackSource] from its ``to_dict`` output.
 
         Args:
-            d: The serialized source (its list of ``sources``, each reconstructed in turn).
+            d: A dict produced by ``to_dict``.
 
         Returns:
             The reconstructed source.
 
         Raises:
-            ValueError: If ``d`` is ``None``.
+            ValueError: If ``d`` is ``None`` or its ``sources`` list is empty.
         """
         if d is None:
             raise ValueError("[FallbackSource.from_dict] requires a dictionary, got None.")
-        sources = []
-        for s in d["sources"]:
-            ds = DataSource.from_dict(s)
-            if ds is not None:
-                sources.append(ds)
-        if len(sources) > 0:
-            return cls(sources)
-        else:
-            raise ValueError(
-                f"[FallbackSource.from_dict] Could not construct at least one DataSource for dictionary: {json.dumps(d)}"
-            )
+        return cls([DataSource.from_dict(s) for s in d["sources"]])  # type: ignore[misc]  # to_dict writes no None entries
 
     def materialize(self, cache_path: Path, config: dict) -> None:
-        """Try each source in order; warn and continue on failure, re-raising if all fail.
+        """Materialize with the first source that succeeds.
+
+        A source fails when its ``materialize`` raises any exception; each failing source except
+        the last emits a ``UserWarning`` naming the source class and the error before the next
+        is tried.
 
         Args:
             cache_path: Target ``.npz`` path inside the data cache.
             config: The dataset's config dict, passed to each source.
+
+        Raises:
+            RuntimeError: If every source fails; chained to the last source's error.
         """
         last_exc: Exception | None = None
         for i, source in enumerate(self.sources):
