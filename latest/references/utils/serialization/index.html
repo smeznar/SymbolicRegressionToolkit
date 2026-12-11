@@ -2890,12 +2890,7 @@ and location (e.g. <code>augmentations[2]</code>).</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>SRToolkit/utils/serialization.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-80"> 80</a></span>
-<span class="normal"><a href="#SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-81"> 81</a></span>
-<span class="normal"><a href="#SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-82"> 82</a></span>
-<span class="normal"><a href="#SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-83"> 83</a></span>
-<span class="normal"><a href="#SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-84"> 84</a></span>
-<span class="normal"><a href="#SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-85"> 85</a></span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-85"> 85</a></span>
 <span class="normal"><a href="#SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-86"> 86</a></span>
 <span class="normal"><a href="#SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-87"> 87</a></span>
 <span class="normal"><a href="#SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-88"> 88</a></span>
@@ -2913,30 +2908,35 @@ and location (e.g. <code>augmentations[2]</code>).</p>
 <span class="normal"><a href="#SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-100">100</a></span>
 <span class="normal"><a href="#SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-101">101</a></span>
 <span class="normal"><a href="#SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-102">102</a></span>
-<span class="normal"><a href="#SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-103">103</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-80" name="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-80"></a><span class="k">def</span><span class="w"> </span><span class="nf">to_json_safe</span><span class="p">(</span><span class="n">obj</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="n">path</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"obj"</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
-<a id="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-81" name="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-81"></a><span class="w">    </span><span class="sd">"""Encode ``obj`` into JSON-compatible Python objects, losslessly.</span>
-<a id="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-82" name="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-82"></a>
-<a id="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-83" name="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-83"></a><span class="sd">    Follows the encoding table in the [module docstring][SRToolkit.utils.serialization]. Never</span>
-<a id="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-84" name="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-84"></a><span class="sd">    mutates ``obj``; every container in the result is new.</span>
-<a id="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-85" name="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-85"></a>
-<a id="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-86" name="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-86"></a><span class="sd">    Args:</span>
-<a id="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-87" name="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-87"></a><span class="sd">        obj: Value to encode: nested ``dict``/``list``/``tuple`` of Python scalars, numpy scalars</span>
-<a id="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-88" name="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-88"></a><span class="sd">            and numpy arrays.</span>
-<a id="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-89" name="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-89"></a><span class="sd">        path: Name of ``obj`` in error messages (e.g. ``"all_models[3].ranking_data"``).</span>
+<span class="normal"><a href="#SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-103">103</a></span>
+<span class="normal"><a href="#SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-104">104</a></span>
+<span class="normal"><a href="#SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-105">105</a></span>
+<span class="normal"><a href="#SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-106">106</a></span>
+<span class="normal"><a href="#SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-107">107</a></span>
+<span class="normal"><a href="#SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-108">108</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-85" name="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-85"></a><span class="k">def</span><span class="w"> </span><span class="nf">to_json_safe</span><span class="p">(</span><span class="n">obj</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="n">path</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"obj"</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
+<a id="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-86" name="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-86"></a><span class="w">    </span><span class="sd">"""Encode ``obj`` into JSON-compatible Python objects, losslessly.</span>
+<a id="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-87" name="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-87"></a>
+<a id="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-88" name="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-88"></a><span class="sd">    Follows the encoding table in the [module docstring][SRToolkit.utils.serialization]. Never</span>
+<a id="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-89" name="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-89"></a><span class="sd">    mutates ``obj``; every container in the result is new.</span>
 <a id="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-90" name="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-90"></a>
-<a id="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-91" name="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-91"></a><span class="sd">    Returns:</span>
-<a id="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-92" name="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-92"></a><span class="sd">        A value made only of ``None``, ``bool``, ``int``, ``float``, ``str``, ``list`` and</span>
-<a id="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-93" name="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-93"></a><span class="sd">        str-keyed ``dict``, accepted by ``json.dumps``.</span>
-<a id="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-94" name="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-94"></a>
-<a id="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-95" name="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-95"></a><span class="sd">    Raises:</span>
-<a id="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-96" name="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-96"></a><span class="sd">        TypeError: If ``obj`` contains an unsupported value or dict key; the message names its type</span>
-<a id="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-97" name="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-97"></a><span class="sd">            and location (e.g. ``augmentations[2]``).</span>
-<a id="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-98" name="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-98"></a>
-<a id="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-99" name="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-99"></a><span class="sd">    Examples:</span>
-<a id="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-100" name="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-100"></a><span class="sd">        &gt;&gt;&gt; to_json_safe({"n": np.int64(3), "w": np.array([1.0, 2.0])})</span>
-<a id="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-101" name="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-101"></a><span class="sd">        {'n': 3, 'w': {'__ndarray__': True, 'dtype': 'float64', 'shape': [2], 'data': [1.0, 2.0]}}</span>
-<a id="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-102" name="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-102"></a><span class="sd">    """</span>
-<a id="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-103" name="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-103"></a>    <span class="k">return</span> <span class="n">_encode</span><span class="p">(</span><span class="n">obj</span><span class="p">,</span> <span class="n">path</span><span class="p">)</span>
+<a id="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-91" name="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-91"></a><span class="sd">    Args:</span>
+<a id="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-92" name="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-92"></a><span class="sd">        obj: Value to encode: nested ``dict``/``list``/``tuple`` of Python scalars, numpy scalars</span>
+<a id="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-93" name="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-93"></a><span class="sd">            and numpy arrays.</span>
+<a id="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-94" name="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-94"></a><span class="sd">        path: Name of ``obj`` in error messages (e.g. ``"all_models[3].ranking_data"``).</span>
+<a id="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-95" name="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-95"></a>
+<a id="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-96" name="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-96"></a><span class="sd">    Returns:</span>
+<a id="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-97" name="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-97"></a><span class="sd">        A value made only of ``None``, ``bool``, ``int``, ``float``, ``str``, ``list`` and</span>
+<a id="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-98" name="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-98"></a><span class="sd">        str-keyed ``dict``, accepted by ``json.dumps``.</span>
+<a id="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-99" name="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-99"></a>
+<a id="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-100" name="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-100"></a><span class="sd">    Raises:</span>
+<a id="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-101" name="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-101"></a><span class="sd">        TypeError: If ``obj`` contains an unsupported value or dict key; the message names its type</span>
+<a id="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-102" name="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-102"></a><span class="sd">            and location (e.g. ``augmentations[2]``).</span>
+<a id="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-103" name="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-103"></a>
+<a id="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-104" name="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-104"></a><span class="sd">    Examples:</span>
+<a id="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-105" name="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-105"></a><span class="sd">        &gt;&gt;&gt; to_json_safe({"n": np.int64(3), "w": np.array([1.0, 2.0])})</span>
+<a id="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-106" name="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-106"></a><span class="sd">        {'n': 3, 'w': {'__ndarray__': True, 'dtype': 'float64', 'shape': [2], 'data': [1.0, 2.0]}}</span>
+<a id="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-107" name="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-107"></a><span class="sd">    """</span>
+<a id="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-108" name="SRToolkit.utils.serialization.to_json_safe--source--__codelineno-0-108"></a>    <span class="k">return</span> <span class="n">_encode</span><span class="p">(</span><span class="n">obj</span><span class="p">,</span> <span class="n">path</span><span class="p">)</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
@@ -2997,12 +2997,7 @@ and location (e.g. <code>augmentations[2]</code>).</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>SRToolkit/utils/serialization.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-106">106</a></span>
-<span class="normal"><a href="#SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-107">107</a></span>
-<span class="normal"><a href="#SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-108">108</a></span>
-<span class="normal"><a href="#SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-109">109</a></span>
-<span class="normal"><a href="#SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-110">110</a></span>
-<span class="normal"><a href="#SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-111">111</a></span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-111">111</a></span>
 <span class="normal"><a href="#SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-112">112</a></span>
 <span class="normal"><a href="#SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-113">113</a></span>
 <span class="normal"><a href="#SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-114">114</a></span>
@@ -3016,26 +3011,31 @@ and location (e.g. <code>augmentations[2]</code>).</p>
 <span class="normal"><a href="#SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-122">122</a></span>
 <span class="normal"><a href="#SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-123">123</a></span>
 <span class="normal"><a href="#SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-124">124</a></span>
-<span class="normal"><a href="#SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-125">125</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-106" name="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-106"></a><span class="k">def</span><span class="w"> </span><span class="nf">from_json_safe</span><span class="p">(</span><span class="n">obj</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
-<a id="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-107" name="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-107"></a><span class="w">    </span><span class="sd">"""Decode a value produced by [to_json_safe][SRToolkit.utils.serialization.to_json_safe].</span>
-<a id="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-108" name="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-108"></a>
-<a id="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-109" name="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-109"></a><span class="sd">    Restores arrays, tuples and non-str-keyed dicts from their markers (see the</span>
-<a id="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-110" name="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-110"></a><span class="sd">    [module docstring][SRToolkit.utils.serialization]); never mutates ``obj``.</span>
-<a id="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-111" name="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-111"></a>
-<a id="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-112" name="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-112"></a><span class="sd">    Args:</span>
-<a id="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-113" name="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-113"></a><span class="sd">        obj: Encoded value, usually after a ``json.dumps``/``json.loads`` round trip.</span>
-<a id="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-114" name="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-114"></a>
-<a id="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-115" name="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-115"></a><span class="sd">    Returns:</span>
-<a id="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-116" name="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-116"></a><span class="sd">        The decoded value.</span>
-<a id="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-117" name="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-117"></a>
-<a id="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-118" name="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-118"></a><span class="sd">    Examples:</span>
-<a id="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-119" name="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-119"></a><span class="sd">        &gt;&gt;&gt; import json</span>
-<a id="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-120" name="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-120"></a><span class="sd">        &gt;&gt;&gt; x = {"shape": (2, 3), "w": np.zeros(2, dtype=np.float32)}</span>
-<a id="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-121" name="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-121"></a><span class="sd">        &gt;&gt;&gt; y = from_json_safe(json.loads(json.dumps(to_json_safe(x))))</span>
-<a id="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-122" name="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-122"></a><span class="sd">        &gt;&gt;&gt; y["shape"], y["w"].dtype</span>
-<a id="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-123" name="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-123"></a><span class="sd">        ((2, 3), dtype('float32'))</span>
-<a id="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-124" name="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-124"></a><span class="sd">    """</span>
-<a id="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-125" name="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-125"></a>    <span class="k">return</span> <span class="n">_decode</span><span class="p">(</span><span class="n">obj</span><span class="p">)</span>
+<span class="normal"><a href="#SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-125">125</a></span>
+<span class="normal"><a href="#SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-126">126</a></span>
+<span class="normal"><a href="#SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-127">127</a></span>
+<span class="normal"><a href="#SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-128">128</a></span>
+<span class="normal"><a href="#SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-129">129</a></span>
+<span class="normal"><a href="#SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-130">130</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-111" name="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-111"></a><span class="k">def</span><span class="w"> </span><span class="nf">from_json_safe</span><span class="p">(</span><span class="n">obj</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Any</span><span class="p">:</span>
+<a id="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-112" name="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-112"></a><span class="w">    </span><span class="sd">"""Decode a value produced by [to_json_safe][SRToolkit.utils.serialization.to_json_safe].</span>
+<a id="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-113" name="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-113"></a>
+<a id="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-114" name="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-114"></a><span class="sd">    Restores arrays, tuples and non-str-keyed dicts from their markers (see the</span>
+<a id="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-115" name="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-115"></a><span class="sd">    [module docstring][SRToolkit.utils.serialization]); never mutates ``obj``.</span>
+<a id="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-116" name="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-116"></a>
+<a id="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-117" name="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-117"></a><span class="sd">    Args:</span>
+<a id="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-118" name="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-118"></a><span class="sd">        obj: Encoded value, usually after a ``json.dumps``/``json.loads`` round trip.</span>
+<a id="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-119" name="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-119"></a>
+<a id="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-120" name="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-120"></a><span class="sd">    Returns:</span>
+<a id="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-121" name="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-121"></a><span class="sd">        The decoded value.</span>
+<a id="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-122" name="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-122"></a>
+<a id="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-123" name="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-123"></a><span class="sd">    Examples:</span>
+<a id="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-124" name="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-124"></a><span class="sd">        &gt;&gt;&gt; import json</span>
+<a id="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-125" name="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-125"></a><span class="sd">        &gt;&gt;&gt; x = {"shape": (2, 3), "w": np.zeros(2, dtype=np.float32)}</span>
+<a id="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-126" name="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-126"></a><span class="sd">        &gt;&gt;&gt; y = from_json_safe(json.loads(json.dumps(to_json_safe(x))))</span>
+<a id="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-127" name="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-127"></a><span class="sd">        &gt;&gt;&gt; y["shape"], y["w"].dtype</span>
+<a id="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-128" name="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-128"></a><span class="sd">        ((2, 3), dtype('float32'))</span>
+<a id="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-129" name="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-129"></a><span class="sd">    """</span>
+<a id="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-130" name="SRToolkit.utils.serialization.from_json_safe--source--__codelineno-0-130"></a>    <span class="k">return</span> <span class="n">_decode</span><span class="p">(</span><span class="n">obj</span><span class="p">)</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
