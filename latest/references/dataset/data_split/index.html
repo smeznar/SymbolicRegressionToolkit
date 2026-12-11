@@ -2720,7 +2720,7 @@
 
     <div class="doc doc-contents first">
 
-        <p>A set of named arrays held by an <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Dataset&lt;/span&gt;" href="../dataset/#SRToolkit.dataset.dataset.Dataset">Dataset</a>.</p>
+        <p>A set of named arrays held by a <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Dataset&lt;/span&gt;" href="../dataset/#SRToolkit.dataset.dataset.Dataset">Dataset</a>.</p>
 <p>A dataset keeps its data as <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;DataSplit&lt;/span&gt;
 
 
@@ -2771,19 +2771,7 @@ cached and shared together with the dataset.</p>
 
 
 
-        <p>Named arrays (usually <code>X</code> and, if there are targets, <code>y</code>), optionally with the
-<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;DataSource&lt;/span&gt;" href="../data_source/#SRToolkit.dataset.data_source.DataSource">DataSource</a> they can be regenerated from.</p>
-
-
-<p><span class="doc-section-title">Examples:</span></p>
-    <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="gp">&gt;&gt;&gt; </span><span class="n">split</span> <span class="o">=</span> <span class="n">DataSplit</span><span class="p">(</span><span class="n">arrays</span><span class="o">=</span><span class="p">{</span><span class="s2">"X"</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">((</span><span class="mi">3</span><span class="p">,</span> <span class="mi">2</span><span class="p">)),</span> <span class="s2">"y"</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="mi">3</span><span class="p">)})</span>
-<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="gp">&gt;&gt;&gt; </span><span class="n">split</span><span class="o">.</span><span class="n">X</span><span class="o">.</span><span class="n">shape</span>
-<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="go">(3, 2)</span>
-<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="gp">&gt;&gt;&gt; </span><span class="n">split</span><span class="o">.</span><span class="n">y</span><span class="o">.</span><span class="n">shape</span>
-<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="go">(3,)</span>
-<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="gp">&gt;&gt;&gt; </span><span class="n">DataSplit</span><span class="p">(</span><span class="n">arrays</span><span class="o">=</span><span class="p">{</span><span class="s2">"X"</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">((</span><span class="mi">3</span><span class="p">,</span> <span class="mi">2</span><span class="p">))})</span><span class="o">.</span><span class="n">y</span> <span class="ow">is</span> <span class="kc">None</span>
-<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="go">True</span>
-</code></pre></div>
+        <p>Named arrays forming one split of a dataset, with an optional source to regenerate them.</p>
 
 
 <p><span class="doc-section-title">Attributes:</span></p>
@@ -2793,8 +2781,9 @@ cached and shared together with the dataset.</p>
               (<code><span title="dict">dict</span>[<span title="str">str</span>, <span title="numpy.ndarray">ndarray</span>]</code>)
           –
           <div class="doc-md-description">
-            <p>Mapping of array name to array, conventionally <code>"X"</code> and <code>"y"</code>. Extra data
-for your own measures may hold any other arrays.</p>
+            <p>Mapping of array name to array, conventionally <code>"X"</code> of shape
+<code>(n_samples, n_features)</code> and, if there are targets, <code>"y"</code> of shape
+<code>(n_samples,)</code>. Extra data for your own measures may hold any other arrays.</p>
           </div>
         </li>
         <li class="doc-section-item field-body">
@@ -2803,12 +2792,31 @@ for your own measures may hold any other arrays.</p>
           –
           <div class="doc-md-description">
             <p>Where the arrays can be regenerated from (e.g. a seeded
-<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SampleSource&lt;/span&gt;" href="../data_source/#SRToolkit.dataset.data_source.SampleSource">SampleSource</a>). With a source, the
-arrays are regenerated when the dataset is loaded instead of being stored; without
-one, they are stored with the dataset.</p>
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SampleSource&lt;/span&gt;" href="../data_source/#SRToolkit.dataset.data_source.SampleSource">SampleSource</a>, which uses the owning
+dataset's samplers and ground truth). With a source, the arrays are not saved with
+the dataset and are regenerated on load, so give one only for arrays it
+reproduces. Without one, the arrays are saved with the dataset.</p>
           </div>
         </li>
     </ul>
+
+
+<details class="see-also" open>
+  <summary>See Also</summary>
+  <ul>
+<li><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Dataset&lt;/span&gt;" href="../dataset/#SRToolkit.dataset.dataset.Dataset">Dataset</a>: holds the train, test and aux splits.</li>
+<li><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;HoldoutMetric&lt;/span&gt;" href="../../evaluation/result_augmentation/#SRToolkit.evaluation.result_augmentation.HoldoutMetric">HoldoutMetric</a>: scores
+  models on a held-out split.</li>
+</ul>
+</details>
+
+<p><span class="doc-section-title">Examples:</span></p>
+    <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="gp">&gt;&gt;&gt; </span><span class="n">split</span> <span class="o">=</span> <span class="n">DataSplit</span><span class="p">(</span><span class="n">arrays</span><span class="o">=</span><span class="p">{</span><span class="s2">"X"</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">((</span><span class="mi">3</span><span class="p">,</span> <span class="mi">2</span><span class="p">)),</span> <span class="s2">"y"</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="mi">3</span><span class="p">)})</span>
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="gp">&gt;&gt;&gt; </span><span class="n">split</span><span class="o">.</span><span class="n">X</span><span class="o">.</span><span class="n">shape</span>
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="go">(3, 2)</span>
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="gp">&gt;&gt;&gt; </span><span class="n">DataSplit</span><span class="p">(</span><span class="n">arrays</span><span class="o">=</span><span class="p">{</span><span class="s2">"X"</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">((</span><span class="mi">3</span><span class="p">,</span> <span class="mi">2</span><span class="p">))})</span><span class="o">.</span><span class="n">y</span> <span class="ow">is</span> <span class="kc">None</span>
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="go">True</span>
+</code></pre></div>
 
 
 
@@ -2870,7 +2878,7 @@ one, they are stored with the dataset.</p>
 
     <div class="doc doc-contents ">
 
-        <p>The <code>"y"</code> array, or <code>None</code> if this split has no targets.</p>
+        <p>The <code>"y"</code> array, or <code>None</code> if this split has no <code>"y"</code> array.</p>
 
     </div>
 
