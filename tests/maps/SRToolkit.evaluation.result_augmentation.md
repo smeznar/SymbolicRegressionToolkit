@@ -1,0 +1,114 @@
+# SRToolkit.evaluation.result_augmentation
+
+Tests: `tests/evaluation/test_result_augmentation.py`
+
+Not tested anywhere, on purpose: the exact wording of error and display messages. Tests match the key
+words a user needs. (wording)
+
+## ExpressionToLatex, ExpressionSimplifier, HoldoutMetric
+
+**Behaviour**
+- scope "best"/"top"/"all" selects the annotated models; the result always gets data. → `scope_selects_annotated_models`
+- Defaults annotate the top models under the class name. → `defaults_annotate_top_models_under_class_name`
+- Data is stored under the given name, tagged with the class. → `data_stored_under_name`
+- A result without models gets an entry without the best key. → `result_without_models_gets_entry_without_best_key`
+- scope "all" on a compact result raises, nothing is written. → `scope_all_on_compact_result_raises`
+
+**Guarantees**
+- A JSON round trip of to_dict/from_dict keeps every public setting and writes the same data. → `round_trip_writes_same_data`
+
+**Raises**
+- ValueError: unknown scope. → `invalid_scope_raises`
+- ValueError: unknown format_version in from_dict. → `from_dict_unknown_format_version_raises`
+
+**Regressions**
+- A result without models: HoldoutMetric raised IndexError, ExpressionToLatex warned. → `result_without_models_gets_entry_without_best_key`
+
+**Not tested, on purpose**
+- to_dict no longer writes a `"type"` key; old dicts with it still load. (decided: nothing read it)
+
+## ExpressionToLatex.write_results, ExpressionToLatex.to_dict, ExpressionToLatex.from_dict
+
+**Behaviour**
+- best_expr_latex and expr_latex hold the LaTeX of the expressions. → `writes_latex_of_best_and_models`
+- The augmenter's symbol library supplies the templates. → `uses_its_symbol_library`
+- A failed conversion leaves the key out, silently; verbose=True warns (best or model). → `failed_conversion_leaves_key_out_silently[latex]`, `failed_conversion_warns_when_verbose`
+- A model that failed conversion gets no entry. → `failed_conversion_writes_no_model_entry[latex]`
+
+**Regressions**
+- An unknown scope raised a bare Exception "[RMSE augmenter]". → `invalid_scope_raises[latex]`
+- from_dict left symbol_library a dict, so every conversion failed. → `round_trip_writes_same_data[latex]`
+
+## ExpressionToLatex.format_eval_result, ExpressionToLatex.format_model_result, ExpressionSimplifier.format_eval_result, ExpressionSimplifier.format_model_result, HoldoutMetric.format_eval_result, HoldoutMetric.format_model_result
+
+**Behaviour**
+- The stored value (and the metric) is shown. → `format_shows_value`
+- Empty string when the value is missing or empty. → `format_empty_without_value`
+- A folded simplification is marked. → `format_marks_folded`
+- A refitted holdout value is marked, and only that differs. → `format_marks_refit`
+
+## ExpressionSimplifier.write_results, ExpressionSimplifier.to_dict, ExpressionSimplifier.from_dict
+
+**Behaviour**
+- Value is simplify's result joined; "folded" only with folding. → `value_follows_simplify_settings`
+- Uses the model's free_constants, its own library and rules. → `simplifies_with_model_specs_library_and_rules`
+- Saved rules, limits and fold reach simplify after a round trip. → `settings_reach_simplify_after_round_trip`
+- A failed simplification leaves the key out silently; verbose warns. → `failed_conversion_leaves_key_out_silently[simplifier]`, `failed_conversion_warns_when_verbose`
+
+**Edge cases**
+- numpy ints and max_nodes=0 are valid limits. → `limit_edge_values_accepted`
+- A format-1 dict (with or without version) gets default settings. → `from_dict_format_1_uses_defaults`
+
+**Raises**
+- ValueError, TypeError: invalid limits, fold, rules, fold_aware. → `invalid_settings_raise`
+- ImportError: unimportable rules class in from_dict. → `from_dict_unimportable_rules_raises`
+
+**Regressions**
+- A pyo3 PanicException (a BaseException) in simplify warned instead of crashing the run. → `simplification_panic_verbose_warns`
+- Ctrl-C is not swallowed. → `simplification_keyboard_interrupt_propagates`
+- A failed simplification wrote an empty entry for the model. → `failed_conversion_writes_no_model_entry[simplifier]`
+
+**Not tested, on purpose**
+- The fallback for a missing `format_version` in the saved dict beyond format 1. (decided: not tested)
+- Each expression is simplified once per write_results (cache). (decided: speed only)
+
+## HoldoutMetric, HoldoutMetric.write_results
+
+**Behaviour**
+- Built-in metrics score with the search's constants. → `builtin_metric_scores_with_search_constants`
+- A callable metric gets predict, X and y. → `callable_metric_gets_predict_and_holdout_data`
+- "metric" is the name, ranking name, `__name__` or "custom". → `metric_label`
+- refit_constants fits C on held-out data; a missing one is fitted too. → `refit_fits_constants_on_holdout`
+- settings reach the held-out fit. → `refit_uses_settings`
+- A ranking metric is set up on the held-out task and scores models. → `ranking_metric_setup_and_score`
+- ranking_seed overrides seed for a ranking. → `ranking_seed_overrides_seed_for_ranking`
+- Fits use the background knowledge's default_constant and symbol library. → `fit_uses_background_knowledge_default_constant`, `uses_background_knowledge_symbol_library`
+- Fits keep each model's own specs. → `fits_use_each_models_specs`, `ranking_metric_gets_each_models_specs`
+- A model the search could not score gets nan, no warning. → `unscorable_model_gets_nan_without_warning`
+- A model failing on held-out data gets nan and a warning. → `failure_on_holdout_gets_nan_and_warns`
+
+**Edge cases**
+- A constant-free model is evaluated as is. → `constant_free_model_scored_directly`
+- A DataSplit is accepted like an (X, y) tuple. → `accepts_data_split`
+- (X,) data suffices for a ranking that needs no targets. → `x_only_data_for_ranking_without_targets`
+- A refit is seeded by seed only; seed=None gives fresh starts. → `refit_seed_ignores_ranking_seed`, `seed_none_gives_fresh_starts`
+- Models with the same tokens and specs are fitted once. → `each_expression_fitted_once`
+
+**Raises**
+- ValueError, TypeError: invalid data, metric, ground_truth, background_knowledge, settings, refit with a ranking. → `invalid_arguments_raise`
+
+**Regressions**
+- An unknown metric name, mismatched X/y, or a needs_targets ranking without y was accepted. → `invalid_arguments_raise[unknown-metric]`, `invalid_arguments_raise[data-xy-length]`, `invalid_arguments_raise[no-y-ranking-gt]`
+- The cache confused token lists with the same join ("u-X_0"). → `memo_distinguishes_token_lists_with_equal_join`
+- A non-finite fit or score gave nan without a warning. → `failure_on_holdout_gets_nan_and_warns[non-finite-fit]`, `failure_on_holdout_gets_nan_and_warns[non-finite-eval]`
+
+## HoldoutMetric.to_dict, HoldoutMetric.from_dict
+
+**Behaviour**
+- to_dict writes {name}_holdout.npz and refers to it by absolute path. → `to_dict_writes_data_file`
+
+**Regressions**
+- from_dict reset the background knowledge's constant_bounds. → `round_trip_writes_same_data[holdout]`
+
+**Raises**
+- NotImplementedError: a callable or ranking metric. → `to_dict_non_string_metric_raises`

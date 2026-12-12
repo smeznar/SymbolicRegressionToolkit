@@ -1,23 +1,22 @@
 import dataclasses
 import functools
 import json
-import os
-from unittest.mock import MagicMock, patch
+import warnings
+from unittest.mock import patch
 
 import numpy as np
 import pytest
 
 from SRToolkit.dataset.background_knowledge import BackgroundKnowledge
-from SRToolkit.dataset.sampling import UniformSampling
+from SRToolkit.dataset.data_split import DataSplit
 from SRToolkit.evaluation.evaluator import Evaluator
 from SRToolkit.evaluation.parameter_estimator import ParameterEstimator
-from SRToolkit.evaluation.ranking import BEDRanking, RankingFunction, RankingResult, RMSERanking
+from SRToolkit.evaluation.ranking import RankingFunction, RankingResult, RMSERanking
 from SRToolkit.evaluation.result_augmentation import (
     ExpressionSimplifier,
     ExpressionToLatex,
     HoldoutMetric,
 )
-from SRToolkit.evaluation.results import Results
 from SRToolkit.utils.expression import Expression
 from SRToolkit.utils.expression_simplifier import DefaultRules, simplify
 from SRToolkit.utils.free_constants import Constant, uniform_default
@@ -30,1029 +29,41 @@ from SRToolkit.utils.types import EvalResult, ModelResult, RunSummary
 _X = np.array([[1.0, 2.0], [8.0, 4.0], [5.0, 4.0], [7.0, 9.0]])
 _y = np.array([3.0, 0.0, 3.0, 11.0])  # 2*X_1 - X_0
 
-_X_BED = np.random.default_rng(0).random((20, 2)) - 0.5
-
 _sl = SymbolLibrary.default_symbols(num_variables=2)
+_sl1 = SymbolLibrary.default_symbols(1)
 
 _BEST_EXPR = ["C", "*", "X_1", "-", "X_0"]
 _OTHER_EXPR = ["X_0", "+", "X_1"]
+_E = ["C_0", "*", "X_0"]
+_LIB_WITH_U = SymbolLibrary.from_symbol_list(["+", "*"], 1)  # "u": a literal the default library lacks
+_LIB_WITH_U.add_symbol("u", "lit", 5, "10.0")
+_X3 = np.array([[1.0], [2.0], [3.0]])
 
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
 
 
-def _rmse_se(**kwargs):
-    defaults = dict(seed=42, success_threshold=-1)
-    defaults.update(kwargs)
-    return Evaluator(_X, _y, **defaults)
-
-
-def _bed_se(**kwargs):
-    defaults = dict(
-        seed=42,
-        success_threshold=-1,
-        ranking_function="bed",
-        ground_truth=["C", "+", "X_0"],
-    )
-    defaults.update(kwargs)
-    return Evaluator(_X_BED, **defaults)
-
-
-def _one_model_result(se=None):
-    """One expression; top_models=[best], all_models=[best]."""
-    if se is None:
-        se = _rmse_se()
-    se.evaluate_expr(_BEST_EXPR)
-    return se, se.get_results(top_k=1)[0]
-
-
-def _two_model_result(se=None):
-    """Two expressions; top_models=[best], all_models=[best, other]."""
-    if se is None:
-        se = _rmse_se()
+def _two_model_result():
+    """Two expressions evaluated by an Evaluator; top_models=[best], all_models=[best, other]."""
+    se = Evaluator(_X, _y, seed=42, success_threshold=-1)
     se.evaluate_expr(_BEST_EXPR)
     se.evaluate_expr(_OTHER_EXPR)
-    return se, se.get_results(top_k=1)[0]
+    return se.get_results(top_k=1)[0]
 
 
-# ── ExpressionToLatex.__init__ ────────────────────────────────────────────────
-
-
-class TestExpressionToLatexInit:
-    def test_stores_symbol_library_scope_verbose_name(self):
-        aug = ExpressionToLatex(_sl, scope="best", verbose=True, name="myLatex")
-        assert aug.symbol_library is _sl
-        assert aug.scope == "best"
-        assert aug.verbose is True
-        assert aug.name == "myLatex"
-
-    def test_defaults(self):
-        aug = ExpressionToLatex(_sl)
-        assert aug.scope == "top"
-        assert aug.verbose is False
-        assert aug.name == "ExpressionToLatex"
-
-    def test_invalid_scope_raises(self):
-        with pytest.raises(Exception, match="scope"):
-            ExpressionToLatex(_sl, scope="invalid")
-
-
-# ── ExpressionToLatex.write_results ──────────────────────────────────────────
-
-
-class TestExpressionToLatexWriteResults:
-    def test_best_scope_writes_best_expr_latex_to_eval_result(self):
-        _, result = _one_model_result()
-        ExpressionToLatex(_sl, scope="best").write_results(result)
-        assert "best_expr_latex" in result.augmentations["ExpressionToLatex"]
-
-    def test_latex_value_on_perfect_expr(self):
-        _, result = _one_model_result()
-        ExpressionToLatex(_sl).write_results(result)
-        latex = result.augmentations["ExpressionToLatex"]["best_expr_latex"]
-        assert latex == r"$C_{0} \cdot X_{1} - X_{0}$"
-
-    def test_best_scope_does_not_write_to_models(self):
-        _, result = _one_model_result()
-        ExpressionToLatex(_sl, scope="best").write_results(result)
-        assert "ExpressionToLatex" not in result.top_models()[0].augmentations
-
-    def test_top_scope_writes_to_top_models(self):
-        _, result = _two_model_result()
-        ExpressionToLatex(_sl, scope="top").write_results(result)
-        assert "ExpressionToLatex" in result.top_models()[0].augmentations
-        assert "expr_latex" in result.top_models()[0].augmentations["ExpressionToLatex"]
-
-    def test_top_scope_does_not_write_to_non_top_models(self):
-        _, result = _two_model_result()
-        ExpressionToLatex(_sl, scope="top").write_results(result)
-        # all_models[1] is _OTHER_EXPR, which is not in top_models
-        assert "ExpressionToLatex" not in result.all_models[1].augmentations
-
-    def test_all_scope_writes_to_all_models(self):
-        _, result = _two_model_result()
-        ExpressionToLatex(_sl, scope="all").write_results(result)
-        assert "ExpressionToLatex" in result.all_models[1].augmentations
-
-    # Reason: clause (the expressions are read in the augmenter's symbol_library): K is a constant only
-    # in that library, for the best expression and for each scoped model.
-    def test_uses_its_symbol_library(self):
-        lib = SymbolLibrary.default_symbols(2, const_symbol="K")
-        se = _rmse_se(symbol_library=lib)
-        se.evaluate_expr(["K", "*", "X_1"])
-        result = se.get_results(top_k=1)[0]
-        ExpressionToLatex(lib, scope="top").write_results(result)
-        assert result.augmentations["ExpressionToLatex"]["best_expr_latex"] == r"$K_{0} \cdot X_{1}$"
-        assert result.top_models()[0].augmentations["ExpressionToLatex"]["expr_latex"] == r"$K_{0} \cdot X_{1}$"
-
-    def test_best_expr_failure_verbose_warns(self):
-        _, result = _one_model_result()
-        aug = ExpressionToLatex(_sl, scope="best", verbose=True)
-        with patch.object(Expression, "to_latex", side_effect=ValueError("bad")):
-            with pytest.warns(UserWarning, match="best expression"):
-                aug.write_results(result)
-
-    def test_best_expr_failure_silent(self):
-        _, result = _one_model_result()
-        aug = ExpressionToLatex(_sl, scope="best", verbose=False)
-        with patch.object(Expression, "to_latex", side_effect=ValueError("bad")):
-            with patch("SRToolkit.evaluation.result_augmentation.warnings.warn") as mock_warn:
-                aug.write_results(result)
-        mock_warn.assert_not_called()
-
-    def test_model_conversion_failure_verbose_warns(self):
-        _, result = _one_model_result()
-        aug = ExpressionToLatex(_sl, scope="top", verbose=True)
-        mock_tree = MagicMock()
-        mock_tree.to_latex.return_value = "$X_0$"
-        with patch.object(
-            Expression,
-            "to_latex",
-            side_effect=[mock_tree, ValueError("model fail")],
-        ):
-            with pytest.warns(UserWarning):
-                aug.write_results(result)
-
-    def test_model_conversion_failure_silent(self):
-        _, result = _one_model_result()
-        aug = ExpressionToLatex(_sl, scope="top", verbose=False)
-        mock_tree = MagicMock()
-        mock_tree.to_latex.return_value = "$X_0$"
-        with patch.object(
-            Expression,
-            "to_latex",
-            side_effect=[mock_tree, ValueError("model fail")],
-        ):
-            with patch("SRToolkit.evaluation.result_augmentation.warnings.warn") as mock_warn:
-                aug.write_results(result)
-        mock_warn.assert_not_called()
-
-    def test_all_scope_model_failure_verbose_warns(self):
-        # Exception in the all_models loop with verbose=True
-        _, result = _two_model_result()
-        aug = ExpressionToLatex(_sl, scope="all", verbose=True)
-        mock_tree = MagicMock()
-        mock_tree.to_latex.return_value = "$X_0$"
-        # calls: best_expr, all_models[0], all_models[1] (fails)
-        with patch.object(
-            Expression,
-            "to_latex",
-            side_effect=[mock_tree, mock_tree, ValueError("all fail")],
-        ):
-            with pytest.warns(UserWarning):
-                aug.write_results(result)
-
-    def test_all_scope_annotates_each_model_once(self):
-        _, result = _two_model_result()
-        ExpressionToLatex(_sl, scope="all").write_results(result)
-        for model in result.all_models:
-            assert list(model.augmentations) == ["ExpressionToLatex"]
-
-
-# ── ExpressionToLatex.format_eval_result ─────────────────────────────────────
-
-
-class TestExpressionToLatexFormatEvalResult:
-    def test_returns_string_when_latex_present(self):
-        out = ExpressionToLatex.format_eval_result({"best_expr_latex": "$x$"})
-        assert "$x$" in out
-        assert out != ""
-
-    def test_returns_empty_when_key_absent(self):
-        assert ExpressionToLatex.format_eval_result({}) == ""
-
-    def test_returns_empty_when_latex_is_empty_string(self):
-        assert ExpressionToLatex.format_eval_result({"best_expr_latex": ""}) == ""
-
-
-# ── ExpressionToLatex.format_model_result ────────────────────────────────────
-
-
-class TestExpressionToLatexFormatModelResult:
-    def test_returns_string_when_latex_present(self):
-        out = ExpressionToLatex.format_model_result({"expr_latex": "$x$"})
-        assert "$x$" in out
-        assert out != ""
-
-    def test_returns_empty_when_key_absent(self):
-        assert ExpressionToLatex.format_model_result({}) == ""
-
-    def test_returns_empty_when_latex_is_empty_string(self):
-        assert ExpressionToLatex.format_model_result({"expr_latex": ""}) == ""
-
-
-# ── ExpressionToLatex.to_dict / from_dict ────────────────────────────────────
-
-
-class TestExpressionToLatexSerialization:
-    def test_to_dict_has_expected_keys(self):
-        aug = ExpressionToLatex(_sl, scope="best", verbose=True, name="L")
-        d = aug.to_dict("", "")
-        assert d["format_version"] == 1
-        assert d["type"] == "ExpressionToLatex"
-        assert d["scope"] == "best"
-        assert d["verbose"] is True
-        assert d["name"] == "L"
-
-    def test_from_dict_round_trip(self):
-        aug = ExpressionToLatex(_sl, scope="all", verbose=True, name="myL")
-        d = aug.to_dict("", "")
-        restored = ExpressionToLatex.from_dict(d)
-        assert restored.scope == "all"
-        assert restored.verbose is True
-        assert restored.name == "myL"
-
-    def test_from_dict_invalid_format_version_raises(self):
-        aug = ExpressionToLatex(_sl)
-        d = aug.to_dict("", "")
-        d["format_version"] = 99
-        with pytest.raises(ValueError, match="format_version"):
-            ExpressionToLatex.from_dict(d)
-
-
-# ── ExpressionSimplifier.__init__ ─────────────────────────────────────────────
-
-
-class TestExpressionSimplifierInit:
-    def test_stores_attributes(self):
-        aug = ExpressionSimplifier(_sl, scope="all", verbose=True, name="Simp")
-        assert aug.symbol_library is _sl
-        assert aug.scope == "all"
-        assert aug.verbose is True
-        assert aug.name == "Simp"
-
-    def test_defaults(self):
-        aug = ExpressionSimplifier(_sl)
-        assert aug.scope == "top"
-        assert aug.verbose is False
-        assert aug.name == "ExpressionSimplifier"
-
-    # Reason: clause (Raises: TypeError for rules that are not SimplificationRules or None; ValueError
-    # for an unknown scope, limits that are not non-negative ints (bool rejected), max_time not
-    # None or positive (bool, nan rejected)). The message names the argument.
-    @pytest.mark.parametrize(
-        "kwargs, error",
-        [
-            ({"scope": "invalid"}, ValueError),
-            ({"rules": "d"}, TypeError),
-            ({"max_iterations": "30"}, ValueError),
-            ({"max_iterations": -1}, ValueError),
-            ({"max_iterations": True}, ValueError),
-            ({"max_nodes": -1}, ValueError),
-            ({"max_time": 0}, ValueError),
-            ({"max_time": True}, ValueError),
-            ({"max_time": float("nan")}, ValueError),
-        ],
-        ids=[
-            "scope", "rules", "iterations-string", "iterations-negative", "iterations-bool", "nodes-negative",
-            "time-zero", "time-bool", "time-nan",
-        ],
-    )  # fmt: skip
-    def test_invalid_arguments_raise(self, kwargs, error):
-        with pytest.raises(error, match=next(iter(kwargs))):
-            ExpressionSimplifier(_sl, **kwargs)
-
-    # Reason: clause (Raises: ValueError for a fold that is neither None nor a fold mode, TypeError for
-    # a fold_aware that is neither a bool nor None).
-    @pytest.mark.parametrize(
-        "kwargs, error, match",
-        [({"fold": "all"}, ValueError, "^fold must"), ({"fold_aware": "yes"}, TypeError, "^fold_aware must")],
-        ids=["fold", "fold-aware"],
+def _compact_result():
+    """The two-model result as a compact one: its top model and a summary of the run."""
+    full = _two_model_result()
+    top = full.top_models(1)
+    summary = RunSummary(
+        num_evaluated=2,
+        evaluation_calls=2,
+        incumbents=[(1, 0, top[0])],
+        status_counts=full.status_counts(),
+        call_status_counts=full.status_counts(per="call"),
+        pareto_front=top,
     )
-    def test_invalid_fold_arguments_raise(self, kwargs, error, match):
-        with pytest.raises(error, match=match):
-            ExpressionSimplifier(_sl, **kwargs)
-
-
-# ── ExpressionSimplifier.write_results ───────────────────────────────────────
-
-
-class TestExpressionSimplifierWriteResults:
-    # Reason: clause (the expressions are read in the augmenter's symbol_library): K is a constant only
-    # in that library, so K + X_1 - X_1 simplifies to K there.
-    def test_uses_its_symbol_library(self):
-        lib = SymbolLibrary.default_symbols(2, const_symbol="K")
-        se = _rmse_se(symbol_library=lib)
-        se.evaluate_expr(["K", "+", "X_1", "-", "X_1"])
-        result = se.get_results(top_k=1)[0]
-        ExpressionSimplifier(lib, scope="best").write_results(result)
-        assert result.augmentations["ExpressionSimplifier"]["simplified_best_expr"] == "K"
-
-    def test_best_scope_writes_simplified_best_expr(self):
-        _, result = _one_model_result()
-        ExpressionSimplifier(_sl, scope="best").write_results(result)
-        aug = result.augmentations["ExpressionSimplifier"]
-        assert "simplified_best_expr" in aug
-        assert isinstance(aug["simplified_best_expr"], str)
-        assert len(aug["simplified_best_expr"]) > 0
-
-    def test_best_scope_does_not_write_to_models(self):
-        _, result = _one_model_result()
-        ExpressionSimplifier(_sl, scope="best").write_results(result)
-        assert "ExpressionSimplifier" not in result.top_models()[0].augmentations
-
-    def test_top_scope_writes_simplified_expr_to_top_models(self):
-        _, result = _one_model_result()
-        ExpressionSimplifier(_sl, scope="top").write_results(result)
-        assert "ExpressionSimplifier" in result.top_models()[0].augmentations
-
-    def test_all_scope_writes_to_all_models(self):
-        _, result = _two_model_result()
-        ExpressionSimplifier(_sl, scope="all").write_results(result)
-        assert "ExpressionSimplifier" in result.all_models[1].augmentations
-
-    def test_simplification_failure_verbose_warns(self):
-        _, result = _one_model_result()
-        aug = ExpressionSimplifier(_sl, scope="best", verbose=True)
-        with patch("SRToolkit.evaluation.result_augmentation.simplify", side_effect=ValueError("bad")):
-            with pytest.warns(UserWarning):
-                aug.write_results(result)
-
-    # Reason: regression (a panic in egglog is a pyo3 PanicException, a BaseException, and crashed the run).
-    def test_simplification_panic_verbose_warns(self):
-        class PanicException(BaseException):
-            pass
-
-        _, result = _one_model_result()
-        aug = ExpressionSimplifier(_sl, scope="best", verbose=True)
-        with patch("SRToolkit.evaluation.result_augmentation.simplify", side_effect=PanicException("boom")):
-            with pytest.warns(UserWarning, match="Unable to simplify"):
-                aug.write_results(result)
-
-    def test_simplification_keyboard_interrupt_propagates(self):
-        _, result = _one_model_result()
-        aug = ExpressionSimplifier(_sl, scope="best")
-        with patch("SRToolkit.evaluation.result_augmentation.simplify", side_effect=KeyboardInterrupt):
-            with pytest.raises(KeyboardInterrupt):
-                aug.write_results(result)
-
-    def test_simplification_failure_silent(self):
-        _, result = _one_model_result()
-        aug = ExpressionSimplifier(_sl, scope="best", verbose=False)
-        with patch("SRToolkit.evaluation.result_augmentation.simplify", side_effect=ValueError("bad")):
-            with patch("SRToolkit.evaluation.result_augmentation.warnings.warn") as mock_warn:
-                aug.write_results(result)
-        mock_warn.assert_not_called()
-
-    def test_model_simplification_failure_verbose_warns(self):
-        _, result = _one_model_result()
-        aug = ExpressionSimplifier(_sl, scope="top", verbose=True)
-        with patch(
-            "SRToolkit.evaluation.result_augmentation.simplify",
-            side_effect=[Expression(["X_0"], _sl), ValueError("model fail")],
-        ):
-            with pytest.warns(UserWarning, match="model fail"):
-                aug.write_results(result)
-        assert result.augmentations["ExpressionSimplifier"]["simplified_best_expr"] == "X_0"
-
-    def test_model_simplification_failure_silent(self):
-        _, result = _one_model_result()
-        aug = ExpressionSimplifier(_sl, scope="top", verbose=False)
-        with patch(
-            "SRToolkit.evaluation.result_augmentation.simplify",
-            side_effect=[Expression(["X_0"], _sl), ValueError("model fail")],
-        ):
-            with patch("SRToolkit.evaluation.result_augmentation.warnings.warn") as mock_warn:
-                aug.write_results(result)
-        mock_warn.assert_not_called()
-        assert result.augmentations["ExpressionSimplifier"]["simplified_best_expr"] == "X_0"
-
-    # Reason: boundary ("A result without models gets an entry without simplified_best_expr").
-    def test_result_without_models_gets_entry_without_expression(self):
-        result = _rmse_se().get_results()[0]
-        ExpressionSimplifier(_sl, scope="top", verbose=True).write_results(result)
-        assert result.augmentations["ExpressionSimplifier"] == {"_type": ExpressionSimplifier._type}
-
-    # Reason: clause (symbol_library, rules, max_iterations: "As in simplify"; the entry is added with
-    # the augmenter's type, per ResultAugmenter): X_0*X_0 is X_0^2 by default, stays with a library
-    # without ^2, without the "powers" group or with no steps.
-    @pytest.mark.parametrize(
-        "library, kwargs, expected",
-        [
-            (_sl, {"rules": DefaultRules(exclude=["powers"])}, "X_0*X_0"),
-            (_sl, {"max_iterations": 0}, "X_0*X_0"),
-            (SymbolLibrary.from_symbol_list(["+", "-", "*", "/"], num_variables=2), {}, "X_0*X_0"),
-            (_sl, {}, "X_0^2"),
-        ],
-        ids=["exclude-powers", "no-steps", "library-without-^2", "default"],
-    )
-    def test_write_results_uses_rules_and_limits(self, library, kwargs, expected):
-        se = _rmse_se()
-        se.evaluate_expr(["X_0", "*", "X_0"])
-        result = se.get_results(top_k=1)[0]
-        ExpressionSimplifier(library, scope="top", **kwargs).write_results(result)
-        kind = ExpressionSimplifier._type
-        assert result.augmentations["ExpressionSimplifier"] == {"_type": kind, "simplified_best_expr": expected}
-        assert result.top_models()[0].augmentations["ExpressionSimplifier"] == {
-            "_type": kind,
-            "simplified_expr": expected,
-        }
-
-    # Reason: clause (fold, fold_aware: "As in simplify"; with folding each entry has "folded": True,
-    # and the format functions say so).
-    def test_write_results_folds(self):
-        se = _rmse_se()
-        se.evaluate_expr(["C", "*", "C", "*", "X_0"])
-        result = se.get_results(top_k=1)[0]
-        ExpressionSimplifier(_sl, scope="top", fold="keep", fold_aware=False).write_results(result)
-        data = result.augmentations["ExpressionSimplifier"]
-        assert (data["simplified_best_expr"], data["folded"]) == ("C*X_0", True)
-        assert result.top_models()[0].augmentations["ExpressionSimplifier"]["folded"] is True
-        assert ExpressionSimplifier.format_eval_result(data) == "Simplified (folded): C*X_0"
-        assert ExpressionSimplifier.format_model_result({"simplified_expr": "C", "folded": True}) == (
-            "Simplified (folded): C"
-        )
-        ExpressionSimplifier(_sl, scope="best", fold="none", name="Plain").write_results(result)
-        assert "folded" not in result.augmentations["Plain"]
-        assert ExpressionSimplifier.format_eval_result({"simplified_best_expr": "C*X_0"}) == "Simplified: C*X_0"
-        assert ExpressionSimplifier.format_model_result({"simplified_expr": "C*X_0"}) == "Simplified: C*X_0"
-
-    # Reason: clause ("each with its model's specs"): C_1 fixed at 2 makes C_1-2 zero; without specs
-    # C_1 is free and nothing combines.
-    @pytest.mark.parametrize(
-        "specs, expected",
-        [([Constant("C_1", value=2.0, fixed=True)], "0"), (None, "C_1-2")],
-        ids=["fixed", "no-specs"],
-    )
-    def test_write_results_uses_model_specs(self, specs, expected):
-        se = _rmse_se()
-        se.evaluate_expr(Expression(["C_1", "-", "2"], free_constants=specs))
-        result = se.get_results(top_k=1)[0]
-        ExpressionSimplifier(_sl, scope="top").write_results(result)
-        assert result.augmentations["ExpressionSimplifier"]["simplified_best_expr"] == expected
-        assert result.top_models()[0].augmentations["ExpressionSimplifier"]["simplified_expr"] == expected
-
-
-# ── ExpressionSimplifier.format_eval_result ───────────────────────────────────
-
-
-class TestExpressionSimplifierFormatEvalResult:
-    def test_returns_string_when_simplified_present(self):
-        out = ExpressionSimplifier.format_eval_result({"simplified_best_expr": "x+1"})
-        assert "x+1" in out
-
-    def test_returns_empty_when_key_absent(self):
-        assert ExpressionSimplifier.format_eval_result({}) == ""
-
-    def test_returns_empty_when_value_is_empty_string(self):
-        assert ExpressionSimplifier.format_eval_result({"simplified_best_expr": ""}) == ""
-
-
-# ── ExpressionSimplifier.format_model_result ──────────────────────────────────
-
-
-class TestExpressionSimplifierFormatModelResult:
-    def test_returns_string_when_simplified_present(self):
-        out = ExpressionSimplifier.format_model_result({"simplified_expr": "x+1"})
-        assert "x+1" in out
-
-    def test_returns_empty_when_key_absent(self):
-        assert ExpressionSimplifier.format_model_result({}) == ""
-
-    def test_returns_empty_when_value_is_empty_string(self):
-        assert ExpressionSimplifier.format_model_result({"simplified_expr": ""}) == ""
-
-
-# ── ExpressionSimplifier.to_dict / from_dict ──────────────────────────────────
-
-
-class TestExpressionSimplifierSerialization:
-    def test_to_dict_has_expected_keys(self):
-        aug = ExpressionSimplifier(_sl, scope="all", verbose=True, name="S")
-        d = aug.to_dict("", "")
-        assert d["format_version"] == 2
-        assert d["type"] == "ExpressionSimplifier"
-        assert d["scope"] == "all"
-        assert d["verbose"] is True
-        assert d["name"] == "S"
-        assert d["rules"] == DefaultRules().to_dict()
-        assert (d["max_iterations"], d["max_nodes"], d["max_time"]) == (None, None, None)  # None: simplify's defaults
-        assert (d["fold"], d["fold_aware"]) == (None, None)
-
-    def test_from_dict_round_trip(self):
-        aug = ExpressionSimplifier(_sl, scope="all", verbose=True, name="myS")
-        d = aug.to_dict("", "")
-        restored = ExpressionSimplifier.from_dict(d)
-        assert restored.scope == "all"
-        assert restored.verbose is True
-        assert restored.name == "myS"
-
-    # Reason: clause (from_dict recreates the augmenter from to_dict): library, rules and limits
-    # survive a JSON round trip; the restored augmenter with a library without ^2 and rules without
-    # "powers" leaves X_0*X_0 as it is.
-    def test_to_dict_from_dict_round_trip(self):
-        lib = SymbolLibrary.default_symbols(2)
-        lib.remove_symbol("^2")
-        aug = ExpressionSimplifier(
-            lib, scope="top", rules=DefaultRules(exclude=["powers"]), max_iterations=5, max_nodes=500, max_time=0.5,
-            fold="keep", fold_aware=False,
-        )  # fmt: skip
-        d = json.loads(json.dumps(aug.to_dict("", "")))
-        assert (d["max_iterations"], d["max_nodes"], d["max_time"], d["fold"], d["fold_aware"]) == (
-            5, 500, 0.5, "keep", False
-        )  # fmt: skip
-        restored = ExpressionSimplifier.from_dict(d)
-        assert restored.to_dict("", "") == d
-        assert "^2" not in restored.symbol_library
-        se = _rmse_se()
-        se.evaluate_expr(["X_0", "*", "X_0"])
-        result = se.get_results(top_k=1)[0]
-        with patch("SRToolkit.evaluation.result_augmentation.simplify", wraps=simplify) as spy:
-            restored.write_results(result)
-        assert result.augmentations["ExpressionSimplifier"]["simplified_best_expr"] == "X_0*X_0"
-        # the limits reach simplify (max_time cannot be observed from the output)
-        assert {
-            k: spy.call_args.kwargs[k] for k in ("max_iterations", "max_nodes", "max_time", "fold", "fold_aware")
-        } == {
-            "max_iterations": 5,
-            "max_nodes": 500,
-            "max_time": 0.5,
-            "fold": "keep",
-            "fold_aware": False,
-        }
-
-    # Reason: clause (from_dict: version 1, saved before the rules and limits, gets the defaults).
-    # The format-1 layout is the to_dict of the previous release.
-    def test_from_dict_format_1_gets_defaults(self):
-        d = {
-            "format_version": 1,
-            "type": "ExpressionSimplifier",
-            "name": "old",
-            "symbol_library": _sl.to_dict(),
-            "scope": "best",
-            "verbose": False,
-        }
-        restored = ExpressionSimplifier.from_dict(d)
-        assert (restored.name, restored.scope, restored.verbose) == ("old", "best", False)
-        assert restored.to_dict("", "")["symbol_library"] == _sl.to_dict()
-        assert restored.rules.to_dict() == DefaultRules().to_dict()
-        assert (restored.max_iterations, restored.max_nodes, restored.max_time) == (None, None, None)
-        assert (restored.fold, restored.fold_aware) == (None, None)
-
-    def test_from_dict_invalid_format_version_raises(self):
-        d = ExpressionSimplifier(_sl).to_dict("", "")
-        d["format_version"] = 99
-        with pytest.raises(ValueError, match="format_version"):
-            ExpressionSimplifier.from_dict(d)
-
-
-# ── HoldoutMetric ─────────────────────────────────────────────────────────────
-
-# Held-out data drawn from the same function as the training set (y = 2*X_1 - X_0).
-_X_TEST = np.array([[2.0, 3.0], [4.0, 1.0], [0.0, 5.0], [6.0, 2.0]])
-_y_TEST = 2.0 * _X_TEST[:, 1] - _X_TEST[:, 0]
-
-
-class TestHoldoutMetricInit:
-    def test_stores_scope_and_name(self):
-        aug = HoldoutMetric(
-            (_X_TEST, _y_TEST), metric="rmse", scope="best", background_knowledge=BackgroundKnowledge(_sl), name="myH"
-        )
-        assert aug.scope == "best"
-        assert aug.name == "myH"
-
-    def test_defaults(self):
-        aug = HoldoutMetric((_X_TEST, _y_TEST), background_knowledge=BackgroundKnowledge(_sl))
-        assert aug.scope == "top"
-        assert aug.name == "HoldoutMetric"
-
-    def test_invalid_scope_raises(self):
-        with pytest.raises(ValueError, match="scope"):
-            HoldoutMetric((_X_TEST, _y_TEST), scope="invalid", background_knowledge=BackgroundKnowledge(_sl))
-
-    def test_invalid_data_type_raises(self):
-        with pytest.raises(TypeError, match="DataSplit"):
-            HoldoutMetric("not_data", background_knowledge=BackgroundKnowledge(_sl))
-
-    def test_invalid_metric_type_raises(self):
-        with pytest.raises(TypeError, match="metric must be"):
-            HoldoutMetric((_X_TEST, _y_TEST), metric=123, background_knowledge=BackgroundKnowledge(_sl))
-
-    def test_accepts_data_split(self):
-        from SRToolkit.dataset.data_split import DataSplit
-
-        aug = HoldoutMetric(DataSplit({"X": _X_TEST, "y": _y_TEST}), background_knowledge=BackgroundKnowledge(_sl))
-        np.testing.assert_array_equal(aug._X, _X_TEST)
-        np.testing.assert_array_equal(aug._y, _y_TEST)
-
-    # Reason: clause (Raises TypeError if "settings is not a Settings or background_knowledge is not a
-    # BackgroundKnowledge"): a dict of sections, and a SymbolLibrary where the removed symbol_library
-    # argument used to go.
-    @pytest.mark.parametrize(
-        "kwargs, match",
-        [
-            ({"settings": {"minimize": {"max_iter": 5}}}, "settings"),
-            ({"background_knowledge": _sl}, "background_knowledge"),
-        ],
-        ids=["settings-dict", "library-as-background-knowledge"],
-    )
-    def test_settings_and_background_knowledge_types_are_checked(self, kwargs, match):
-        with pytest.raises(TypeError, match=match):
-            HoldoutMetric((_X_TEST, _y_TEST), **kwargs)
-
-    # Reason: clause (Raises ValueError "if a built-in or callable metric is given held-out data without
-    # y").
-    @pytest.mark.parametrize("metric", ["rmse", lambda predict, X, y: 0.0], ids=["builtin", "callable"])
-    def test_metric_without_held_out_y_raises(self, metric):
-        with pytest.raises(ValueError, match="requires held-out targets y"):
-            HoldoutMetric((_X_TEST,), metric=metric)
-
-    # Reason: clause ("Expressions are compiled with its symbol_library"). C_1 is the named constant 50
-    # only in the background knowledge's library, so y = X_0 + 50 is matched exactly (RMSE 0); compiled
-    # with the default library C_1 would be a free constant fitted within (-5, 5) (RMSE 45).
-    def test_compiles_with_background_knowledge_library(self):
-        lib = SymbolLibrary.default_symbols(2)
-        lib.add_symbol("C_1", "lit", 5, "50.0")
-        bk = BackgroundKnowledge(lib)
-        result = _result_of(ModelResult(["X_0", "+", "C_1"], 0.0))
-        aug = HoldoutMetric((_X_TEST, _X_TEST[:, 0] + 50.0), scope="all", background_knowledge=bk)
-        aug.write_results(result)
-        assert aug.symbol_library is lib
-        assert _values(result)[0] == pytest.approx(0.0, abs=1e-9)
-
-
-class TestHoldoutMetricReuseParams:
-    def test_best_scope_writes_best_value_to_eval_result(self):
-        se, result = _one_model_result()
-        HoldoutMetric(
-            (_X_TEST, _y_TEST), metric="rmse", scope="best", background_knowledge=BackgroundKnowledge(_sl)
-        ).write_results(result)
-        aug = result.augmentations["HoldoutMetric"]
-        assert "best_value" in aug
-        assert aug["metric"] == "rmse"
-        assert aug["best_value"] < 1e-6  # perfect expr generalises
-
-    @pytest.mark.parametrize(
-        "metric, label",
-        [(lambda predict, X, y: 0.0, "<lambda>"), (functools.partial(lambda predict, X, y: 0.0), "custom")],
-        ids=["named-callable", "nameless-callable"],
-    )
-    def test_callable_metric_label(self, metric, label):
-        _, result = _one_model_result()
-        HoldoutMetric(
-            (_X_TEST, _y_TEST), metric=metric, scope="best", background_knowledge=BackgroundKnowledge(_sl)
-        ).write_results(result)
-        assert result.augmentations["HoldoutMetric"]["metric"] == label
-
-    def test_best_scope_does_not_write_to_models(self):
-        se, result = _one_model_result()
-        HoldoutMetric((_X_TEST, _y_TEST), scope="best", background_knowledge=BackgroundKnowledge(_sl)).write_results(
-            result
-        )
-        assert "HoldoutMetric" not in result.top_models()[0].augmentations
-
-    def test_top_scope_writes_value_to_top_models(self):
-        se, result = _one_model_result()
-        HoldoutMetric((_X_TEST, _y_TEST), scope="top", background_knowledge=BackgroundKnowledge(_sl)).write_results(
-            result
-        )
-        assert result.top_models()[0].augmentations["HoldoutMetric"]["value"] < 1e-6
-
-    def test_all_scope_writes_to_all_models(self):
-        se, result = _two_model_result()
-        HoldoutMetric((_X_TEST, _y_TEST), scope="all", background_knowledge=BackgroundKnowledge(_sl)).write_results(
-            result
-        )
-        assert "HoldoutMetric" in result.all_models[1].augmentations
-
-    def test_reuses_train_params_no_refit(self):
-        # The reported value must equal scoring with the EvalResult's *stored* (train-fitted)
-        # parameters — i.e. no refit on the held-out data.
-        from SRToolkit.evaluation.evaluator import evaluate_metric
-
-        se, result = _one_model_result()
-        HoldoutMetric(
-            (_X_TEST, _y_TEST), metric="rmse", scope="top", background_knowledge=BackgroundKnowledge(_sl)
-        ).write_results(result)
-        model = result.top_models()[0]
-        expected = evaluate_metric(model.expr, model.parameters, _X_TEST, _y_TEST, "rmse", _sl)
-        assert model.augmentations["HoldoutMetric"]["value"] == pytest.approx(expected)
-
-    def test_r2_metric_on_holdout(self):
-        se, result = _one_model_result()
-        HoldoutMetric(
-            (_X_TEST, _y_TEST), metric="r2", scope="best", background_knowledge=BackgroundKnowledge(_sl)
-        ).write_results(result)
-        assert result.augmentations["HoldoutMetric"]["best_value"] == pytest.approx(1.0, abs=1e-4)
-
-    def test_invalid_expression_scores_nan_without_aborting(self):
-        # An unparseable expression (recorded invalid, parameters=None) evaluated *first* must score
-        # NaN and not stop the models after it from being augmented.
-        se = _rmse_se()
-        se.evaluate_expr(["C", "*", "X_1", "X_0"])
-        se.evaluate_expr(_BEST_EXPR)
-        result = se.get_results(top_k=1)[0]
-        HoldoutMetric((_X_TEST, _y_TEST), scope="all", background_knowledge=BackgroundKnowledge(_sl)).write_results(
-            result
-        )
-        values = {"".join(m.expr): m.augmentations["HoldoutMetric"]["value"] for m in result.all_models}
-        assert np.isnan(values["C*X_1X_0"])
-        assert values["C*X_1-X_0"] < 1e-6
-
-    def test_symbol_library_defaults_when_none(self):
-        aug = HoldoutMetric((_X_TEST, _y_TEST))
-        assert isinstance(aug.symbol_library, SymbolLibrary)
-
-    def test_model_rejected_by_search_scores_nan(self):
-        # Over max_constants in the search: status "rejected", no parameters. It must not be refit
-        # and scored on the holdout as if it were a candidate answer.
-        se = _rmse_se(settings=Settings(evaluator={"max_constants": 1}))
-        se.evaluate_expr(["C", "*", "X_1", "+", "C", "*", "X_0"])
-        se.evaluate_expr(_BEST_EXPR)
-        result = se.get_results(top_k=2)[0]
-        HoldoutMetric((_X_TEST, _y_TEST), scope="all", background_knowledge=BackgroundKnowledge(_sl)).write_results(
-            result
-        )
-        values = {"".join(m.expr): m.augmentations["HoldoutMetric"]["value"] for m in result.all_models}
-        assert np.isnan(values["C*X_1+C*X_0"])
-        assert values["C*X_1-X_0"] < 1e-6
-
-    def test_constant_free_model_not_refit(self):
-        se, result = _one_model_result()
-        se.evaluate_expr(_OTHER_EXPR)
-        result = se.get_results(top_k=2)[0]
-        aug = HoldoutMetric((_X_TEST, _y_TEST), scope="all", background_knowledge=BackgroundKnowledge(_sl))
-        with patch.object(aug, "_fit_parameters") as fit:
-            aug.write_results(result)
-        fit.assert_not_called()
-
-    def test_constant_free_model_without_parameters_not_fit(self):
-        # BED results carry parameters=None even for constant-free expressions; there is nothing to fit.
-        se = _bed_se()
-        se.evaluate_expr(_OTHER_EXPR)
-        result = se.get_results(top_k=1)[0]
-        aug = HoldoutMetric((_X_TEST, _y_TEST), scope="best", background_knowledge=BackgroundKnowledge(_sl))
-        with patch.object(aug, "_fit_parameters") as fit:
-            aug.write_results(result)
-        fit.assert_not_called()
-        assert np.isfinite(result.augmentations["HoldoutMetric"]["best_value"])
-
-    def test_each_model_scored_once(self):
-        # top_models() returns the ModelResult objects in all_models.
-        se, result = _two_model_result()
-        aug = HoldoutMetric((_X_TEST, _y_TEST), scope="all", background_knowledge=BackgroundKnowledge(_sl))
-        with patch.object(aug, "_value", wraps=aug._value) as value:
-            aug.write_results(result)
-        assert value.call_count == len(result.all_models)
-
-    # Reason: clause (fits use the background knowledge's default_constant). BED results carry no parameters, so X_0 + C is fitted on y = X_0 + 50: under the
-    # uniform default C stops at 5 and the residual is 45 everywhere (RMSE 45); under (0, inf) it fits.
-    @pytest.mark.parametrize(
-        "settings, expected",
-        [
-            ({}, 45.0),
-            ({"default_constant": Constant(prior=UniformSampling(1, 100), bounds=(0, float("inf")))}, 0.0),
-        ],
-        ids=["uniform-default", "default-constant"],
-    )
-    def test_holdout_fit_uses_default_constant(self, settings, expected):
-        se = _bed_se()
-        se.evaluate_expr(["X_0", "+", "C"])
-        result = se.get_results(top_k=1)[0]
-        bk = BackgroundKnowledge(_sl, **settings)
-        HoldoutMetric((_X_TEST, _X_TEST[:, 0] + 50.0), scope="best", background_knowledge=bk).write_results(result)
-        assert result.augmentations["HoldoutMetric"]["best_value"] == pytest.approx(expected, abs=1e-5)
-
-
-# 9 free constants: over the evaluator's default limit of 8.
-_NINE_CONSTANTS = ["C", "*", "X_1", "-", "X_0"] + ["+", "C"] * 8
-
-
-class TestHoldoutMetricLimits:
-    def test_ranking_metric_gives_nan_for_rejected_model(self):
-        # Regression: the ranking branch scored every model, so a model the search rejected (here
-        # for 9 constants, over the evaluator's default limit of 8) got a finite holdout score.
-        se = _rmse_se(symbol_library=_sl)
-        se.evaluate_expr(_NINE_CONSTANTS)
-        result = se.get_results(top_k=1)[0]
-        assert result.all_models[0].status == "rejected"
-        HoldoutMetric(
-            (_X_TEST, _y_TEST), metric=RMSERanking(), scope="all", background_knowledge=BackgroundKnowledge(_sl)
-        ).write_results(result)
-        assert np.isnan(result.all_models[0].augmentations["HoldoutMetric"]["value"])
-
-
-class TestHoldoutMetricRefitConstants:
-    def test_refit_constants_ignores_train_parameters(self):
-        se, result = _one_model_result()
-        model = result.top_models()[0]
-        model.parameters = np.array([5.0])  # deliberately wrong (the true constant is 2)
-        reuse = HoldoutMetric((_X_TEST, _y_TEST), scope="best", background_knowledge=BackgroundKnowledge(_sl))
-        refit = HoldoutMetric(
-            (_X_TEST, _y_TEST), scope="best", background_knowledge=BackgroundKnowledge(_sl), refit_constants=True
-        )
-        assert reuse._value(model) > 1.0
-        assert refit._value(model) < 1e-6
-
-    def test_refit_constants_keeps_rejected_models_nan(self):
-        se = _rmse_se(settings=Settings(evaluator={"max_constants": 1}))
-        se.evaluate_expr(["C", "*", "X_1", "+", "C", "*", "X_0"])
-        result = se.get_results(top_k=1)[0]
-        aug = HoldoutMetric(
-            (_X_TEST, _y_TEST), scope="best", background_knowledge=BackgroundKnowledge(_sl), refit_constants=True
-        )
-        aug.write_results(result)
-        assert np.isnan(result.augmentations["HoldoutMetric"]["best_value"])
-
-    def test_refit_constants_recorded_in_augmentation(self):
-        se, result = _one_model_result()
-        HoldoutMetric(
-            (_X_TEST, _y_TEST), scope="top", background_knowledge=BackgroundKnowledge(_sl), refit_constants=True
-        ).write_results(result)
-        assert result.augmentations["HoldoutMetric"]["refit_constants"] is True
-        assert result.top_models()[0].augmentations["HoldoutMetric"]["refit_constants"] is True
-
-    def test_refit_seed_is_holdout_seed_not_ranking_seed(self, fit_starts):
-        se, result = _one_model_result()
-        fits_before = len(fit_starts)
-        aug = HoldoutMetric(
-            (_X_TEST, _y_TEST),
-            scope="best",
-            background_knowledge=BackgroundKnowledge(_sl),
-            settings=Settings(evaluator={"ranking_seed": 5}),
-            seed=7,
-            refit_constants=True,
-        )
-        aug.write_results(result)
-        assert len(fit_starts) == fits_before + 1
-        ParameterEstimator(_X_TEST, _y_TEST, _sl, seed=7).estimate_parameters(_BEST_EXPR)
-        np.testing.assert_array_equal(fit_starts[-2], fit_starts[-1])
-
-    def test_ranking_metric_seed_is_ranking_seed(self, fit_starts):
-        se, result = _one_model_result()
-        fits_before = len(fit_starts)
-        HoldoutMetric(
-            (_X_TEST, _y_TEST),
-            metric=RMSERanking(),
-            scope="best",
-            background_knowledge=BackgroundKnowledge(_sl),
-            settings=Settings(evaluator={"ranking_seed": 5}),
-            seed=7,
-        ).write_results(result)
-        assert len(fit_starts) == fits_before + 1
-        ParameterEstimator(_X_TEST, _y_TEST, _sl, seed=5).estimate_parameters(_BEST_EXPR)
-        np.testing.assert_array_equal(fit_starts[-2], fit_starts[-1])
-
-    # Reason: clause (settings are used "for fitting constants on the held-out data (estimation, minimize, ...)").
-    # Differential: the refit equals a ParameterEstimator with the same settings, seed and default spec;
-    # with max_iter=0 the constant stays at its start, far from the exact fit of the default settings.
-    def test_refit_uses_minimize_settings(self):
-        settings = Settings(minimize={"max_iter": 0})
-        model = ModelResult(_BEST_EXPR, 0.0, parameters=np.array([2.0]))
-        aug = HoldoutMetric(
-            (_X_TEST, _y_TEST),
-            background_knowledge=BackgroundKnowledge(_sl),
-            settings=settings,
-            refit_constants=True,
-        )
-        expected, _ = ParameterEstimator(
-            _X_TEST, _y_TEST, _sl, 0, settings, uniform_default((-5, 5))
-        ).estimate_parameters(_BEST_EXPR)
-        assert expected > 1e-3
-        assert aug._value(model) == pytest.approx(expected, rel=1e-9)
-
-    def test_refit_constants_with_ranking_function_raises(self):
-        with pytest.raises(ValueError, match="refit_constants applies to string/callable metrics only"):
-            HoldoutMetric(
-                (_X_TEST, _y_TEST),
-                metric=RMSERanking(),
-                background_knowledge=BackgroundKnowledge(_sl),
-                refit_constants=True,
-            )
-
-
-class TestHoldoutMetricRefit:
-    def test_refit_ranking_writes_finite_value(self):
-        se = _bed_se()
-        se.evaluate_expr(_BEST_EXPR)
-        result = se.get_results(top_k=1)[0]
-        aug = HoldoutMetric(
-            (_X_BED,),
-            metric=BEDRanking(),
-            scope="best",
-            background_knowledge=BackgroundKnowledge(_sl),
-            ground_truth=["C", "+", "X_0"],
-            settings=Settings(bed={"num_consts_sampled": 8, "num_points_sampled": _X_BED.shape[0]}),
-        )
-        aug.write_results(result)
-        assert np.isfinite(result.augmentations["HoldoutMetric"]["best_value"])
-        assert result.augmentations["HoldoutMetric"]["metric"] == "bed"
-
-    def test_refit_rmse_without_symbol_library_generates_targets(self):
-        # RMSERanking.setup builds y from the ground truth through the symbol library, so a None
-        # library must be resolved before setup.
-        aug = HoldoutMetric((_X_TEST,), metric=RMSERanking(), ground_truth=["X_0", "+", "X_1"])
-        assert aug._value(ModelResult(expr=["X_0", "+", "X_1"], error=0.0)) < 1e-6
-
-
-class TestHoldoutMetricFormat:
-    def test_format_eval_result(self):
-        out = HoldoutMetric.format_eval_result({"best_value": 0.05, "metric": "rmse"})
-        assert "0.05" in out and "rmse" in out
-
-    def test_format_eval_result_empty(self):
-        assert HoldoutMetric.format_eval_result({}) == ""
-
-    def test_format_model_result(self):
-        out = HoldoutMetric.format_model_result({"value": 0.1, "metric": "rmse"})
-        assert "0.1" in out and "rmse" in out
-
-    def test_format_model_result_empty(self):
-        assert HoldoutMetric.format_model_result({}) == ""
-
-    def test_format_marks_refit_values(self):
-        data = {"value": 0.1, "best_value": 0.1, "metric": "rmse", "refit_constants": True}
-        assert "rmse (refit)" in HoldoutMetric.format_model_result(data)
-        assert "rmse (refit)" in HoldoutMetric.format_eval_result(data)
-
-
-class TestHoldoutMetricSerialization:
-    def test_to_dict_from_dict_round_trip(self, tmp_path):
-        aug = HoldoutMetric(
-            (_X_TEST, _y_TEST), metric="r2", scope="all", background_knowledge=BackgroundKnowledge(_sl), name="myH"
-        )
-        d = aug.to_dict(str(tmp_path), "t")
-        assert d["type"] == "HoldoutMetric"
-        assert d["metric"] == "r2"
-        assert d["scope"] == "all"
-        restored = HoldoutMetric.from_dict(d)
-        assert restored.scope == "all"
-        assert restored.name == "myH"
-        assert restored.symbol_library.to_dict() == _sl.to_dict()  # the background knowledge's library
-        np.testing.assert_array_equal(restored._X, _X_TEST)
-        np.testing.assert_array_equal(restored._y, _y_TEST)
-
-    def test_refit_constants_round_trip(self, tmp_path):
-        aug = HoldoutMetric((_X_TEST, _y_TEST), background_knowledge=BackgroundKnowledge(_sl), refit_constants=True)
-        assert HoldoutMetric.from_dict(aug.to_dict(str(tmp_path), "t")).refit_constants is True
-
-    def test_seed_and_settings_round_trip(self, tmp_path):
-        settings = Settings(minimize={"max_iter": 50})
-        aug = HoldoutMetric(
-            (_X_TEST, _y_TEST), background_knowledge=BackgroundKnowledge(_sl), settings=settings, seed=7
-        )
-        restored = HoldoutMetric.from_dict(json.loads(json.dumps(aug.to_dict(str(tmp_path), "t"))))
-        assert restored.seed == 7
-        assert restored.settings == settings
-
-    # Reason: clause (to_dict keeps only default_constant of the background knowledge) + clause
-    # (from_dict recreates the augmenter): the restored augmenter refits under the same default.
-    def test_default_constant_round_trip(self, tmp_path):
-        default = Constant(prior=UniformSampling(1, 100), bounds=(0, float("inf")))
-        bk = BackgroundKnowledge(_sl, samplers=[UniformSampling(0, 1)] * 2, default_constant=default)
-        aug = HoldoutMetric((_X_TEST, _X_TEST[:, 0] + 50.0), scope="best", background_knowledge=bk)
-        restored = HoldoutMetric.from_dict(json.loads(json.dumps(aug.to_dict(str(tmp_path), "t"))))
-        assert restored.background_knowledge.default_constant.to_dict() == default.to_dict()
-        se = _bed_se()
-        se.evaluate_expr(["X_0", "+", "C"])
-        result = se.get_results(top_k=1)[0]
-        aug.write_results(result)
-        original = result.augmentations["HoldoutMetric"]["best_value"]
-        restored.write_results(result)
-        assert original < 1e-5
-        assert result.augmentations["HoldoutMetric"]["best_value"] == original
-
-    def test_to_dict_stores_absolute_data_path(self, tmp_path, monkeypatch):
-        monkeypatch.chdir(tmp_path)
-        d = HoldoutMetric((_X_TEST, _y_TEST), background_knowledge=BackgroundKnowledge(_sl)).to_dict(
-            "relative_dir", "t"
-        )
-        assert d["data"] == str(tmp_path / "relative_dir" / "t_holdout.npz")
-        assert os.path.isfile(d["data"])
-
-    def test_loaded_results_scored_once_per_expression(self, tmp_path):
-        # After Results.load, top_models() still returns the objects in all_models.
-        se = _rmse_se()
-        se.evaluate_expr(_BEST_EXPR)
-        se.evaluate_expr(_OTHER_EXPR)
-        se.get_results(top_k=1).save(str(tmp_path / "r.json"))
-        result = Results.load(str(tmp_path / "r.json"))[0]
-        aug = HoldoutMetric((_X_TEST, _y_TEST), scope="all", background_knowledge=BackgroundKnowledge(_sl))
-        with patch.object(aug, "_value", wraps=aug._value) as value:
-            aug.write_results(result)
-        assert value.call_count == 2
-
-    def test_callable_metric_not_serialisable(self, tmp_path):
-        aug = HoldoutMetric(
-            (_X_TEST, _y_TEST), metric=lambda predict, X, y: 0.0, background_knowledge=BackgroundKnowledge(_sl)
-        )
-        with pytest.raises(NotImplementedError):
-            aug.to_dict(str(tmp_path), "t")
-
-    def test_from_dict_invalid_format_version_raises(self, tmp_path):
-        d = HoldoutMetric((_X_TEST, _y_TEST), metric="rmse", background_knowledge=BackgroundKnowledge(_sl)).to_dict(
-            str(tmp_path), "t"
-        )
-        d["format_version"] = 99
-        with pytest.raises(ValueError, match="format_version"):
-            HoldoutMetric.from_dict(d)
-
-
-# ── HoldoutMetric with free-constant specs ────────────────────────────────────
-
-_X3 = np.array([[1.0], [2.0], [3.0]])
-_E = ["C_0", "*", "X_0"]
-_sl1 = SymbolLibrary.default_symbols(1)
+    return dataclasses.replace(full, all_models=top, trace=[], summary=summary)
 
 
 def _fix(label, value):
@@ -1078,81 +89,767 @@ class _RecordingRanking(RankingFunction):
         return RankingResult(score=7.0)
 
 
-class _TaskRecordingRanking(RankingFunction):
-    name = "task_recording"
+# ══ Spec tests ═════════════════════════════════════════════════════════════════
+# Held-out data: X_1 = [3, 1, 5], so mean(X_1^2) = 35/3. The "truth" is 2*X_1 - X_0 = [4, -2, 10];
+# _Y_OFF adds the residuals [1, -1, 2] to it.
+
+_XH = np.array([[2.0, 3.0], [4.0, 1.0], [0.0, 5.0]])
+_TRUTH = np.array([4.0, -2.0, 10.0])
+_Y_OFF = np.array([5.0, -3.0, 12.0])
+_SIMPLIFY_TOKENS = ["C", "*", "X_0", "+", "X_1", "*", "X_0", "/", "X_1", "*", "C"]
+
+
+def _best_fit():
+    """C*X_1 - X_0 with the search's constant C = 2: predicts _TRUTH."""
+    return ModelResult(["C", "*", "X_1", "-", "X_0"], 0.1, parameters=np.array([2.0]))
+
+
+def _three_models():
+    """Errors 0.1/0.2/0.3 with top_k=2: the top models are the first two."""
+    return EvalResult(
+        all_models=[_best_fit(), ModelResult(["X_0", "*", "X_0"], 0.2), ModelResult(["X_1", "+", "X_0"], 0.3)],
+        trace=[0, 1, 2],
+        approach_name="",
+        top_k=2,
+    )
+
+
+def _settings(augmenter):
+    """The public attributes of an augmenter, nested objects as dicts."""
+    return {k: v.to_dict() if hasattr(v, "to_dict") else v for k, v in vars(augmenter).items() if k[0] != "_"}
+
+
+def _holdout(models, **kwargs):
+    """Score *models* (scope "all") on (_XH, _Y_OFF) unless overridden; return the result."""
+    result = _result_of(*models)
+    defaults = {"data": (_XH, _Y_OFF), "scope": "all", "background_knowledge": BackgroundKnowledge(_sl)}
+    HoldoutMetric(**{**defaults, **kwargs}).write_results(result)
+    return result
+
+
+def max_abs_error(predict, X, y):
+    return float(np.max(np.abs(y - predict(X))))
+
+
+def _fails_on_negative(predict, X, y):
+    if np.any(predict(X) < 0):
+        raise ValueError("negative prediction")
+    return 1.0
+
+
+class _SetupRecorder(RankingFunction):
+    """Records its last setup's arguments on the class (the augmenter may set up a copy)."""
+
+    name = "setup_recorder"
+    setup_args: dict = {}
 
     def setup(self, X, y, ground_truth, background_knowledge, seed, settings):
-        self.args = (ground_truth, background_knowledge, seed, settings)
+        type(self).setup_args = dict(
+            X=X, y=y, ground_truth=ground_truth, bk=background_knowledge, seed=seed, settings=settings
+        )
 
     def score(self, expr):
-        return RankingResult(score=0.0)
+        return RankingResult(score=7.0)
 
 
-class TestHoldoutMetricRankingSetup:
-    # Reason: clause (a RankingFunction metric's setup gets ground_truth with its specs, in the background
-    # knowledge's library, all of the background knowledge and the settings; the seed when no
-    # ranking_seed is set).
-    def test_ranking_metric_setup_gets_task_facts_and_settings(self):
-        gt = Expression(["X_0", "+", "C_0"], free_constants=[_fix("C_0", 1.0)])
-        bk = BackgroundKnowledge(_sl, samplers=[UniformSampling(0, 1)] * 2)
-        settings = Settings(bed={"num_points_sampled": 3})
-        aug = HoldoutMetric(
-            (_X_TEST,),
-            metric=_TaskRecordingRanking(),
-            ground_truth=gt,
-            background_knowledge=bk,
-            settings=settings,
-            seed=4,
+class _NeedsTargetsRecorder(_SetupRecorder):
+    needs_targets = True
+
+
+_AUGMENTERS = {
+    "latex": lambda **kw: ExpressionToLatex(_sl, **kw),
+    "simplifier": lambda **kw: ExpressionSimplifier(_sl, **kw),
+    "holdout": lambda **kw: HoldoutMetric((_XH, _Y_OFF), **{"background_knowledge": BackgroundKnowledge(_sl), **kw}),
+}
+_DEFAULT_AUGMENTERS = {
+    "latex": lambda: ExpressionToLatex(_sl),
+    "simplifier": lambda: ExpressionSimplifier(_sl),
+    "holdout": lambda: HoldoutMetric((_XH, _Y_OFF)),
+}
+_BEST_KEY = {"latex": "best_expr_latex", "simplifier": "simplified_best_expr", "holdout": "best_value"}
+_MODEL_KEY = {"latex": "expr_latex", "simplifier": "simplified_expr", "holdout": "value"}
+
+
+class TestAllAugmenters:
+    @pytest.mark.parametrize("aug", list(_AUGMENTERS))
+    def test_scope_all_on_compact_result_raises(self, aug):
+        """scope="all" on a compact result raises, naming the augmenter. (clause)"""
+        result = _compact_result()
+        augmenter = _AUGMENTERS[aug](scope="all")
+        with pytest.raises(ValueError, match=rf"\[{type(augmenter).__name__}\].*all"):
+            augmenter.write_results(result)
+        assert result.augmentations == {}
+        assert result.all_models[0].augmentations == {}
+
+    @pytest.mark.parametrize("aug", list(_AUGMENTERS))
+    @pytest.mark.parametrize(
+        "scope, annotated",
+        [("best", [False, False, False]), ("top", [True, True, False]), ("all", [True, True, True])],
+        ids=["best", "top", "all"],
+    )
+    def test_scope_selects_annotated_models(self, aug, scope, annotated):
+        """The result always gets data, the models only in scope. (clause)"""
+        result = _three_models()
+        augmenter = _AUGMENTERS[aug](scope=scope)
+        augmenter.write_results(result)
+        assert _BEST_KEY[aug] in result.augmentations[augmenter.name]
+        assert [augmenter.name in m.augmentations for m in result.all_models] == annotated
+
+    @pytest.mark.parametrize("aug", list(_AUGMENTERS))
+    def test_defaults_annotate_top_models_under_class_name(self, aug):
+        """Defaults: top models, stored under the class name. (clause)"""
+        result = _three_models()
+        augmenter = _DEFAULT_AUGMENTERS[aug]()
+        augmenter.write_results(result)
+        name = type(augmenter).__name__
+        assert name in result.augmentations
+        assert [name in m.augmentations for m in result.all_models] == [True, True, False]
+
+    @pytest.mark.parametrize("aug", list(_AUGMENTERS))
+    def test_data_stored_under_name(self, aug):
+        """Data is stored under the given name, tagged with its class. (clause)"""
+        result = _three_models()
+        augmenter = _AUGMENTERS[aug](scope="top", name="custom")
+        augmenter.write_results(result)
+        assert set(result.augmentations) == {"custom"}
+        assert set(result.all_models[0].augmentations) == {"custom"}
+        assert result.augmentations["custom"]["_type"].endswith(type(augmenter).__name__)
+        assert result.all_models[0].augmentations["custom"]["_type"].endswith(type(augmenter).__name__)
+        assert _MODEL_KEY[aug] in result.all_models[0].augmentations["custom"]
+
+    @pytest.mark.parametrize(
+        "aug, kwargs",
+        [
+            pytest.param("latex", {"verbose": True}, id="latex"),
+            pytest.param("simplifier", {"verbose": True}, id="simplifier"),
+            pytest.param("holdout", {}, id="holdout"),
+        ],
+    )
+    def test_result_without_models_gets_entry_without_best_key(self, aug, kwargs):
+        """A result without models gets an entry without the best key. (clause)"""
+        # Even with verbose=True there is nothing to warn about: no conversion failed.
+        result = EvalResult(all_models=[], trace=[], approach_name="")
+        augmenter = _AUGMENTERS[aug](**kwargs)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            augmenter.write_results(result)
+        assert augmenter.name in result.augmentations
+        assert _BEST_KEY[aug] not in result.augmentations[augmenter.name]
+        assert result.augmentations[augmenter.name]["_type"].endswith(type(augmenter).__name__)
+
+    @pytest.mark.parametrize(
+        "aug, kwargs",
+        [
+            pytest.param("latex", {"scope": "all", "name": "mine", "verbose": True}, id="latex"),
+            pytest.param(
+                "simplifier",
+                {
+                    "scope": "all",
+                    "name": "mine",
+                    "verbose": True,
+                    "rules": DefaultRules(exclude=["powers"]),
+                    "fold": "keep",
+                    "max_iterations": 5,
+                    "max_time": 0.5,
+                },
+                id="simplifier",
+            ),
+            pytest.param(
+                "holdout",
+                {
+                    "scope": "all",
+                    "name": "mine",
+                    "metric": "mae",
+                    "refit_constants": True,
+                    "seed": 3,
+                    "settings": Settings(minimize={"max_iter": 0}),
+                    "background_knowledge": BackgroundKnowledge(_sl, constant_bounds=(2.5, 3.0)),
+                },
+                id="holdout",
+            ),
+        ],
+    )
+    def test_round_trip_writes_same_data(self, aug, kwargs, tmp_path):
+        """A JSON round trip keeps every setting and the written data. (implied)"""
+        original = _AUGMENTERS[aug](**kwargs)
+        restored = type(original).from_dict(json.loads(json.dumps(original.to_dict(str(tmp_path), "r"))))
+        # Public settings (name, library, seed, settings, ...) are compared directly: a setting lost in the
+        # saved form would otherwise only show in data that happens to depend on it.
+        assert _settings(restored) == _settings(original)
+        expected, actual = _three_models(), _three_models()
+        original.write_results(expected)
+        restored.write_results(actual)
+        assert actual.augmentations == expected.augmentations
+        assert [m.augmentations for m in actual.all_models] == [m.augmentations for m in expected.all_models]
+
+    @pytest.mark.parametrize("aug, version", [("latex", 2), ("simplifier", 3), ("holdout", 2)])
+    def test_from_dict_unknown_format_version_raises(self, aug, version, tmp_path):
+        """from_dict rejects an unknown format_version. (clause)"""
+        augmenter = _AUGMENTERS[aug]()
+        data = {**augmenter.to_dict(str(tmp_path), "r"), "format_version": version}
+        with pytest.raises(ValueError, match="format"):
+            type(augmenter).from_dict(data)
+
+    @pytest.mark.parametrize(
+        "aug, match",
+        [
+            pytest.param("latex", r"\[ExpressionToLatex\].*scope", id="latex"),
+            pytest.param("simplifier", "scope", id="simplifier"),
+            pytest.param("holdout", "scope", id="holdout"),
+        ],
+    )
+    def test_invalid_scope_raises(self, aug, match):
+        """An unknown scope raises ValueError naming it. (clause)"""
+        with pytest.raises(ValueError, match=match):
+            _AUGMENTERS[aug](scope="every")
+
+    @pytest.mark.parametrize(
+        "fmt, data, shown",
+        [
+            (ExpressionToLatex.format_eval_result, {"best_expr_latex": "$x$"}, ("$x$",)),
+            (ExpressionToLatex.format_model_result, {"expr_latex": "$x$"}, ("$x$",)),
+            (ExpressionSimplifier.format_eval_result, {"simplified_best_expr": "C*X_0"}, ("C*X_0",)),
+            (ExpressionSimplifier.format_model_result, {"simplified_expr": "C*X_0"}, ("C*X_0",)),
+            (
+                HoldoutMetric.format_eval_result,
+                {"best_value": 1.5, "metric": "rmse", "refit_constants": False},
+                ("1.5", "rmse"),
+            ),
+            (
+                HoldoutMetric.format_model_result,
+                {"value": 1.5, "metric": "rmse", "refit_constants": False},
+                ("1.5", "rmse"),
+            ),
+        ],
+        ids=["latex-eval", "latex-model", "simplifier-eval", "simplifier-model", "holdout-eval", "holdout-model"],
+    )
+    def test_format_shows_value(self, fmt, data, shown):
+        """format_* shows the stored value (and the metric). (clause)"""
+        text = fmt(data)
+        assert all(part in text for part in shown)
+
+    @pytest.mark.parametrize(
+        "fmt, data",
+        [
+            (ExpressionToLatex.format_eval_result, {}),
+            (ExpressionToLatex.format_model_result, {}),
+            (ExpressionSimplifier.format_eval_result, {}),
+            (ExpressionSimplifier.format_model_result, {}),
+            (HoldoutMetric.format_eval_result, {}),
+            (HoldoutMetric.format_model_result, {}),
+            (ExpressionToLatex.format_eval_result, {"best_expr_latex": ""}),
+            (ExpressionToLatex.format_model_result, {"expr_latex": ""}),
+            (ExpressionSimplifier.format_eval_result, {"simplified_best_expr": ""}),
+            (ExpressionSimplifier.format_model_result, {"simplified_expr": ""}),
+        ],
+        ids=[
+            "latex-eval",
+            "latex-model",
+            "simplifier-eval",
+            "simplifier-model",
+            "holdout-eval",
+            "holdout-model",
+            "latex-eval-empty-string",
+            "latex-model-empty-string",
+            "simplifier-eval-empty-string",
+            "simplifier-model-empty-string",
+        ],
+    )
+    def test_format_empty_without_value(self, fmt, data):
+        """format_* returns "" when the value is missing or empty. (clause)"""
+        assert fmt(data) == ""
+
+    @pytest.mark.parametrize("aug", ["latex", "simplifier"])
+    def test_failed_conversion_leaves_key_out_silently(self, aug):
+        """A failed conversion leaves its key out, silently. (clause)"""
+        result = _result_of(ModelResult(["X_0", "+"], 0.1), ModelResult(["X_0", "*", "X_0"], 0.2))
+        augmenter = _AUGMENTERS[aug](scope="all")
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            augmenter.write_results(result)
+        assert _BEST_KEY[aug] not in result.augmentations[augmenter.name]
+        assert _MODEL_KEY[aug] not in result.all_models[0].augmentations.get(augmenter.name, {})
+        assert _MODEL_KEY[aug] in result.all_models[1].augmentations[augmenter.name]
+
+    @pytest.mark.parametrize("aug", ["latex", "simplifier"])
+    @pytest.mark.parametrize(
+        "tokens_by_rank",
+        [(["X_0", "+"], ["X_0", "*", "X_0"]), (["X_0", "*", "X_0"], ["X_0", "+"])],
+        ids=["best-fails", "model-fails"],
+    )
+    def test_failed_conversion_warns_when_verbose(self, aug, tokens_by_rank):
+        """With verbose=True a failed conversion warns. (clause)"""
+        # Errors 0.1 / 0.2: the first list is the best model.
+        result = _result_of(ModelResult(tokens_by_rank[0], 0.1), ModelResult(tokens_by_rank[1], 0.2))
+        with pytest.warns(UserWarning):
+            _AUGMENTERS[aug](scope="all", verbose=True).write_results(result)
+
+    @pytest.mark.parametrize("aug", ["latex", pytest.param("simplifier")])
+    def test_failed_conversion_writes_no_model_entry(self, aug):
+        """A model that failed conversion gets no entry at all. (detail)"""
+        # Decided: no empty {"_type": ...} entry, the same in both augmenters.
+        result = _result_of(ModelResult(["X_0", "*", "X_0"], 0.1), ModelResult(["X_0", "+"], 0.2))
+        augmenter = _AUGMENTERS[aug](scope="all")
+        augmenter.write_results(result)
+        assert augmenter.name not in result.all_models[1].augmentations
+
+
+class TestExpressionToLatex:
+    def test_writes_latex_of_best_and_models(self):
+        """best_expr_latex and expr_latex hold the expressions' LaTeX. (clause)"""
+        result = _three_models()
+        ExpressionToLatex(_sl, scope="top").write_results(result)
+        assert result.augmentations["ExpressionToLatex"]["best_expr_latex"] == r"$C_{0} \cdot X_{1} - X_{0}$"
+        assert result.all_models[1].augmentations["ExpressionToLatex"]["expr_latex"] == (
+            Expression(["X_0", "*", "X_0"], symbol_library=_sl).to_latex()
         )
-        received = aug.metric.args
-        assert received[0] == gt and received[0].symbol_library is _sl
-        assert received[1] is bk and received[3] is settings
-        assert received[2] == 4
+
+    def test_uses_its_symbol_library(self):
+        """The augmenter's library supplies the LaTeX templates. (clause)"""
+        custom = SymbolLibrary.default_symbols(2)
+        custom.add_symbol("X_0", "var", 1000, "X[:, 0]", r"\alpha")
+        result = _result_of(ModelResult(["X_0", "+", "X_1"], 0.1))
+        ExpressionToLatex(custom, scope="all").write_results(result)
+        assert result.augmentations["ExpressionToLatex"]["best_expr_latex"] == r"$\alpha + X_{1}$"
+        assert result.all_models[0].augmentations["ExpressionToLatex"]["expr_latex"] == r"$\alpha + X_{1}$"
 
 
-class TestHoldoutMetricSpecs:
-    # Reason: clause ("Fits use each model's specs") + implied (the memo tells the same tokens with
-    # different specs apart). y = 2x: C_0 fixed to 1 gives mean |x| = 2, fixed to 4 gives mean |2x| = 4.
+class TestExpressionSimplifier:
+    @pytest.mark.parametrize(
+        "kwargs, expected",
+        [
+            ({}, {"simplified_expr": "(C+C)*X_0"}),
+            ({"fold": "keep"}, {"simplified_expr": "C*X_0", "folded": True}),
+            ({"fold": "none"}, {"simplified_expr": "(C+C)*X_0"}),
+            ({"max_iterations": 0}, {"simplified_expr": "C*X_0+X_1*X_0/X_1*C"}),
+        ],
+        ids=["default", "fold-keep", "fold-none", "no-iterations"],
+    )
+    def test_value_follows_simplify_settings(self, kwargs, expected):
+        """Value is simplify's result joined; folded only with folding. (clause)"""
+        result = _result_of(ModelResult(_SIMPLIFY_TOKENS, 0.1))
+        ExpressionSimplifier(_sl, scope="all", **kwargs).write_results(result)
+        model_data = result.all_models[0].augmentations["ExpressionSimplifier"]
+        assert {k: v for k, v in model_data.items() if k != "_type"} == expected
+        assert result.augmentations["ExpressionSimplifier"]["simplified_best_expr"] == expected["simplified_expr"]
+
+    @pytest.mark.parametrize(
+        "model, library, kwargs, expected",
+        [
+            (
+                ModelResult(
+                    ["sin", "(", "C_1", "*", "X_0", ")", "+", "C_1", "*", "3"],
+                    0.1,
+                    free_constants=(_fix("C_1", 2.0),),
+                ),
+                _sl,
+                {},
+                "sin(C_1*X_0)+6",
+            ),
+            (ModelResult(["u", "+", "X_0"], 0.1), _LIB_WITH_U, {}, "(u)+X_0"),  # simplify parenthesises a literal
+            (ModelResult(["X_0", "*", "X_0"], 0.1), _sl, {"rules": DefaultRules(exclude=["powers"])}, "X_0*X_0"),
+        ],
+        ids=["model-specs", "own-library", "rules"],
+    )
+    def test_simplifies_with_model_specs_library_and_rules(self, model, library, kwargs, expected):
+        """Uses the model's free_constants, its own library and rules. (clause)"""
+        result = _result_of(model)
+        ExpressionSimplifier(library, scope="all", **kwargs).write_results(result)
+        assert result.all_models[0].augmentations["ExpressionSimplifier"]["simplified_expr"] == expected
+
+    @pytest.mark.parametrize(
+        "fmt, data, marked",
+        [
+            (ExpressionSimplifier.format_eval_result, {"simplified_best_expr": "C*X_0", "folded": True}, True),
+            (ExpressionSimplifier.format_eval_result, {"simplified_best_expr": "C*X_0"}, False),
+            (ExpressionSimplifier.format_model_result, {"simplified_expr": "C*X_0", "folded": True}, True),
+            (ExpressionSimplifier.format_model_result, {"simplified_expr": "C*X_0"}, False),
+        ],
+        ids=["eval-folded", "eval-plain", "model-folded", "model-plain"],
+    )
+    def test_format_marks_folded(self, fmt, data, marked):
+        """format_* marks a folded expression. (clause)"""
+        assert ("folded" in fmt(data)) is marked
+
+    @pytest.mark.parametrize(
+        "kwargs, reference",
+        [({"max_iterations": np.int64(0)}, {"max_iterations": 0}), ({"max_nodes": 0}, {"max_nodes": 0})],
+        ids=["numpy-int", "max-nodes-zero"],
+    )
+    def test_limit_edge_values_accepted(self, kwargs, reference):
+        """Numpy ints and max_nodes=0 are valid limits. (detail)"""
+        result = _result_of(ModelResult(_SIMPLIFY_TOKENS, 0.1))
+        ExpressionSimplifier(_sl, scope="all", **kwargs).write_results(result)
+        expected = "".join(simplify(_SIMPLIFY_TOKENS, _sl, **reference).tokens)
+        assert result.all_models[0].augmentations["ExpressionSimplifier"]["simplified_expr"] == expected
+
+    @pytest.mark.parametrize(
+        "kwargs, error, match",
+        [
+            ({"max_iterations": -1}, ValueError, "max_iterations"),
+            ({"max_nodes": -1}, ValueError, "max_nodes"),
+            ({"max_time": 0}, ValueError, "max_time"),
+            ({"max_time": float("nan")}, ValueError, "max_time"),
+            ({"max_time": True}, ValueError, "max_time"),
+            ({"max_iterations": True}, ValueError, "max_iterations"),
+            ({"max_nodes": "10"}, ValueError, "max_nodes"),
+            ({"fold": 1}, TypeError, "fold"),
+            ({"fold": "bogus"}, ValueError, "fold"),
+            ({"rules": "x"}, TypeError, "rules"),
+            ({"fold_aware": "yes"}, TypeError, "fold_aware"),
+        ],
+        ids=[
+            "negative-iterations",
+            "negative-nodes",
+            "zero-time",
+            "nan-time",
+            "bool-time",
+            "bool-iterations",
+            "str-nodes",
+            "int-fold",
+            "unknown-fold",
+            "str-rules",
+            "str-fold-aware",
+        ],
+    )
+    def test_invalid_settings_raise(self, kwargs, error, match):
+        """An invalid setting raises an error naming it. (clause)"""
+        with pytest.raises(error, match=match):
+            ExpressionSimplifier(_sl, **kwargs)
+
+    @pytest.mark.parametrize("version", [{}, {"format_version": 1}], ids=["without-version", "version-1"])
+    def test_from_dict_format_1_uses_defaults(self, version):
+        """A format-1 dict (with or without version) gets default settings. (detail)"""
+        saved = ExpressionSimplifier(_sl, scope="all", fold="keep", max_iterations=0).to_dict("", "")
+        format_1 = {**{key: saved[key] for key in ("name", "symbol_library", "scope", "verbose")}, **version}
+        result = _result_of(ModelResult(_SIMPLIFY_TOKENS, 0.1))
+        ExpressionSimplifier.from_dict(format_1).write_results(result)
+        model_data = result.all_models[0].augmentations["ExpressionSimplifier"]
+        assert model_data["simplified_expr"] == "(C+C)*X_0"
+        assert "folded" not in model_data
+
+    def test_settings_reach_simplify_after_round_trip(self):
+        """Saved rules, limits and fold reach simplify unchanged. (clause)"""
+        # "As in simplify": max_time and fold_aware cannot be observed from the output, so spy on simplify.
+        original = ExpressionSimplifier(
+            _sl, scope="top", rules=DefaultRules(exclude=["powers"]), max_iterations=5, max_nodes=500, max_time=0.5,
+            fold="keep", fold_aware=False,
+        )  # fmt: skip
+        restored = ExpressionSimplifier.from_dict(json.loads(json.dumps(original.to_dict("", ""))))
+        with patch("SRToolkit.evaluation.result_augmentation.simplify", wraps=simplify) as spy:
+            restored.write_results(_result_of(ModelResult(["X_0", "*", "X_0"], 0.1)))
+        kwargs = spy.call_args.kwargs
+        assert {k: kwargs[k] for k in ("max_iterations", "max_nodes", "max_time", "fold", "fold_aware")} == {
+            "max_iterations": 5,
+            "max_nodes": 500,
+            "max_time": 0.5,
+            "fold": "keep",
+            "fold_aware": False,
+        }
+        assert kwargs["rules"].to_dict() == DefaultRules(exclude=["powers"]).to_dict()
+
+    # Reason: regression (a panic in egglog is a pyo3 PanicException, a BaseException, and crashed the run).
+    def test_simplification_panic_verbose_warns(self):
+        """A BaseException panic in simplify becomes a warning. (regression)"""
+
+        class PanicException(BaseException):
+            pass
+
+        result = _result_of(ModelResult(_BEST_EXPR, 0.1))
+        with patch("SRToolkit.evaluation.result_augmentation.simplify", side_effect=PanicException("boom")):
+            with pytest.warns(UserWarning, match="Unable to simplify"):
+                ExpressionSimplifier(_sl, scope="best", verbose=True).write_results(result)
+
+    def test_simplification_keyboard_interrupt_propagates(self):
+        """Ctrl-C during simplification is not swallowed. (implied)"""
+        result = _result_of(ModelResult(_BEST_EXPR, 0.1))
+        with patch("SRToolkit.evaluation.result_augmentation.simplify", side_effect=KeyboardInterrupt):
+            with pytest.raises(KeyboardInterrupt):
+                ExpressionSimplifier(_sl, scope="best").write_results(result)
+
+    def test_from_dict_unimportable_rules_raises(self):
+        """from_dict raises ImportError for an unimportable rules class. (clause)"""
+        saved = ExpressionSimplifier(_sl).to_dict("", "")
+        saved["rules"] = {**saved["rules"], "rules_class": "no_such_module.Rules"}
+        with pytest.raises(ImportError, match="no_such_module"):
+            ExpressionSimplifier.from_dict(saved)
+
+
+# log(X_0 - 4*X_1): the argument is -10, 0, -20 on _XH, so the log is undefined everywhere.
+_LOG_NEGATIVE = ["log", "(", "X_0", "-", "X_1", "-", "X_1", "-", "X_1", "-", "X_1", ")"]
+
+
+def _value(result, index=0):
+    return result.all_models[index].augmentations["HoldoutMetric"]["value"]
+
+
+class TestHoldoutMetric:
+    @pytest.mark.parametrize(
+        "metric, expected",
+        [
+            ("rmse", np.sqrt(2.0)),
+            ("mse", 2.0),
+            ("mae", 4.0 / 3.0),
+            ("r2", 1.0 - 54.0 / 1014.0),
+            ("nrmse", np.sqrt(2.0) / np.std(_Y_OFF)),
+        ],
+    )
+    def test_builtin_metric_scores_with_search_constants(self, metric, expected):
+        """A built-in metric scores the model with the search's constants. (clause)"""
+        result = _holdout([_best_fit(), ModelResult(["X_0", "*", "X_0"], 0.2)], metric=metric)
+        assert _value(result) == pytest.approx(expected)
+        assert result.augmentations["HoldoutMetric"]["best_value"] == _value(result)
+
+    def test_callable_metric_gets_predict_and_holdout_data(self):
+        """A callable gets predict, X and y. (clause)"""
+        assert _value(_holdout([_best_fit()], metric=max_abs_error)) == pytest.approx(2.0)
+
+    @pytest.mark.parametrize(
+        "make_metric, label",
+        [
+            (lambda: "rmse", "rmse"),
+            (_SetupRecorder, "setup_recorder"),
+            (lambda: max_abs_error, "max_abs_error"),
+            (lambda: functools.partial(max_abs_error), "custom"),
+        ],
+        ids=["string", "ranking", "function", "partial"],
+    )
+    def test_metric_label(self, make_metric, label):
+        """ "metric" is the name, ranking name, __name__ or "custom". (clause)"""
+        result = _holdout([_best_fit()], metric=make_metric())
+        assert result.augmentations["HoldoutMetric"]["metric"] == label
+        assert result.all_models[0].augmentations["HoldoutMetric"]["metric"] == label
+
+    @pytest.mark.parametrize(
+        "model, refit, expected",
+        [
+            (_best_fit(), False, np.sqrt(35.0 / 3.0)),
+            (_best_fit(), True, 0.0),
+            (ModelResult(["C", "*", "X_1", "-", "X_0"], 0.1), False, 0.0),
+        ],
+        ids=["reuse", "refit", "no-params"],
+    )
+    def test_refit_fits_constants_on_holdout(self, model, refit, expected):
+        """refit_constants fits C on held-out data (as does a missing one). (clause)"""
+        result = _holdout([model], data=(_XH, 3 * _XH[:, 1] - _XH[:, 0]), refit_constants=refit)
+        assert _value(result) == pytest.approx(expected, abs=1e-6)
+        assert result.augmentations["HoldoutMetric"]["refit_constants"] is refit
+        assert result.all_models[0].augmentations["HoldoutMetric"]["refit_constants"] is refit
+
+    def test_refit_uses_settings(self):
+        """Settings reach the held-out fit of a string metric. (clause)"""
+        # Differential: equals a ParameterEstimator with the same settings and seed; with max_iter=0 the
+        # constant stays at its start, far from the exact fit.
+        settings = Settings(minimize={"max_iter": 0})
+        expected, _ = ParameterEstimator(_XH, _TRUTH, _sl, 0, settings, uniform_default((-5, 5))).estimate_parameters(
+            _BEST_EXPR
+        )
+        assert expected > 1e-3
+        result = _holdout([_best_fit()], data=(_XH, _TRUTH), settings=settings, refit_constants=True)
+        assert _value(result) == pytest.approx(expected, rel=1e-9)
+
+    def test_constant_free_model_scored_directly(self):
+        """A model without constants is evaluated as is. (boundary)"""
+        with patch.object(HoldoutMetric, "_fit_parameters", side_effect=AssertionError("fitted")) as fit:
+            result = _holdout([ModelResult(["X_1", "+", "X_1", "-", "X_0"], 0.1)])
+        assert _value(result) == pytest.approx(np.sqrt(2.0))
+        fit.assert_not_called()  # nothing to fit
+
+    def test_ranking_metric_setup_and_score(self):
+        """A ranking is set up on the held-out task and scores models. (clause)"""
+        gt = Expression(["X_0", "+", "C_0"], free_constants=[_fix("C_0", 1.0)])
+        bk = BackgroundKnowledge(_sl)
+        settings = Settings(bed={"num_points_sampled": 3})
+        ranking = _SetupRecorder()
+        result = _holdout([_best_fit()], metric=ranking, ground_truth=gt, background_knowledge=bk, settings=settings)
+        args = _SetupRecorder.setup_args
+        np.testing.assert_array_equal(args["X"], _XH)
+        np.testing.assert_array_equal(args["y"], _Y_OFF)
+        assert args["ground_truth"] == gt and args["ground_truth"].symbol_library is bk.symbol_library
+        assert [c.to_dict() for c in args["ground_truth"].free_constants] == [_fix("C_0", 1.0).to_dict()]
+        assert args["bk"] is bk and args["settings"] is settings and args["seed"] == 0
+        assert _value(result) == 7.0
+
+    @pytest.mark.parametrize(
+        "settings, seed",
+        [(Settings(), 4), (Settings(evaluator={"ranking_seed": 5}), 5)],
+        ids=["unset", "set"],
+    )
+    def test_ranking_seed_overrides_seed_for_ranking(self, settings, seed):
+        """settings.evaluator.ranking_seed overrides seed for a ranking. (clause)"""
+        HoldoutMetric((_XH, _Y_OFF), metric=_SetupRecorder(), settings=settings, seed=4)
+        assert _SetupRecorder.setup_args["seed"] == seed
+
+    def test_refit_seed_ignores_ranking_seed(self, fit_starts):
+        """A string-metric refit is seeded by seed only, not ranking_seed. (detail)"""
+        _holdout([_best_fit()], refit_constants=True, seed=0, settings=Settings(evaluator={"ranking_seed": 5}))
+        _holdout([_best_fit()], refit_constants=True, seed=0)
+        _holdout([_best_fit()], refit_constants=True, seed=1)
+        assert len(fit_starts) == 3
+        np.testing.assert_array_equal(fit_starts[0], fit_starts[1])
+        assert not np.array_equal(fit_starts[0], fit_starts[2])
+
+    def test_seed_none_gives_fresh_starts(self, fit_starts):
+        """seed=None draws fresh random starts, as ParameterEstimator. (detail)"""
+        _holdout([_best_fit()], refit_constants=True, seed=None)
+        _holdout([_best_fit()], refit_constants=True, seed=None)
+        assert len(fit_starts) == 2
+        assert not np.array_equal(fit_starts[0], fit_starts[1])
+
+    def test_fit_uses_background_knowledge_default_constant(self):
+        """Fits use the bk default_constant, not the result's. (clause)"""
+        result = EvalResult(
+            all_models=[ModelResult(["C", "*", "X_1", "-", "X_0"], 0.1)],
+            trace=[0],
+            approach_name="",
+            default_constant=uniform_default((-100.0, 100.0)),
+        )
+        bk = BackgroundKnowledge(_sl, constant_bounds=(2.5, 2.6))
+        HoldoutMetric((_XH, _TRUTH), scope="all", background_knowledge=bk).write_results(result)
+        assert _value(result) == pytest.approx(0.5 * np.sqrt(35.0 / 3.0), rel=1e-3)
+
+    @pytest.mark.parametrize(
+        "make_kwargs",
+        [lambda: {}, lambda: {"refit_constants": True}, lambda: {"metric": _SetupRecorder()}],
+        ids=["rmse", "refit", "ranking"],
+    )
+    def test_unscorable_model_gets_nan_without_warning(self, make_kwargs):
+        """A model the search could not score gets nan, no warning. (clause)"""
+        rejected = ModelResult(["X_0", "*", "X_0"], float("inf"), status="error")
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            result = _holdout([_best_fit(), rejected], **make_kwargs())
+        assert np.isfinite(_value(result, 0))
+        assert np.isnan(_value(result, 1))
+
+    @pytest.mark.parametrize(
+        "bad_tokens, metric",
+        [
+            pytest.param(["X_0", "+"], "rmse", id="unparseable"),
+            pytest.param(["X_0", "-", "X_1"], _fails_on_negative, id="raising-callable"),
+            pytest.param(["C", "*"] + _LOG_NEGATIVE, "rmse", id="non-finite-fit"),
+            pytest.param(_LOG_NEGATIVE, "rmse", id="non-finite-eval"),
+        ],
+    )
+    def test_failure_on_holdout_gets_nan_and_warns(self, bad_tokens, metric):
+        """A model failing on held-out data gets nan and a warning. (clause)"""
+        # The bad model has no parameters: "non-finite-fit" is fitted, "non-finite-eval" is
+        # constant-free and evaluated directly. It comes first: the model after it is still scored.
+        with pytest.warns(UserWarning):
+            result = _holdout([ModelResult(bad_tokens, 0.1), ModelResult(["X_0", "*", "X_0"], 0.2)], metric=metric)
+        assert np.isnan(_value(result, 0))
+        assert np.isfinite(_value(result, 1))
+
+    @pytest.mark.parametrize(
+        "model, y",
+        [
+            (ModelResult(["X_0"], 0.1, parameters=np.array([])), _XH[:, 1]),
+            (ModelResult(["C", "*", "X_0"], 0.1), 2 * _XH[:, 1]),
+        ],
+        ids=["reuse", "fit"],
+    )
+    def test_uses_background_knowledge_symbol_library(self, model, y):
+        """The bk's symbol library compiles, fits and scores models. (clause)"""
+        # The custom library maps X_0 to column 1, so only its reading gives a perfect fit.
+        library = SymbolLibrary.default_symbols(2)
+        library.add_symbol("X_0", "var", 1000, "X[:, 1]", "X_{0}")
+        result = _holdout([model], data=(_XH, y), background_knowledge=BackgroundKnowledge(library))
+        assert _value(result) == pytest.approx(0.0, abs=1e-6)
+
+    def test_accepts_data_split(self):
+        """A DataSplit is accepted like an (X, y) tuple. (boundary)"""
+        result = _holdout([_best_fit()], data=DataSplit(arrays={"X": _XH, "y": _Y_OFF}))
+        assert _value(result) == pytest.approx(np.sqrt(2.0))
+
+    def test_x_only_data_for_ranking_without_targets(self):
+        """(X,) data suffices for a ranking that needs no targets. (boundary)"""
+        result = _holdout([_best_fit()], data=(_XH,), metric=_SetupRecorder())
+        assert _SetupRecorder.setup_args["y"] is None
+        assert _value(result) == 7.0
+
+    @pytest.mark.parametrize(
+        "kwargs, error, match",
+        [
+            pytest.param({"data": (_XH,), "metric": "rmse"}, ValueError, r"\by\b", id="no-y-string"),
+            pytest.param({"data": (_XH,), "metric": max_abs_error}, ValueError, r"\by\b", id="no-y-callable"),
+            pytest.param(
+                {"data": (_XH,), "metric": _NeedsTargetsRecorder()},
+                ValueError,
+                r"\by\b",
+                id="no-y-ranking",
+            ),
+            pytest.param(
+                {"data": (_XH,), "metric": RMSERanking(), "ground_truth": ["X_0"]},
+                ValueError,
+                r"\by\b",
+                id="no-y-ranking-gt",
+            ),
+            pytest.param({"metric": "rsme"}, ValueError, "metric", id="unknown-metric"),
+            pytest.param(
+                {"metric": RMSERanking(), "refit_constants": True}, ValueError, "refit_constants", id="refit-ranking"
+            ),
+            pytest.param({"data": (_XH, _Y_OFF[:2])}, ValueError, "data", id="data-xy-length"),
+            pytest.param({"data": ()}, ValueError, "data", id="data-empty"),
+            pytest.param({"data": [1, 2]}, TypeError, "data", id="data-list"),
+            pytest.param({"metric": 5}, TypeError, "metric", id="metric-int"),
+            pytest.param({"metric": _SetupRecorder(), "ground_truth": 5}, TypeError, "ground_truth", id="gt-int"),
+            pytest.param({"background_knowledge": _sl}, TypeError, "background_knowledge", id="bk-library"),
+            pytest.param({"settings": {}}, TypeError, "settings", id="settings-dict"),
+        ],
+    )
+    def test_invalid_arguments_raise(self, kwargs, error, match):
+        """Invalid arguments raise an error naming them. (clause)"""
+        with pytest.raises(error, match=match):
+            HoldoutMetric(**{"data": (_XH, _Y_OFF), **kwargs})
+
+    @pytest.mark.parametrize(
+        "fmt, key", [(HoldoutMetric.format_eval_result, "best_value"), (HoldoutMetric.format_model_result, "value")]
+    )
+    def test_format_marks_refit(self, fmt, key):
+        """format_* marks refitted values. (clause)"""
+        marked = fmt({key: 1.5, "metric": "rmse", "refit_constants": True})
+        plain = fmt({key: 1.5, "metric": "rmse", "refit_constants": False})
+        assert "refit" in marked and "refit" not in plain
+        assert plain == marked.replace(" (refit)", "")  # the marker is the only difference
+
+    def test_to_dict_writes_data_file(self, tmp_path, monkeypatch):
+        """to_dict writes {name}_holdout.npz and refers to it absolutely. (clause)"""
+        monkeypatch.chdir(tmp_path)  # a relative directory: the stored path must still be absolute
+        saved = HoldoutMetric((_XH, _Y_OFF)).to_dict("new", "r")
+        path = tmp_path / "new" / "r_holdout.npz"
+        assert path.is_file()
+        assert saved["data"] == str(path)
+
+    @pytest.mark.parametrize("make_metric", [lambda: max_abs_error, _SetupRecorder], ids=["callable", "ranking"])
+    def test_to_dict_non_string_metric_raises(self, make_metric, tmp_path):
+        """to_dict raises NotImplementedError for a non-string metric. (clause)"""
+        with pytest.raises(NotImplementedError, match="metric"):
+            HoldoutMetric((_XH, _Y_OFF), metric=make_metric()).to_dict(str(tmp_path), "r")
+
+    # y = 2x: C_0 fixed to 1 gives mean |x| = 2, fixed to 4 gives mean |2x| = 4.
     @pytest.mark.parametrize(
         "refit, parameters",
         [(True, np.array([2.0])), (False, None)],
         ids=["refit", "fit-missing-params"],
     )
     def test_fits_use_each_models_specs(self, refit, parameters):
+        """Fits keep each model's own fixed constants, even for equal tokens. (clause)"""
         result = _result_of(
             ModelResult(_E, 0.0, parameters=parameters, free_constants=(_fix("C_0", 1.0),)),
             ModelResult(_E, 0.0, parameters=parameters, free_constants=(_fix("C_0", 4.0),)),
         )
-        aug = HoldoutMetric(
+        HoldoutMetric(
             (_X3, 2 * _X3[:, 0]),
             metric="mae",
             scope="all",
             background_knowledge=BackgroundKnowledge(_sl1),
             refit_constants=refit,
-        )
-        aug.write_results(result)
+        ).write_results(result)
         np.testing.assert_allclose(_values(result), [2.0, 4.0])
 
-    # Reason: clause (a RankingFunction metric scores each model with its specs). Fixed C_0 = 3 against
-    # the ground truth x: every column is x + 3, so BED = 3.
-    def test_ranking_metric_receives_specs(self):
-        X = np.linspace(-1, 1, 10).reshape(-1, 1)
-        result = _result_of(ModelResult(["X_0", "+", "C_0"], 0.0, free_constants=(_fix("C_0", 3.0),)))
-        aug = HoldoutMetric(
-            (X,),
-            metric=BEDRanking(),
-            scope="all",
-            background_knowledge=BackgroundKnowledge(_sl1),
-            ground_truth=["X_0"],
-            settings=Settings(bed={"num_points_sampled": -1}),
-        )
-        aug.write_results(result)
-        assert _values(result)[0] == pytest.approx(3.0, abs=1e-9)
-
-    # Reason: clause (a ranking metric scores each model with its specs) + implied
-    # (free_constants=() counts as no specs: it shares the memo entry of the spec-free model, so the
-    # ranking is called twice, with None and with the spec).
     def test_ranking_metric_gets_each_models_specs(self):
+        """A ranking scores each model with its own specs. (clause)"""
+        # free_constants=() counts as no specs: the ranking is called twice, with () and with the spec.
         spec = _fix("C_0", 1.0)
         result = _result_of(
             ModelResult(_E, 0.0),
@@ -1171,54 +868,26 @@ class TestHoldoutMetricSpecs:
         assert len(received) == 2 and received[0] == ()
         assert [c.to_dict() for c in received[1]] == [spec.to_dict()]
 
-    # Reason: regression (#cache-key: the write_results memo was keyed on "".join(tokens)). ``u`` is the
-    # named constant 10, so "u - X_0" and "u- X_0" (unary minus) both join to "u-X_0":
+    def test_each_expression_fitted_once(self, fit_starts):
+        """Models with the same tokens and specs are fitted once. (detail)"""
+        # Decided: a cache keyed by (tokens, specs); the number of fits is observed through minimize.
+        _holdout([ModelResult(_BEST_EXPR, 0.1)])
+        fits_for_one = len(fit_starts)
+        _holdout([ModelResult(_BEST_EXPR, 0.1), ModelResult(_BEST_EXPR, 0.2)])
+        assert fits_for_one > 0
+        assert len(fit_starts) - fits_for_one == fits_for_one
+
+    # ``u`` is the named constant 10, so "u - X_0" and "u- X_0" (unary minus) both join to "u-X_0":
     # mean |10 - x| = 8.5 and mean |-x| = 1.5 on x = 1, 2.
     def test_memo_distinguishes_token_lists_with_equal_join(self):
+        """Token lists with the same join are scored separately. (regression)"""
         lib = SymbolLibrary.from_symbol_list(["-", "u-"], 1)
         lib.add_symbol("u", "lit", 5, "10.0")
         result = _result_of(ModelResult(["u", "-", "X_0"], 0.0), ModelResult(["u-", "X_0"], 0.0))
-        aug = HoldoutMetric(
+        HoldoutMetric(
             (np.array([[1.0], [2.0]]), np.zeros(2)),
             metric="mae",
             scope="all",
             background_knowledge=BackgroundKnowledge(lib),
-        )
-        aug.write_results(result)
+        ).write_results(result)
         np.testing.assert_allclose(_values(result), [8.5, 1.5])
-
-
-# ── Compact results ───────────────────────────────────────────────────────────
-
-
-def _compact_result():
-    """The two-model result as a compact one: its top model and a summary of the run."""
-    _, full = _two_model_result()
-    top = full.top_models(1)
-    summary = RunSummary(
-        num_evaluated=2,
-        evaluation_calls=2,
-        incumbents=[(1, 0, top[0])],
-        status_counts=full.status_counts(),
-        call_status_counts=full.status_counts(per="call"),
-        pareto_front=top,
-    )
-    return dataclasses.replace(full, all_models=top, trace=[], summary=summary)
-
-
-# Reason: clause (write_results raises with scope="all" on a result with a summary; nothing is added).
-@pytest.mark.parametrize(
-    "make",
-    [
-        lambda: ExpressionToLatex(_sl, scope="all"),
-        lambda: ExpressionSimplifier(_sl, scope="all"),
-        lambda: HoldoutMetric((_X_TEST, _y_TEST), scope="all", background_knowledge=BackgroundKnowledge(_sl)),
-    ],
-    ids=["latex", "simplifier", "holdout"],
-)
-def test_scope_all_on_compact_result_raises(make):
-    result = _compact_result()
-    with pytest.raises(ValueError, match="all"):
-        make().write_results(result)
-    assert result.augmentations == {}
-    assert result.all_models[0].augmentations == {}

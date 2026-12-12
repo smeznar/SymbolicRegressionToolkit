@@ -71,7 +71,6 @@ the [Evaluator][SRToolkit.evaluation.evaluator.Evaluator] and the
 from __future__ import annotations
 
 import math
-import numbers
 import os
 import time
 import warnings
@@ -83,7 +82,6 @@ import egglog as egg
 
 from SRToolkit.bundle._relocate import _auto_bind, _import_class
 from SRToolkit.utils.expression import Expression, _as_expression
-from SRToolkit.utils.expression_constraints import _validate_limit
 from SRToolkit.utils.expression_tree import Node, _parameter_labels
 from SRToolkit.utils.free_constants import Constant
 from SRToolkit.utils.symbol_library import _DEFAULT_SYMBOLS, SymbolLibrary
@@ -627,26 +625,6 @@ def _check_fold_mode(mode: Any, name: str) -> None:
         raise TypeError(f"{name} must be a str, got {mode!r}.")
     if mode not in _FOLD_MODES:
         raise ValueError(f"{name} must be one of {list(_FOLD_MODES)}, got {mode!r}.")
-
-
-def _check_settings(
-    rules: Any, max_iterations: Any, max_nodes: Any, max_time: Any, fold_aware: Any, prefix: str = ""
-) -> None:
-    # The checks of the simplification settings of Evaluator (prefix "simplify_") and the
-    # ExpressionSimplifier augmenter: TypeError for rules and fold_aware, ValueError for the limits.
-    # None means simplify's default and is not checked.
-    if rules is not None and not isinstance(rules, SimplificationRules):
-        raise TypeError(f"{prefix}rules must be a SimplificationRules or None, got {rules!r}.")
-    if max_iterations is not None:
-        _validate_limit(max_iterations, f"{prefix}max_iterations")
-    if max_nodes is not None:
-        _validate_limit(max_nodes, f"{prefix}max_nodes")
-    if max_time is not None and (
-        isinstance(max_time, bool) or not isinstance(max_time, numbers.Real) or not float(max_time) > 0
-    ):
-        raise ValueError(f"{prefix}max_time must be a positive number or None, got {max_time!r}.")
-    if fold_aware is not None and not isinstance(fold_aware, bool):
-        raise TypeError(f"{prefix}fold_aware must be a bool or None, got {fold_aware!r}.")
 
 
 def fold(
