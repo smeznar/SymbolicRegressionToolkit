@@ -1,9 +1,13 @@
 import contextlib
+import importlib
 import json
 import os
+import pathlib
+import re
 import resource
 import signal
 import sqlite3
+import sys
 import tempfile
 import warnings
 
@@ -15,8 +19,7 @@ from SRToolkit.evaluation import results as results_module
 from SRToolkit.evaluation.evaluator import Evaluator
 from SRToolkit.evaluation.model_store import ModelStore
 from SRToolkit.evaluation.results import ResultAugmenter, Results
-from SRToolkit.utils.symbol_library import SymbolLibrary
-from SRToolkit.utils.types import EvalResult, ModelResult, RunSummary
+from SRToolkit.utils.types import EvalResult, ModelResult
 
 # ── Shared data ────────────────────────────────────────────────────────────────
 
@@ -55,479 +58,622 @@ def _single_result(approach_name="", top_k=5):
     return se.get_results(approach_name=approach_name, top_k=top_k)
 
 
-def _two_result(approach_name="", top_k=5):
-    se = _make_se()
-    se.evaluate_expr(["C", "*", "X_1", "-", "X_0"])
-    se.evaluate_expr(["X_0", "+", "X_1"])
-    return se.get_results(approach_name=approach_name, top_k=top_k)
+# ══ Spec tests (black-box, from the docstrings) ══════════════════════════════
 
 
-def _top():
-    return [ModelResult(["C", "*", "X_0"], 0.1), ModelResult(["X_0"], 0.5)]
+def _three_model_evaluator(**kwargs):
+    se = Evaluator(_X, _y, seed=0, success_threshold=-1, **kwargs)
+    for expr in (["C", "*", "X_1", "-", "X_0"], ["X_0", "+", "X_1"], ["X_0"]):
+        se.evaluate_expr(expr)
+    return se
 
 
-def _summary(top):
-    zeros = {"ok": 0, "invalid": 0, "rejected": 0, "undefined": 0, "error": 0}
-    return RunSummary(
-        num_evaluated=50,
-        evaluation_calls=80,
-        incumbents=[(1, 0, top[1]), (9, 30, top[0])],
-        status_counts={**zeros, "ok": 50},
-        call_status_counts={**zeros, "ok": 80},
-        pareto_front=[top[1], top[0]],
-    )
+def _plain_result(expr, error=0.5, approach_name="", **fields):
+    return EvalResult(all_models=[ModelResult(expr, error)], trace=[0], approach_name=approach_name, **fields)
 
 
-def _with_compact(full_first=False):
-    """Results with a compact result (after a full one if ``full_first``)."""
-    results = _two_result(top_k=2) if full_first else Results()
-    top = _top()
-    results.add_results(top, [], 2, 0.2, "A", summary=_summary(top))
-    return results
+def _results_of(*results):
+    container = Results()
+    container.results.extend(results)
+    return container
 
 
-# ── ResultAugmenter ────────────────────────────────────────────────────────────
+def _model_lines(out):
+    return [line for line in out.splitlines() if line.startswith("  ") and "error=" in line]
 
 
-class TestResultAugmenterSubclass:
-    def test_type_attribute_set_to_qualified_name(self):
-        assert hasattr(_TestAugmenter, "_type")
-        assert _TestAugmenter._type.endswith("_TestAugmenter")
-        assert "." in _TestAugmenter._type
+def _exprs(models):
+    return [(m.expr, m.error) for m in models]
 
 
-class TestResultAugmenterInit:
-    def test_name_stored(self):
-        aug = _TestAugmenter("my_aug")
-        assert aug.name == "my_aug"
+class _WriteOnlyAugmenter(ResultAugmenter):
+    def write_results(self, results):
+        results.add_augmentation(self.name, {"value": 1}, self._type)
 
 
-class TestResultAugmenterFormatEvalResult:
-    def test_formats_keys_excluding_type(self):
-        result = ResultAugmenter.format_eval_result({"_type": "T", "key": "val"})
-        assert "key: val" in result
-        assert "_type" not in result
+class _TaggedAugmenter(ResultAugmenter):
+    """Writes experiment- and model-level data and formats both with a recognisable text."""
 
-    def test_empty_after_excluding_type(self):
-        result = ResultAugmenter.format_eval_result({"_type": "T"})
-        assert result == ""
+    def write_results(self, results):
+        results.add_augmentation(self.name, {"tag": self.name}, self._type)
+        for model in results.all_models:
+            model.add_augmentation(self.name, {"tag": self.name}, self._type)
 
+    def to_dict(self, base_path, name):
+        return {}
 
-class TestResultAugmenterFormatModelResult:
-    def test_formats_as_comma_joined_kv(self):
-        result = ResultAugmenter.format_model_result({"_type": "T", "a": 1, "b": 2})
-        assert "a=1" in result
-        assert "b=2" in result
+    @classmethod
+    def format_eval_result(cls, data):
+        return f"    EVALTEXT-{data['tag']}"
 
-    def test_excludes_type_key(self):
-        result = ResultAugmenter.format_model_result({"_type": "T", "x": 9})
-        assert "_type" not in result
+    @classmethod
+    def format_model_result(cls, data):
+        return f"MODELTEXT-{data['tag']}"
 
 
-class TestResultAugmenterFromDict:
-    def test_raises_not_implemented(self):
-        with pytest.raises(NotImplementedError):
-            ResultAugmenter.from_dict({})
+class _SilentAugmenter(_TaggedAugmenter):
+    @classmethod
+    def format_eval_result(cls, data):
+        return ""
+
+    @classmethod
+    def format_model_result(cls, data):
+        return ""
 
 
-# ── Results.__init__ ────────────────────────────────────────────────────────
+class _OrderRecorder(ResultAugmenter):
+    def write_results(self, results):
+        results.add_augmentation(self.name, {"saw_first": "first" in results.augmentations}, self._type)
+
+    def to_dict(self, base_path, name):
+        return {}
 
 
-class TestSRResultsInit:
-    def test_empty_results_list(self):
-        assert Results().results == []
+class _PartlyFailingAugmenter(ResultAugmenter):
+    def write_results(self, results):
+        results.add_augmentation(self.name, {"partial": True}, self._type)
+        raise RuntimeError("intentional failure")
+
+    def to_dict(self, base_path, name):
+        return {}
 
 
-# ── Results.add_results ────────────────────────────────────────────────────
+class TestResultAugmenter:
+    def test_subclass_type_is_its_import_path(self, monkeypatch):
+        """``_type`` resolves to the subclass through its import path. (clause)"""
+        # Made inside the test (as a class statement would), so mutation testing sees its creation.
+        sub = type("_LateAugmenter", (_WriteOnlyAugmenter,), {"__module__": __name__, "__qualname__": "_LateAugmenter"})
+        monkeypatch.setattr(sys.modules[__name__], "_LateAugmenter", sub, raising=False)
+        module, _, name = sub._type.rpartition(".")
+        assert getattr(importlib.import_module(module), name) is sub
 
+    def test_default_format_eval_result_is_one_line_per_entry(self):
+        """Default: one indented ``key: value`` line per entry. (clause)"""
+        text = ResultAugmenter.format_eval_result({"_type": "T", "a": 1, "b": "x"})
+        lines = text.splitlines()
+        assert [line.strip() for line in lines] == ["a: 1", "b: x"]
+        assert all(line != line.lstrip() for line in lines)
 
-class TestSRResultsAddResults:
-    def test_best_is_lowest_error(self):
-        se = _make_se()
-        se.evaluate_expr(["X_0", "+", "X_1"])  # worse
-        se.evaluate_expr(["C", "*", "X_1", "-", "X_0"])  # better
-        r = se.get_results()[0]
-        assert r.min_error < 1e-6
+    def test_default_format_model_result_joins_pairs(self):
+        """Default: ``key=value`` pairs joined by ", ", without _type. (clause)"""
+        assert ResultAugmenter.format_model_result({"_type": "T", "a": 1, "b": "x"}) == "a=1, b=x"
 
-    def test_success_true_when_below_threshold(self):
-        se = Evaluator(_X, _y, seed=42, success_threshold=1.0)
-        se.evaluate_expr(["C", "*", "X_1", "-", "X_0"])
-        assert se.get_results()[0].success is True
-
-    def test_success_false_when_above_threshold(self):
-        se = Evaluator(_X, _y, seed=42, success_threshold=1e-20)
-        se.evaluate_expr(["X_0", "+", "X_1"])
-        assert se.get_results()[0].success is False
-
-    def test_success_false_when_threshold_none(self):
-        se = Evaluator(_X, _y, seed=42, success_threshold=-1)
-        se.evaluate_expr(["C", "*", "X_1", "-", "X_0"])
-        # success_threshold=-1 (< 0) means threshold check never passes
-        r = se.get_results()[0]
-        assert r.success is False
-
-    def test_dataset_name_extracted_from_metadata(self):
-        se = Evaluator(_X, _y, metadata={"dataset_name": "ds", "extra": 1}, seed=0)
-        se.evaluate_expr(["X_0"])
-        r = se.get_results()[0]
-        assert r.dataset_name == "ds"
-        assert r.metadata == {"extra": 1}
-
-    def test_metadata_without_dataset_name_fully_preserved(self):
-        se = Evaluator(_X, _y, metadata={"source": "feynman"}, seed=0)
-        se.evaluate_expr(["X_0"])
-        r = se.get_results()[0]
-        assert r.dataset_name is None
-        assert r.metadata == {"source": "feynman"}
-
-    def test_only_dataset_name_in_metadata_gives_none_remaining(self):
-        se = Evaluator(_X, _y, metadata={"dataset_name": "only"}, seed=0)
-        se.evaluate_expr(["X_0"])
-        assert se.get_results()[0].metadata is None
-
-    # Reason: clause (with a summary: models stored as given, trace empty, summary stored).
-    def test_add_results_with_summary(self):
-        top = _top()
-        summary = _summary(top)
-        results = Results()
-        results.add_results(top, [3, 1, 4], 2, 0.2, "A", summary=summary)
-        result = results[0]
-        assert (result.all_models, result.trace, result.summary) == (top, [], summary)
-        assert (result.num_evaluated, result.evaluation_calls) == (50, 80)
-        assert (result.limits, result.skips) == ([], {})  # None means [] and {}
-
-    # Reason: clause (models and trace stored as new lists, copies of limits and skips).
-    def test_add_results_copies_its_arguments(self):
-        models = [ModelResult(["X_0"], 0.5), ModelResult(["X_1"], 0.7)]
-        trace = [0, 1, 0]
-        limits = [{"calls": 0, "max_evaluations": 5}]
-        skips = {"rejected": 1}
-        results = Results()
-        results.add_results(tuple(models), tuple(trace), 2, None, "A", limits=limits, skips=skips)
-        models.append(ModelResult(["C"], 0.1))
-        trace.append(2)
-        limits[0]["calls"] = 3
-        limits.append({"calls": 3})
-        skips["rejected"] = 5
-        assert (results[0].all_models, results[0].trace) == (models[:2], [0, 1, 0])
-        assert (results[0].limits, results[0].skips) == ([{"calls": 0, "max_evaluations": 5}], {"rejected": 1})
-
-    # Reason: clause (warns above 1,000,000 models without a summary; the limit patched to 2).
     @pytest.mark.parametrize(
-        "n, with_summary, warns",
-        [(2, False, False), (3, False, True), (3, True, False)],
-        ids=["at-limit", "above-limit", "above-limit-with-summary"],
+        "hook",
+        [
+            pytest.param(
+                lambda: _WriteOnlyAugmenter("w").to_dict("dir", "n"),
+                id="to_dict",
+            ),
+            pytest.param(lambda: _WriteOnlyAugmenter.from_dict({}), id="from_dict"),
+        ],
     )
-    def test_add_results_warns_above_large_run_limit(self, monkeypatch, n, with_summary, warns):
-        monkeypatch.setattr(results_module, "_LARGE_RUN_MODELS", 2, raising=False)
-        models = [ModelResult([f"X_{i}"], float(i)) for i in range(n)]
-        summary = _summary(models[:2]) if with_summary else None
+    def test_optional_hooks_raise_not_implemented(self, hook):
+        """A subclass need not implement to_dict/from_dict; they raise. (clause)"""
+        with pytest.raises(NotImplementedError):
+            hook()
+
+
+class TestResultsContainer:
+    def test_new_results_is_empty(self, capsys):
+        """New Results: length 0, iterates nothing, prints nothing. (boundary)"""
+        results = Results()
+        results.print_results()
+        assert (len(results), list(results), capsys.readouterr().out) == (0, [], "")
+
+    def test_list_access_follows_order_of_adding(self):
+        """Indexing and iteration follow the order results were added. (clause)"""
+        a = _results_of(_plain_result(["X_0"]))
+        a += _results_of(_plain_result(["X_1"]), _plain_result(["C"]))
+        assert [r.best_expr for r in a] == ["X_0", "X_1", "C"]
+        assert [r.best_expr for r in a] == ["X_0", "X_1", "C"]  # iterating again
+        assert (len(a), a[-1] is a[2], a[-3] is a[0], a[0] is a.results[0]) == (3, True, True, True)
+
+    @pytest.mark.parametrize("use", ["getitem", "print", "augment"])
+    @pytest.mark.parametrize(
+        "index, error",
+        [(1.0, TypeError), ("0", TypeError), (slice(0, 1), TypeError), (2, IndexError), (-3, IndexError)],
+        ids=["float", "str", "slice", "past-end", "before-start"],
+    )
+    def test_invalid_index_raises(self, use, index, error):
+        """Non-integer index: TypeError; out of range: IndexError. (clause)"""
+        results = _results_of(_plain_result(["X_0"]), _plain_result(["X_1"]))
+        call = {
+            "getitem": lambda: results[index],
+            "print": lambda: results.print_results(experiment_number=index),
+            "augment": lambda: results.augment(_TaggedAugmenter("t"), experiment_number=index),
+        }[use]
+        with pytest.raises(error, match=r"(?i)index|indices|experiment_number"):
+            call()
+
+    @pytest.mark.parametrize("use", ["getitem", "print", "augment"])
+    def test_numpy_integer_index_is_accepted(self, use, capsys):
+        """A NumPy integer index selects like an int. (clause)"""
+        results = _results_of(_plain_result(["X_0"]), _plain_result(["X_1"]))
+        if use == "getitem":
+            assert results[np.int64(1)] is results.results[1]
+        elif use == "print":
+            results.print_results(experiment_number=np.int64(1))
+            assert "X_1" in capsys.readouterr().out
+        else:
+            results.augment(_TaggedAugmenter("t"), experiment_number=np.int64(1))
+            assert ["t" in r.augmentations for r in results] == [False, True]
+
+
+class TestResultsMerge:
+    def test_add_returns_new_results_these_first(self):
+        """``a + b`` is new, a's results then b's; operands unchanged. (clause)"""
+        a = _results_of(_plain_result(["X_0"]))
+        b = _results_of(_plain_result(["X_1"]), _plain_result(["C"]))
+        merged = a + b
+        assert merged is not a and merged is not b
+        assert [id(r) for r in merged] == [id(a[0]), id(b[0]), id(b[1])]  # shared, not copied (detail)
+        assert (len(a), len(b)) == (1, 2)
+
+    def test_iadd_appends_in_place(self):
+        """``a += b`` appends b's results to a itself; b unchanged. (clause)"""
+        a = _results_of(_plain_result(["X_0"]))
+        b = _results_of(_plain_result(["X_1"]), _plain_result(["C"]))
+        before, first = a, a[0]
+        a += b
+        assert a is before
+        assert [id(r) for r in a] == [id(first), id(b[0]), id(b[1])]
+        assert len(b) == 2
+
+    @pytest.mark.parametrize("op", ["add", "iadd"])
+    def test_non_results_operand_raises_type_error(self, op):
+        """``+``/``+=`` with a non-Results operand: TypeError. (detail)"""
+        # Decided: return NotImplemented, so Python raises its usual TypeError.
+        a = _results_of(_plain_result(["X_0"]))
+        with pytest.raises(TypeError):
+            if op == "add":
+                a + [_plain_result(["X_1"])]
+            else:
+                a += [_plain_result(["X_1"])]
+
+
+class TestResultsAssembly:
+    """Building an EvalResult (through get_results and from_checkpoint)."""
+
+    @pytest.mark.parametrize(
+        "metadata, dataset_name, remaining",
+        [
+            ({"dataset_name": "d", "k": 1}, "d", {"k": 1}),
+            ({"dataset_name": "d"}, "d", None),
+            ({}, None, {}),
+            (None, None, None),
+        ],
+        ids=["with-others", "only-name", "empty", "none"],
+    )
+    def test_dataset_name_moves_out_of_metadata(self, metadata, dataset_name, remaining):
+        """``metadata["dataset_name"]`` becomes ``dataset_name``. (clause)"""
+        se = Evaluator(_X, _y, seed=0, metadata=metadata)
+        se.evaluate_expr(["X_0"])
+        result = se.get_results()[0]
+        assert (result.dataset_name, result.metadata) == (dataset_name, remaining)
+
+    def test_result_stores_the_run_settings(self):
+        """Approach, top_k, threshold, default constant, limits are kept. (clause)"""
+        se = Evaluator(_X, _y, seed=0, success_threshold=0.5)
+        se.evaluate_expr(["X_0"])
+        result = se.get_results("A", 3)[0]
+        settings = (result.approach_name, result.top_k, result.success_threshold, result.default_constant)
+        assert settings == ("A", 3, 0.5, se.default_constant)
+        assert result.limits == se.limits
+
+    def test_compact_result_keeps_top_models_and_no_trace(self):
+        """With a summary, the models are the top ones and no trace. (clause)"""
+        se = _three_model_evaluator()
+        full = se.get_results(top_k=2)[0]
+        compact = se.get_results(top_k=2, keep_all_models=False)[0]
+        assert _exprs(compact.all_models) == _exprs(full.top_models(2))
+        assert compact.trace == []
+
+    def test_result_is_unchanged_by_later_evaluations(self):
+        """A result is a snapshot: later evaluations don't change it. (detail)"""
+        se = Evaluator(_X, _y, seed=0)
+        se.evaluate_expr(["X_0"])
+        result = se.get_results()[0]
+        se.evaluate_expr(["X_1"])
+        se.count_skip("x")
+        assert (result.trace, len(result.all_models), result.skips) == ([0], 1, {})
+
+    @pytest.mark.parametrize(
+        "source, calls, warns",
+        [
+            ("get_results", [["X_0"], ["C"]], True),
+            ("get_results", [["X_0"]], False),
+            ("compact", [["X_0"], ["C"]], False),
+            ("from_checkpoint", [["X_0"], ["C"]], True),
+        ],
+        ids=["get-results-above", "at-limit", "compact", "from-checkpoint-above"],
+    )
+    def test_large_run_warns(self, tmp_path, monkeypatch, source, calls, warns):
+        """Warns above the model limit (patched to 1), not with a summary. (clause)"""
+        monkeypatch.setattr(results_module, "_LARGE_RUN_MODELS", 1)
+        path = tmp_path / "run.sqlite"
+        se = Evaluator(np.array([[1.0], [2.0]]), np.array([1.0, 5.0]), checkpoint=path)
+        for expr in calls:
+            se.evaluate_expr(expr)  # neither fits exactly, so both are stored
+        se.close() if source == "from_checkpoint" else None
+        build = {
+            "get_results": lambda: se.get_results(),
+            "compact": lambda: se.get_results(top_k=1, keep_all_models=False),
+            "from_checkpoint": lambda: Results.from_checkpoint(path),
+        }[source]
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
-            Results().add_results(models, list(range(n)), 2, None, "A", summary=summary)
+            build()
         messages = [str(w.message) for w in caught if issubclass(w.category, UserWarning)]
         assert ["keep_all_models" in m for m in messages] == ([True] if warns else [])
 
-    # Reason: the large-run warning points at the user's call of get_results, not at library code.
-    def test_large_run_warning_points_at_the_caller(self, monkeypatch):
+    @pytest.mark.parametrize("source", ["get_results", "from_checkpoint"])
+    def test_large_run_warning_points_at_the_caller(self, tmp_path, monkeypatch, source):
+        """The large-run warning names the user's call site. (implied)"""
         monkeypatch.setattr(results_module, "_LARGE_RUN_MODELS", 1)
-        se = Evaluator(np.array([[1.0], [2.0]]), np.array([1.0, 5.0]))
+        path = tmp_path / "run.sqlite"
+        se = Evaluator(np.array([[1.0], [2.0]]), np.array([1.0, 5.0]), checkpoint=path)
         se.evaluate_expr(["X_0"])
-        se.evaluate_expr(["C"])  # neither fits exactly, so both are stored
+        se.evaluate_expr(["C"])
+        if source == "from_checkpoint":
+            se.close()
         with pytest.warns(UserWarning, match="keep_all_models") as caught:
-            se.get_results()
+            se.get_results() if source == "get_results" else Results.from_checkpoint(path)
         assert caught[0].filename == __file__
 
 
-# ── Results.print_results ──────────────────────────────────────────────────
-
-
-class TestSRResultsPrintResults:
-    def test_prints_header_for_all_experiments(self, capsys):
-        results = _single_result()
-        results.print_results()
-        assert "=== Experiment 1/1 ===" in capsys.readouterr().out
-
-    def test_prints_specific_experiment_no_header(self, capsys):
-        results = _single_result()
-        results.print_results(experiment_number=0)
+class TestResultsPrintResults:
+    def test_prints_every_experiment_in_order(self, capsys):
+        """None prints every experiment, in order, each with a header. (clause)"""
+        _results_of(_plain_result(["X_0"]), _plain_result(["X_1"])).print_results()
         out = capsys.readouterr().out
-        assert "===" not in out
-        assert "Best expression" in out
+        positions = [out.index(s) for s in ("=== Experiment 1/2 ===", "X_0", "=== Experiment 2/2 ===", "X_1")]
+        assert positions == sorted(positions)
 
-    def test_out_of_bounds_experiment_number_raises(self):
-        results = _single_result()
-        with pytest.raises(IndexError):
-            results.print_results(experiment_number=99)
-
-    def test_negative_experiment_number_prints_from_end(self, capsys):
-        results = _single_result()
-        results.print_results(experiment_number=-1)
-        assert "Best expression" in capsys.readouterr().out
-
-    def test_prints_dataset_and_approach_when_set(self, capsys):
-        se = Evaluator(_X, _y, metadata={"dataset_name": "MyDS"}, seed=0)
-        se.evaluate_expr(["X_0"])
-        se.get_results(approach_name="MyApproach").print_results()
+    @pytest.mark.parametrize("number", [0, -1], ids=["first", "last-negative"])
+    def test_prints_only_the_selected_experiment(self, capsys, number):
+        """Prints only results[i], without an experiment header. (clause)"""
+        _results_of(_plain_result(["X_0"]), _plain_result(["C"])).print_results(experiment_number=number)
         out = capsys.readouterr().out
-        assert "MyDS" in out
-        assert "MyApproach" in out
+        assert ("X_0" in out, "C" in out.replace("Calls", "")) == ((True, False) if number == 0 else (False, True))
+        assert "=== Experiment" not in out  # decided: no header for one selected experiment (detail)
 
-    def test_prints_stop_reason_only_when_set(self, capsys):
-        results = _single_result()
-        results.print_results(experiment_number=0)
-        assert "Stopped: " in capsys.readouterr().out
-        results[0].stop_reason = None
-        results.print_results(experiment_number=0)
-        assert "Stopped" not in capsys.readouterr().out
-
-    def test_prints_metadata_block(self, capsys):
-        se = Evaluator(_X, _y, metadata={"source": "feynman"}, seed=0)
-        se.evaluate_expr(["X_0"])
-        se.get_results().print_results()
-        assert "source: feynman" in capsys.readouterr().out
-
-    def test_detailed_shows_models_section(self, capsys):
-        results = _single_result()
-        results.print_results(detailed=True)
-        assert "Models:" in capsys.readouterr().out
-
-    def test_model_scope_best_shows_one_model(self, capsys):
-        results = _two_result(top_k=2)
-        results.print_results(detailed=True, model_scope="best")
+    def test_prints_each_field_of_a_result(self, capsys):
+        """Prints dataset, approach, success, stop reason, time, metadata. (detail)"""
+        result = _plain_result(
+            ["X_0"],
+            approach_name="appr_y",
+            success_threshold=1.0,
+            dataset_name="dset_x",
+            stop_reason="max_evaluations",
+            wall_time=12.5,
+            metadata={"note_k": "val_z"},
+        )
+        _results_of(result).print_results()
         out = capsys.readouterr().out
-        # Only the best model expression should appear in the Models section
-        lines = [line for line in out.splitlines() if line.startswith("  ") and "error=" in line]
-        assert len(lines) == 1
+        shown = ("X_0", "appr_y", "Success: True", "dset_x", "max_evaluations", "12.5", "note_k", "val_z")
+        assert [s in out for s in shown] == [True] * 8
 
-    def test_model_scope_all_shows_all_models(self, capsys):
-        results = _two_result(top_k=1)
-        results.print_results(detailed=True, model_scope="all")
-        out = capsys.readouterr().out
-        lines = [line for line in out.splitlines() if line.startswith("  ") and "error=" in line]
-        assert len(lines) == 2
+    def test_unset_dataset_and_approach_are_not_printed(self, capsys):
+        """No dataset, approach or metadata line when unset or empty. (detail)"""
+        _results_of(_plain_result(["X_0"], metadata={})).print_results()
+        out = capsys.readouterr().out.lower()
+        assert ("dataset" in out, "approach" in out, "metadata" in out) == (False, False, False)
 
-    # Reason: clause (detailed with model_scope="all" raises if any result to print is compact,
-    # checked before anything is printed; other scopes print the kept models).
+    @pytest.mark.parametrize("number", [None, 0], ids=["all-experiments", "selected"])
     @pytest.mark.parametrize(
-        "kwargs, raises, model_lines",
+        "kwargs, lines",
         [
-            ({"detailed": True, "model_scope": "all"}, True, 0),
-            ({"detailed": True, "model_scope": "all", "experiment_number": 1}, True, 0),
-            ({"detailed": False, "model_scope": "all", "experiment_number": 1}, False, 0),
-            ({"detailed": True, "model_scope": "top", "experiment_number": 1}, False, 2),
-            ({"detailed": True, "model_scope": "all", "experiment_number": 0}, False, 2),  # only the full one
+            ({}, 0),
+            ({"detailed": True}, 2),
+            ({"detailed": True, "model_scope": "best"}, 1),
+            ({"detailed": True, "model_scope": "top"}, 2),
+            ({"detailed": True, "model_scope": "all"}, 3),
         ],
-        ids=["all-experiments", "compact-one", "not-detailed", "top", "full-one"],
+        ids=["default-not-detailed", "default-scope-top", "best", "top", "all"],
     )
-    def test_model_scope_all_on_compact_result(self, capsys, kwargs, raises, model_lines):
-        results = _with_compact(full_first=True)
-        with pytest.raises(ValueError, match="all") if raises else contextlib.nullcontext():
-            results.print_results(**kwargs)
+    def test_model_scope_selects_models(self, capsys, kwargs, lines, number):
+        """detailed prints the best / top-k / all models. (clause)"""
+        _three_model_evaluator().get_results(top_k=2).print_results(number, **kwargs)
+        assert len(_model_lines(capsys.readouterr().out)) == lines
+
+    @pytest.mark.parametrize("full_first", [False, True], ids=["compact-only", "full-then-compact"])
+    def test_model_scope_all_on_compact_raises_before_printing(self, capsys, full_first):
+        """ "all" on a compact result: ValueError, nothing printed. (clause)"""
+        compact = _three_model_evaluator().get_results(top_k=2, keep_all_models=False)
+        results = (_three_model_evaluator().get_results(top_k=2) + compact) if full_first else compact
+        with pytest.raises(ValueError, match="model_scope"):
+            results.print_results(detailed=True, model_scope="all")
+        assert capsys.readouterr().out == ""
+
+    def test_model_scope_all_skips_check_for_unprinted_compact(self, capsys):
+        """Only the results to print are checked for "all". (clause)"""
+        results = _three_model_evaluator().get_results(top_k=2)
+        results += _three_model_evaluator().get_results(top_k=2, keep_all_models=False)
+        results.print_results(experiment_number=0, detailed=True, model_scope="all")
+        assert len(_model_lines(capsys.readouterr().out)) == 3
+
+    def test_unknown_model_scope_raises(self):
+        """A model_scope other than best/top/all raises ValueError. (clause)"""
+        with pytest.raises(ValueError, match="model_scope"):
+            _single_result().print_results(detailed=True, model_scope="everything")
+
+    @pytest.mark.parametrize(
+        "augmentations, shown",
+        [(None, ["a", "b"]), (["a"], ["a"]), ([], []), (["zzz"], [])],
+        ids=["all", "one", "none", "unknown-name"],
+    )
+    @pytest.mark.parametrize("number", [None, 0], ids=["all-experiments", "selected"])
+    def test_augmentations_shown_as_formatted(self, capsys, augmentations, shown, number):
+        """Augmentation data printed as its augmenter formats it, filtered. (clause)"""
+        results = _single_result(top_k=1)
+        results.augment([_TaggedAugmenter("a"), _TaggedAugmenter("b")])
+        results.print_results(number, detailed=True, augmentations=augmentations)
         out = capsys.readouterr().out
-        assert (out == "") == raises
-        assert len([line for line in out.splitlines() if line.startswith("  ") and "error=" in line]) == model_lines
+        texts = [t for t in ("EVALTEXT-a", "EVALTEXT-b", "MODELTEXT-a", "MODELTEXT-b") if t in out]
+        assert texts == [f"EVALTEXT-{n}" for n in shown] + [f"MODELTEXT-{n}" for n in shown]
 
-    def test_eval_augmentation_printed_fallback(self, capsys):
-        # augmentation with unresolvable _type → k/v fallback printing
-        results = _single_result()
-        results[0].add_augmentation("mykey", {"info": "hello"}, "NonExistent.Class")
-        results.print_results()
-        out = capsys.readouterr().out
-        assert "mykey" in out
-        assert "hello" in out
+    def test_empty_formatted_text_prints_nothing(self, capsys):
+        """An augmenter formatting to "" leaves the output unchanged. (clause)"""
+        results = _results_of(_plain_result(["X_0"]))
+        results.print_results(detailed=True)
+        plain = capsys.readouterr().out
+        results.augment(_SilentAugmenter("quiet"))
+        results.print_results(detailed=True)
+        assert capsys.readouterr().out == plain
 
-    def test_augmentation_with_non_string_type_printed_fallback(self, capsys):
-        results = _single_result()
-        results[0].augmentations["mykey"] = {"_type": None, "info": "hello"}
-        results.print_results()
-        assert "hello" in capsys.readouterr().out
-
-    def test_model_augmentation_printed_fallback(self, capsys):
-        results = _single_result()
-        results[0].top_models()[0].add_augmentation("aug", {"x": 5}, "NonExistent.Class")
+    @pytest.mark.parametrize(
+        "aug_type",
+        ["no_such_module.NoSuchAugmenter", 5, "builtins.dict"],
+        ids=["unresolvable", "non-string", "not-an-augmenter"],
+    )
+    def test_unknown_augmenter_type_prints_generic(self, capsys, aug_type):
+        """Data whose ``_type`` is no augmenter prints in the default format. (detail)"""
+        results = _results_of(_plain_result(["X_0"]))
+        results[0].add_augmentation("mystery", {"value": 424242}, aug_type)
+        results[0].all_models[0].add_augmentation("mystery", {"value": 535353, "other": 7}, aug_type)
         results.print_results(detailed=True)
         out = capsys.readouterr().out
-        assert "x=5" in out
+        assert "--- mystery ---" in out.splitlines()
+        assert "  value: 424242" in out.splitlines()
+        assert "    mystery: value=535353, other=7" in out.splitlines()
+        assert "_type" not in out
 
-    def test_model_augmentation_only_type_not_printed(self, capsys):
-        # When augmentation data has only _type, parts=[] so nothing printed for that aug
+    def test_detailed_model_line_shows_expression_error_params(self, capsys):
+        """A model line shows its expression, error and parameters. (clause)"""
+        model = ModelResult(["C", "*", "X_0"], 0.125, parameters=np.array([1.5]))
+        _results_of(EvalResult(all_models=[model], trace=[0], approach_name="")).print_results(detailed=True)
+        lines = capsys.readouterr().out.splitlines()
+        assert ("Models:" in lines, "  C*X_0  (error=0.125, params=[1.5])" in lines) == (True, True)
+
+    def test_detailed_print_without_models(self, capsys):
+        """No models: no Models section, empty best expression, nan error. (detail)"""
+        # Decided: keep this text for a run that evaluated nothing.
+        Evaluator(_X, _y, seed=0).get_results().print_results(detailed=True)
+        lines = capsys.readouterr().out.splitlines()
+        assert ("Best expression: " in lines, "Error: nan" in lines, "Models:" in lines) == (True, True, False)
+
+
+class TestResultsAugment:
+    @pytest.mark.parametrize(
+        "number, augmented",
+        [(None, [True, True]), (0, [True, False]), (-1, [False, True])],
+        ids=["all", "first", "last"],
+    )
+    def test_augments_all_or_selected(self, number, augmented):
+        """None augments all; an index only that result. (clause)"""
+        results = _results_of(_plain_result(["X_0"]), _plain_result(["X_1"]))
+        results.augment(_TestAugmenter("t"), experiment_number=number)  # a single augmenter, no list
+        expected = {"value": 42, "_type": _TestAugmenter._type}
+        assert [r.augmentations.get("t") == expected for r in results] == augmented
+
+    def test_augmenters_applied_in_order(self):
+        """A list of augmenters is applied in order. (clause)"""
+        results = _results_of(_plain_result(["X_0"]))
+        results.augment([_TestAugmenter("first"), _OrderRecorder("second")])
+        assert results[0].augmentations["second"]["saw_first"] is True
+
+    @pytest.mark.parametrize(
+        "number, keys",
+        [(None, [["bad", "good"], ["bad", "good"]]), (0, [["bad", "good"], []])],
+        ids=["all", "selected"],
+    )
+    def test_raising_augmenter_is_skipped_with_warning(self, number, keys):
+        """A raising augmenter warns; others run; its partial data stays. (clause)"""
+        results = _results_of(_plain_result(["X_0"]), _plain_result(["X_1"]))
+        with pytest.warns(UserWarning):
+            results.augment([_PartlyFailingAugmenter("bad"), _TestAugmenter("good")], experiment_number=number)
+        assert [sorted(r.augmentations) for r in results] == keys
+        assert results[0].augmentations["bad"]["partial"] is True
+
+    def test_augment_warning_points_at_the_caller_and_names_the_index(self):
+        """The skip warning names the user's call site and the index. (implied)"""
+        results = _results_of(_plain_result(["X_0"]), _plain_result(["X_1"]))
+        with pytest.warns(UserWarning) as caught:
+            results.augment(_FailingAugmenter("bad"), experiment_number=1)
+        assert (caught[0].filename, bool(re.search(r"\b1\b", str(caught[0].message)))) == (__file__, True)
+
+
+@contextlib.contextmanager
+def _file_size_limit(limit):
+    # A disk that fills up: writes past ``limit`` bytes raise OSError (EFBIG).
+    old_limit = resource.getrlimit(resource.RLIMIT_FSIZE)
+    old_handler = signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+    resource.setrlimit(resource.RLIMIT_FSIZE, (limit, old_limit[1]))
+    try:
+        yield
+    finally:
+        resource.setrlimit(resource.RLIMIT_FSIZE, old_limit)
+        signal.signal(signal.SIGXFSZ, old_handler)
+
+
+def _unsaveable(result):
+    result.add_augmentation("broken", {"value": object()}, "test")
+
+
+def _too_big(result):
+    result.add_augmentation("big", {"value": "x" * 100_000}, "test")  # past the 20 kB limit below
+
+
+def _rich_results(tmp_path):
+    """A full result with metadata and augmentation, a compact one with skips, one from a checkpoint."""
+    se = _three_model_evaluator(metadata={"dataset_name": "d", "k": 1})
+    results = se.get_results(top_k=2)
+    results.augment(_TestAugmenter("t"))
+    se.count_skip("rejected")
+    results += se.get_results(top_k=2, keep_all_models=False)
+    _run(tmp_path / "run.sqlite", 3, _CALLS).close()
+    results += Results.from_checkpoint(tmp_path / "run.sqlite", "A", 2)
+    return results
+
+
+def _dicts(results):
+    return [r.to_dict() for r in results]
+
+
+class TestResultsSaveLoad:
+    @pytest.mark.parametrize(
+        "path_type, target, written",
+        [
+            (str, "a/b/results_x.json", "a/b/results_x.json"),
+            (str, "existing", "existing/results.json"),
+            (str, "new/sub", "new/sub/results.json"),
+            (pathlib.Path, "new/sub", "new/sub/results.json"),
+        ],
+        ids=["json-in-new-dirs", "existing-dir", "new-extensionless-dir", "pathlike-dir"],
+    )
+    def test_save_load_round_trip(self, tmp_path, path_type, target, written):
+        """Loading gives back what was saved; save changes nothing. (clause)"""
+        (tmp_path / "existing").mkdir()
+        results = _rich_results(tmp_path)
+        before = _dicts(results)
+        results.save(path_type(tmp_path / target))
+        assert (tmp_path / written).is_file()
+        assert _dicts(results) == before
+        assert _dicts(Results.load(path_type(tmp_path / target))) == before
+
+    @pytest.mark.parametrize(
+        "previous, spoil, error",
+        [(True, _unsaveable, TypeError), (True, _too_big, OSError), (False, _too_big, OSError)],
+        ids=["unsaveable-data", "disk-full", "disk-full-no-previous-file"],
+    )
+    def test_failed_save_keeps_previous_file(self, tmp_path, previous, spoil, error):
+        """A failed save leaves the old file whole and no temp file. (clause)"""
+        path = tmp_path / "results.json"
+        se = Evaluator(_X, _y, seed=0)
+        se.evaluate_expr(["X_0"])
+        if previous:
+            se.get_results().save(str(path))
+        before = path.read_bytes() if previous else None
+        bad = se.get_results()
+        spoil(bad[0])
+        with _file_size_limit(20_000), pytest.raises(error):
+            bad.save(str(path))
+        assert (path.read_bytes() if path.exists() else None) == before  # written whole or not at all
+        assert sorted(p.name for p in tmp_path.iterdir()) == (["results.json"] if previous else [])  # no temp file
+
+    @pytest.mark.parametrize("relative", [False, True], ids=["other-directory", "bare-file-name"])
+    def test_save_writes_its_temporary_file_next_to_the_target(self, tmp_path, monkeypatch, relative):
+        """The temp file is next to the target; read-only cwd/tmp is fine. (clause)"""
+        locked, out = tmp_path / "locked", tmp_path / "out"
+        locked.mkdir()
+        out.mkdir()
+        locked.chmod(0o500)
+        monkeypatch.setattr(tempfile, "tempdir", str(locked))
+        monkeypatch.chdir(out if relative else locked)
+        se = Evaluator(_X, _y, seed=0)
+        se.evaluate_expr(["X_0"])
+        try:
+            se.get_results().save("results.json" if relative else str(out / "results.json"))
+        finally:
+            locked.chmod(0o700)
+        assert sorted(os.listdir(out)) == ["results.json"]
+        assert Results.load(str(out / "results.json"))[0].trace == [0]
+
+    def test_empty_results_round_trip(self, tmp_path):
+        """Empty Results saves and loads back as empty. (boundary)"""
+        Results().save(str(tmp_path / "r.json"))
+        assert len(Results.load(str(tmp_path / "r.json"))) == 0
+
+    @pytest.mark.parametrize(
+        "target, error, match",
+        [("r.txt", ValueError, "extension"), ("a_file/r.json", OSError, None)],
+        ids=["txt-extension", "parent-is-a-file"],
+    )
+    def test_save_errors(self, tmp_path, target, error, match):
+        """Wrong extension: ValueError; uncreatable directory: OSError. (clause)"""
+        (tmp_path / "a_file").write_text("x")
+        with pytest.raises(error, match=match):
+            _single_result().save(str(tmp_path / target))
+
+    @pytest.mark.parametrize(
+        "target, error, match",
+        [
+            ("missing.json", FileNotFoundError, None),
+            ("r.txt", ValueError, "extension"),
+            ("versioned.json", ValueError, "format_version.*999"),
+            pytest.param(
+                "missing_dir",
+                FileNotFoundError,
+                None,
+                id="missing-extensionless-dir",
+            ),
+        ],
+        ids=["missing-json", "txt-extension", "unsupported-version", "missing-extensionless-dir"],
+    )
+    def test_load_errors(self, tmp_path, target, error, match):
+        """Missing file: FileNotFoundError; bad extension/version: ValueError. (clause)"""
+        (tmp_path / "r.txt").write_text("{}")
+        _single_result().save(str(tmp_path / "versioned.json"))
+        saved = json.loads((tmp_path / "versioned.json").read_text())
+        (tmp_path / "versioned.json").write_text(json.dumps({**saved, "format_version": 999}))
+        with pytest.raises(error, match=match):
+            Results.load(str(tmp_path / target))
+
+    @pytest.mark.parametrize(
+        "content",
+        [{"format_version": 1, "type": "Dataset", "results": []}, [{"format_version": 1}]],
+        ids=["other-type", "list-top-level"],
+    )
+    def test_load_rejects_json_that_is_not_results(self, tmp_path, content):
+        """A JSON that is not a saved Results: ValueError. (detail)"""
+        # Decided: load checks "type": "Results" and a dict top level.
+        (tmp_path / "r.json").write_text(json.dumps(content))
+        with pytest.raises(ValueError, match="Results"):
+            Results.load(str(tmp_path / "r.json"))
+
+    def test_missing_version_and_type_load_as_results(self, tmp_path):
+        """A file without ``format_version`` or ``type`` loads. (detail)"""
+        # Decided: such files load as format 1 Results (files from older versions).
         results = _single_result()
-        results[0].top_models()[0].add_augmentation("empty_aug", {}, "NonExistent.Class")
-        results.print_results(detailed=True)
-        out = capsys.readouterr().out
-        assert "empty_aug" not in out
-
-    def test_augmentations_filter(self, capsys):
-        results = _single_result()
-        results[0].add_augmentation("keep", {"val": 1}, "NonExistent.Class")
-        results[0].add_augmentation("skip", {"val": 2}, "NonExistent.Class")
-        results.print_results(augmentations=["keep"])
-        out = capsys.readouterr().out
-        assert "keep" in out
-        assert "skip" not in out
-
-    def test_model_augmentation_resolved_prints_line(self, capsys):
-        from SRToolkit.evaluation.result_augmentation import HoldoutMetric
-
-        se = _make_se()
-        se.evaluate_expr(["C", "*", "X_1", "-", "X_0"])
-        results = se.get_results(top_k=1)
-        results.augment([HoldoutMetric((se.X, se.y), metric="rmse", background_knowledge=se.background_knowledge)])
-        results.print_results(detailed=True)
-        capsys.readouterr()  # discard
-
-    def test_model_augmentation_filter_applied(self, capsys):
-        # Covers line 984: augmentations_filter is applied to model-level augmentation keys
-        from SRToolkit.evaluation.result_augmentation import HoldoutMetric
-
-        se = _make_se()
-        se.evaluate_expr(["C", "*", "X_1", "-", "X_0"])
-        results = se.get_results(top_k=1)
-        results.augment([HoldoutMetric((se.X, se.y), metric="rmse", background_knowledge=se.background_knowledge)])
-        results.print_results(detailed=True, augmentations=["HoldoutMetric"])
-        out = capsys.readouterr().out
-        assert "HoldoutMetric" in out
-
-    def test_augmentation_resolved_to_result_augmenter_class(self, capsys):
-        # Use a real augmenter whose _type is importable
-        from SRToolkit.evaluation.result_augmentation import ExpressionToLatex
-
-        sl = SymbolLibrary.default_symbols(num_variables=2)
-        results = _single_result()
-        results.augment([ExpressionToLatex(sl)])
-        results.print_results()
-        out = capsys.readouterr().out
-        assert "ExpressionToLatex" in out
-
-    def test_model_augmentation_resolved_to_result_augmenter_class(self, capsys):
-        from SRToolkit.evaluation.result_augmentation import ExpressionToLatex
-
-        sl = SymbolLibrary.default_symbols(num_variables=2)
-        results = _single_result()
-        results.augment([ExpressionToLatex(sl)])
-        results.print_results(detailed=True)
-        out = capsys.readouterr().out
-        assert "ExpressionToLatex" in out
-
-
-# ── Results.augment ────────────────────────────────────────────────────────
-
-
-class TestSRResultsAugment:
-    def test_augment_all_experiments(self):
-        se1 = _make_se()
-        se1.evaluate_expr(["X_0"])
-        se2 = _make_se()
-        se2.evaluate_expr(["X_1"])
-        combined = se1.get_results() + se2.get_results()
-        combined.augment([_TestAugmenter("aug")])
-        assert "aug" in combined[0].augmentations
-        assert "aug" in combined[1].augmentations
-
-    @pytest.mark.parametrize("number, augmented", [(0, [True, False]), (-1, [False, True])])
-    def test_augment_specific_experiment(self, number, augmented):
-        combined = _single_result() + _single_result()
-        combined.augment([_TestAugmenter("aug")], experiment_number=number)
-        assert ["aug" in r.augmentations for r in combined] == augmented
-
-    def test_augment_experiment_out_of_range(self):
-        with pytest.raises(IndexError):
-            _single_result().augment([_TestAugmenter("aug")], experiment_number=1)
-
-    def test_augment_single_augmenter_not_in_list(self):
-        results = _single_result()
-        results.augment(_TestAugmenter("aug"))
-        assert "aug" in results[0].augmentations
-
-    def test_augment_specific_experiment_exception_warns(self):
-        results = _single_result()
-        with pytest.warns(UserWarning, match="intentional failure"):
-            results.augment([_FailingAugmenter("bad")], experiment_number=0)
-
-    def test_augment_exception_warns_and_continues(self):
-        combined = _single_result() + _single_result()
-        with pytest.warns(UserWarning, match="intentional failure"):
-            combined.augment([_FailingAugmenter("bad"), _TestAugmenter("good")])
-        assert "good" in combined[0].augmentations
-        assert "good" in combined[1].augmentations
-
-
-# ── Results container ops ──────────────────────────────────────────────────
-
-
-class TestSRResultsContainerOps:
-    def test_for_loop_visits_every_result(self):
-        combined = _single_result() + _single_result()
-        seen = [r for r in combined]
-        assert len(seen) == 2
-
-    def test_iteration_matches_indexing(self):
-        combined = _single_result() + _single_result()
-        for i, r in enumerate(combined):
-            assert r is combined[i]
-
-    def test_iteration_yields_eval_results(self):
-        combined = _single_result() + _single_result()
-        assert all(isinstance(r, EvalResult) for r in combined)
-
-    def test_iteration_over_empty_results(self):
-        assert list(Results()) == []
-
-    def test_can_iterate_more_than_once(self):
-        combined = _single_result() + _single_result()
-        assert len(list(combined)) == len(list(combined)) == 2
-
-    def test_len(self):
-        assert len(_single_result()) == 1
-
-    def test_getitem_returns_eval_result(self):
-        assert isinstance(_single_result()[0], EvalResult)
-
-    def test_getitem_out_of_bounds_raises(self):
-        with pytest.raises(IndexError):
-            _single_result()[99]
-
-    def test_getitem_negative_index(self):
-        results = _single_result() + _single_result()
-        assert results[-1] is results.results[1]
-        assert results[-2] is results.results[0]
-
-    def test_getitem_negative_out_of_bounds_raises(self):
-        with pytest.raises(IndexError):
-            _single_result()[-2]
-
-    def test_getitem_non_int_raises(self):
-        with pytest.raises(TypeError):
-            _single_result()["0"]
-
-    def test_add_creates_new_object_without_mutating_operands(self):
-        r1 = _single_result()
-        r2 = _single_result()
-        r3 = r1 + r2
-        assert len(r1) == 1
-        assert len(r3) == 2
-        assert r3 is not r1
-
-    def test_iadd_modifies_in_place(self):
-        r1 = _single_result()
-        r2 = _single_result()
-        r1 += r2
-        assert len(r1) == 2
-
-
-# ── Results.save / load ────────────────────────────────────────────────────
-
-
-@pytest.mark.filterwarnings("ignore")
-class TestSRResultsSaveLoad:
-    def test_save_to_explicit_json_file(self, tmp_path):
-        results = _single_result()
-        path = str(tmp_path / "out.json")
-        results.save(path)
-        assert os.path.isfile(path)
+        results.save(str(tmp_path / "r.json"))
+        saved = json.loads((tmp_path / "r.json").read_text())
+        del saved["format_version"], saved["type"]
+        (tmp_path / "r.json").write_text(json.dumps(saved))
+        assert _dicts(Results.load(str(tmp_path / "r.json"))) == _dicts(results)
 
     def test_saved_file_has_a_normal_files_mode(self, tmp_path):
+        """Saved file gets the umask's mode, not 0600. (regression)"""
         umask = os.umask(0o022)
         try:
             _single_result().save(str(tmp_path / "out.json"))
@@ -536,123 +682,6 @@ class TestSRResultsSaveLoad:
         finally:
             os.umask(umask)
         assert os.stat(tmp_path / "out.json").st_mode == os.stat(tmp_path / "plain").st_mode
-
-    def test_save_to_existing_directory(self, tmp_path):
-        results = _single_result()
-        results.save(str(tmp_path))
-        assert os.path.isfile(tmp_path / "results.json")
-
-    def test_save_extensionless_path_treated_as_directory(self, tmp_path):
-        results = _single_result()
-        target = str(tmp_path / "mydir")
-        results.save(target)
-        assert os.path.isfile(os.path.join(target, "results.json"))
-
-    def test_save_invalid_extension_raises(self, tmp_path):
-        with pytest.raises(ValueError, match="Invalid file extension"):
-            _single_result().save(str(tmp_path / "out.txt"))
-
-    def test_save_creates_nested_directories(self, tmp_path):
-        path = str(tmp_path / "a" / "b" / "c")
-        _single_result().save(path)
-        assert os.path.isfile(os.path.join(path, "results.json"))
-
-    def test_load_from_file(self, tmp_path):
-        results = _single_result()
-        path = str(tmp_path / "r.json")
-        results.save(path)
-        loaded = Results.load(path)
-        assert len(loaded) == 1
-
-    def test_load_from_directory(self, tmp_path):
-        _single_result().save(str(tmp_path))
-        loaded = Results.load(str(tmp_path))
-        assert len(loaded) == 1
-
-    def test_load_nonexistent_file_raises(self, tmp_path):
-        with pytest.raises(FileNotFoundError):
-            Results.load(str(tmp_path / "missing.json"))
-
-    def test_load_invalid_extension_raises(self, tmp_path):
-        with pytest.raises(ValueError, match="Invalid file extension"):
-            Results.load(str(tmp_path / "out.txt"))
-
-    def test_load_invalid_format_version_raises(self, tmp_path):
-        _single_result().save(str(tmp_path))
-        path = str(tmp_path / "results.json")
-        with open(path) as f:
-            data = json.load(f)
-        data["format_version"] = 99
-        with open(path, "w") as f:
-            json.dump(data, f)
-        with pytest.raises(ValueError, match="Unsupported format_version"):
-            Results.load(str(tmp_path))
-
-    def test_save_load_round_trip(self, tmp_path):
-        se = _make_se()
-        se.evaluate_expr(["C", "*", "X_1", "-", "X_0"])
-        se.evaluate_expr(["X_0", "+", "X_1"])
-        results = se.get_results(top_k=2)
-        results.save(str(tmp_path))
-        loaded = Results.load(str(tmp_path))
-        assert loaded[0].best_expr == results[0].best_expr
-        assert abs(loaded[0].min_error - results[0].min_error) < 1e-12
-        assert loaded[0].num_evaluated == results[0].num_evaluated
-        assert len(loaded[0].top_models()) == len(results[0].top_models())
-        np.testing.assert_array_almost_equal(
-            loaded[0].top_models()[0].parameters, results[0].top_models()[0].parameters
-        )
-
-    def test_save_load_multiple_experiments(self, tmp_path):
-        r1 = _single_result()
-        r2 = _single_result()
-        combined = r1 + r2
-        combined.save(str(tmp_path))
-        loaded = Results.load(str(tmp_path))
-        assert len(loaded) == 2
-        assert loaded[0].best_expr == combined[0].best_expr
-        assert loaded[1].best_expr == combined[1].best_expr
-
-    def test_save_load_with_metadata(self, tmp_path):
-        se = Evaluator(_X, _y, metadata={"dataset_name": "ds", "fold": 3}, seed=42)
-        se.evaluate_expr(["X_0"])
-        results = se.get_results(approach_name="Ap")
-        results.save(str(tmp_path))
-        loaded = Results.load(str(tmp_path))
-        assert loaded[0].dataset_name == "ds"
-        assert loaded[0].metadata == {"fold": 3}
-        assert loaded[0].approach_name == "Ap"
-
-    def test_save_load_with_augmentations(self, tmp_path):
-        from SRToolkit.evaluation.result_augmentation import ExpressionToLatex
-
-        sl = SymbolLibrary.default_symbols(num_variables=2)
-        results = _single_result()
-        results.augment([ExpressionToLatex(sl)])
-        results.save(str(tmp_path))
-        loaded = Results.load(str(tmp_path))
-        assert "ExpressionToLatex" in loaded[0].augmentations
-        orig = results[0].augmentations["ExpressionToLatex"]["best_expr_latex"]
-        assert loaded[0].augmentations["ExpressionToLatex"]["best_expr_latex"] == orig
-
-    def test_save_load_holdout_augmentation_round_trip(self, tmp_path):
-        from SRToolkit.evaluation.result_augmentation import HoldoutMetric
-
-        se = _make_se()
-        se.evaluate_expr(["C", "*", "X_1", "-", "X_0"])
-        se.evaluate_expr(["X_0", "+", "X_1"])
-        results = se.get_results(top_k=2)
-        results.augment([HoldoutMetric((se.X, se.y), metric="rmse", background_knowledge=se.background_knowledge)])
-        results.save(str(tmp_path))
-        loaded = Results.load(str(tmp_path))
-        orig_aug = results[0].augmentations["HoldoutMetric"]
-        rest_aug = loaded[0].augmentations["HoldoutMetric"]
-        assert rest_aug["_type"] == "SRToolkit.evaluation.result_augmentation.HoldoutMetric"
-        assert abs(rest_aug["best_value"] - orig_aug["best_value"]) < 1e-12
-        # model-level values survive the JSON round-trip
-        orig_value = results[0].top_models()[0].augmentations["HoldoutMetric"]["value"]
-        rest_value = loaded[0].top_models()[0].augmentations["HoldoutMetric"]["value"]
-        assert abs(rest_value - orig_value) < 1e-12
 
 
 # ── from_checkpoint ───────────────────────────────────────────────────────────
@@ -691,6 +720,7 @@ class TestFromCheckpoint:
         ids=["stopped-closed", "stopped-open", "results-mid-run", "unstopped-closed"],
     )
     def test_from_checkpoint_equals_get_results(self, tmp_path, budget, finish, stop_reason):
+        """A checkpoint gives the result get_results gives, plus stop reason. (clause)"""
         path = tmp_path / "run.sqlite"
         finish(_run(path, budget, _CALLS))
         twin = result_dict(_run(None, budget, _CALLS).get_results("A", 2)[0])
@@ -700,14 +730,38 @@ class TestFromCheckpoint:
         assert saved == {**twin, "stop_reason": stop_reason, "checkpoint": saved["checkpoint"]}
         assert saved["checkpoint"]["path"] == str(path)
 
-    # Reason: boundary (nothing committed after the evaluator was created: skips {} and wall_time None).
-    def test_from_checkpoint_before_any_commit(self, tmp_path):
+    def test_from_checkpoint_compact_equals_get_results(self, tmp_path):
+        """keep_all_models=False gives get_results' compact result. (clause)"""
         path = tmp_path / "run.sqlite"
-        _run(path, -1, [])  # counts one skip, not committed
+        _run(path, 3, _CALLS).close()
+        twin = result_dict(_run(None, 3, _CALLS).get_results("A", 2, keep_all_models=False)[0])
+        saved = result_dict(Results.from_checkpoint(path, "A", 2, keep_all_models=False)[0])
+        assert saved["summary"] is not None
+        assert saved == {**twin, "checkpoint": saved["checkpoint"]}
+
+    def test_from_checkpoint_defaults_wall_time_and_limits_as_get_results(self, tmp_path):
+        """Default arguments, wall time and limits are as get_results'. (clause)"""
+        path = tmp_path / "run.sqlite"
+        se = _run(path, 3, _CALLS)  # writer open: get_results commits its wall time
+        live = se.get_results()[0]
+        restored = Results.from_checkpoint(path)[0].to_dict()
+        assert (live.wall_time is not None, live.limits != []) == (True, True)
+        assert restored == {**live.to_dict(), "checkpoint": restored["checkpoint"]}
+
+    def test_from_checkpoint_uses_last_session_settings(self, tmp_path):
+        """Settings such as metadata come from the last session. (clause)"""
+        path = tmp_path / "run.sqlite"
+        first = Evaluator(_X, _y, seed=0, success_threshold=-1, metadata={"k": 1}, checkpoint=path)
+        first.evaluate_expr(["X_0"])
+        first.close()
+        second = Evaluator(_X, _y, seed=0, success_threshold=-1, metadata={"k": 2}, checkpoint=path, resume=True)
+        second.evaluate_expr(["X_1"])
+        second.close()
         result = Results.from_checkpoint(path)[0]
-        assert (result.skips, result.wall_time, result.trace) == ({}, None, [])
+        assert result.metadata == {"k": 2}
 
     def test_from_checkpoint_sees_committed_calls_without_blocking_writer(self, tmp_path):
+        """It reads committed calls and does not block the writer. (clause)"""
         path = tmp_path / "run.sqlite"
         se = _run(path, -1, _CALLS[:3])
         se.get_results()  # commits
@@ -720,6 +774,21 @@ class TestFromCheckpoint:
         committed = Results.from_checkpoint(path)[0]
         assert (committed.trace, committed.skips) == ([0, 1, 0, 2, 0], {"evaluated": 1, "x": 1})
 
+    def test_from_checkpoint_sets_absolute_reference(self, tmp_path, monkeypatch):
+        """The checkpoint reference is the file's absolute path. (clause)"""
+        monkeypatch.chdir(tmp_path)
+        _run("run.sqlite", 3, _CALLS).close()
+        reference = Results.from_checkpoint("run.sqlite")[0].checkpoint
+        assert set(reference) == {"path", "fingerprint"}
+        assert reference["path"] == str(tmp_path / "run.sqlite")
+
+    def test_from_checkpoint_before_any_commit(self, tmp_path):
+        """Nothing committed: no skips, no wall time, empty trace. (boundary)"""
+        path = tmp_path / "run.sqlite"
+        _run(path, -1, [])  # counts one skip, not committed
+        result = Results.from_checkpoint(path)[0]
+        assert (result.skips, result.wall_time, result.trace) == ({}, None, [])
+
     @pytest.mark.parametrize(
         "make_file, kwargs, error, match",
         [
@@ -730,28 +799,12 @@ class TestFromCheckpoint:
         ids=["missing", "not-a-checkpoint", "compact-top-k-0"],
     )
     def test_from_checkpoint_errors(self, tmp_path, make_file, kwargs, error, match):
+        """Missing/invalid file and top_k=0 on a compact result raise. (clause)"""
         path = tmp_path / "run.sqlite"
         if make_file is not None:
             make_file(path)
         with pytest.raises(error, match=match):
             Results.from_checkpoint(path, **kwargs)
-
-    # Reason: clause (keep_all_models as for get_results).
-    def test_from_checkpoint_compact_equals_get_results(self, tmp_path):
-        path = tmp_path / "run.sqlite"
-        _run(path, 3, _CALLS).close()
-        twin = result_dict(_run(None, 3, _CALLS).get_results("A", 2, keep_all_models=False)[0])
-        saved = result_dict(Results.from_checkpoint(path, "A", 2, keep_all_models=False)[0])
-        assert saved["summary"] is not None
-        assert saved == {**twin, "checkpoint": saved["checkpoint"]}
-
-    # Reason: clause (checkpoint refers to the file at path, its absolute path).
-    def test_from_checkpoint_sets_absolute_reference(self, tmp_path, monkeypatch):
-        monkeypatch.chdir(tmp_path)
-        _run("run.sqlite", 3, _CALLS).close()
-        reference = Results.from_checkpoint("run.sqlite")[0].checkpoint
-        assert set(reference) == {"path", "fingerprint"}
-        assert reference["path"] == str(tmp_path / "run.sqlite")
 
 
 # ── EvalResult.open_checkpoint ────────────────────────────────────────────────
@@ -790,9 +843,8 @@ def _extra_fingerprint_part(tmp_path):
 
 
 class TestOpenCheckpoint:
-    # Reason: clause (opens the checkpoint read-only; its models are the full run's, at the indices
-    # of the incumbents).
     def test_open_checkpoint_reads_all_models(self, tmp_path):
+        """The store is read-only and holds the full run's models. (clause)"""
         result = _compact_from_checkpoint(tmp_path / "run.sqlite")
         full = _run(None, 3, _CALLS).get_results()[0]
         store = result.open_checkpoint()
@@ -805,9 +857,17 @@ class TestOpenCheckpoint:
         finally:
             store.close()
 
-    # Reason: clause (Raises: no reference, missing file with its path, another run's checkpoint
-    # naming the differing part also with a path override, and pointing to an extension when only
-    # limits differ; not a checkpoint).
+    def test_open_checkpoint_path_override(self, tmp_path):
+        """A path argument overrides the file; the reference is kept. (clause)"""
+        result = _compact_from_checkpoint(tmp_path / "run.sqlite")
+        os.replace(tmp_path / "run.sqlite", tmp_path / "moved.sqlite")
+        store = result.open_checkpoint(tmp_path / "moved.sqlite")
+        try:
+            assert list(store.trace) == _run(None, 3, _CALLS).get_results()[0].trace
+        finally:
+            store.close()
+        assert result.checkpoint["path"] == str(tmp_path / "run.sqlite")
+
     @pytest.mark.parametrize(
         "make, error, match",
         [
@@ -820,12 +880,11 @@ class TestOpenCheckpoint:
         ids=["no-reference", "missing-file", "other-run", "not-a-checkpoint", "extra-part"],
     )
     def test_open_checkpoint_errors(self, tmp_path, make, error, match):
+        """No reference, missing file, other run, not a checkpoint raise. (clause)"""
         result, kwargs = make(tmp_path)
         with pytest.raises(error, match=match):
             result.open_checkpoint(**kwargs)
 
-    # Reason: detail (user decision, types review Phase 4: the extension hint is added only when
-    # every differing setting is max_evaluations or success_threshold, the limits an extension changes).
     @pytest.mark.parametrize(
         "parts, hint",
         [
@@ -838,14 +897,16 @@ class TestOpenCheckpoint:
         ids=["budget", "threshold", "both-limits", "seed", "budget-and-seed"],
     )
     def test_open_checkpoint_hints_at_an_extension_only_when_limits_differ(self, tmp_path, parts, hint):
+        """The extension hint appears only if just the limits differ. (detail)"""
+        # Decided (types review): hint when every differing part is max_evaluations or success_threshold.
         result = _compact_from_checkpoint(tmp_path / "run.sqlite")
         result.checkpoint["fingerprint"].update(dict.fromkeys(parts, "changed"))
         with pytest.raises(ValueError, match=f"these parameters differ: {', '.join(parts)}\\.") as error:
             result.open_checkpoint()
         assert ("If the run was extended, use the extended run's results." in str(error.value)) is hint
 
-    # Reason: regression (a header that could not be read left the store open).
     def test_open_checkpoint_closes_the_store_when_the_header_is_unreadable(self, tmp_path, monkeypatch):
+        """An unreadable header does not leave the store open. (regression)"""
         result = _compact_from_checkpoint(tmp_path / "run.sqlite")
         with sqlite3.connect(tmp_path / "run.sqlite") as con:
             con.execute("UPDATE header SET value = '{' WHERE key = 'fingerprint'")
@@ -856,78 +917,3 @@ class TestOpenCheckpoint:
         with pytest.raises(json.JSONDecodeError):
             result.open_checkpoint()
         assert len(closed) == 1
-
-    # Reason: clause (path overrides a moved file; the reference is not changed).
-    def test_open_checkpoint_path_override(self, tmp_path):
-        result = _compact_from_checkpoint(tmp_path / "run.sqlite")
-        os.replace(tmp_path / "run.sqlite", tmp_path / "moved.sqlite")
-        store = result.open_checkpoint(tmp_path / "moved.sqlite")
-        try:
-            assert list(store.trace) == _run(None, 3, _CALLS).get_results()[0].trace
-        finally:
-            store.close()
-        assert result.checkpoint["path"] == str(tmp_path / "run.sqlite")
-
-
-# ── Atomic save ───────────────────────────────────────────────────────────────
-
-
-@contextlib.contextmanager
-def _file_size_limit(limit):
-    # A disk that fills up: writes past ``limit`` bytes raise OSError (EFBIG).
-    old_limit = resource.getrlimit(resource.RLIMIT_FSIZE)
-    old_handler = signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
-    resource.setrlimit(resource.RLIMIT_FSIZE, (limit, old_limit[1]))
-    try:
-        yield
-    finally:
-        resource.setrlimit(resource.RLIMIT_FSIZE, old_limit)
-        signal.signal(signal.SIGXFSZ, old_handler)
-
-
-def _unsaveable(result):
-    result.add_augmentation("broken", {"value": object()}, "test")
-
-
-def _too_big(result):
-    result.add_augmentation("big", {"value": "x" * 100_000}, "test")  # past the 20 kB limit below
-
-
-@pytest.mark.parametrize(
-    "previous, spoil, error",
-    [(True, _unsaveable, TypeError), (True, _too_big, OSError), (False, _too_big, OSError)],
-    ids=["unsaveable-data", "disk-full", "disk-full-no-previous-file"],
-)
-def test_failed_save_keeps_previous_file(tmp_path, previous, spoil, error):
-    path = tmp_path / "results.json"
-    se = Evaluator(_X, _y, seed=0)
-    se.evaluate_expr(["X_0"])
-    if previous:
-        se.get_results().save(str(path))
-    before = path.read_bytes() if previous else None
-    bad = se.get_results()
-    spoil(bad[0])
-    with _file_size_limit(20_000), pytest.raises(error):
-        bad.save(str(path))
-    assert (path.read_bytes() if path.exists() else None) == before  # written whole or not at all
-    assert sorted(p.name for p in tmp_path.iterdir()) == (["results.json"] if previous else [])  # no temp file
-
-
-@pytest.mark.parametrize("relative", [False, True], ids=["other-directory", "bare-file-name"])
-def test_save_writes_its_temporary_file_next_to_the_target(tmp_path, monkeypatch, relative):
-    # "the JSON goes to a temporary file next to it": saving works although the working directory
-    # and the system temp directory are read-only.
-    locked, out = tmp_path / "locked", tmp_path / "out"
-    locked.mkdir()
-    out.mkdir()
-    locked.chmod(0o500)
-    monkeypatch.setattr(tempfile, "tempdir", str(locked))
-    monkeypatch.chdir(out if relative else locked)
-    se = Evaluator(_X, _y, seed=0)
-    se.evaluate_expr(["X_0"])
-    try:
-        se.get_results().save("results.json" if relative else str(out / "results.json"))
-    finally:
-        locked.chmod(0o700)
-    assert sorted(os.listdir(out)) == ["results.json"]
-    assert Results.load(str(out / "results.json"))[0].trace == [0]

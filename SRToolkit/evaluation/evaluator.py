@@ -1976,10 +1976,9 @@ class Evaluator:
                 ``False``, only the ``top_k`` best models and a
                 [RunSummary][SRToolkit.utils.types.RunSummary] (counts, the best-so-far history with
                 its models, the Pareto front), so memory and file size do not grow with the run;
-                all models stay in the checkpoint, if one is kept. With ``True``, warns as
-                [add_results][SRToolkit.evaluation.results.Results.add_results] for a very large
-                run. The result's [checkpoint][SRToolkit.utils.types.EvalResult] reference is not
-                set.
+                all models stay in the checkpoint, if one is kept. With ``True``, warns
+                (``UserWarning``) above 1,000,000 models. The result's
+                [checkpoint][SRToolkit.utils.types.EvalResult] reference is not set.
 
         Returns:
             An instance of the Results object with the results of the evaluation. Its
@@ -2004,7 +2003,7 @@ class Evaluator:
         models: Sequence[ModelResult] = self.models
         if not keep_all_models:
             models, summary = self._store.summary(top_k)
-        results.add_results(
+        results._add_results(
             models,
             self.trace,
             top_k,
@@ -2014,7 +2013,7 @@ class Evaluator:
             self.default_constant,
             self.stop_reason or "returned",
             summary,
-            self.limits,  # add_results copies limits and skips
+            self.limits,  # _add_results copies limits and skips
             self.skips,
         )
         results.results[-1].wall_time = wall_time

@@ -5,10 +5,16 @@ Contains [Results][SRToolkit.evaluation.results.Results], a container for the
 [ResultAugmenter][SRToolkit.evaluation.results.ResultAugmenter], the base class for augmenters that
 add post-hoc information to results. Concrete augmenters are in
 [result_augmentation][SRToolkit.evaluation.result_augmentation].
+
+Results come from [Evaluator.get_results][SRToolkit.evaluation.evaluator.Evaluator.get_results]
+or [Dataset.evaluate_approach][SRToolkit.dataset.dataset.Dataset.evaluate_approach], are saved
+and loaded as JSON, and can be rebuilt from a checkpoint file with
+[from_checkpoint][SRToolkit.evaluation.results.Results.from_checkpoint].
 """
 
 import copy
 import json
+import operator
 import os
 import uuid
 import warnings
@@ -23,34 +29,38 @@ from SRToolkit.utils.free_constants import Constant
 from SRToolkit.utils.serialization import from_json_safe
 from SRToolkit.utils.types import EvalResult, ModelResult, RunSummary
 
-# Above this many models, add_results warns that the results may not fit in memory or a loadable file.
+# Above this many models, _add_results warns that the results may not fit in memory or a loadable file.
 _LARGE_RUN_MODELS = 1_000_000
 
 
 class ResultAugmenter(ABC):
+    """Base class for augmenters, which add post-hoc information to finished results.
+
+    Subclasses implement
+    [write_results][SRToolkit.evaluation.results.ResultAugmenter.write_results] and may override
+    the ``format_*`` methods to control how
+    [print_results][SRToolkit.evaluation.results.Results.print_results] shows their data. Apply
+    augmenters with [Results.augment][SRToolkit.evaluation.results.Results.augment]; ready-made
+    ones are in [result_augmentation][SRToolkit.evaluation.result_augmentation].
+
+    Args:
+        name: Key under which the augmenter's data is stored in the ``augmentations`` of
+            [EvalResult][SRToolkit.utils.types.EvalResult] and
+            [ModelResult][SRToolkit.utils.types.ModelResult] (see
+            [add_augmentation][SRToolkit.utils.types.EvalResult.add_augmentation] for repeated names).
+
+    Attributes:
+        name: The key given at construction.
+    """
+
     _type: ClassVar[str]
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
+        """Record the subclass's import path as ``_type``."""
         super().__init_subclass__(**kwargs)
         cls._type = f"{cls.__module__}.{cls.__qualname__}"
 
     def __init__(self, name: str):
-        """Base class for result augmenters. Subclasses implement
-        [write_results][SRToolkit.evaluation.results.ResultAugmenter.write_results] to compute
-        and store additional data in an [EvalResult][SRToolkit.utils.types.EvalResult] via
-        [add_augmentation][SRToolkit.utils.types.EvalResult.add_augmentation].
-
-        For concrete implementations, see
-        [result_augmentation][SRToolkit.evaluation.result_augmentation].
-
-        Args:
-            name: Identifier used as the key in
-                ``augmentations`` dict of [EvalResult][SRToolkit.utils.types.EvalResult] and
-                [ModelResult][SRToolkit.utils.types.ModelResult].
-                If two augmenters share the same name,
-                [add_augmentation][SRToolkit.utils.types.EvalResult.add_augmentation] appends a
-                numeric suffix automatically.
-        """
         self.name = name
 
     @abstractmethod
@@ -61,72 +71,82 @@ class ResultAugmenter(ABC):
         """Compute and write augmentation data into *results* and its models.
 
         Call ``results.add_augmentation(self.name, data, self._type)`` for experiment-level
-        data and ``model.add_augmentation(self.name, data, self._type)`` for per-model data.
-        ``data`` may hold only values that can be saved (see
-        [serialization][SRToolkit.utils.serialization]), or saving the results raises ``TypeError``.
+        data and ``model.add_augmentation(self.name, data, self._type)`` for per-model data
+        (``_type`` is set automatically for each subclass). ``data`` may hold only values that can
+        be saved (see [serialization][SRToolkit.utils.serialization]), or saving the results raises
+        ``TypeError``.
 
         Args:
             results: The [EvalResult][SRToolkit.utils.types.EvalResult] to augment.
         """
 
-    @abstractmethod
     def to_dict(self, base_path: str, name: str) -> dict:
-        """Transforms the augmenter into a dictionary. This is used for saving the augmenter to disk.
+        """Return the augmenter's configuration as a dictionary.
+
+        An optional hook, paired with
+        [from_dict][SRToolkit.evaluation.results.ResultAugmenter.from_dict]; SRToolkit does not
+        call it. Override it to make the augmenter savable; the default raises
+        ``NotImplementedError``.
 
         Args:
-            base_path: The base path used for saving the data inside the augmenter, if needed.
-            name: The name/identifier used by the augmenter for saving.
+            base_path: Directory where the augmenter may save data too large for the dictionary.
+            name: Identifier for such files.
 
         Returns:
-            A dictionary containing the necessary information to recreate the augmenter.
+            A dictionary from which ``from_dict`` recreates the augmenter.
+
+        Raises:
+            NotImplementedError: If the subclass does not implement this method.
 
         See Also:
             - [to_json_safe][SRToolkit.utils.serialization.to_json_safe]: encode arrays and tuples
               in the dictionary.
         """
+        raise NotImplementedError(
+            "to_dict is not implemented for this augmenter. "
+            "Override this method if your augmenter supports serialization."
+        )
 
     @classmethod
     def format_eval_result(cls, data: dict[str, Any]) -> str:
-        """Returns a formatted string for experiment-level augmentation data.
-
-        Subclasses override this for custom formatting. The *data* dict is the inner
-        augmentation dictionary (includes ``_type``).
+        """Return the text that ``print_results`` shows for experiment-level data.
 
         Args:
-            data: The augmentation data dictionary.
+            data: The data this augmenter stored (includes the ``_type`` key).
 
         Returns:
-            A formatted string, or empty string if no relevant data exists.
+            The formatted text; an empty string prints nothing. The default gives one indented
+            ``key: value`` line per entry, without ``_type``.
         """
         return "\n".join(f"  {k}: {v}" for k, v in data.items() if k != "_type")
 
     @classmethod
     def format_model_result(cls, data: dict[str, Any]) -> str:
-        """Returns a formatted string for a single model's augmentation data.
-
-        Subclasses override this for custom formatting. The *data* dict is the inner
-        augmentation dictionary (includes ``_type``).
+        """Return the text that ``print_results`` shows for one model's data.
 
         Args:
-            data: The augmentation data dictionary.
+            data: The data this augmenter stored (includes the ``_type`` key).
 
         Returns:
-            A formatted string, or empty string if no relevant data exists.
+            The formatted text, on one line; an empty string prints nothing. The default gives
+            ``key=value`` pairs joined by ``", "``, without ``_type``.
         """
         parts = [f"{k}={v}" for k, v in data.items() if k != "_type"]
         return ", ".join(parts)
 
     @staticmethod
     def from_dict(data: dict) -> "ResultAugmenter":
-        """Creates an instance of the ResultAugmenter class from the dictionary with the relevant data.
+        """Recreate an augmenter from the output of its ``to_dict``.
 
-        Override it to make the augmenter loadable; the default raises ``NotImplementedError``.
+        An optional hook, like
+        [to_dict][SRToolkit.evaluation.results.ResultAugmenter.to_dict]. Override it to make the
+        augmenter loadable; the default raises ``NotImplementedError``.
 
         Args:
-            data: the dictionary containing the data needed to recreate the augmenter.
+            data: A dictionary returned by ``to_dict``.
 
         Returns:
-            An instance of the ResultAugmenter class with the same configuration as in the data dictionary.
+            An augmenter with the saved configuration.
 
         Raises:
             NotImplementedError: If the subclass does not implement this method.
@@ -138,74 +158,56 @@ class ResultAugmenter(ABC):
 
 
 class Results:
+    """The results of one or more symbolic regression experiments, one per experiment.
+
+    Usually obtained from
+    [Evaluator.get_results][SRToolkit.evaluation.evaluator.Evaluator.get_results]. Behaves like a
+    list of [EvalResult][SRToolkit.utils.types.EvalResult] (indexing, iteration, ``len``); ``+`` and
+    ``+=`` merge results, for example of several runs of a benchmark.
+
+    Attributes:
+        results: List of [EvalResult][SRToolkit.utils.types.EvalResult] instances, one per
+            experiment, in the order they were added.
+
+    Examples:
+        >>> from SRToolkit.evaluation import Evaluator
+        >>> X = np.array([[1, 2], [8, 4], [5, 4], [7, 9]])
+        >>> y = np.array([3, 0, 3, 11])
+        >>> se = Evaluator(X, y, seed=42)
+        >>> _ = se.evaluate_expr(["C", "*", "X_1", "-", "X_0"])
+        >>> results = se.get_results(top_k=1)
+        >>> len(results)
+        1
+        >>> for result in results:
+        ...     print(result.best_expr, result.min_error < 1e-6)
+        C*X_1-X_0 True
+    """
+
     def __init__(self):
-        """Container for SR experiment results, typically obtained via
-        [Evaluator.get_results][SRToolkit.evaluation.evaluator.Evaluator.get_results].
-
-        Examples:
-            >>> from SRToolkit.evaluation import Evaluator
-            >>> X = np.array([[1, 2], [8, 4], [5, 4], [7, 9]])
-            >>> y = np.array([3, 0, 3, 11])
-            >>> se = Evaluator(X, y, seed=42)
-            >>> _ = se.evaluate_expr(["C", "*", "X_1", "-", "X_0"])
-            >>> results = se.get_results(top_k=1)
-            >>> print(results[0].best_expr)
-            C*X_1-X_0
-            >>> print(results[0].min_error < 1e-6)
-            True
-            >>> len(results)
-            1
-
-        Attributes:
-            results: List of [EvalResult][SRToolkit.utils.types.EvalResult] instances,
-                one per experiment.
-        """
         self.results = list()
 
-    def add_results(
+    def _add_results(
         self,
         models: Sequence[ModelResult],
         trace: Sequence[int],
         top_k: int,
         success_threshold: float | None,
         approach_name: str,
-        metadata: dict | None = None,
-        default_constant: Constant | None = None,
-        stop_reason: str | None = None,
-        summary: RunSummary | None = None,
-        limits: list[dict[str, Any]] | None = None,
-        skips: dict[str, int] | None = None,
+        metadata: dict | None,
+        default_constant: Constant | None,
+        stop_reason: str | None,
+        summary: RunSummary | None,
+        limits: list[dict[str, Any]],
+        skips: dict[str, int],
     ) -> None:
-        """Add one run's results as a new [EvalResult][SRToolkit.utils.types.EvalResult].
+        """Append one run's results as a new [EvalResult][SRToolkit.utils.types.EvalResult].
 
-        Stores ``models`` and ``trace`` as new lists and copies of ``limits`` and ``skips``, so later
-        changes to the arguments do not affect the results; with a ``summary``, the trace is stored
-        empty. Without a ``summary``, warns
-        (``UserWarning``) if there are more than 1,000,000 models, which may not fit in memory or
-        in a results file that can be loaded again; ``keep_all_models=False`` of
-        [get_results][SRToolkit.evaluation.evaluator.Evaluator.get_results] avoids this.
-
-        Args:
-            models: Evaluated models in the order they were first evaluated, or, with a
-                ``summary``, the top models, best first (as returned by
-                [ModelStore.summary][SRToolkit.evaluation.model_store.ModelStore.summary]).
-            trace: The evaluation trace: the index into ``models`` requested by each counted call.
-                Ignored with a ``summary``.
-            top_k: Default number of models returned by ``top_models()``. Negative means all.
-            success_threshold: The success threshold used to determine whether the evaluation was successful.
-            approach_name: The name of the approach used to discover the equations.
-            metadata: A dictionary containing additional metadata about the evaluation.
-            default_constant: The default spec of free constants in the evaluation, stored as
-                [EvalResult.default_constant][SRToolkit.utils.types.EvalResult].
-            stop_reason: Why the run ended, stored as
-                [EvalResult.stop_reason][SRToolkit.utils.types.EvalResult].
-            summary: What is kept of the run instead of all its models, stored as
-                [EvalResult.summary][SRToolkit.utils.types.EvalResult]; ``None`` if ``models`` and
-                ``trace`` are complete.
-            limits: The run's limit segments, stored as
-                [EvalResult.limits][SRToolkit.utils.types.EvalResult]; ``None`` means ``[]``.
-            skips: How many expressions the approach skipped, by reason, stored as
-                [EvalResult.skips][SRToolkit.utils.types.EvalResult]; ``None`` means ``{}``.
+        Internal step of ``Evaluator.get_results`` and ``from_checkpoint``.
+        Arguments are stored in the matching ``EvalResult`` fields, except that
+        ``metadata["dataset_name"]`` moves to ``EvalResult.dataset_name`` and
+        ``success_threshold=None`` means no result counts as successful. With a ``summary``,
+        ``models`` are the top models and ``trace`` is ignored; without one, warns
+        (``UserWarning``) above 1,000,000 models.
         """
         dataset_name = None
         remaining_metadata = None
@@ -219,7 +221,7 @@ class Results:
 
         if summary is None and len(models) > _LARGE_RUN_MODELS:
             warnings.warn(
-                f"[Results.add_results] Keeping all {len(models)} models of this run may not fit in memory or in a "
+                f"[Results._add_results] Keeping all {len(models)} models of this run may not fit in memory or in a "
                 "results file that can be loaded again; use keep_all_models=False to keep the top models and a "
                 "summary instead.",
                 UserWarning,
@@ -236,8 +238,8 @@ class Results:
             default_constant=default_constant,
             stop_reason=stop_reason,
             summary=summary,
-            limits=[] if limits is None else copy.deepcopy(limits),
-            skips={} if skips is None else dict(skips),
+            limits=copy.deepcopy(limits),
+            skips=dict(skips),
         )
 
         self.results.append(results_obj)
@@ -249,27 +251,33 @@ class Results:
         model_scope: Literal["best", "top", "all"] = "top",
         augmentations: list[str] | None = None,
     ):
-        r"""Prints the results of the Evaluator.
+        """Print a summary of each result.
 
-        Shows the minimum error, best expression, evaluation counts, success status, stop reason,
-        metadata and approach name; with *detailed*, also each model. Augmentation data is
-        formatted by the augmenter that added it.
+        With *detailed*, also prints each model. Augmentation data is shown as formatted by the
+        augmenter that added it.
+
+        Args:
+            experiment_number: Index of the experiment to print, as for ``results[i]``. ``None``
+                prints all.
+            detailed: If ``True``, also print each model.
+            model_scope: Which models to print when *detailed*: ``"best"`` the best one,
+                ``"top"`` the top-k, ``"all"`` all evaluated models.
+            augmentations: Names of the augmenters whose data to show. ``None`` shows all.
+
+        Raises:
+            TypeError: If ``experiment_number`` is not an integer.
+            IndexError: If ``experiment_number`` is out of range.
+            ValueError: If ``model_scope`` is not ``"best"``, ``"top"`` or ``"all"``, or if
+                *detailed* and ``model_scope="all"`` and a result to print keeps only its top
+                models (it has a [summary][SRToolkit.utils.types.EvalResult]).
 
         Examples:
             >>> from SRToolkit.evaluation import Evaluator
-            >>> X = np.array([[1, 2], [8, 4], [5, 4], [7, 9], ])
-            >>> y = np.array([3, 0, 3, 11])
-            >>> se = Evaluator(X, y, seed=42)
+            >>> X = np.array([[1, 2], [8, 4], [5, 4], [7, 9]])
+            >>> se = Evaluator(X, np.array([3, 0, 3, 11]), seed=42)
             >>> _ = se.evaluate_expr(["C", "*", "X_1", "-", "X_0"])
-            >>> results = se.get_results(top_k=1)
-            >>> results.print_results()  # doctest: +ELLIPSIS
+            >>> se.get_results(top_k=1).print_results(detailed=True)  # doctest: +ELLIPSIS
             === Experiment 1/1 ===
-            Best expression: C*X_1-X_0
-            Error: ...
-            Evaluated: 1 expressions | Calls: 1 | Success: ...
-            Stopped: ...
-            <BLANKLINE>
-            >>> results.print_results(detailed=True, experiment_number=0)  # doctest: +ELLIPSIS
             Best expression: C*X_1-X_0
             Error: ...
             Evaluated: 1 expressions | Calls: 1 | Success: ...
@@ -278,23 +286,11 @@ class Results:
             Models:
               C*X_1-X_0  (error=..., params=...)
             <BLANKLINE>
-
-        Args:
-            experiment_number: Number of the experiment to print. If None, prints all.
-            detailed: If True, prints per-model information.
-            model_scope: Which models to show when *detailed* is True.
-                ``"best"`` shows only the top model, ``"top"`` shows the top-k,
-                ``"all"`` shows all evaluated models.
-            augmentations: Filter which augmenters to display by name.
-                If None, all augmentations present in the data are shown.
-
-        Raises:
-            TypeError: If ``experiment_number`` is not an integer.
-            IndexError: If ``experiment_number`` is out of range. Negative numbers count from the end.
-            ValueError: If *detailed* and ``model_scope="all"`` and any result to print does not
-                keep all its models (has a [summary][SRToolkit.utils.types.EvalResult]); checked
-                before anything is printed.
         """
+        if model_scope not in ("best", "top", "all"):
+            raise ValueError(
+                f"[Results.print_results] model_scope must be 'best', 'top' or 'all', got {model_scope!r}."
+            )
         selected = self.results if experiment_number is None else [self[experiment_number]]
         if detailed and model_scope == "all" and any(result.summary is not None for result in selected):
             raise ValueError(
@@ -307,7 +303,7 @@ class Results:
                 Results._print_result_(result, detailed, model_scope, augmentations)
                 print()
         else:
-            Results._print_result_(self[experiment_number], detailed, model_scope, augmentations)
+            Results._print_result_(selected[0], detailed, model_scope, augmentations)
 
     @staticmethod
     def _print_result_(
@@ -316,14 +312,15 @@ class Results:
         model_scope: Literal["best", "top", "all"] = "top",
         augmentations_filter: list[str] | None = None,
     ):
-        def _augmenter_class(data: dict) -> type[ResultAugmenter] | None:
+        def _augmenter_class(data: dict) -> type[ResultAugmenter]:
+            # Data of an augmenter that cannot be imported is shown in the default format.
             type_str = data.get("_type")
             if not isinstance(type_str, str):
-                return None
+                return ResultAugmenter
             try:
                 return _import_class(type_str, "augmenter", ResultAugmenter)
             except (ImportError, TypeError):
-                return None
+                return ResultAugmenter
 
         # --- Core info ---
         if result.dataset_name is not None:
@@ -353,16 +350,10 @@ class Results:
         # --- Experiment-level augmentation sections ---
         for key in eval_aug_keys:
             data = result.augmentations[key]
-            cls = _augmenter_class(data)
-            print(f"--- {key} ---")
-            if cls is not None:
-                line = cls.format_eval_result(data)
-                if line:
-                    print(line)
-            else:
-                for k, v in data.items():
-                    if k != "_type":
-                        print(f"  {k}: {v}")
+            text = _augmenter_class(data).format_eval_result(data)
+            if text:
+                print(f"--- {key} ---")
+                print(text)
 
         # --- Per-model output ---
         if detailed:
@@ -390,62 +381,60 @@ class Results:
                         model_aug_keys = [k for k in model_aug_keys if k in augmentations_filter]
                     for key in model_aug_keys:
                         data = model.augmentations[key]
-                        cls = _augmenter_class(data)
-                        if cls is not None:
-                            line = cls.format_model_result(data)
-                            if line:
-                                print(f"    {key}: {line}")
-                        else:
-                            parts = [f"{k}={v}" for k, v in data.items() if k != "_type"]
-                            if parts:
-                                print(f"    {key}: {', '.join(parts)}")
+                        text = _augmenter_class(data).format_model_result(data)
+                        if text:
+                            print(f"    {key}: {text}")
 
     def augment(
         self, augmenters: list[ResultAugmenter] | ResultAugmenter, experiment_number: int | None = None
     ) -> None:
-        r"""Applies the given [ResultAugmenter][SRToolkit.evaluation.results.ResultAugmenter]
-        instances to the stored results. Augmenters add post-hoc information such as LaTeX
-        representations, simplified expressions, or R² scores.
+        r"""Apply augmenters to all results or to one.
 
-        Examples:
-            >>> from SRToolkit.evaluation import Evaluator
-            >>> X = np.array([[1, 2], [8, 4], [5, 4], [7, 9], ])
-            >>> y = np.array([3, 0, 3, 11])
-            >>> se = Evaluator(X, y, seed=42)
-            >>> _ = se.evaluate_expr(["C", "*", "X_1", "-", "X_0"])
-            >>> results = se.get_results(top_k=1)
-            >>> from SRToolkit.evaluation.result_augmentation import ExpressionToLatex
-            >>> from SRToolkit.utils import SymbolLibrary
-            >>> results.augment([ExpressionToLatex(SymbolLibrary.default_symbols(2))])
-            >>> results[0].augmentations["ExpressionToLatex"]["best_expr_latex"]  # doctest: +ELLIPSIS
-            '$C_{0} \\cdot X_{1} - X_{0}$'
+        Augmenters add post-hoc information such as LaTeX forms, simplified expressions or
+        test-set metrics. An augmenter that raises is skipped for that result with a
+        ``UserWarning``; the others still run, and any data it wrote before raising stays.
 
         Args:
-            augmenters: One augmenter or a list of them.
-            experiment_number: If provided, apply augmenters only to this experiment's result.
-                If None, apply to all results.
+            augmenters: One [ResultAugmenter][SRToolkit.evaluation.results.ResultAugmenter] or a
+                list of them, applied in order.
+            experiment_number: Index of the experiment to augment, as for ``results[i]``. ``None``
+                augments all.
 
         Raises:
             TypeError: If ``experiment_number`` is not an integer.
-            IndexError: If ``experiment_number`` is out of range. Negative numbers count from the end.
+            IndexError: If ``experiment_number`` is out of range.
+
+        See Also:
+            - [result_augmentation][SRToolkit.evaluation.result_augmentation]: ready-made augmenters.
+
+        Examples:
+            >>> from SRToolkit.evaluation import Evaluator
+            >>> from SRToolkit.evaluation.result_augmentation import ExpressionToLatex
+            >>> from SRToolkit.utils import SymbolLibrary
+            >>> X = np.array([[1, 2], [8, 4], [5, 4], [7, 9]])
+            >>> se = Evaluator(X, np.array([3, 0, 3, 11]), seed=42)
+            >>> _ = se.evaluate_expr(["C", "*", "X_1", "-", "X_0"])
+            >>> results = se.get_results(top_k=1)
+            >>> results.augment(ExpressionToLatex(SymbolLibrary.default_symbols(2)))
+            >>> results[0].augmentations["ExpressionToLatex"]["best_expr_latex"]
+            '$C_{0} \\cdot X_{1} - X_{0}$'
         """
         if isinstance(augmenters, ResultAugmenter):
             augmenters = [augmenters]
 
-        if experiment_number is not None:
-            result = self[experiment_number]
+        if experiment_number is None:
+            selected = list(enumerate(self.results))
+        else:
+            selected = [(experiment_number, self[experiment_number])]
+        for index, result in selected:
             for augmenter in augmenters:
                 try:
                     augmenter.write_results(result)
                 except Exception as e:
-                    warnings.warn(f"Error augmenting results with {augmenter.name}, skipping: {e}")
-        else:
-            for result in self.results:
-                for augmenter in augmenters:
-                    try:
-                        augmenter.write_results(result)
-                    except Exception as e:
-                        warnings.warn(f"Error augmenting results with {augmenter.name}, skipping: {e}")
+                    warnings.warn(
+                        f"[Results.augment] Augmenter {augmenter.name} failed on experiment {index}, skipping it: {e}",
+                        stacklevel=2,
+                    )
 
     def __add__(self, other: "Results") -> "Results":
         """Return a new Results holding the results of both, these first.
@@ -456,6 +445,8 @@ class Results:
         Returns:
             The new results.
         """
+        if not isinstance(other, Results):
+            return NotImplemented
         new = Results()
         new.results = self.results + other.results
         return new
@@ -469,50 +460,34 @@ class Results:
         Returns:
             self
         """
+        if not isinstance(other, Results):
+            return NotImplemented
         self.results += other.results
         return self
 
     def __getitem__(self, item: int) -> EvalResult:
-        """Returns the results of the experiment with the given index.
-
-        Examples:
-            >>> from SRToolkit.evaluation import Evaluator
-            >>> X = np.array([[1, 2], [8, 4], [5, 4], [7, 9], ])
-            >>> y = np.array([3, 0, 3, 11])
-            >>> se = Evaluator(X, y)
-            >>> _ = se.evaluate_expr(["C", "*", "X_1", "-", "X_0"])
-            >>> results = se.get_results(top_k=1)
-            >>> result_of_first_experiment = results[0]
+        """Return the result of the experiment at the given index.
 
         Args:
-            item: the index of the experiment. Negative indices count from the end, as for a list.
+            item: An integer index (including NumPy integers); negative indices count from the end.
 
         Returns:
-            The results of the experiment with the given index.
+            The [EvalResult][SRToolkit.utils.types.EvalResult] at that index.
 
         Raises:
-            TypeError: If ``item`` is not an integer.
+            TypeError: If ``item`` is not an integer (slices included).
             IndexError: If ``item`` is out of range.
         """
-        if not isinstance(item, int):
-            raise TypeError(f"[Results.__getitem__] Index must be an integer, got {type(item).__name__}.")
+        try:
+            item = operator.index(item)
+        except TypeError:
+            raise TypeError(f"[Results.__getitem__] Index must be an integer, got {type(item).__name__}.") from None
         if not -len(self.results) <= item < len(self.results):
             raise IndexError(f"[Results.__getitem__] Index {item} out of range for {len(self.results)} results.")
         return self.results[item]
 
     def __iter__(self) -> Iterator[EvalResult]:
         """Iterate over the results, in the order they were added.
-
-        Examples:
-            >>> from SRToolkit.evaluation import Evaluator
-            >>> X = np.array([[1, 2], [8, 4], [5, 4], [7, 9], ])
-            >>> y = np.array([3, 0, 3, 11])
-            >>> se = Evaluator(X, y)
-            >>> _ = se.evaluate_expr(["C", "*", "X_1", "-", "X_0"])
-            >>> results = se.get_results(top_k=1)
-            >>> for r in results:
-            ...     print(r.best_expr)
-            C*X_1-X_0
 
         Returns:
             An iterator over the [EvalResult][SRToolkit.utils.types.EvalResult]s.
@@ -522,50 +497,41 @@ class Results:
     def __len__(self) -> int:
         """Return the number of results.
 
-        Examples:
-            >>> from SRToolkit.evaluation import Evaluator
-            >>> X = np.array([[1, 2], [8, 4], [5, 4], [7, 9], ])
-            >>> y = np.array([3, 0, 3, 11])
-            >>> se = Evaluator(X, y)
-            >>> _ = se.evaluate_expr(["C", "*", "X_1", "-", "X_0"])
-            >>> results = se.get_results(top_k=1)
-            >>> len(results)
-            1
-
         Returns:
             The number of results.
         """
         return len(self.results)
 
-    def save(self, path: str) -> None:
-        """Saves the results to a specific file or directory as JSON.
+    def save(self, path: str | os.PathLike) -> None:
+        """Save the results as JSON.
 
-        If *path* is an existing directory, it writes ``results.json`` inside it.
-        If *path* is a file path, it must end with the ``.json`` extension. The file is replaced only
-        once the new one is fully written, so a crash while saving leaves the previous file (or none).
+        Missing parent directories are created. An existing file is replaced only once the new one
+        is fully written, so a crash while saving leaves the previous file (or none).
+
+        Args:
+            path: A ``.json`` file, or a directory (an existing one, or any path without an
+                extension), in which ``results.json`` is written. A ``str`` or ``os.PathLike``.
+
+        Raises:
+            ValueError: If the path has an extension other than ``.json``.
+            TypeError: If a result holds augmentation or ranking data that cannot be saved (see
+                [serialization][SRToolkit.utils.serialization]).
+
+        See Also:
+            - [load][SRToolkit.evaluation.results.Results.load]: read the saved results back.
 
         Examples:
             >>> import tempfile
             >>> from SRToolkit.evaluation import Evaluator
-            >>> X = np.array([[1, 2], [8, 4], [5, 4], [7, 9], ])
-            >>> y = np.array([3, 0, 3, 11])
-            >>> se = Evaluator(X, y, seed=42)
+            >>> X = np.array([[1, 2], [8, 4], [5, 4], [7, 9]])
+            >>> se = Evaluator(X, np.array([3, 0, 3, 11]), seed=42)
             >>> _ = se.evaluate_expr(["C", "*", "X_1", "-", "X_0"])
             >>> results = se.get_results(top_k=1)
             >>> with tempfile.TemporaryDirectory() as tmpdir:
-            ...     results.save(tmpdir + "/my_results/results.json")
-            ...     loaded = Results.load(tmpdir + "/my_results/results.json")
-            ...     print(loaded[0].best_expr)
-            C*X_1-X_0
-
-        Args:
-            path: Directory path or specific .json file path.
-
-        Raises:
-            ValueError: If the path is a file with an extension other than .json.
-            OSError: If the directory cannot be created.
-            TypeError: If a result holds augmentation or ranking data that cannot be saved (see
-                [serialization][SRToolkit.utils.serialization]).
+            ...     results.save(tmpdir + "/my_results")
+            ...     loaded = Results.load(tmpdir + "/my_results")
+            >>> loaded[0].best_expr
+            'C*X_1-X_0'
         """
         if os.path.isdir(path):
             target_file = os.path.join(path, "results.json")
@@ -601,31 +567,31 @@ class Results:
             raise
 
     @staticmethod
-    def load(path: str) -> "Results":
+    def load(path: str | os.PathLike) -> "Results":
         """Load results previously saved with [save][SRToolkit.evaluation.results.Results.save].
 
-        If *path* is a directory, it looks for ``results.json`` inside it.
-        If *path* is a file, it must end with the ``.json`` extension.
-
         Args:
-            path: Directory path containing ``results.json`` or path to a specific .json file.
+            path: A ``.json`` file, or a directory (any path without an extension) holding
+                ``results.json``, as for ``save``. A ``str`` or ``os.PathLike``.
 
         Returns:
-            A new [Results][SRToolkit.evaluation.results.Results] instance with the loaded data.
+            New [Results][SRToolkit.evaluation.results.Results] with the loaded data.
 
         Raises:
-            FileNotFoundError: If the specified file or directory does not exist.
-            ValueError: If the file extension is not .json or if ``format_version`` is not ``1``.
+            FileNotFoundError: If the file or directory does not exist.
+            ValueError: If the path has an extension other than ``.json``, or the file does not
+                hold saved results or has an unsupported ``format_version``.
+
+        See Also:
+            - [save][SRToolkit.evaluation.results.Results.save]: write results in this format.
         """
-        if os.path.isdir(path):
+        _, extension = os.path.splitext(path)
+        if os.path.isdir(path) or extension == "":
             results_path = os.path.join(path, "results.json")
-        else:
-            _, extension = os.path.splitext(path)
-            if extension.lower() != ".json":
-                raise ValueError(
-                    f"Invalid file extension '{extension}'. Results can only be loaded from '.json' files."
-                )
+        elif extension.lower() == ".json":
             results_path = path
+        else:
+            raise ValueError(f"Invalid file extension '{extension}'. Results can only be loaded from '.json' files.")
 
         if not os.path.exists(results_path):
             raise FileNotFoundError(f"Could not find results file at: {results_path}")
@@ -633,6 +599,8 @@ class Results:
         with open(results_path, "r") as f:
             data = json.load(f)
 
+        if not isinstance(data, dict) or data.get("type", "Results") != "Results":
+            raise ValueError(f"[Results.load] {results_path} does not hold saved Results.")
         if data.get("format_version", 1) != 1:
             raise ValueError(f"[Results.load] Unsupported format_version: {data.get('format_version')!r}. Expected 1.")
 
@@ -648,31 +616,34 @@ class Results:
 
         The results are those
         [get_results][SRToolkit.evaluation.evaluator.Evaluator.get_results] would give for
-        everything in the file. It is opened read-only, so this also works while the run goes on (on what was
-        committed) and after a crash. Needs no data; add test-data metrics afterwards (see
-        [result_augmentation][SRToolkit.evaluation.result_augmentation]).
+        everything in the file. The file is opened read-only, so this also works while the run goes
+        on (on what was committed) and after a crash. Needs no data; add test-data metrics
+        afterwards (see [result_augmentation][SRToolkit.evaluation.result_augmentation]).
 
         Args:
             path: The checkpoint file.
             approach_name: The name of the approach, as for ``get_results``.
             top_k: The number of top models, as for ``get_results``.
-            keep_all_models: As for ``get_results``. With ``False``, memory use does not grow with
-                the size of the run; with ``True`` (default), it warns as
-                [add_results][SRToolkit.evaluation.results.Results.add_results] for a very large
-                run.
+            keep_all_models: As for ``get_results``; ``False`` keeps memory use bounded for a
+                large run.
 
         Returns:
-            New results with one [EvalResult][SRToolkit.utils.types.EvalResult], with the
-            ``success_threshold``, ``default_constant`` and ``metadata`` saved by the last session
-            and the run's ``limits``.
-            ``stop_reason`` is ``"interrupted"`` if none was saved (the run crashed or is still
-            going); ``wall_time`` and ``skips`` are those saved with the last commit (``None`` and
-            ``{}`` if none was saved); ``checkpoint`` refers to the file at ``path`` (its absolute path).
+            New results with one [EvalResult][SRToolkit.utils.types.EvalResult], with the settings
+            (success threshold, default constant, metadata, limits) saved by the last session. Unlike ``get_results``, ``stop_reason`` is ``"interrupted"``
+            if none was saved (the run crashed or is still going), and ``checkpoint`` refers to the
+            file (its absolute path), so
+            [open_checkpoint][SRToolkit.utils.types.EvalResult.open_checkpoint] works.
 
         Raises:
             FileNotFoundError: If no file exists at ``path``.
-            ValueError: If ``keep_all_models`` is ``False`` and ``top_k <= 0`` (checked before the
-                file is opened); if the file is not a checkpoint, or one of another format version.
+            ValueError: If ``keep_all_models`` is ``False`` and ``top_k <= 0``, or the file is not a
+                checkpoint of a supported format version.
+
+        See Also:
+            - [Evaluator.get_results][SRToolkit.evaluation.evaluator.Evaluator.get_results]: the
+              same results from a live evaluator.
+            - [EvalResult.open_checkpoint][SRToolkit.utils.types.EvalResult.open_checkpoint]: reach
+              all models of the run through the checkpoint.
 
         Examples:
             >>> import tempfile
@@ -695,20 +666,19 @@ class Results:
         try:
             with store.consistent_read():  # a run going on may commit between the reads
                 saved = store.get_header("results", {})
-                default_constant = saved.get("default_constant")
                 summary = None
                 models: Sequence[ModelResult] = store.models
                 if not keep_all_models:
                     models, summary = store.summary(top_k)
                 results = Results()
-                results.add_results(
+                results._add_results(
                     models,
                     store.trace,
                     top_k,
                     saved.get("success_threshold"),
                     approach_name,
                     from_json_safe(saved.get("metadata")),
-                    None if default_constant is None else Constant.from_dict(default_constant),
+                    Constant.from_dict(saved["default_constant"]),
                     store.get_header("stop_reason", "interrupted"),
                     summary,
                     from_json_safe(store.get_header("limits", [])),

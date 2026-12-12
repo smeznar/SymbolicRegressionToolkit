@@ -107,6 +107,8 @@ source_paths = ["SRToolkit/"]
 # Tests run against each mutant. To judge one module's test file on its own, point this at that file
 # temporarily (and delete mutants/ first).
 pytest_add_cli_args_test_selection = ["tests/"]
+# These tests check a warning's caller frame, which mutmut's trampoline shifts.
+pytest_add_cli_args = ["-k", "not points_at_the_caller"]
 # Dataset catalogues are hundreds of literal add_dataset calls: mutating them is meaningless and
 # blows up mutant generation (OOM at 8 GB).
 do_not_mutate = [

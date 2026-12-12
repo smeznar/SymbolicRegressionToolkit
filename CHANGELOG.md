@@ -1,4 +1,10 @@
 ### SymbolicRegressionToolkit (unreleased)
+- `Results` accepts NumPy integers as an index (`results[np.argmin(errors)]`, and `experiment_number` of `print_results` and `augment`); they raised `TypeError`. `results + x` and `results += x` with an `x` that is not a `Results` raise `TypeError` (they raised `AttributeError`).
+- `Results.print_results` raises `ValueError` for an unknown `model_scope` (it acted as `"all"`), and prints nothing, not even the `--- name ---` header, for an augmenter whose `format_eval_result` returns `""`.
+- `Results.augment` warnings name the failing experiment and point at the caller's line.
+- `Results.load` reads a path without an extension as a directory, as `save` does, so a missing one raises `FileNotFoundError` (it raised `ValueError`), and raises `ValueError` for a JSON file that does not hold saved results (it raised `KeyError` or `AttributeError`).
+- `ResultAugmenter.to_dict` is no longer abstract: like `from_dict` it raises `NotImplementedError` unless overridden, so a custom augmenter needs only `write_results`.
+- **Breaking:** `Results.add_results` is private; results come from `Evaluator.get_results`, `Dataset.evaluate_approach` or `Results.from_checkpoint`.
 - **Breaking:** `Node`'s `left` and `right` are keyword-only (`Node("+", left=a, right=b)`). Positional children were taken right before left, so `Node("+", a, b)` meant `b + a`. `tokens_to_tree`'s library parameter is renamed from `sl` to `symbol_library`.
 - Infix `Node.to_list` writes no brackets around a left operand of equal precedence: `X_0 + X_1 + X_2` instead of `( X_0 + X_1 ) + X_2`. A `^` or a negative number as the base of `^` is bracketed (`( X_0 ^ X_1 ) ^ X_2`, `( -2 ) ^ X_0`). Token lists made from trees change with it (`Expression.from_tree`, `str(node)`, simplified expressions, and so the stored form under the `simplify_expr` setting), and so do `edit_distance(notation="infix")` values.
 - `Node.to_list` and `tokens_to_tree` raise `ValueError` for an unknown `notation` (they raised a bare `Exception`). Prefix and postfix parse errors say what is wrong ("the expression is empty", "operands left over").
