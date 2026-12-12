@@ -98,7 +98,6 @@ Tests: `tests/evaluation/test_ranking.py`
 
 **Raises**
 - ValueError: unusable targets, samplers or ground truth. → `bed_setup_invalid_raises`
-- ValueError: samplers for a library wider than X. → `bed_sampler_count_must_match_X`
 - ValueError: y with non-finite rows. → `non_finite_targets_raise[bed-y]`
 
 **Regressions**
@@ -107,6 +106,7 @@ Tests: `tests/evaluation/test_ranking.py`
 **Not tested, on purpose**
 - backend / symbol_library forwarding. (decided: equivalent, the Expression carries its library)
 - score with a token list. (decided: score takes an Expression)
+- X with a column count other than the library's. (decided: the Evaluator checks it)
 
 ## BEDRanking.default_success_threshold, BEDRanking.describe
 

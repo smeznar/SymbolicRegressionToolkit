@@ -136,11 +136,12 @@ cleanup after a failing constructor, freeing a dropped evaluator's store) is tes
 **Behaviour**
 - The invalid models' tokens joined, in the order added; [] if none. → `invalid_exprs`
 
-## ModelStore.commit, ModelStore.close
+## ModelStore.commit, ModelStore.close, ModelStore.closed
 
 **Behaviour**
 - After close the main file alone holds the whole run (no -wal/-shm). → `close_completes_the_file`
 - Closing again does nothing; the due checks still answer. → `close_twice_and_due_checks_after_close`
+- closed is False until close, then True; also True after a failed commit. → `close_twice_and_due_checks_after_close`, `failed_commit_rolls_back_and_closes`
 
 **Edge cases**
 - close works after an interrupt between COMMIT and BEGIN. → `close_after_interrupt_between_commit_and_begin`

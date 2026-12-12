@@ -1,4 +1,9 @@
 ### SymbolicRegressionToolkit (unreleased)
+- `Evaluator(seed=...)` no longer reseeds NumPy's global random state. The seed goes to the ranking and is recorded with the run. Code that relied on it to seed `np.random` must call `np.random.seed` itself.
+- `Evaluator` raises `ValueError` when `X` is not 2D or has a different number of columns than the symbol library has variables. A narrower `X` used to give every expression with a missing variable status `"error"` and a warning; a wider one was accepted silently. With no `symbol_library` given and none active, the default library has one variable per column of `X` (it had 25), so `describe()` and `priors()` list only variables that exist.
+- `Evaluator` checks `snapshot_interval` and `resume` before setting up the ranking, so a bad value no longer costs a full BED setup first, and the error for `checkpoint=""` names `checkpoint`. `Evaluator.get_metric` reports an unknown metric name before checking whether the expression was evaluated.
+- **Breaking:** `Evaluator.invalid`, `Evaluator.ranking_function` and `Evaluator.parameter_estimator` are removed. Use the `status` of `Evaluator.models`, `Evaluator.ranking.name` and `Evaluator.ranking.parameter_estimator`.
+- `ModelStore.closed` tells whether a store is closed.
 - `Results` accepts NumPy integers as an index (`results[np.argmin(errors)]`, and `experiment_number` of `print_results` and `augment`); they raised `TypeError`. `results + x` and `results += x` with an `x` that is not a `Results` raise `TypeError` (they raised `AttributeError`).
 - `Results.print_results` raises `ValueError` for an unknown `model_scope` (it acted as `"all"`), and prints nothing, not even the `--- name ---` header, for an augmenter whose `format_eval_result` returns `""`.
 - `Results.augment` warnings name the failing experiment and point at the caller's line.

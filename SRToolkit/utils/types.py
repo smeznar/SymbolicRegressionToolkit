@@ -713,7 +713,7 @@ class EvalResult:
               checkpoint as results.
         """
         # Imported here: model_store imports this module.
-        from SRToolkit.evaluation.model_store import ModelStore
+        from SRToolkit.evaluation.model_store import _LIMIT_KEYS, ModelStore, _fingerprint_changes
 
         if self.checkpoint is None:
             raise ValueError("[EvalResult.open_checkpoint] This result has no checkpoint reference.")
@@ -725,14 +725,10 @@ class EvalResult:
             store.close()
             raise
         expected = self.checkpoint["fingerprint"]
-        changed = sorted(k for k in saved.keys() | expected.keys() if saved.get(k) != expected.get(k))
+        changed = _fingerprint_changes(saved, expected)
         if changed:
             store.close()
-            hint = (
-                " If the run was extended, use the extended run's results."
-                if set(changed) <= {"max_evaluations", "success_threshold"}
-                else ""
-            )
+            hint = " If the run was extended, use the extended run's results." if set(changed) <= _LIMIT_KEYS else ""
             raise ValueError(
                 f"[EvalResult.open_checkpoint] The checkpoint at {os.fspath(target)!r} is of another run: "
                 f"these parameters differ: {', '.join(changed)}.{hint}"

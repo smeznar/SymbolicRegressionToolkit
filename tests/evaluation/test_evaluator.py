@@ -1,6 +1,5 @@
 import dataclasses
 import gc
-import json
 import logging
 import math
 import os
@@ -12,8 +11,8 @@ import sqlite3
 import threading
 import warnings
 import weakref
-from contextlib import nullcontext
-from unittest.mock import ANY, MagicMock, patch
+from contextlib import contextmanager, nullcontext
+from unittest.mock import ANY, patch
 
 import numpy as np
 import pytest
@@ -22,6 +21,7 @@ from hypothesis import strategies as st
 from strategies import SignalAfter, SteppedApproach, infix_expressions, result_answers, result_dict, send_signal
 
 from SRToolkit.dataset.background_knowledge import BackgroundKnowledge, VariableInfo
+from SRToolkit.dataset.dataset import Dataset
 from SRToolkit.dataset.sampling import UniformSampling
 from SRToolkit.evaluation import model_store
 from SRToolkit.evaluation.callbacks import (
@@ -31,20 +31,16 @@ from SRToolkit.evaluation.callbacks import (
     ExprEvaluated,
     TimeLimitCallback,
 )
-from SRToolkit.evaluation.evaluator import Evaluator
+from SRToolkit.evaluation.evaluator import Evaluator, evaluate_metric
 from SRToolkit.evaluation.model_store import ModelStore
 from SRToolkit.evaluation.ranking import RankingFunction, RankingResult, RMSERanking
 from SRToolkit.evaluation.results import Results
-from SRToolkit.utils import expression as expression_module
-from SRToolkit.utils import expression_tree
 from SRToolkit.utils.expression import Expression, canonicalise
 from SRToolkit.utils.expression_constraints import (
     ExpressionConstraint,
     MaxConstants,
     MaxTokens,
     MaxTreeDepth,
-    MaxTreeSize,
-    NoNesting,
     OutputBounds,
     RequiredVariables,
 )
@@ -52,36 +48,64 @@ from SRToolkit.utils.expression_simplifier import DefaultRules, fold, simplify
 from SRToolkit.utils.expression_tree import ExpressionParseError, tokens_to_tree
 from SRToolkit.utils.free_constants import Constant, uniform_default
 from SRToolkit.utils.grammar import Grammar, MaxDepth, MaxNodes
-from SRToolkit.utils.measures import bed, create_behavior_matrix
 from SRToolkit.utils.settings import Settings, SettingsSection
-from SRToolkit.utils.symbol_library import SymbolLibrary
-from SRToolkit.utils.types import CheckResult, EvalResult
+from SRToolkit.utils.symbol_library import LEAF, SymbolLibrary
+from SRToolkit.utils.types import CheckResult
 
 # ── Shared data ────────────────────────────────────────────────────────────────
 
 _X = np.array([[1.0, 2.0], [8.0, 4.0], [5.0, 4.0], [7.0, 9.0]])
 _y = np.array([3.0, 0.0, 3.0, 11.0])  # y = 2*X_1 - X_0; optimal: ["C","*","X_1","-","X_0"]
+_EXACT = ["C", "*", "X_1", "-", "X_0"]  # fits _y exactly with C = 2
+_INF = float("inf")
+_NINE_CONSTANTS = ["C"] + ["+", "C"] * 8
+_STD_Y = math.sqrt(16.6875)  # best constant fit to _y: mean 4.25, squared deviations sum 66.75, /4
 
 _X_BED = np.random.default_rng(0).random((20, 2)) - 0.5
 _LIB_BED = SymbolLibrary.default_symbols(2)
+_LIB1 = lambda: SymbolLibrary.default_symbols(1)  # noqa: E731
+_LIB2 = lambda: SymbolLibrary.default_symbols(2)  # noqa: E731
+_X1 = _X[:, :1]
 
+_X3 = np.array([[1.0], [2.0], [3.0]])
+_y3 = 2 * _X3[:, 0]
+_y3_affine = 2 * _X3[:, 0] + 2  # fitted by C_0*X_0 + C_0 with C_0 = 2
+_E = ["C_0", "*", "X_0"]
+_OUT_OF_BOUNDS = Constant("C_0", value=9.0)  # outside the default bounds (-5, 5)
 
-# ── Concrete helpers ──────────────────────────────────────────────────────────
+# Models 0 (X_0), 1 (C*X_0, error ~0), a hit, 2 (invalid), 3 (X_0+C), a hit: trace [0, 1, 0, 2, 3, 1].
+_CX = np.array([[1.0], [2.0], [3.0]])
+_CY = 2 * _CX[:, 0]
+_CALLS = [["X_0"], ["C", "*", "X_0"], ["X_0"], ["X_0", "X_0"], ["X_0", "+", "C"], ["C", "*", "X_0"]]
+_SCORED = []  # one entry per expression scored by a _CountingRMSE
+_CHECK_LOG = []  # "<label>.<stage>" per check of a _LogCheck, "score" per score of a _LoggingRMSE
 
-
-class _SimpleCb(Callback):
-    pass
-
+# Exact ties in top_models: X_0*X_1 and X_1*X_0 (same error, same length); X_0 and X_0+X_0-X_0
+# (same error, lengths 1 and 5). "X_0 +" is invalid (error inf). Two cache hits.
+_TIE_CALLS = [
+    ["X_0"],
+    ["X_1"],
+    ["X_0"],
+    ["X_0", "+"],
+    ["X_0", "*", "X_1"],
+    ["X_1", "*", "X_0"],
+    ["X_0", "+", "X_0", "-", "X_0"],
+    ["C"],
+    ["X_1"],
+    ["C", "*", "X_1", "-", "X_0"],
+]
 
 _LOGGER = "SRToolkit.evaluation.evaluator"
+_GT_A = Constant("C_0", value=1.0, fixed=True)
+_GT_B = Constant("C_1", value=2.0, fixed=True)
+_GT_TOKENS = ["C_0", "*", "X_0", "+", "C_1"]
+
+
+# ── Helpers ────────────────────────────────────────────────────────────────────
 
 
 class PanicException(BaseException):
     """Stands in for pyo3's PanicException, which egglog raises on a Rust panic."""
-
-
-def _log_messages(caplog):
-    return [r.getMessage() for r in caplog.records if r.name == _LOGGER]
 
 
 def _make_se(**kwargs):
@@ -90,1032 +114,112 @@ def _make_se(**kwargs):
     return Evaluator(_X, _y, **defaults)
 
 
-def _mock_callback():
-    # A mock callback whose config can be saved: the evaluator records it at the first call.
-    cb = MagicMock(spec=Callback)
-    cb.to_dict.return_value = {"callback_class": "unittest.mock.MagicMock"}
-    return cb
+def _ev(**kwargs):
+    # An evaluator on _X, _y with an explicit two-variable library and no success threshold.
+    args = dict(symbol_library=SymbolLibrary.default_symbols(2), seed=0, success_threshold=-1)
+    args.update(kwargs)
+    return Evaluator(_X, args.pop("y", _y), **args)
 
 
-def _with_stopping_callback(se, reason):
-    # Registers a callback that asks to stop with ``reason`` after every evaluation.
-    cb = _mock_callback()
-    cb.on_expr_evaluated.return_value = reason
-    cb.on_best_expression.return_value = None
-    se.register_callbacks(cb)
-    return se
+def _fix(label, value):
+    return Constant(label=label, value=value, fixed=True)
 
 
-# ── Evaluator.__init__ — RMSE ──────────────────────────────────────────────
+def _spec_se(**kwargs):
+    return Evaluator(_X3, _y3, symbol_library=SymbolLibrary.default_symbols(1), seed=0, success_threshold=-1, **kwargs)
 
 
-class TestSREvaluatorInitRmse:
-    def test_stores_X_y_seed(self):
-        se = Evaluator(_X, _y, seed=7)
-        assert se.X is _X
-        assert se.y is _y
-        assert se.seed == 7
-        assert se.settings == Settings()  # settings=None: the defaults
+def _canon_se(lib=None, **kwargs):
+    lib = SymbolLibrary.default_symbols(1) if lib is None else lib
+    return Evaluator(_X3, _y3_affine, symbol_library=lib, seed=0, success_threshold=-1, **kwargs)
 
-    # Reason: clause (Raises TypeError if "settings is not a Settings"): a dict of sections and a bare
-    # section are the likely mistakes.
-    @pytest.mark.parametrize(
-        "given",
-        [{"evaluator": {"simplify_expr": True}}, Settings().evaluator],
-        ids=["dict", "section"],
+
+def _labels(model):
+    return None if model.free_constants is None else [c.label for c in model.free_constants]
+
+
+def _rounded(parameters):
+    return None if parameters is None else np.round(parameters, 6).tolist()
+
+
+def _file_bytes(path):
+    return path.read_bytes() if path.exists() else None
+
+
+@contextmanager
+def _no_user_warning():
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
+        yield
+
+
+def _log_messages(caplog):
+    return [r.getMessage() for r in caplog.records if r.name == _LOGGER]
+
+
+def _raising_metric(predict, X, y):
+    raise RuntimeError("boom")
+
+
+def _max_abs_residual(predict, X, y):
+    return float(np.max(np.abs(predict(X) - y)))
+
+
+def _violation(constraint, stage, message, amount):
+    return CheckResult(
+        passed=False, message=message, amount=amount, implemented=True, constraint=constraint, stage=stage
     )
-    def test_settings_must_be_a_settings_object(self, given):
-        with pytest.raises(TypeError, match="settings must be a Settings"):
-            Evaluator(_X, _y, settings=given)
-
-    # Reason: clause (setup gets the ground truth as an Expression in the evaluator's library with its
-    # specs, the background knowledge with the complete default_constant, and the run's whole
-    # Settings; se.ground_truth is that Expression).
-    def test_ranking_setup_gets_task_facts_and_settings(self):
-        specs = [Constant("C_0", value=1.0, fixed=True)]
-        settings = Settings(minimize={"max_iter": 3})
-        ranking = _SetupRecordingRanking()
-        gt = Expression(["C_0", "*", "X_0"], free_constants=specs)
-        se = Evaluator(_X, _y, ranking_function=ranking, ground_truth=gt, settings=settings, seed=0)
-        assert ranking.ground_truth is se.ground_truth
-        assert se.ground_truth == gt
-        assert se.ground_truth.symbol_library is se.symbol_library
-        assert ranking.background_knowledge is se.background_knowledge
-        assert ranking.settings is settings
-        assert se.settings is settings
-
-    def test_stores_arguments_and_seeds_global_rng(self):
-        # "If given, the constructor also calls np.random.seed(seed)": the next global draw is the
-        # first draw after np.random.seed(3).
-        ground_truth = ["C", "*", "X_1", "-", "X_0"]
-        se = Evaluator(_X, _y, seed=3, ground_truth=ground_truth, settings=Settings(evaluator={"max_constants": 3}))
-        drawn = np.random.random()
-        np.random.seed(3)
-        assert drawn == np.random.random()
-        assert se.ground_truth == Expression(ground_truth)
-        assert se.ground_truth.symbol_library is se.symbol_library
-        assert se.settings == Settings(evaluator={"max_constants": 3})
-
-    def test_default_symbol_library(self):
-        se = _make_se()
-        assert se.symbol_library is not None
-        assert isinstance(se.symbol_library, SymbolLibrary)
-
-    def test_custom_symbol_library(self):
-        sl = SymbolLibrary.default_symbols(num_variables=2)
-        se = Evaluator(_X, _y, symbol_library=sl, seed=0)
-        assert se.symbol_library is sl
-
-    def test_rmse_requires_y_or_ground_truth(self):
-        with pytest.raises(ValueError, match="either target values y or a ground truth"):
-            Evaluator(_X, ranking_function="rmse")
-
-    def test_rmse_derives_y_from_ground_truth(self):
-        se = Evaluator(_X, ground_truth=["X_0", "+", "X_1"], ranking_function="rmse", seed=0)
-        assert se.evaluate_expr(["X_0", "+", "X_1"]).error == pytest.approx(0.0)
-
-    def test_rmse_ground_truth_with_free_constant_rejected(self):
-        # The message names the offending tokens.
-        with pytest.raises(ValueError, match=r"contains a free constant \(C, C_1\)"):
-            Evaluator(_X, ground_truth=["X_0", "+", "C_1", "+", "C"], ranking_function="rmse", seed=0)
-
-    def test_rmse_default_success_threshold_is_1e7(self):
-        se = Evaluator(_X, _y, seed=0, success_threshold=None)
-        assert se.success_threshold == 1e-7
-
-    def test_rmse_explicit_success_threshold_preserved(self):
-        se = Evaluator(_X, _y, seed=0, success_threshold=0.05)
-        assert se.success_threshold == 0.05
-
-    def test_invalid_ranking_function_raises(self):
-        with pytest.raises(ValueError, match="'invalid' is not supported"):
-            Evaluator(_X, _y, seed=0, ranking_function="invalid")
-
-    def test_num_points_sampled_minus_one_uses_x_row_count(self):
-        se = Evaluator(
-            _X_BED,
-            ground_truth=["C", "+", "X_0"],
-            ranking_function="bed",
-            seed=0,
-            settings=Settings(bed={"num_points_sampled": -1}),
-        )
-        assert se.ranking.bed_X.shape[0] == _X_BED.shape[0]
-
-    def test_no_callbacks_by_default(self):
-        se = _make_se()
-        assert se._callbacks.get_callbacks() == []
-        assert se.stop_reason is None and se.should_stop is False
 
 
-# ── Evaluator.__init__ — BED ───────────────────────────────────────────────
-
-
-class TestSREvaluatorInitBed:
-    def test_bed_requires_ground_truth_bed_gt_or_y(self):
-        with pytest.raises(ValueError, match="a ground truth .* a precomputed bed_gt .* or target values y"):
-            Evaluator(_X_BED, ranking_function="bed")
-
-    def test_bed_list_ground_truth_creates_behavior_matrix(self):
-        se = Evaluator(_X_BED, ground_truth=["C", "+", "X_0"], ranking_function="bed", seed=0)
-        assert se.ranking.gt_behavior is not None
-        assert isinstance(se.ranking.gt_behavior, np.ndarray)
-
-    def test_bed_ndarray_ground_truth_rejected(self):
-        gt = create_behavior_matrix(["X_0", "+", "C"], _X_BED, num_consts_sampled=4, seed=0)
-        with pytest.raises(ValueError, match="ndarray ground_truth"):
-            Evaluator(
-                _X_BED,
-                ground_truth=gt,
-                ranking_function="bed",
-                seed=0,
-                settings=Settings(bed={"num_points_sampled": _X_BED.shape[0], "num_consts_sampled": 4}),
-            )
-
-    def test_bed_invalid_ground_truth_type_raises(self):
-        with pytest.raises(TypeError, match=r"^\[Evaluator\] ground_truth must"):
-            Evaluator(_X_BED, ground_truth="not_valid", ranking_function="bed", seed=0)
-
-    # Reason: regression (a malformed ground truth was accepted when y was given, and specs outside the
-    # default bounds were not checked) + clause (Raises ExpressionParseError / ValueError).
-    @pytest.mark.parametrize(
-        "ground_truth, exc, match",
-        [
-            (["X_0", "+"], ExpressionParseError, "'ground_truth' does not parse"),
-            (Expression(["C_0", "*", "X_0"], free_constants=[Constant("C_0", value=9.0)]), ValueError, "outside"),
-        ],
-        ids=["malformed", "spec-outside-default-bounds"],
+def _raised(constraint, stage, error="RuntimeError: boom"):
+    # The recorded result of a check that raised.
+    return CheckResult(
+        passed=False,
+        message=f"raised {error}",
+        amount=_INF,
+        constraint=constraint,
+        stage=stage,
+        error=error,
     )
-    def test_unusable_ground_truth_raises(self, ground_truth, exc, match):
-        with pytest.raises(exc, match=rf"^\[Evaluator\] .*{match}"):
-            Evaluator(_X, _y, ground_truth=ground_truth, seed=0)
 
-    # Reason: clause (BED draws its points from the samplers). U(2, 3) lies outside the rows of X (all in
-    # [-0.5, 0.5)), so the points cannot be a subsample of X.
-    def test_bed_samplers_generate_bed_X(self):
-        samplers = [UniformSampling(2.0, 3.0), UniformSampling(2.0, 3.0)]
-        se = Evaluator(
-            _X_BED,
-            symbol_library=_LIB_BED,
-            ground_truth=["C", "+", "X_0"],
-            ranking_function="bed",
-            samplers=samplers,
-            seed=0,
-            settings=Settings(bed={"num_points_sampled": 15}),
-        )
-        bed_X = se.ranking.bed_X
-        assert bed_X.shape == (15, _X_BED.shape[1])
-        assert np.all((bed_X >= 2.0) & (bed_X < 3.0))
 
-    def test_bed_samplers_seeded_reproducible(self):
-        def build():
-            return Evaluator(
-                _X_BED,
-                symbol_library=_LIB_BED,
-                ground_truth=["C", "+", "X_0"],
-                ranking_function="bed",
-                samplers=[UniformSampling(0.0, 1.0), UniformSampling(0.0, 1.0)],
-                seed=7,
-                settings=Settings(bed={"num_points_sampled": 15}),
-            )
+def _fit_ranking():
+    """Scores every expression 0.1 with fitted constant 2.0 and some ranking data."""
+    return _FixedRanking(RankingResult(score=0.1, parameters=np.array([2.0]), extra={"k": 1}))
 
-        assert np.array_equal(build().ranking.bed_X, build().ranking.bed_X)
 
-    def test_bed_use_all_points_wins_over_samplers(self):
-        se = Evaluator(
-            _X_BED,
-            symbol_library=_LIB_BED,
-            ground_truth=["C", "+", "X_0"],
-            ranking_function="bed",
-            samplers=[UniformSampling(0.0, 1.0), UniformSampling(0.0, 1.0)],
-            seed=0,
-            settings=Settings(bed={"num_points_sampled": -1}),
-        )
-        np.testing.assert_array_equal(se.ranking.bed_X, _X_BED)
+def _u_library():
+    """``u`` is a named constant 10, so ``u - X_0`` and ``u- X_0`` (unary minus) both join to "u-X_0"."""
+    lib = SymbolLibrary.from_symbol_list(["-", "u-"], 1)
+    lib.add_symbol("u", "lit", 5, "10.0")
+    return lib
 
-    def test_bed_subsamples_X_without_replacement(self):
-        se = Evaluator(
-            _X_BED,
-            ground_truth=["C", "+", "X_0"],
-            ranking_function="bed",
-            seed=0,
-            settings=Settings(bed={"num_points_sampled": 10}),
-        )
-        bed_X = se.ranking.bed_X
-        assert bed_X.shape == (10, _X_BED.shape[1])
-        for row in bed_X:
-            assert any(np.allclose(row, x_row) for x_row in _X_BED)
-        # Without replacement: all sampled rows are distinct.
-        assert len({tuple(row) for row in bed_X}) == 10
 
-    def test_bed_num_points_minus_one_uses_all_X(self):
-        se = Evaluator(
-            _X_BED,
-            ground_truth=["C", "+", "X_0"],
-            ranking_function="bed",
-            seed=0,
-            settings=Settings(bed={"num_points_sampled": -1}),
-        )
-        assert se.ranking.bed_X.shape == _X_BED.shape
+def _lib_pmc():
+    return SymbolLibrary.from_symbol_list(["+", "*", "C"], num_variables=2)
 
-    def test_bed_precomputed_bed_gt_used(self):
-        points = _X_BED[:8]
-        gt = create_behavior_matrix(["X_0", "+", "C"], points, num_consts_sampled=4, seed=0)
-        se = Evaluator(
-            points,
-            ground_truth=["X_0", "+", "C"],
-            ranking_function="bed",
-            seed=0,
-            settings=Settings(bed={"bed_gt": gt, "num_consts_sampled": 4}),
-        )
-        np.testing.assert_array_equal(se.ranking.gt_behavior, gt)
 
-    def test_bed_gt_subsampled_jointly_with_X(self):
-        # The matrix is tied to the rows of X, so subsampling keeps the same rows of both.
-        gt = create_behavior_matrix(["X_0", "+", "C"], _X_BED, num_consts_sampled=4, seed=0)
-        se = Evaluator(
-            _X_BED,
-            ranking_function="bed",
-            seed=0,
-            settings=Settings(bed={"bed_gt": gt, "num_consts_sampled": 4, "num_points_sampled": 5}),
-        )
-        assert se.ranking.bed_X.shape == (5, _X_BED.shape[1])
-        rows = [int(np.flatnonzero((_X_BED == row).all(axis=1))[0]) for row in se.ranking.bed_X]
-        np.testing.assert_array_equal(se.ranking.gt_behavior, gt[rows])
-
-    def test_bed_gt_with_samplers_ignored(self):
-        gt = create_behavior_matrix(["X_0", "+", "C"], _X_BED, num_consts_sampled=4, seed=0)
-        with warnings.catch_warnings():
-            warnings.simplefilter("error")
-            se = Evaluator(
-                _X_BED,
-                symbol_library=_LIB_BED,
-                ranking_function="bed",
-                samplers=[UniformSampling(0.0, 1.0), UniformSampling(0.0, 1.0)],
-                seed=0,
-                settings=Settings(bed={"bed_gt": gt, "num_consts_sampled": 4}),
-            )
-        np.testing.assert_array_equal(se.ranking.bed_X, _X_BED)
-
-    def test_bed_gt_row_mismatch_rejected(self):
-        gt = create_behavior_matrix(["X_0", "+", "C"], _X_BED[:5], num_consts_sampled=4, seed=0)
-        with pytest.raises(ValueError, match="X it was computed on"):
-            Evaluator(
-                _X_BED[:8],
-                ground_truth=["X_0", "+", "C"],
-                ranking_function="bed",
-                seed=0,
-                settings=Settings(bed={"bed_gt": gt, "num_consts_sampled": 4}),
-            )
-
-    def test_bed_gt_without_ground_truth_works(self):
-        points = _X_BED[:8]
-        gt = create_behavior_matrix(["X_0", "+", "C"], points, num_consts_sampled=4, seed=0)
-        se = Evaluator(
-            points,
-            ranking_function="bed",
-            success_threshold=-1,
-            seed=0,
-            settings=Settings(bed={"bed_gt": gt, "num_consts_sampled": 4}),
-        )
-        assert se.ranking.ground_truth is None
-        np.testing.assert_array_equal(se.ranking.gt_behavior, gt)
-        # Candidates can still be scored against the precomputed behaviour.
-        assert se.evaluate_expr(["X_0", "+", "C"]).error < 1
-
-    def test_bed_gt_without_ground_truth_has_no_default_threshold(self):
-        points = _X_BED[:8]
-        gt = create_behavior_matrix(["X_0", "+", "C"], points, num_consts_sampled=4, seed=0)
-        se = Evaluator(
-            points,
-            ranking_function="bed",
-            success_threshold=None,
-            seed=0,
-            settings=Settings(bed={"bed_gt": gt, "num_consts_sampled": 4}),
-        )
-        assert se.success_threshold is None
-
-    def test_bed_auto_success_threshold_computed(self):
-        se = Evaluator(
-            _X_BED,
-            ground_truth=["C", "+", "X_0"],
-            ranking_function="bed",
-            seed=0,
-            success_threshold=None,
-        )
-        assert se.success_threshold is not None
-        assert se.success_threshold > 0
-
-    def test_bed_explicit_success_threshold_preserved(self):
-        se = Evaluator(
-            _X_BED,
-            ground_truth=["C", "+", "X_0"],
-            ranking_function="bed",
-            seed=0,
-            success_threshold=0.5,
-        )
-        assert se.success_threshold == 0.5
-
-    def test_bed_auto_success_threshold_reproducible_with_seed(self):
-        def build():
-            return Evaluator(_X_BED, ground_truth=["C", "+", "X_0"], ranking_function="bed", seed=3)
-
-        assert build().success_threshold == build().success_threshold
-
-    def test_bed_y_used_as_deterministic_behavior(self):
-        y = _X_BED[:, 0]
-        se = Evaluator(
-            _X_BED,
-            y,
-            ranking_function="bed",
-            success_threshold=-1,
-            seed=0,
-            settings=Settings(bed={"num_points_sampled": -1}),
-        )
-        np.testing.assert_array_equal(se.ranking.gt_behavior, np.repeat(y[:, None], 32, axis=1))
-        assert se.evaluate_expr(["X_0"]).error == 0.0
-        assert se.evaluate_expr(["X_1"]).error > 0.0
-
-    def test_bed_y_subsampled_jointly_with_X(self):
-        y = _X_BED[:, 0] * 2.0
-        se = Evaluator(
-            _X_BED,
-            y,
-            ranking_function="bed",
-            success_threshold=-1,
-            seed=0,
-            settings=Settings(bed={"num_points_sampled": 6}),
-        )
-        np.testing.assert_allclose(se.ranking.gt_behavior[:, 0], se.ranking.bed_X[:, 0] * 2.0)
-
-    def test_bed_ground_truth_takes_precedence_over_y(self):
-        y = np.zeros(_X_BED.shape[0])
-        se = Evaluator(
-            _X_BED,
-            y,
-            ground_truth=["X_0"],
-            ranking_function="bed",
-            seed=0,
-            settings=Settings(bed={"num_points_sampled": -1}),
-        )
-        np.testing.assert_array_equal(se.ranking.gt_behavior[:, 0], _X_BED[:, 0])
-
-    def test_bed_y_with_samplers_ignored(self):
-        with warnings.catch_warnings():
-            warnings.simplefilter("error")
-            se = Evaluator(
-                _X_BED,
-                _X_BED[:, 0],
-                symbol_library=_LIB_BED,
-                ranking_function="bed",
-                samplers=[UniformSampling(0.0, 1.0), UniformSampling(0.0, 1.0)],
-                seed=0,
-            )
-        np.testing.assert_array_equal(se.ranking.bed_X, _X_BED)
-
-    def test_bed_y_has_no_default_threshold(self):
-        se = Evaluator(_X_BED, _X_BED[:, 0], ranking_function="bed", seed=0)
-        assert se.success_threshold is None
-
-    def test_bed_sampler_count_must_match_variables(self):
-        with pytest.raises(ValueError, match="1 samplers"):
-            Evaluator(
-                _X_BED,
-                symbol_library=_LIB_BED,
-                ground_truth=["C", "+", "X_0"],
-                ranking_function="bed",
-                samplers=[UniformSampling(0.0, 1.0)],
-                seed=0,
-            )
-
-    @pytest.mark.parametrize(
-        "settings, expected",
-        [
-            (Settings(evaluator={"ranking_seed": 5}), 5),
-            (Settings(), 1),
-        ],
-        ids=["ranking-seed", "no-ranking-seed"],
+def _task_parts(**kwargs):
+    # The parts of a task's background knowledge, as Evaluator takes them (flat).
+    parts = dict(
+        advisory_constraints=[MaxTreeDepth(4)],
+        description="Toy task",
+        variables={"X_0": VariableInfo("x", "position")},
+        target=VariableInfo("F"),
     )
-    def test_ranking_setup_gets_ranking_seed_else_evaluator_seed(self, settings, expected):
-        # Custom rankings get the per-dataset seed without reading ranking_seed themselves.
-        se = Evaluator(_X, _y, ranking_function=_SeedRecordingRanking(), seed=1, settings=settings)
-        assert se.ranking.seed == expected
+    parts.update(kwargs)
+    return parts
 
-    def test_bed_ranking_seed_overrides_evaluator_seed(self):
-        def build(seed):
-            return Evaluator(
-                _X_BED,
-                ground_truth=["C", "+", "X_0"],
-                ranking_function="bed",
-                success_threshold=-1,
-                seed=seed,
-                settings=Settings(bed={"num_points_sampled": 10}, evaluator={"ranking_seed": 5}),
-            )
 
-        a, b = build(1), build(2)
-        np.testing.assert_array_equal(a.ranking.bed_X, b.ranking.bed_X)
-        assert a.evaluate_expr(["X_0", "*", "C"]).error == b.evaluate_expr(["X_0", "*", "C"]).error
+def _bk_from_parts(lib, advisory_constraints=(), constant_bounds=(-5.0, 5.0), **parts):
+    return BackgroundKnowledge(lib, constraints=advisory_constraints, constant_bounds=constant_bounds, **parts)
 
 
-# ── Evaluator.set_callbacks ────────────────────────────────────────────────
-
-
-class TestSetCallbacks:
-    def test_single_callback_is_added(self):
-        se = _make_se()
-        cb = _SimpleCb()
-        se.register_callbacks(cb)
-        assert se._callbacks.get_callbacks() == [cb]
-
-    def test_dispatcher_callbacks_are_added_and_dispatcher_unchanged(self):
-        se = _make_se()
-        first, second, third = _SimpleCb(), _SimpleCb(), _SimpleCb()
-        se.register_callbacks(first)
-        dispatcher = CallbackDispatcher([second, third])
-        se.register_callbacks(dispatcher)
-        assert se._callbacks.get_callbacks() == [first, second, third]
-        assert dispatcher.get_callbacks() == [second, third]
-
-    def test_other_types_are_rejected(self):
-        with pytest.raises(TypeError, match="list"):
-            _make_se().register_callbacks([_SimpleCb()])
-
-    def test_none_adds_nothing(self):
-        se = _make_se()
-        se.register_callbacks(None)
-        assert se._callbacks.get_callbacks() == []
-
-
-# ── Evaluator stopping ─────────────────────────────────────────────────────
-
-
-class TestStopReason:
-    def test_threshold_records_success_threshold(self):
-        se = _make_se(success_threshold=1e-6)
-        se.evaluate_expr(["X_0"])
-        assert se.stop_reason is None
-        se.evaluate_expr(["C", "*", "X_1", "-", "X_0"])
-        assert se.stop_reason == "success_threshold"
-
-    def test_budget_on_new_model_records_max_evaluations(self):
-        se = _make_se(max_evaluations=2, success_threshold=-1)
-        se.evaluate_expr(["X_0"])
-        assert se.stop_reason is None
-        se.evaluate_expr(["X_1"])
-        assert se.stop_reason == "max_evaluations"
-
-    def test_zero_budget_is_rejected(self):
-        with pytest.raises(ValueError, match="max_evaluations"):
-            _make_se(max_evaluations=0)
-
-    @pytest.mark.parametrize("budget", [None, 10.0, True])
-    def test_non_int_budget_is_rejected(self, budget):
-        with pytest.raises(TypeError, match="max_evaluations"):
-            _make_se(max_evaluations=budget)
-
-    def test_budget_on_cache_hit_records_max_evaluations(self):
-        se = _make_se(max_evaluations=2, success_threshold=-1)
-        se.evaluate_expr(["X_0"])
-        se.evaluate_expr(["X_0"])
-        assert se.stop_reason == "max_evaluations"
-
-    def test_threshold_wins_on_last_budgeted_call(self):
-        se = _make_se(max_evaluations=2, success_threshold=1e-6)
-        se.evaluate_expr(["X_0"])
-        se.evaluate_expr(["C", "*", "X_1", "-", "X_0"])
-        assert se.stop_reason == "success_threshold"
-
-    def test_stop_keeps_first_reason_and_later_calls_warn(self):
-        se = _make_se()
-        se.stop("grammar exhausted")
-        se.stop("other")
-        assert se.should_stop is True and se.stop_reason == "grammar exhausted"
-        with pytest.warns(UserWarning, match="grammar exhausted"):
-            assert se.evaluate_expr(["X_0"]) is None
-        assert se.total_evaluations == 0
-
-    @pytest.mark.parametrize("reason", ["", None, 3])
-    def test_stop_rejects_non_string_or_empty_reason(self, reason):
-        with pytest.raises(ValueError, match="reason"):
-            _make_se().stop(reason)
-
-    def test_should_stop_is_read_only(self):
-        with pytest.raises(AttributeError):
-            _make_se().should_stop = True
-
-    def test_callback_reason_is_recorded_after_evaluators_own(self):
-        se = _make_se(max_evaluations=1, success_threshold=-1)
-        cb = _mock_callback()
-        cb.on_expr_evaluated.return_value = "time_limit"
-        cb.on_best_expression.return_value = None
-        se.register_callbacks(cb)
-        se.evaluate_expr(["X_0"])
-        assert se.stop_reason == "max_evaluations"
-
-    def test_callback_reason_is_recorded(self):
-        se = _make_se()
-        cb = _mock_callback()
-        cb.on_expr_evaluated.return_value = None
-        cb.on_best_expression.return_value = "plateau"
-        se.register_callbacks(cb)
-        se.evaluate_expr(["X_0"])
-        assert se.stop_reason == "plateau"
-
-    # Reason: clause (count_skip reports each skip to on_skip, which may stop; ExprSkipped fields).
-    def test_callback_reason_on_skip_is_recorded(self):
-        se = _make_se()
-        cb = _mock_callback()
-        cb.on_expr_evaluated.return_value = None
-        cb.on_best_expression.return_value = None
-        cb.on_skip.side_effect = [None, "time_limit"]
-        se.register_callbacks(cb)
-        se.evaluate_expr(["X_0"])  # one call; resets the skips in a row
-        se.count_skip("rejected")
-        assert se.stop_reason is None
-        se.count_skip("evaluated")
-        assert se.stop_reason == "time_limit"
-        event = cb.on_skip.call_args.args[0]
-        assert (event.reason, event.skips_in_a_row, event.evaluation_number) == ("evaluated", 2, 1)
-
-    # Reason: clause (skips after a stop are still counted and reported, without a warning; the first
-    # stop reason is kept).
-    def test_skip_after_stop_is_counted_and_reported_but_keeps_first_reason(self):
-        se = _make_se()
-        cb = _mock_callback()
-        cb.on_skip.return_value = "time_limit"
-        se.register_callbacks(cb)
-        se.stop("done")
-        with warnings.catch_warnings():
-            warnings.simplefilter("error")
-            se.count_skip("rejected")
-        assert (se.skips, cb.on_skip.call_count, se.stop_reason) == ({"rejected": 1}, 1, "done")
-
-    def test_skip_limit_is_recorded_before_callback_reason(self):
-        se = _make_se(settings=Settings(evaluator={"max_consecutive_skips": 1}))
-        cb = _mock_callback()
-        cb.on_skip.return_value = "time_limit"
-        se.register_callbacks(cb)
-        se.count_skip("rejected")
-        assert se.stop_reason == "max_consecutive_skips"
-
-    def test_callback_reason_on_cache_hit_is_recorded(self):
-        se = _make_se(success_threshold=-1)
-        se.evaluate_expr(["X_0"])
-        cb = _mock_callback()
-        cb.on_expr_evaluated.return_value = "plateau"
-        se.register_callbacks(cb)
-        se.evaluate_expr(["X_0"])
-        assert se.stop_reason == "plateau"
-
-    def test_error_equal_to_threshold_does_not_stop(self):
-        se = _make_se(success_threshold=np.inf)
-        assert se.evaluate_expr(["C", "*", "X_1", "X_0"]).error == np.inf  # invalid: error inf
-        assert se.stop_reason is None
-
-    def test_get_results_records_reason_or_returned(self):
-        se = _make_se()
-        se.evaluate_expr(["X_0"])
-        assert se.get_results()[0].stop_reason == "returned"
-        se.stop("done")
-        assert se.get_results()[0].stop_reason == "done"
-
-
-# ── Evaluator.evaluate_expr — RMSE ─────────────────────────────────────────
-
-
-class TestEvaluateExprRmse:
-    def test_basic_evaluation_returns_low_rmse(self):
-        se = _make_se()
-        rmse = se.evaluate_expr(["C", "*", "X_1", "-", "X_0"]).error
-        assert rmse < 1e-6
-
-    def test_increments_total_evaluations_every_call(self):
-        se = _make_se()
-        se.evaluate_expr(["X_0"])
-        se.evaluate_expr(["X_0"])  # cache hit
-        assert se.total_evaluations == 2
-
-    def test_cache_hit_still_fires_on_expr_evaluated(self):
-        se = _make_se()
-        se.evaluate_expr(["X_0"])
-        cb = _mock_callback()
-        cb.on_expr_evaluated.return_value = None
-        se.register_callbacks(cb)
-        se.evaluate_expr(["X_0"])  # cache hit
-        cb.on_expr_evaluated.assert_called_once()
-
-    def test_invalid_expression_returns_inf(self):
-        se = _make_se()
-        assert se.evaluate_expr(["C", "*", "X_1", "X_0"]).error == np.inf
-        assert se.models[0].status == "invalid"
-
-    def test_invalid_expression_added_to_invalid_list(self):
-        se = _make_se()
-        se.evaluate_expr(["C", "*", "X_1", "X_0"])
-        assert "C*X_1X_0" in se.invalid
-
-    # Reason: clause (Returns: "The expression's ModelResult, as models stores it", with its status and the
-    # status_detail of a failure), one row per status path. parameters: C*X_1-X_0 fits C = 2 (y = 2*X_1 - X_0);
-    # _fit_ranking fits 2.0; failures before scoring and the unsaveable fallback store None.
-    @pytest.mark.parametrize(
-        "make_se, expr, specs, status, detail_prefix, parameters, warning",
-        [
-            (_make_se, ["C", "*", "X_1", "-", "X_0"], None, "ok", None, [2.0], None),
-            (
-                _make_se,
-                ["C_0", "*", "X_1", "X_0"],
-                [Constant(label="C_0", bounds=(0.0, 10.0))],
-                "invalid",
-                "",
-                None,
-                None,
-            ),
-            (_make_se, ["C"] + ["+", "C"] * 8, None, "rejected", "MaxConstants: ", None, None),
-            (
-                lambda: _make_se(ranking_function=_FixedRanking(RuntimeError("boom"))),
-                ["X_0"],
-                None,
-                "error",
-                "RuntimeError",
-                None,
-                "boom",
-            ),
-            (
-                lambda: _make_se(
-                    symbol_library=_LIB2(),
-                    ranking_function=_fit_ranking(),
-                    required_constraints=[OutputBounds([[0.0, -1.0]], lower=0.0)],
-                ),
-                ["C", "*", "X_1", "-", "X_0"],
-                None,
-                "rejected",
-                "OutputBounds: ",
-                [2.0],
-                None,
-            ),
-            (
-                lambda: _make_se(
-                    ranking_function=_FixedRanking(
-                        RankingResult(score=0.0, parameters=np.array([1.5]), extra={"fit": object()})
-                    )
-                ),
-                ["X_0"],
-                None,
-                "error",
-                "the model cannot be saved: ",
-                None,
-                "cannot be saved",
-            ),
-        ],
-        ids=["ok", "invalid-with-specs", "pre-check-rejected", "ranking-raises", "post-check-rejected", "unsaveable"],
-    )
-    def test_returned_model_equals_the_stored_one(
-        self, make_se, expr, specs, status, detail_prefix, parameters, warning
-    ):
-        se = make_se()
-        with pytest.warns(UserWarning, match=warning) if warning else nullcontext():
-            returned = se.evaluate_expr(Expression(expr, free_constants=specs))
-        assert returned == se.models[se.trace[-1]]
-        assert returned.status == status
-        if detail_prefix is None:
-            assert returned.status_detail is None
-        else:
-            assert returned.status_detail and returned.status_detail.startswith(detail_prefix)
-        if parameters is None:
-            assert returned.parameters is None
-        else:
-            np.testing.assert_allclose(returned.parameters, parameters, rtol=1e-6)
-        assert returned.free_constants == (tuple(specs) if specs else None)
-
-    # Reason: clause ("An expression evaluated before ... its stored model is returned"): the entry the
-    # call hits, not the latest model.
-    def test_cache_hit_returns_the_entry_it_hits(self):
-        se = _make_se()
-        se.evaluate_expr(["C", "*", "X_1", "-", "X_0"])
-        se.evaluate_expr(["X_0"])
-        returned = se.evaluate_expr(["C", "*", "X_1", "-", "X_0"])
-        assert se.trace == [0, 1, 0]
-        assert returned == se.models[0] and returned != se.models[1]
-        np.testing.assert_allclose(returned.parameters, [2.0], rtol=1e-6)
-
-    # Reason: clause (evaluate_expr: the stored form "is checked, scored, cached and stored"): with
-    # canonicalise_constants a relabelled cache hit returns the stored canonical model (a label used
-    # once is written bare), not the input labels.
-    def test_canonicalised_cache_hit_returns_the_stored_form(self):
-        se = _make_se(settings=Settings(evaluator={"canonicalise_constants": True}))
-        se.evaluate_expr(["C_4", "*", "X_1", "-", "X_0"])
-        returned = se.evaluate_expr(["C_1", "*", "X_1", "-", "X_0"])
-        assert se.trace == [0, 0]
-        assert returned == se.models[0]
-        assert returned.expr == ["C", "*", "X_1", "-", "X_0"]
-
-    # Reason: boundary (the call that stops evaluation is still counted, so it returns its model; only
-    # later calls return None).
-    @pytest.mark.parametrize(
-        "make_se, reason",
-        [
-            (lambda: _make_se(success_threshold=1e-6), "success_threshold"),
-            (lambda: _make_se(max_evaluations=1), "max_evaluations"),
-            (lambda: _with_stopping_callback(_make_se(), "plateau"), "plateau"),
-        ],
-        ids=["success_threshold", "max_evaluations", "callback"],
-    )
-    def test_stopping_call_returns_its_model(self, make_se, reason):
-        se = make_se()
-        returned = se.evaluate_expr(["C", "*", "X_1", "-", "X_0"])
-        assert se.stop_reason == reason
-        assert returned is not None and returned == se.models[se.trace[-1]]
-        assert returned.error < 1e-6
-
-    # Reason: clause (Returns: "None if evaluation has already stopped: the call then emits a warning and is
-    # not counted"; spec decision: the warning names the stop reason and no callback fires). The cached
-    # column catches returning the cached model before checking the stop.
-    @pytest.mark.parametrize("expr", [["X_0"], ["C", "*", "X_1", "-", "X_0"]], ids=["new", "cached"])
-    @pytest.mark.parametrize(
-        "make_se, stop, reason",
-        [
-            (_make_se, lambda se: se.stop("exhausted"), "exhausted"),
-            (lambda: _make_se(success_threshold=1e-6), lambda se: None, "success_threshold"),
-            (lambda: _make_se(max_evaluations=1), lambda se: None, "max_evaluations"),
-            (lambda: _with_stopping_callback(_make_se(), "plateau"), lambda se: None, "plateau"),
-        ],
-        ids=["stop", "success_threshold", "max_evaluations", "callback"],
-    )
-    def test_calls_after_stop_return_none_uncounted(self, make_se, stop, reason, expr):
-        se = make_se()
-        se.evaluate_expr(["C", "*", "X_1", "-", "X_0"])
-        stop(se)
-        cb = _mock_callback()
-        se.register_callbacks(cb)
-        with pytest.warns(UserWarning, match=reason):
-            assert se.evaluate_expr(expr) is None
-        assert se.trace == [0]
-        assert se.total_evaluations == 1
-        assert len(se.models) == 1
-        cb.on_expr_evaluated.assert_not_called()
-        cb.on_best_expression.assert_not_called()
-
-    # Reason: clause ("reported to the callbacks: on_expr_evaluated for every call, plus on_best_expression
-    # when the error improves on the best so far"; event fields as documented in callbacks). Calls A, B, A
-    # with A the best: expression is "".join(tokens), error the returned model's, evaluation_number counts
-    # cache hits, the cache hit is never a new best. The evaluator has no experiment id: "".
-    def test_events_carry_the_call(self):
-        se = _make_se()
-        recorder = _Recorder()
-        se.register_callbacks(recorder)
-        a = se.evaluate_expr(["C", "*", "X_1", "-", "X_0"])
-        b = se.evaluate_expr(["X_0"])
-        se.evaluate_expr(["C", "*", "X_1", "-", "X_0"])
-        assert a.error < b.error
-        assert recorder.events == [
-            ExprEvaluated("C*X_1-X_0", a.error, 1, "", True, "ok"),
-            ExprEvaluated("X_0", b.error, 2, "", False, "ok"),
-            ExprEvaluated("C*X_1-X_0", a.error, 3, "", False, "ok"),
-        ]
-        assert recorder.best == [BestExpressionFound("", "C*X_1-X_0", a.error, 1)]
-
-    # Reason: implied + spec decision (the returned model is a new copy each call: changing it saves nothing).
-    def test_returned_model_is_independent_of_the_store(self):
-        se = _make_se()
-        returned = se.evaluate_expr(["C", "*", "X_1", "-", "X_0"])
-        returned.parameters[0] = 99.0
-        returned.status = "error"
-        returned.expr.append("+")
-        returned.ranking_data["x"] = 1
-        for model in (se.models[0], se.evaluate_expr(["C", "*", "X_1", "-", "X_0"])):
-            np.testing.assert_allclose(model.parameters, [2.0], rtol=1e-6)
-            assert model.status == "ok"
-            assert model.expr == ["C", "*", "X_1", "-", "X_0"]
-            assert "x" not in model.ranking_data
-
-    def test_first_evaluation_fires_best_expression_callback(self):
-        se = _make_se()
-        cb = _mock_callback()
-        cb.on_expr_evaluated.return_value = None
-        cb.on_best_expression.return_value = None
-        se.register_callbacks(cb)
-        se.evaluate_expr(["X_0", "+", "X_1"])
-        cb.on_best_expression.assert_called_once()
-
-    def test_worse_evaluation_does_not_fire_best_expression_callback(self):
-        se = _make_se()
-        se.evaluate_expr(["C", "*", "X_1", "-", "X_0"])  # near-zero — sets the bar
-        cb = _mock_callback()
-        cb.on_expr_evaluated.return_value = None
-        cb.on_best_expression.return_value = None
-        se.register_callbacks(cb)
-        se.evaluate_expr(["X_0", "+", "X_1"])  # worse error
-        cb.on_best_expression.assert_not_called()
-
-    def test_callback_returning_false_sets_should_stop(self):
-        se = _make_se()
-        cb = _mock_callback()
-        cb.on_expr_evaluated.return_value = False
-        se.register_callbacks(cb)
-        se.evaluate_expr(["X_0"])
-        assert se.stop_reason == "callback:MagicMock"
-
-    # Reason: clause (EvaluatorSettings simplify_expr: "inputs that simplify alike share one cache
-    # entry"): X_0*X_1/X_0 simplifies to X_1, so C+X_1 is a cache hit.
-    def test_inputs_that_simplify_alike_share_one_model(self):
-        se = _make_se(settings=Settings(evaluator={"simplify_expr": True}))
-        se.evaluate_expr(["C", "+", "X_0", "*", "X_1", "/", "X_0"])
-        se.evaluate_expr(["C", "+", "X_1"])
-        assert (len(se.models), se.trace) == (1, [0, 0])
-
-    # Reason: clause (evaluate_expr: "If a well-formed expression cannot be simplified, a UserWarning is
-    # emitted and it is used as given"): scored like the plain evaluator.
-    def test_simplify_failure_warns_and_uses_the_input(self):
-        se, plain = _make_se(settings=Settings(evaluator={"simplify_expr": True})), _make_se()
-        with patch("SRToolkit.evaluation.evaluator.simplify", side_effect=Exception("bad")):
-            with pytest.warns(UserWarning, match="Unable to simplify"):
-                model = se.evaluate_expr(["C", "*", "X_0"])
-        expected = plain.evaluate_expr(["C", "*", "X_0"])
-        assert (model.expr, model.error) == (["C", "*", "X_0"], expected.error)
-
-    # Reason: regression (a panic in egglog is a pyo3 PanicException, a BaseException, and crashed the run).
-    def test_simplify_panic_warns_and_uses_the_input(self):
-        se = _make_se(settings=Settings(evaluator={"simplify_expr": True}))
-        with patch("SRToolkit.evaluation.evaluator.simplify", side_effect=PanicException("boom")):
-            with pytest.warns(UserWarning, match="Unable to simplify"):
-                model = se.evaluate_expr(["C", "*", "X_0"])
-        assert model.expr == ["C", "*", "X_0"]
-
-    def test_simplify_keyboard_interrupt_propagates(self):
-        se = _make_se(settings=Settings(evaluator={"simplify_expr": True}))
-        with patch("SRToolkit.evaluation.evaluator.simplify", side_effect=KeyboardInterrupt):
-            with pytest.raises(KeyboardInterrupt):
-                se.evaluate_expr(["C", "*", "X_0"])
-
-    # Reason: clause (evaluate_expr: with evaluator.simplify_expr "a malformed one is 'invalid' without a
-    # warning"; former doctest).
-    def test_malformed_expression_with_simplify_is_invalid_without_warning(self):
-        X = np.array([[0, 1], [0, 2], [0, 3]])
-        settings = Settings(evaluator={"simplify_expr": True})
-        se = Evaluator(X, np.array([2, 3, 4]), seed=42, success_threshold=-1, settings=settings)
-        with warnings.catch_warnings():
-            warnings.simplefilter("error")
-            model = se.evaluate_expr(["C", "*", "X_1", "X_0"])
-        assert (model.error, model.status) == (np.inf, "invalid")
-
-    @pytest.mark.parametrize(
-        "make_kwargs, expr, status",
-        [
-            (lambda: {}, ["X_0", "X_0"], "invalid"),
-            (lambda: {}, ["C"] + ["+", "C"] * 8, "rejected"),  # 9 constants, default limit 8
-            (
-                lambda: {"symbol_library": _LIB2(), "required_constraints": [OutputBounds([[1.0, 1.0]], lower=100.0)]},
-                ["X_0"],
-                "rejected",
-            ),
-            pytest.param(
-                lambda: {"required_constraints": [_Boom()]},
-                ["X_0"],
-                "error",
-                marks=pytest.mark.filterwarnings("ignore:.*_Boom.pre_check raised"),
-            ),
-            (lambda: {}, ["X_0"], "ok"),
-        ],
-        ids=["invalid", "rejected-pre-check", "rejected-post-check", "check-raised", "ok"],
-    )
-    def test_verbose_controls_debug_log_of_new_expression(self, caplog, make_kwargs, expr, status):
-        # verbose=0: no logging; verbose=1: one DEBUG record with the final status, error and detail.
-        caplog.set_level(logging.DEBUG, logger=_LOGGER)
-        _make_se(**make_kwargs()).evaluate_expr(expr, verbose=0)
-        assert _log_messages(caplog) == []
-        se = _make_se(**make_kwargs())
-        se.evaluate_expr(expr, verbose=1)
-        model = se.models[0]
-        (message,) = _log_messages(caplog)
-        assert model.status == status
-        assert "".join(expr) in message
-        assert status in message
-        assert str(model.error) in message
-        assert str(model.status_detail or "") in message
-
-    def test_verbose_logs_fitted_parameters(self, caplog):
-        caplog.set_level(logging.DEBUG, logger=_LOGGER)
-        se = _make_se()
-        model = se.evaluate_expr(["C", "*", "X_0"], verbose=1)
-        (message,) = _log_messages(caplog)
-        assert f"parameters {model.parameters}" in message
-        caplog.clear()
-        invalid = se.evaluate_expr(["X_0", "X_0"], verbose=1)  # no parameters: nothing after the detail
-        (message,) = _log_messages(caplog)
-        assert message.endswith(f"({invalid.status_detail})")
-
-    def test_verbose_1_logs_cache_hit(self, caplog):
-        caplog.set_level(logging.DEBUG, logger=_LOGGER)
-        se = _make_se()
-        se.evaluate_expr(["X_0", "+", "X_1"])
-        se.evaluate_expr(["X_0", "+", "X_1"], verbose=0)
-        assert _log_messages(caplog) == []
-        se.evaluate_expr(["X_0", "+", "X_1"], verbose=1)
-        (message,) = _log_messages(caplog)
-        assert "X_0+X_1" in message
-
-    def test_success_threshold_stops_evaluation(self):
-        se = _make_se(success_threshold=1e-6)
-        se.evaluate_expr(["C", "*", "X_1", "-", "X_0"])  # exact fit: error below the threshold
-        assert se.should_stop is True
-        with pytest.warns(UserWarning, match="success_threshold"):
-            assert se.evaluate_expr(["X_0"]) is None
-        assert se.total_evaluations == 1
-
-    def test_ranking_function_is_read_only(self):
-        # ranking_function now reflects the active RankingFunction instance and cannot be reassigned;
-        # the old string-dispatch branch in evaluate_expr no longer exists.
-        se = _make_se()
-        with pytest.raises(AttributeError):
-            se.ranking_function = "invalid"
-
-
-# ── Evaluator.evaluate_expr — BED ──────────────────────────────────────────
-
-
-class TestEvaluationTrace:
-    def test_trace_records_misses_and_cache_hits(self):
-        se = _make_se()
-        se.evaluate_expr(["X_0"])
-        se.evaluate_expr(["X_1"])
-        se.evaluate_expr(["X_0"])
-        se.evaluate_expr(["X_0"])
-        assert se.trace == [0, 1, 0, 0]
-        assert [m.expr for m in se.models] == [["X_0"], ["X_1"]]
-        assert se.total_evaluations == 4
-
-    def test_invalid_expressions_enter_trace(self):
-        se = _make_se()
-        se.evaluate_expr(["C", "*", "X_1", "X_0"])
-        se.evaluate_expr(["C", "*", "X_1", "X_0"])
-        assert se.trace == [0, 0]
-        assert se.models[0].error == np.inf
-        assert se.models[0].status == "invalid"
-
-    def test_event_evaluation_number_matches_trace_length(self):
-        se = _make_se()
-        numbers = []
-
-        class _Recorder(Callback):
-            def on_expr_evaluated(self, event):
-                numbers.append((event.evaluation_number, len(se.trace)))
-
-        se.register_callbacks(_Recorder())
-        se.evaluate_expr(["X_0"])
-        se.evaluate_expr(["X_0"])
-        se.evaluate_expr(["X_1"])
-        assert numbers == [(1, 1), (2, 2), (3, 3)]
-
-    def test_get_results_carries_trace(self):
-        se = _make_se()
-        se.evaluate_expr(["X_0", "+", "X_1"])
-        se.evaluate_expr(["C", "*", "X_1", "-", "X_0"])
-        se.evaluate_expr(["X_0", "+", "X_1"])
-        r = se.get_results(top_k=1)[0]
-        assert r.trace == [0, 1, 0]
-        assert r.evaluation_calls == 3
-        assert r.num_evaluated == 2
-        assert r.best_so_far() == [(1, 0), (2, 1)]
-        assert r.calls_to_threshold(threshold=1e-6) == 2
-
-    def test_get_results_copies_trace(self):
-        se = _make_se()
-        se.evaluate_expr(["X_0"])
-        r = se.get_results()[0]
-        se.evaluate_expr(["X_1"])
-        assert r.trace == [0]
-        assert r.num_evaluated == 1
-
-    def test_trace_survives_save_load(self, tmp_path):
-        se = _make_se(success_threshold=1e-6)
-        se.evaluate_expr(["X_0"])
-        se.evaluate_expr(["X_0"])
-        se.evaluate_expr(["C", "*", "X_1", "-", "X_0"])  # success: stops evaluation
-        results = se.get_results(top_k=1)
-        path = str(tmp_path / "r.json")
-        results.save(path)
-        loaded = Results.load(path)[0]
-        assert loaded.trace == [0, 0, 1]
-        assert loaded.calls_to_threshold() == 3
-        assert loaded.success_threshold == 1e-6
-        assert loaded.top_k == 1
-        assert loaded.success is True
-        assert loaded.best_expr == "C*X_1-X_0"
-
-
-class _SeedRecordingRanking(RankingFunction):
-    """Records the seed its setup receives; scores every expression 0."""
-
-    name = "seed_recording"
-
-    def setup(self, X, y, ground_truth, background_knowledge, seed, settings):
-        self.seed = seed
-
-    def score(self, expr):
-        return RankingResult(score=0.0)
+# ── Rankings, constraints and callbacks used by the tests ──────────────────────
 
 
 class _SetupRecordingRanking(RankingFunction):
-    """Records the task facts and settings its setup receives; scores every expression 0."""
+    """Records the task facts, settings and seed its setup receives; scores every expression 0."""
 
     name = "setup_recording"
 
@@ -1123,16 +227,10 @@ class _SetupRecordingRanking(RankingFunction):
         self.ground_truth = ground_truth
         self.background_knowledge = background_knowledge
         self.settings = settings
+        self.seed = seed
 
     def score(self, expr):
         return RankingResult(score=0.0)
-
-
-class _OddAmount(ExpressionConstraint):
-    """Fails every expression with an amount that cannot be saved."""
-
-    def pre_check(self, expr):
-        return CheckResult(passed=False, message="odd", amount=object())
 
 
 class _FixedRanking(RankingFunction):
@@ -1152,461 +250,68 @@ class _FixedRanking(RankingFunction):
         return self.outcome
 
 
-# Each case: expression, status under RMSE, status under BED. BED tolerates NaN for some sampled
-# constants and gives inf only when a point has no finite value, so its "undefined" set differs.
-_STATUS_CASES = [
-    (["C", "*", "X_1", "-", "X_0"], "ok", "ok"),
-    (["C", "*", "X_1", "X_0"], "invalid", "invalid"),
-    (["X_0", "+", "foo"], "invalid", "invalid"),
-    (["(", "X_0", "+", "X_1"], "invalid", "invalid"),
-    (["X_0", "(", ")"], "invalid", "invalid"),
-    (["sqrt", "(", "X_0", "-", "100", ")"], "undefined", "undefined"),
-    (["log", "(", "X_0", "-", "X_0", ")"], "undefined", "undefined"),
-    (["X_0", "/", "(", "X_0", "-", "X_0", ")"], "undefined", "undefined"),
-    (["C"] + ["+", "C"] * 8, "rejected", "rejected"),
-]
-
-
-class TestEvaluationStatus:
-    @pytest.mark.parametrize("backend", ["stack", "stack_py", "codegen"])
-    @pytest.mark.parametrize("ranking", ["rmse", "bed"])
-    def test_classification(self, backend, ranking):
-        if ranking == "rmse":
-            se = _make_se(settings=Settings(evaluator={"backend": backend}))
-        else:
-            se = Evaluator(_X_BED, ground_truth=["C", "*", "X_0"], ranking_function="bed", seed=0, success_threshold=-1)
-        for expr, rmse_status, bed_status in _STATUS_CASES:
-            expected = rmse_status if ranking == "rmse" else bed_status
-            error = se.evaluate_expr(expr).error
-            model = se.models[-1]
-            assert model.status == expected, "".join(expr)
-            if expected == "ok":
-                assert np.isfinite(error) and model.status_detail is None
-            else:
-                assert error == np.inf and model.error == np.inf
-                assert model.status_detail
-
-    def test_status_details(self):
-        se = _make_se()
-        se.evaluate_expr(["(", "X_0"])
-        se.evaluate_expr(["C"] + ["+", "C"] * 8)
-        se.evaluate_expr(["log", "(", "X_0", "-", "X_0", ")"])
-        details = [m.status_detail for m in se.models]
-        assert "unclosed '('" in details[0]
-        assert details[1] == "MaxConstants: 9 constants, limit 8"
-        assert details[2] == "rmse score is inf"
-
-    def test_max_expr_length_rejects(self):
-        se = _make_se(settings=Settings(evaluator={"max_expr_length": 3}))
-        assert se.evaluate_expr(["X_0", "+", "X_1", "+", "X_0"]).error == np.inf
-        assert se.models[0].status == "rejected"
-        assert se.models[0].status_detail == "MaxTokens: 5 tokens, limit 3"
-        assert np.isfinite(se.evaluate_expr(["X_0", "+", "X_1"]).error)
-
-    def test_bed_enforces_max_constants(self):
-        se = Evaluator(
-            _X_BED,
-            ground_truth=["C", "*", "X_0"],
-            ranking_function="bed",
-            seed=0,
-            success_threshold=-1,
-            settings=Settings(evaluator={"max_constants": 1}),
-        )
-        se.evaluate_expr(["C", "*", "X_0", "+", "C"])
-        assert se.models[0].status == "rejected"
-
-    def test_ranking_exception_gives_error_with_warning(self):
-        se = Evaluator(_X, _y, ranking_function=_FixedRanking(RuntimeError("boom")), success_threshold=-1)
-        with pytest.warns(UserWarning, match="boom"):
-            assert se.evaluate_expr(["X_0"]).error == np.inf
-        assert se.models[0].status == "error"
-        assert se.models[0].status_detail == "RuntimeError: boom"
-        assert se.models[0].expr == ["X_0"]
-        assert se.invalid == []
-
-    def test_ranking_status_is_respected(self):
-        outcome = RankingResult(score=0.3, status="rejected", status_detail="not physical")
-        se = Evaluator(_X, _y, ranking_function=_FixedRanking(outcome), success_threshold=-1)
-        assert se.evaluate_expr(["X_0"]).error == np.inf
-        assert (se.models[0].status, se.models[0].status_detail) == ("rejected", "not physical")
-
-    def test_ranking_rejection_without_detail(self):
-        outcome = RankingResult(score=np.inf, status="rejected")
-        se = Evaluator(_X, _y, ranking_function=_FixedRanking(outcome), success_threshold=-1)
-        se.evaluate_expr(["X_0"])
-        assert (se.models[0].status, se.models[0].status_detail) == ("rejected", "rejected by the ranking")
-
-    def test_non_finite_score_is_undefined(self):
-        outcome = RankingResult(score=np.nan)
-        se = Evaluator(_X, _y, ranking_function=_FixedRanking(outcome), success_threshold=-1)
-        assert se.evaluate_expr(["X_0"]).error == np.inf
-        assert (se.models[0].status, se.models[0].status_detail) == ("undefined", "fixed score is nan")
-
-    @pytest.mark.parametrize("status", ["ok", "invalid", "error", "weird"])
-    def test_disallowed_ranking_status_gives_error(self, status):
-        outcome = RankingResult(score=0.3, status=status)  # type: ignore[arg-type]
-        se = Evaluator(_X, _y, ranking_function=_FixedRanking(outcome), success_threshold=-1)
-        with pytest.warns(UserWarning, match="status it may not set"):
-            se.evaluate_expr(["X_0"])
-        assert se.models[0].status == "error"
-        assert se.models[0].error == np.inf
-        assert se.models[0].expr == ["X_0"]
-        assert se.models[0].status_detail  # every status other than "ok" says why
-
-    def test_ranking_undefined_with_finite_score(self):
-        outcome = RankingResult(score=0.3, status="undefined", status_detail="no finite behaviour")
-        se = Evaluator(_X, _y, ranking_function=_FixedRanking(outcome), success_threshold=-1)
-        assert se.evaluate_expr(["X_0"]).error == np.inf
-        assert (se.models[0].status, se.models[0].status_detail) == ("undefined", "no finite behaviour")
-
-    # Reason: clause (module docs, status 3: a model that cannot be saved is stored with status
-    # "error", empty ranking_data and no parameters, with a warning; it never counts as a success).
-    @pytest.mark.parametrize(
-        "parameters, extra, advisory, path",
-        [
-            (np.array([1.5]), {"fit": object()}, [], r"ranking_data\['fit'\]"),
-            (np.array([1 + 2j]), {"iterations": 3}, [], "parameters"),
-            (np.array([1.5]), {"iterations": 3}, [_OddAmount()], r"advisory_violations\[0\]"),
-        ],
-        ids=["extra", "complex-parameters", "advisory-amount"],
-    )
-    def test_unsaveable_model_gives_error_with_warning(self, parameters, extra, advisory, path):
-        outcome = RankingResult(score=0.0, parameters=parameters, extra=extra)
-        se = Evaluator(
-            _X, _y, ranking_function=_FixedRanking(outcome), success_threshold=1.0, advisory_constraints=advisory
-        )
-        with pytest.warns(UserWarning, match="cannot be saved"):
-            assert se.evaluate_expr(["X_0"]).error == np.inf
-        model = se.models[0]
-        assert (model.status, model.error, model.ranking_data, model.parameters) == ("error", np.inf, {}, None)
-        assert model.advisory_violations == []
-        assert model.status_detail.startswith("the model cannot be saved: ")
-        assert re.search(path, model.status_detail)
-        assert se.stop_reason is None  # the score 0.0 below the threshold does not count
-
-    @pytest.mark.parametrize(
-        "operation",
-        [
-            lambda: np.log(np.zeros(1)),
-            lambda: np.sqrt(-np.ones(1)),
-            lambda: np.exp(np.full(1, 1000.0)),
-        ],
-        ids=["divide", "invalid", "overflow"],
-    )
-    @pytest.mark.parametrize("verbose, warns", [(0, False), (1, False), (2, True)], ids=["0", "1", "2"])
-    def test_numpy_warnings_surface_only_at_verbose_2(self, operation, verbose, warns):
-        # Documented for evaluate_expr(verbose=2): "also surfaces NumPy warnings during evaluation".
-        class _WarningRanking(_FixedRanking):
-            def score(self, expr):
-                operation()
-                return RankingResult(score=0.1)
-
-        se = Evaluator(_X, _y, ranking_function=_WarningRanking(None), success_threshold=-1)
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            se.evaluate_expr(["X_0"], verbose=verbose)
-        assert any(issubclass(w.category, RuntimeWarning) for w in caught) is warns
-
-    def test_invalid_property_lists_only_invalid(self):
-        se = _make_se()
-        se.evaluate_expr(["X_0", "X_1"])
-        se.evaluate_expr(["log", "(", "X_0", "-", "X_0", ")"])
-        se.evaluate_expr(["X_1", "X_0"])
-        assert se.invalid == ["X_0X_1", "X_1X_0"]
-
-    def test_failed_models_never_become_best(self):
-        cb = _mock_callback()
-        cb.on_expr_evaluated.return_value = True
-        cb.on_best_expression.return_value = True
-        se = _make_se()
-        se.register_callbacks(cb)
-        se.evaluate_expr(["X_0", "X_1"])
-        se.evaluate_expr(["X_0"])
-        events = [c.args[0] for c in cb.on_expr_evaluated.call_args_list]
-        assert [(e.status, e.is_new_best) for e in events] == [("invalid", False), ("ok", True)]
-        assert cb.on_best_expression.call_count == 1
-
-    def test_cache_hit_event_carries_status(self):
-        cb = _mock_callback()
-        cb.on_expr_evaluated.return_value = True
-        se = _make_se()
-        se.register_callbacks(cb)
-        se.evaluate_expr(["X_0", "X_1"])
-        se.evaluate_expr(["X_0", "X_1"])
-        assert cb.on_expr_evaluated.call_args_list[-1].args[0].status == "invalid"
-
-    def test_rmse_records_optimizer_outcome(self):
-        se = _make_se()
-        se.evaluate_expr(["C", "*", "X_1", "-", "X_0"])
-        se.evaluate_expr(["X_1", "-", "X_0"])
-        assert set(se.models[0].ranking_data) == {"converged", "evaluations", "iterations"}
-        assert se.models[1].ranking_data == {}
-
-    def test_get_metric_nan_for_undefined(self):
-        se = _make_se()
-        expr = ["log", "(", "X_0", "-", "X_0", ")"]
-        se.evaluate_expr(expr)
-        assert np.isnan(se.get_metric(expr, "r2"))
-
-    def test_results_carry_statuses(self, tmp_path):
-        se = _make_se()
-        se.evaluate_expr(["X_0", "X_1"])
-        se.evaluate_expr(["C", "*", "X_1", "-", "X_0"])
-        se.evaluate_expr(["X_0", "X_1"])
-        result = se.get_results()[0]
-        assert result.best_expr == "C*X_1-X_0"
-        assert result.status_counts(per="call")["invalid"] == 2
-        assert result.status_counts() == {"ok": 1, "invalid": 1, "rejected": 0, "undefined": 0, "error": 0}
-        path = tmp_path / "result.json"
-        path.write_text(json.dumps(result.to_dict()))
-        loaded = EvalResult.from_dict(json.loads(path.read_text()))
-        assert [m.status for m in loaded.all_models] == ["invalid", "ok"]
-        assert loaded.all_models[0].error == np.inf
-        assert loaded.all_models[0].status_detail == se.models[0].status_detail
-
-
-class TestEvaluateExprBed:
-    def setup_method(self):
-        self.se = Evaluator(
-            _X_BED,
-            ground_truth=["C", "+", "X_0"],
-            ranking_function="bed",
-            seed=42,
-            success_threshold=-1,
-        )
-
-    def test_bed_evaluation_returns_finite_float(self):
-        result = self.se.evaluate_expr(["C", "+", "X_1"]).error
-        assert np.isfinite(result)
-
-    def test_bed_equivalent_expression_lower_error(self):
-        err_match = self.se.evaluate_expr(["C", "+", "X_0"]).error
-        err_other = self.se.evaluate_expr(["C", "+", "X_1"]).error
-        assert err_match < err_other
-
-    # Reason: clause (former doctest: "BED is stochastic and scaled by the ground truth's output, so an
-    # exact match may still have a small positive error"; the bound 0.2 is the documented one).
-    def test_bed_exact_match_has_small_error(self):
-        X = np.random.default_rng(1).random((10, 2)) - 0.5
-        se = Evaluator(X, ground_truth=["X_0", "+", "C"], ranking_function="bed", seed=42)
-        assert 0 <= se.evaluate_expr(["C", "+", "X_0"]).error < 0.2
-
-    def test_bed_invalid_expression_returns_inf_and_appends_invalid(self):
-        result = self.se.evaluate_expr(["C", "*", "X_1", "X_0"]).error
-        assert result == np.inf
-        assert "C*X_1X_0" in self.se.invalid
-
-    def test_bed_callback_stop_sets_should_stop(self):
-        cb = _mock_callback()
-        cb.on_expr_evaluated.return_value = False
-        self.se.register_callbacks(cb)
-        self.se.evaluate_expr(["C", "+", "X_0"])
-        assert self.se.should_stop is True
-
-
-# ── Evaluator.get_metric ───────────────────────────────────────────────────
-
-
 class _RenamedRMSE(RMSERanking):
     name = "renamed_rmse"
 
 
-class TestGetMetric:
-    _BEST = ["C", "*", "X_1", "-", "X_0"]  # exact fit for _y
+class _CountingRanking(RankingFunction):
+    name = "counting"
 
-    def test_builtin_r2_for_exact_fit(self):
-        se = _make_se()
-        se.evaluate_expr(self._BEST)
-        assert se.get_metric(self._BEST, "r2") > 0.999
+    def __init__(self):
+        self.calls = 0
 
-    def test_builtin_mse_matches_squared_rmse(self):
-        se = _make_se()
-        rmse = se.evaluate_expr(self._BEST).error
-        assert se.get_metric(self._BEST, "mse") == pytest.approx(rmse**2, abs=1e-9)
+    def setup(self, X, y, ground_truth, background_knowledge, seed, settings):
+        pass
 
-    def test_all_builtin_metrics_callable_by_name(self):
-        se = _make_se()
-        se.evaluate_expr(self._BEST)
-        for name in ("mse", "mae", "r2", "nrmse"):
-            assert np.isfinite(se.get_metric(self._BEST, name))
-
-    def test_default_metric_is_r2(self):
-        se = _make_se()
-        se.evaluate_expr(self._BEST)
-        assert se.get_metric(self._BEST) == se.get_metric(self._BEST, "r2")
-
-    def test_custom_callable_receives_predict_X_y(self):
-        se = _make_se()
-        se.evaluate_expr(self._BEST)
-        seen = {}
-
-        def metric(predict, X, y):
-            seen["pred"] = predict(X)
-            seen["X"] = X
-            seen["y"] = y
-            return float(np.max(np.abs(predict(X) - y)))
-
-        result = se.get_metric(self._BEST, metric)
-        assert result < 1e-6
-        assert seen["X"] is se.X and seen["y"] is se.y
-        assert seen["pred"].shape == _y.shape
-
-    def test_custom_callable_can_probe_off_dataset_points(self):
-        # The predict callable enables evaluating the model away from X.
-        se = _make_se()
-        se.evaluate_expr(self._BEST)
-
-        def reaches_far_point(predict, X, y):
-            return float(predict(np.array([[0.0, 100.0]]))[0])  # 2*100 - 0 = 200
-
-        assert se.get_metric(self._BEST, reaches_far_point) == pytest.approx(200.0, abs=1e-6)
-
-    def test_unevaluated_expression_raises(self):
-        se = _make_se()
-        with pytest.raises(ValueError, match="has not been evaluated"):
-            se.get_metric(["X_0", "+", "X_1"], "r2")
-
-    def test_unknown_string_metric_raises(self):
-        se = _make_se()
-        se.evaluate_expr(self._BEST)
-        with pytest.raises(ValueError, match="Unknown metric"):
-            se.get_metric(self._BEST, "not_a_metric")
-
-    def test_non_string_non_callable_raises(self):
-        se = _make_se()
-        se.evaluate_expr(self._BEST)
-        with pytest.raises(TypeError, match=r"^\[Evaluator\.get_metric\] metric must be a string or a callable"):
-            se.get_metric(self._BEST, 123)
-
-    def test_invalid_expression_returns_nan(self):
-        se = _make_se()
-        se.evaluate_expr(["C", "*", "X_1", "X_0"])  # invalid
-        assert np.isnan(se.get_metric(["C", "*", "X_1", "X_0"], "r2"))
-
-    def test_bed_mode_returns_nan(self):
-        se = Evaluator(_X_BED, ground_truth=["C", "+", "X_0"], ranking_function="bed", seed=0)
-        se.evaluate_expr(["C", "+", "X_0"])
-        assert np.isnan(se.get_metric(["C", "+", "X_0"], "r2"))
-
-    # Reason: clause (Returns: NaN "if the ranking does not need targets"), also when y is given and the model has
-    # no constants to fit, so the metric itself could be computed.
-    def test_bed_with_y_returns_nan(self):
-        se = Evaluator(_X, _y, ranking_function="bed", seed=0, settings=Settings(bed={"num_points_sampled": -1}))
-        se.evaluate_expr(["X_1", "-", "X_0"])
-        assert np.isnan(se.get_metric(["X_1", "-", "X_0"], "r2"))
-
-    # Reason: clause (Returns: NaN "if the ranking does not need targets"): the flag decides, not the
-    # name, so a ranking with targets under another name gets the metric.
-    def test_custom_ranking_with_targets_returns_metric(self):
-        se = Evaluator(_X, _y, ranking_function=_RenamedRMSE(), seed=0)
-        se.evaluate_expr(self._BEST)
-        assert se.get_metric(self._BEST, "r2") == pytest.approx(1.0)
-
-    # Reason: clause (Returns: NaN "if y was not given to the evaluator (e.g. RMSE generated it from the
-    # ground truth)"). The model fits the generated y exactly, so only the missing y gives NaN.
-    def test_generated_y_returns_nan(self):
-        se = Evaluator(_X, ground_truth=["X_1", "-", "X_0"], seed=0)
-        assert se.evaluate_expr(["X_1", "-", "X_0"]).error < 1e-12
-        assert np.isnan(se.get_metric(["X_1", "-", "X_0"], "r2"))
-
-    def test_constant_free_expression(self):
-        se = _make_se()
-        expr = ["X_1", "-", "X_0"]  # no free constants
-        se.evaluate_expr(expr)
-        assert np.isfinite(se.get_metric(expr, "mae"))
-
-    def test_does_not_count_toward_budget(self):
-        se = _make_se()
-        se.evaluate_expr(self._BEST)
-        before = se.total_evaluations
-        se.get_metric(self._BEST, "r2")
-        assert se.total_evaluations == before
+    def score(self, expr):
+        self.calls += 1
+        return RankingResult(score=0.5, parameters=np.array([2.0]), extra={"k": 1})
 
 
-# ── Evaluator.get_results ──────────────────────────────────────────────────
+class _ExprRecordingRanking(RMSERanking):
+    """RMSE that records the expressions it is given."""
+
+    def __init__(self):
+        super().__init__()
+        self.received = []
+
+    def score(self, expr):
+        self.received.append(expr)
+        return super().score(expr)
 
 
-class TestGetResults:
-    def test_basic_fields(self):
-        se = _make_se()
-        se.evaluate_expr(["C", "*", "X_1", "-", "X_0"])
-        r = se.get_results()[0]
-        assert r.num_evaluated == 1
-        assert r.evaluation_calls == 1
-        assert r.best_expr == "C*X_1-X_0"
-        assert r.min_error < 1e-6
-
-    def test_top_k_limits_top_models_not_all_models(self):
-        se = _make_se()
-        se.evaluate_expr(["C", "*", "X_1", "-", "X_0"])
-        se.evaluate_expr(["X_0", "+", "X_1"])
-        r = se.get_results(top_k=1)[0]
-        assert len(r.top_models()) == 1
-        assert len(r.all_models) == 2
-
-    def test_top_k_negative_includes_all(self):
-        se = _make_se()
-        se.evaluate_expr(["C", "*", "X_1", "-", "X_0"])
-        se.evaluate_expr(["X_0", "+", "X_1"])
-        r = se.get_results(top_k=-1)[0]
-        assert len(r.top_models()) == 2
-
-    def test_top_k_exceeds_total_capped(self):
-        se = _make_se()
-        se.evaluate_expr(["X_0"])
-        r = se.get_results(top_k=100)[0]
-        assert len(r.top_models()) == 1
-
-    def test_appends_to_existing_sr_results(self):
-        se = _make_se()
-        se.evaluate_expr(["X_0"])
-        existing = Results()
-        se.get_results(results=existing)
-        assert len(existing) == 1
-
-    def test_metadata_dataset_name_extracted(self):
-        se = Evaluator(_X, _y, metadata={"dataset_name": "test_ds", "fold": 3}, seed=0)
-        se.evaluate_expr(["X_0"])
-        r = se.get_results()[0]
-        assert r.dataset_name == "test_ds"
-        assert r.metadata == {"fold": 3}
-
-    def test_metadata_only_dataset_name_gives_none_remaining(self):
-        se = Evaluator(_X, _y, metadata={"dataset_name": "only"}, seed=0)
-        se.evaluate_expr(["X_0"])
-        r = se.get_results()[0]
-        assert r.dataset_name == "only"
-        assert r.metadata is None
+class _CountingRMSE(RMSERanking):
+    def score(self, expr):
+        _SCORED.append(expr)
+        return super().score(expr)
 
 
-# ── Constraints ────────────────────────────────────────────────────────────────────────────────
-# Expected values follow the module docs "Evaluation statuses" and "Constraints". Constraint
-# objects are built inside the tests (or in lambdas), never at import time.
-
-_INF = float("inf")
-_LIB1 = lambda: SymbolLibrary.default_symbols(1)  # noqa: E731
-_LIB2 = lambda: SymbolLibrary.default_symbols(2)  # noqa: E731
-_X1 = _X[:, :1]
-_NINE_CONSTANTS = ["C"] + ["+", "C"] * 8
-_STD_Y = math.sqrt(16.6875)  # best constant fit to _y: mean 4.25, squared deviations sum 66.75, /4
+class _LoggingRMSE(RMSERanking):
+    def score(self, expr):
+        _CHECK_LOG.append("score")
+        return super().score(expr)
 
 
-def _violation(constraint, stage, message, amount):
-    return CheckResult(
-        passed=False, message=message, amount=amount, implemented=True, constraint=constraint, stage=stage
-    )
+class _OddAmount(ExpressionConstraint):
+    """Fails every expression with an amount that cannot be saved."""
+
+    def pre_check(self, expr):
+        return CheckResult(passed=False, message="odd", amount=object())
 
 
-def _raised(constraint, stage):
-    # The recorded result of a check that raised RuntimeError("boom").
-    return CheckResult(
-        passed=False,
-        message="raised RuntimeError: boom",
-        amount=_INF,
-        constraint=constraint,
-        stage=stage,
-        error="RuntimeError: boom",
-    )
+class _LogCheck(ExpressionConstraint):
+    """Logs each check it runs to _CHECK_LOG; passes or fails each stage as told."""
+
+    def __init__(self, label, pre_ok=True, post_ok=True):
+        self.label, self.pre_ok, self.post_ok = label, pre_ok, post_ok
+
+    def pre_check(self, expr):
+        _CHECK_LOG.append(f"{self.label}.pre")
+        return CheckResult(passed=self.pre_ok, message="no")
+
+    def post_check(self, model):
+        _CHECK_LOG.append(f"{self.label}.post")
+        return CheckResult(passed=self.post_ok, message="no")
 
 
 class _Boom(ExpressionConstraint):
@@ -1648,63 +353,6 @@ class _Unimpl(ExpressionConstraint):
         return CheckResult(passed=False, implemented=False)
 
 
-class _CountingRanking(RankingFunction):
-    name = "counting"
-
-    def __init__(self):
-        self.calls = 0
-
-    def setup(self, X, y, ground_truth, background_knowledge, seed, settings):
-        pass
-
-    def score(self, expr):
-        self.calls += 1
-        return RankingResult(score=0.5)
-
-
-# Exact ties in top_models: X_0*X_1 and X_1*X_0 (same error, same length); X_0 and X_0+X_0-X_0
-# (same error, lengths 1 and 5). "X_0 +" is invalid (error inf). Two cache hits.
-_TIE_CALLS = [
-    ["X_0"],
-    ["X_1"],
-    ["X_0"],
-    ["X_0", "+"],
-    ["X_0", "*", "X_1"],
-    ["X_1", "*", "X_0"],
-    ["X_0", "+", "X_0", "-", "X_0"],
-    ["C"],
-    ["X_1"],
-    ["C", "*", "X_1", "-", "X_0"],
-]
-
-
-class TestCompactResults:
-    # Reason: clause (keep_all_models=False keeps the top_k models and a RunSummary; the result
-    # answers as the full one, including ties, a failed model and top_k above the finite models).
-    @pytest.mark.parametrize("top_k", [1, 3, 20])
-    def test_get_results_compact_answers_like_full(self, top_k):
-        se = _make_se(seed=0, success_threshold=1e-3)
-        for expr in _TIE_CALLS:
-            se.evaluate_expr(expr)
-        full = se.get_results("A", top_k)[0]
-        compact = se.get_results("A", top_k, keep_all_models=False)[0]
-        assert compact.summary is not None
-        assert (compact.all_models, compact.trace) == (full.top_models(top_k), [])
-        assert (compact.stop_reason, compact.success_threshold, compact.checkpoint) == (full.stop_reason, 1e-3, None)
-        # Errors: X_1 2.35 < C 4.09 < X_0 4.69 (length 1), X_0*X_1 31.7 (length 3), the last 6e-9.
-        assert [m.expr for m in compact.pareto_front()] == [["X_1"], ["C", "*", "X_1", "-", "X_0"]]
-        budgets = range(-1, len(_TIE_CALLS) + 3)
-        np.testing.assert_equal(result_answers(compact, top_k, budgets), result_answers(full, top_k, budgets))
-
-    # Reason: clause (Raises: ValueError if keep_all_models is False and top_k <= 0).
-    @pytest.mark.parametrize("top_k", [0, -1])
-    def test_get_results_compact_rejects_top_k_not_positive(self, top_k):
-        se = _make_se()
-        se.evaluate_expr(["X_0"])
-        with pytest.raises(ValueError, match="top_k"):
-            se.get_results(top_k=top_k, keep_all_models=False)
-
-
 class _Recorder(Callback):
     def __init__(self):
         self.events = []
@@ -1717,394 +365,1104 @@ class _Recorder(Callback):
         self.best.append(event)
 
 
-def _fit_ranking():
-    """Scores every expression 0.1 with fitted constant 2.0 and some ranking data."""
-    return _FixedRanking(RankingResult(score=0.1, parameters=np.array([2.0]), extra={"k": 1}))
+class _StopWith(Callback):
+    """Asks to stop with the given values, returned from on_expr_evaluated / on_best_expression."""
+
+    def __init__(self, on_expr=None, on_best=None):
+        self.on_expr, self.on_best = on_expr, on_best
+
+    def on_expr_evaluated(self, event):
+        return self.on_expr
+
+    def on_best_expression(self, event):
+        return self.on_best
 
 
-class TestConstraintSetup:
+class _SkipLog(Callback):
+    """Records skip events and returns ``reason`` from on_skip (None: continue)."""
+
+    def __init__(self, reason=None):
+        self.skips = []
+        self.reason = reason
+
+    def on_skip(self, event):
+        self.skips.append(event)
+        return self.reason
+
+
+class _StateLog(Callback):
+    def __init__(self, state=None):
+        self.log = []
+        self.seen = 0
+        self.state = state
+
+    def on_expr_evaluated(self, event):
+        self.seen += 1
+        self.log.append("eval")
+
+    def on_best_expression(self, event):
+        self.log.append("best")
+
+    def get_state(self):
+        return {"seen": self.seen} if self.state is None else self.state
+
+    def set_state(self, state):
+        self.log.append(("set_state", state))
+        self.seen = state["seen"]
+
+
+class _StopOnNextCall(Callback):
+    def on_expr_evaluated(self, event):
+        return "callback"  # a string stops with that reason
+
+
+class _ArrayConfig(Callback):
+    # A callback whose config holds a tuple and an array, as SRToolkit's encoder saves them.
+    def to_dict(self):
+        return {**super().to_dict(), "window": (1, 2), "weights": np.array([0.5, 1.5])}
+
+
+class _SetConfig(Callback):
+    # A callback whose config holds a set, which cannot be saved.
+    def to_dict(self):
+        return {**super().to_dict(), "limit": {1}}
+
+
+class _UnsaveablePrior(UniformSampling):
+    def to_dict(self):
+        return {**super().to_dict(), "extra": object()}
+
+
+@dataclasses.dataclass(frozen=True, eq=False)
+class _FingerprintSection(SettingsSection):
+    """A custom section, to check that the fingerprint covers every section."""
+
+    name = "custom"
+    a: float = 1.0
+
+
+_NO_THRESHOLD_RANKING = _FixedRanking(RankingResult(score=0.3))  # its default success threshold is None
+_FIRST_CALLS = [lambda se: se.evaluate_expr(["X_0"]), lambda se: se.count_skip("rejected")]
+_FIRST_CALL_IDS = ["evaluate_expr", "count_skip"]
+
+
+# ── Checkpoint helpers ─────────────────────────────────────────────────────────
+
+
+def _ckpt_se(checkpoint=None, **kwargs):
+    args = dict(seed=0, success_threshold=-1, ranking_function=_CountingRMSE())
+    args.update(kwargs)
+    return Evaluator(_CX, _CY, checkpoint=checkpoint, **args)
+
+
+def _evaluate(se, calls):
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)  # calls after a stop
+        for expr in calls:
+            se.evaluate_expr(expr)
+
+
+def _snapshot(se):
+    return [m.to_dict() for m in se.models], list(se.trace)
+
+
+def _saved_run(path, calls=_CALLS, **kwargs):
+    se = _ckpt_se(path, **kwargs)
+    _evaluate(se, calls)
+    se.close()
+
+
+def _stepped(path=None, resume=False, signal_after=None, approach=None, **kwargs):
+    # One session of a SteppedApproach (batches of 2) run through Approach.run.
+    se = _ckpt_se(path, resume=resume, **kwargs)
+    approach = approach or SteppedApproach()
+    if signal_after is not None:
+        se.register_callbacks(SignalAfter(signal_after))
+    with se.stop_on_signals():
+        approach.run(se, seed=0)
+    return se, approach
+
+
+def _committed(path) -> tuple[int, int]:
+    # (models, trace rows) visible to a separate connection, i.e. what survives a crash now.
+    with sqlite3.connect(path) as con:
+        return tuple(con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("models", "trace"))
+
+
+def _raise_boom():
+    raise RuntimeError("boom")
+
+
+def _sentinel_handler(signum, frame):
+    raise AssertionError("the previous handler was called")
+
+
+# ── evaluate_metric ────────────────────────────────────────────────────────────
+
+
+class TestEvaluateMetric:
     @pytest.mark.parametrize(
-        "make_kwargs, expected",
+        "expr, parameters, y, metric, expected",
         [
-            (lambda: {}, [("MaxConstants", 8)]),
+            (["C", "*", "X_0"], np.array([2.0]), np.array([2.0, 4.0, 7.0]), "mse", 1 / 3),
+            (["C", "*", "X_0"], np.array([2.0]), np.array([2.0, 4.0, 7.0]), "rmse", math.sqrt(1 / 3)),
+            (["C", "*", "X_0"], np.array([2.0]), np.array([2.0, 4.0, 7.0]), "mae", 1 / 3),
+            (["C", "*", "X_0"], np.array([2.0]), np.array([2.0, 4.0, 7.0]), "r2", 105 / 114),
+            (["X_0", "+", "X_0"], None, np.array([2.0, 4.0, 6.0]), "mse", 0.0),
+            (["C", "*", "X_0"], np.array([2.0]), np.array([2.0, 4.0, 7.0]), _max_abs_residual, 1.0),
+        ],
+        ids=["mse", "rmse", "mae", "r2", "no-parameters", "callable"],
+    )
+    def test_evaluate_metric_builtin_values(self, expr, parameters, y, metric, expected):
+        """Built-in and callable metrics use the given parameters, no refit. (clause)"""
+        # Predictions 2, 4, 6 against 2, 4, 7: residuals 0, 0, 1; mean of y 13/3, total sum of
+        # squares 114/9, so R2 = 1 - 1 / (114/9). A refit (C = 31/14) would give other values.
+        X = np.array([[1.0], [2.0], [3.0]])
+        value = evaluate_metric(expr, parameters, X, y, metric, SymbolLibrary.default_symbols(1))
+        assert value == pytest.approx(expected, abs=1e-12)
+
+    def test_evaluate_metric_defaults_to_r2_in_the_given_library(self):
+        """metric defaults to r2; tokens are read in symbol_library. (clause)"""
+        # x + x predicts 2, 4, 6 against 2, 4, 7: R2 = 1 - 1 / (114/9) = 105/114, as above.
+        lib = SymbolLibrary.from_symbol_list(["+"], num_variables=0)
+        lib.add_symbol("x", "var", LEAF, "")  # a token the default library does not have
+        X = np.array([[1.0], [2.0], [3.0]])
+        value = evaluate_metric(["x", "+", "x"], None, X, np.array([2.0, 4.0, 7.0]), symbol_library=lib)
+        assert value == pytest.approx(105 / 114, abs=1e-12)
+
+    def test_evaluate_metric_raising_metric_gives_nan(self):
+        """A metric that raises gives NaN with a UserWarning. (clause)"""
+        X, y = np.array([[1.0], [2.0]]), np.array([1.0, 2.0])
+        with pytest.warns(UserWarning):
+            value = evaluate_metric(["X_0"], None, X, y, _raising_metric, SymbolLibrary.default_symbols(1))
+        assert math.isnan(value)
+
+    @pytest.mark.parametrize(
+        "expr, X",
+        [
+            (["X_0", "/", "X_0"], np.array([[0.0], [1.0]])),
+            (["X_0", "/", "(", "X_0", "-", "X_0", ")"], np.array([[1.0], [2.0]])),
+            (["exp", "(", "X_0", ")"], np.array([[1000.0], [1000.0]])),
+        ],
+        ids=["invalid", "divide", "overflow"],
+    )
+    def test_evaluate_metric_silences_numpy_warnings(self, expr, X):
+        """NumPy warnings of the model are silenced; the value is not finite. (detail)"""
+        # Decided: get_metric delegates here, so one test covers both. 0/0, x/0 and exp(1000) give nan/inf.
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            value = evaluate_metric(expr, None, X, np.array([1.0, 2.0]), "mse", SymbolLibrary.default_symbols(1))
+        assert not math.isfinite(value)
+
+    @pytest.mark.parametrize(
+        "expr, metric, exc, match",
+        [
+            (["X_0"], "nope", ValueError, "metric"),
+            (["X_0"], 3, TypeError, "metric"),
+            ("X_0", "mse", TypeError, None),
+            (["X_0", "+"], "mse", ExpressionParseError, None),
+        ],
+        ids=["unknown-metric", "metric-int", "expr-str", "malformed"],
+    )
+    def test_evaluate_metric_invalid_input_raises(self, expr, metric, exc, match):
+        """Bad metric or expression raises the documented error. (clause)"""
+        X, y = np.array([[1.0], [2.0]]), np.array([1.0, 2.0])
+        with pytest.raises(exc, match=match):
+            evaluate_metric(expr, None, X, y, metric, SymbolLibrary.default_symbols(1))
+
+
+# ── Evaluator: constructor, attributes, constraints, background knowledge ─────
+
+
+class TestEvaluator:
+    @pytest.mark.parametrize(
+        "make_se, threshold, stop_reason",
+        [
+            (lambda: _ev(success_threshold=None), 1e-7, "success_threshold"),
+            (lambda: _ev(success_threshold=-1), -1, None),
+            (lambda: _ev(success_threshold=0.5, ranking_function=_FixedRanking(RankingResult(score=0.5))), 0.5, None),
+        ],
+        ids=["none-uses-ranking-default", "negative-never-reached", "equal-is-not-below"],
+    )
+    def test_success_threshold_default_negative_and_equal(self, make_se, threshold, stop_reason):
+        """None: the ranking's 1e-7; negative: never; equal is not below. (clause)"""
+        se = make_se()
+        se.evaluate_expr(_EXACT)
+        assert (se.success_threshold, se.stop_reason) == (threshold, stop_reason)
+
+    def test_rmse_generates_y_from_ground_truth(self):
+        """RMSE without y scores against y generated from ground_truth. (clause)"""
+        # X_1*X_1 gives y = 4, 16, 16, 81; X_0 = 1, 8, 5, 7 misses by 3, 8, 11, 74 (squares sum 5670).
+        se = _ev(y=None, ground_truth=["X_1", "*", "X_1"])
+        assert se.evaluate_expr(["X_1", "*", "X_1"]).error == pytest.approx(0.0, abs=1e-12)
+        assert se.evaluate_expr(["X_0"]).error == pytest.approx(math.sqrt(5670 / 4))
+
+    @pytest.mark.parametrize(
+        "evaluator_settings, expected_seed", [({}, 7), ({"ranking_seed": 3}, 3)], ids=["seed", "ranking-seed-wins"]
+    )
+    def test_ranking_setup_gets_task_facts_and_settings(self, evaluator_settings, expected_seed):
+        """Setup gets ground truth, bk, settings and seed or ranking_seed. (clause)"""
+        specs = [Constant("C_0", value=1.0, fixed=True)]
+        settings = Settings(minimize={"max_iter": 3}, evaluator=evaluator_settings)
+        ranking = _SetupRecordingRanking()
+        gt = Expression(["C_0", "*", "X_0"], free_constants=specs)
+        se = Evaluator(_X, _y, ranking_function=ranking, ground_truth=gt, settings=settings, seed=7)
+        assert ranking.ground_truth is se.ground_truth
+        assert se.ground_truth == gt
+        assert se.ground_truth.symbol_library is se.symbol_library
+        assert ranking.background_knowledge is se.background_knowledge
+        assert ranking.settings is settings
+        assert se.settings is settings
+        assert ranking.seed == expected_seed
+
+    def test_seed_leaves_global_numpy_state(self):
+        """Building with a seed leaves NumPy's global random state alone. (clause)"""
+        np.random.seed(0)
+        expected = np.random.random()
+        np.random.seed(0)
+        _ev(seed=5)
+        assert np.random.random() == expected
+
+    @pytest.mark.parametrize(
+        "shape, match",
+        [((4, 1), "X has 1 columns"), ((4, 3), "X has 3 columns"), ((4,), "X must be a 2D array")],
+        ids=["narrower", "wider", "one-dimensional"],
+    )
+    def test_x_column_count_must_match_library(self, shape, match):
+        """X needs exactly one column per variable of the library. (clause)"""
+        with pytest.raises(ValueError, match=match):
+            Evaluator(np.ones(shape), _y, symbol_library=SymbolLibrary.default_symbols(2))
+
+    def test_default_library_has_one_variable_per_column(self):
+        """With no library given or active, it has X.shape[1] variables. (clause)"""
+        assert Evaluator(_X, _y).symbol_library.get_symbols_of_type("var") == ["X_0", "X_1"]
+
+    def test_constraints_are_set_up_copies(self):
+        """Constraints are set up on copies; advisory ones are the bk's. (clause)"""
+        required, depth, spy = _Spy(), MaxTreeDepth(3), _Spy()
+        se = _ev(required_constraints=[required], advisory_constraints=[depth, spy])
+        assert (required.symbol_library, depth.symbol_library, spy.symbol_library) == (None, None, None)
+        copies = [se.required_constraints[-1], *se.advisory_constraints]
+        assert [type(c) for c in copies] == [_Spy, MaxTreeDepth, _Spy]
+        assert [c.symbol_library is se.symbol_library for c in copies] == [True, True, True]
+        assert list(se.background_knowledge.constraints) == list(se.advisory_constraints)
+
+    @pytest.mark.parametrize(
+        "evaluator_settings, listed, expected",
+        [
+            ({}, [MaxTreeDepth(4)], [("MaxConstants", 8), ("MaxTreeDepth", 4)]),
             (
-                lambda: {"settings": Settings(evaluator={"max_constants": 3, "max_expr_length": 20})},
-                [("MaxConstants", 3), ("MaxTokens", 20)],
+                {"max_constants": 3, "max_expr_length": 20},
+                [MaxTreeDepth(4)],
+                [("MaxConstants", 3), ("MaxTokens", 20), ("MaxTreeDepth", 4)],
             ),
-            (lambda: {"settings": Settings(evaluator={"max_constants": -1})}, []),
-            (lambda: {"settings": Settings(evaluator={"max_constants": -1, "max_expr_length": 0})}, [("MaxTokens", 0)]),
-            (lambda: {"settings": Settings(evaluator={"max_constants": np.int64(2)})}, [("MaxConstants", 2)]),
-            (lambda: {"required_constraints": []}, [("MaxConstants", 8)]),
+            ({"max_expr_length": 10}, [MaxTreeDepth(4)], [("MaxConstants", 8), ("MaxTokens", 10), ("MaxTreeDepth", 4)]),
+            ({"max_constants": -1}, [MaxTreeDepth(4)], [("MaxTreeDepth", 4)]),
+            ({"max_constants": -5}, [MaxTreeDepth(4)], [("MaxTreeDepth", 4)]),
+            ({"max_constants": 0}, [MaxTreeDepth(4)], [("MaxConstants", 0), ("MaxTreeDepth", 4)]),
+            ({"max_constants": -1, "max_expr_length": 0}, [], [("MaxTokens", 0)]),
+            ({"max_constants": np.int64(2)}, [], [("MaxConstants", 2)]),
+            ({}, [], [("MaxConstants", 8)]),
+            ({}, None, [("MaxConstants", 8)]),
+            ({}, [MaxTreeDepth(4), MaxConstants(3)], [("MaxTreeDepth", 4), ("MaxConstants", 3)]),
+            ({"max_constants": 2}, [MaxConstants(2)], [("MaxConstants", 2)]),
+            ({}, [MaxTokens(4)], [("MaxConstants", 8), ("MaxTokens", 4)]),
+            ({"max_expr_length": 0}, [MaxTokens(0)], [("MaxConstants", 8), ("MaxTokens", 0)]),
             (
-                lambda: {
-                    "required_constraints": [MaxTreeDepth(4)],
-                    "settings": Settings(evaluator={"max_expr_length": 5}),
-                },
-                [("MaxConstants", 8), ("MaxTokens", 5), ("MaxTreeDepth", 4)],
+                {"max_constants": -1, "max_expr_length": -1},
+                [MaxConstants(3), MaxTokens(4)],
+                [("MaxConstants", 3), ("MaxTokens", 4)],
             ),
-            (lambda: {"required_constraints": [MaxConstants(2)]}, [("MaxConstants", 2)]),
-            (
-                lambda: {
-                    "required_constraints": [MaxConstants(2)],
-                    "settings": Settings(evaluator={"max_constants": 2}),
-                },
-                [("MaxConstants", 2)],
-            ),
-            (lambda: {"required_constraints": None}, [("MaxConstants", 8)]),
-            (lambda: {"required_constraints": [MaxTokens(4)]}, [("MaxConstants", 8), ("MaxTokens", 4)]),
-            (
-                lambda: {
-                    "required_constraints": [MaxTokens(0)],
-                    "settings": Settings(evaluator={"max_expr_length": 0}),
-                },
-                [("MaxConstants", 8), ("MaxTokens", 0)],
-            ),
+            ({"max_constants": 8}, [MaxConstants(3)], [("MaxConstants", 3)]),
         ],
         ids=[
             "default",
             "both",
-            "disabled",
+            "max-expr-length",
+            "disabled-minus-1",
+            "disabled-minus-5",
+            "zero",
             "zero-is-a-limit",
             "numpy-int",
-            "empty-list-keeps-default",
-            "settings-before-list",
-            "list-replaces-default",
-            "agreeing-setting",
+            "empty-list",
             "none-is-empty-list",
+            "listed-replaces-default",
+            "agreeing-setting",
             "list-MaxTokens-default-setting",
             "agreeing-zero-limit",
+            "negative-settings-keep-listed",
+            "default-written-keeps-listed",
         ],
     )
-    def test_required_constraints_from_settings_and_list(self, make_kwargs, expected):
-        se = _make_se(symbol_library=_LIB2(), **make_kwargs())
+    def test_required_constraints_prefix(self, evaluator_settings, listed, expected):
+        """Settings add MaxConstants/MaxTokens first unless off or listed. (clause)"""
+        run_settings = Settings(evaluator=evaluator_settings)
+        se = _ev(required_constraints=listed, settings=run_settings)
+        rebuilt = _ev(required_constraints=se.required_constraints, settings=run_settings)
         assert isinstance(se.required_constraints, tuple)
         assert [(type(c).__name__, c.limit) for c in se.required_constraints] == expected
-        assert all(c.symbol_library is se.symbol_library for c in se.required_constraints)
+        assert [(type(c).__name__, c.limit) for c in rebuilt.required_constraints] == expected
 
-    def test_constraints_stored_as_set_up_shallow_copies(self):
-        given = OutputBounds([[1.0, 1.0]], lower=0.0)
-        advisory = (c for c in [MaxTreeDepth(3), MaxTokens(5)])
-        se = _make_se(symbol_library=_LIB2(), required_constraints=[given], advisory_constraints=advisory)
-        _, stored = se.required_constraints  # MaxConstants(8) from the settings comes first
-        assert stored is not given and type(stored) is OutputBounds
-        assert stored.points is given.points
-        assert stored.symbol_library is se.symbol_library
-        assert given.symbol_library is None
-        assert isinstance(se.advisory_constraints, tuple)
-        assert [(type(c).__name__, c.limit) for c in se.advisory_constraints] == [("MaxTreeDepth", 3), ("MaxTokens", 5)]
-        assert _make_se(symbol_library=_LIB2(), advisory_constraints=None).advisory_constraints == ()
-        assert _make_se(symbol_library=_LIB2()).advisory_constraints == ()
-
-    def test_same_instance_serves_evaluators_with_different_libraries(self):
-        shared = RequiredVariables()
-        se1 = Evaluator(_X1, _y, symbol_library=_LIB1(), required_constraints=[shared])
-        se3 = Evaluator(
-            np.column_stack([_X, _X[:, 0]]),
-            _y,
-            symbol_library=SymbolLibrary.default_symbols(3),
-            required_constraints=[shared],
+    def test_describe_and_priors_match_dataset(self):
+        """describe/priors equal the dataset's and leave out the answer. (clause)"""
+        ds = Dataset(
+            _X,
+            SymbolLibrary.default_symbols(2),
+            y=_y,
+            ground_truth=["X_1", "+", "X_1", "-", "X_0"],
+            success_threshold=0.001,
+            max_evaluations=123,
+            advisory_constraints=[MaxTreeDepth(4)],
+            description="A toy task.",
         )
-        assert se1.check_constraints(["X_0"]) == ([], [])
-        assert se3.check_constraints(["X_0"]) == ([_violation("RequiredVariables", "pre", "missing X_1, X_2", 2.0)], [])
+        se = ds.create_evaluator()
+        text = se.describe()
+        assert (text, se.priors()) == (ds.describe(), ds.priors())
+        assert se.describe() == se.background_knowledge.describe(list(se.required_constraints))
+        assert se.priors() == {
+            "required": [c.summary() for c in se.required_constraints],
+            "advisory": [{"kind": "max_tree_depth", "limit": 4}],
+        }
+        assert [s in text.lower() for s in ("x_1+x_1-x_0", "0.001", "123", "rmse")] == [False] * 4
+        assert not text.endswith("\n")
 
     @pytest.mark.parametrize(
-        "make_kwargs, error, match",
+        "full",
+        [True, False],
+        ids=["all-parts", "defaults"],
+    )
+    def test_background_knowledge_built_from_arguments(self, full):
+        """The bk is built from the constraints, bounds, samplers and parts. (clause)"""
+        lib = SymbolLibrary.from_symbol_list(["+", "*", "C", "pi"], num_variables=2)
+        grammar = Grammar.from_symbol_library(lib)
+        kwargs = (
+            _task_parts(
+                advisory_constraints=[MaxTreeDepth(4)],
+                reference_grammar=grammar,
+                named_constants={"pi": VariableInfo("pi")},
+                constant_bounds=(-2, 2),
+                samplers=[UniformSampling(0, 1), UniformSampling(2, 3)],
+            )
+            if full
+            else {}
+        )
+        given = kwargs.get("advisory_constraints", [])
+        se = Evaluator(_X, _y, symbol_library=lib, **kwargs)
+        bk = se.background_knowledge
+        expected = _bk_from_parts(lib, **kwargs)
+        assert bk.to_dict() == expected.to_dict()
+        assert bk.symbol_library is lib
+        assert se.advisory_constraints is bk.constraints
+        assert [c.symbol_library for c in bk.constraints] == [lib] * len(given)
+        assert [g.symbol_library for g in given] == [None] * len(given)
+        assert [c is g for c in bk.constraints for g in given] == [False] * len(given)
+        with pytest.raises(AttributeError):
+            se.background_knowledge = expected
+
+    def test_register_callbacks_adds(self):
+        """A callback or dispatcher adds to those registered; None adds none. (clause)"""
+        first, second = _Recorder(), _Recorder()
+        dispatcher = CallbackDispatcher([second])
+        se = _ev()
+        se.register_callbacks(first)
+        se.register_callbacks(dispatcher)
+        se.register_callbacks(None)
+        se.evaluate_expr(["X_0"])
+        assert (len(first.events), len(second.events), dispatcher.get_callbacks()) == (1, 1, [second])
+
+    def test_register_callbacks_rejects_list(self):
+        """A list of callbacks raises TypeError naming its type. (implied)"""
+        with pytest.raises(TypeError, match=r"callbacks\] .*got list"):
+            _ev().register_callbacks([_Recorder()])
+
+    @pytest.mark.parametrize(
+        "kwargs, exc, match",
         [
-            (lambda: {"required_constraints": [MaxDepth(3)]}, TypeError, "MaxDepth"),
-            (lambda: {"advisory_constraints": [MaxNodes(3)]}, TypeError, "MaxNodes"),
-            (lambda: {"required_constraints": MaxTokens(3)}, TypeError, "MaxTokens"),
-            (lambda: {"required_constraints": "MaxTokens"}, TypeError, "M"),
+            ({"max_evaluations": 0}, ValueError, "max_evaluations"),
+            ({"max_evaluations": True}, TypeError, "max_evaluations"),
+            ({"max_evaluations": None}, TypeError, "max_evaluations"),
+            ({"max_evaluations": 10.0}, TypeError, "max_evaluations"),
+            ({"y": None}, ValueError, "either target values y or a ground truth"),
             (
-                lambda: {"required_constraints": [MaxDepth(3)], "settings": Settings(evaluator={"max_constants": 3})},
+                {"y": None, "ground_truth": ["X_0", "+", "C_1", "+", "C"]},
+                ValueError,
+                r"contains a free constant \(C, C_1\)",
+            ),
+            ({"ranking_function": "invalid"}, ValueError, "'invalid' is not supported"),
+            ({"required_constraints": MaxTokens(5)}, TypeError, "required_constraints"),
+            ({"advisory_constraints": [3]}, TypeError, "advisory_constraints"),
+            ({"required_constraints": [MaxDepth(3)]}, TypeError, "MaxDepth"),
+            ({"advisory_constraints": [MaxNodes(3)]}, TypeError, "MaxNodes"),
+            ({"required_constraints": "MaxTokens"}, TypeError, "M"),
+            (
+                {"required_constraints": [MaxDepth(3)], "settings": Settings(evaluator={"max_constants": 3})},
                 TypeError,
                 "MaxDepth",
             ),
+            ({"settings": {"evaluator": {"simplify_expr": True}}}, TypeError, "settings must be a Settings"),
+            ({"settings": Settings().evaluator}, TypeError, "settings must be a Settings"),
+            ({"ground_truth": ["X_0", "+"]}, ExpressionParseError, r"^\[Evaluator\] .*'ground_truth' does not parse"),
             (
-                lambda: {
-                    "required_constraints": [MaxConstants(2)],
-                    "settings": Settings(evaluator={"max_constants": 3}),
-                },
+                {"ground_truth": Expression(["C_0", "*", "X_0"], free_constants=[Constant("C_0", value=9.0)])},
+                ValueError,
+                r"^\[Evaluator\] .*outside",
+            ),
+            ({"ground_truth": np.array(["X_0"])}, ValueError, "ground_truth"),
+            ({"y": None, "ranking_function": "bed"}, ValueError, "a ground truth .* a precomputed bed_gt .* or target"),
+            ({"ground_truth": "not_valid", "ranking_function": "bed"}, TypeError, r"^\[Evaluator\] ground_truth must"),
+            ({"snapshot_interval": 0}, ValueError, "snapshot_interval"),
+            ({"snapshot_interval": -1}, ValueError, "snapshot_interval"),
+            ({"snapshot_interval": float("nan")}, ValueError, "snapshot_interval"),
+            ({"checkpoint": ""}, ValueError, "checkpoint"),
+            ({"resume": True}, ValueError, "resume"),
+            (
+                {"settings": Settings(evaluator={"max_constants": 5}), "required_constraints": [MaxConstants(3)]},
                 ValueError,
                 "max_constants",
             ),
             (
-                lambda: {
-                    "required_constraints": [MaxTokens(4)],
-                    "settings": Settings(evaluator={"max_expr_length": 5}),
-                },
+                {"settings": Settings(evaluator={"max_constants": 0}), "required_constraints": [MaxConstants(3)]},
+                ValueError,
+                "max_constants",
+            ),
+            (
+                {"settings": Settings(evaluator={"max_expr_length": 5}), "required_constraints": [MaxTokens(4)]},
                 ValueError,
                 "max_expr_length",
             ),
-            (lambda: {"required_constraints": [OutputBounds(np.zeros((1, 3)), lower=0.0)]}, ValueError, "3"),
-            (lambda: {"advisory_constraints": [RequiredVariables(["X0"])]}, ValueError, "X0"),
+            ({"required_constraints": [OutputBounds(np.zeros((1, 3)), lower=0.0)]}, ValueError, "3"),
+            ({"advisory_constraints": [RequiredVariables(["X0"])]}, ValueError, "X0"),
+            ({"variables": {"X_9": VariableInfo("z")}}, ValueError, "X_9"),
+            ({"constant_bounds": (5.0, -5.0)}, ValueError, "constant_bounds"),
+            ({"samplers": [UniformSampling(0, 1)]}, ValueError, "samplers"),
+            ({"default_constant": Constant("C_0")}, ValueError, "default_constant"),
+            ({"ranking_function": "no_such.Ranking"}, ImportError, "no_such"),
         ],
         ids=[
+            "budget-zero",
+            "budget-bool",
+            "budget-none",
+            "budget-float",
+            "rmse-without-y-or-ground-truth",
+            "rmse-ground-truth-free-constant",
+            "ranking-unknown-name",
+            "single-constraint",
+            "advisory-not-a-constraint",
             "grammar-constraint",
             "grammar-constraint-advisory",
-            "lone-constraint",
             "string",
             "type-checked-before-values",
-            "max_constants-disagrees-with-list",
-            "max_expr_length-disagrees-with-list",
+            "settings-dict",
+            "settings-section",
+            "ground-truth-malformed",
+            "ground-truth-spec-outside-default-bounds",
+            "ground-truth-ndarray",
+            "bed-without-ground-truth-bed-gt-or-y",
+            "bed-ground-truth-type",
+            "snapshot-interval-zero",
+            "snapshot-interval-negative",
+            "snapshot-interval-nan",
+            "checkpoint-empty",
+            "resume-without-checkpoint",
+            "max-constants-disagrees",
+            "max-constants-zero-disagrees",
+            "max-expr-length-disagrees",
             "setup-error-propagates",
             "advisory-setup-error-propagates",
+            "unknown-variable",
+            "constant-bounds-reversed",
+            "samplers-count",
+            "default-constant-labelled",
+            "ranking-not-importable",
         ],
     )
-    def test_constructor_error_contract(self, make_kwargs, error, match):
-        kwargs = make_kwargs()
-        with pytest.raises(error, match=match):
-            _make_se(symbol_library=_LIB2(), **kwargs)
+    def test_init_invalid_arguments_raise(self, kwargs, exc, match):
+        """Invalid constructor arguments raise, naming the argument. (implied)"""
+        with pytest.raises(exc, match=match):
+            _ev(**kwargs)
 
+
+# ── Evaluator.evaluate_expr ────────────────────────────────────────────────────
+
+
+class TestEvaluateExpr:
     @pytest.mark.parametrize(
-        "settings, make_list, expected",
+        "make_se, expr, status, error, detail, parameters, warning",
         [
-            ({}, lambda: None, [("MaxConstants", 8)]),
+            (_ev, _EXACT, "ok", 0.0, "", [2.0], None),
+            (_ev, ["C", "*", "X_1", "X_0"], "invalid", _INF, ".+", None, None),
+            (_ev, ["(", "X_0"], "invalid", _INF, r".*unclosed '\('.*", None, None),
+            (_ev, _NINE_CONSTANTS, "rejected", _INF, re.escape("MaxConstants: 9 constants, limit 8"), None, None),
             (
-                {"settings": Settings(evaluator={"max_constants": 3, "max_expr_length": 20})},
-                lambda: [MaxTreeDepth(4)],
-                [("MaxConstants", 3), ("MaxTokens", 20), ("MaxTreeDepth", 4)],
-            ),
-            (
-                # A negative setting adds no limit and does not clash with a listed one.
-                {"settings": Settings(evaluator={"max_constants": -1, "max_expr_length": -1})},
-                lambda: [MaxConstants(3), MaxTokens(4)],
-                [("MaxConstants", 3), ("MaxTokens", 4)],
-            ),
-            (
-                # Regression/clause: a limit written at its default (8) counts as not given, so it does
-                # not clash with a listed MaxConstants of another limit (it used to raise).
-                {"settings": Settings(evaluator={"max_constants": 8})},
-                lambda: [MaxConstants(3)],
-                [("MaxConstants", 3)],
-            ),
-        ],
-        ids=["default-settings", "given-settings", "negative-settings-keep-listed", "default-written-keeps-listed"],
-    )
-    def test_required_constraints_round_trip_with_same_settings(self, settings, make_list, expected):
-        first = _make_se(symbol_library=_LIB2(), required_constraints=make_list(), **settings)
-        again = _make_se(symbol_library=_LIB2(), required_constraints=first.required_constraints, **settings)
-        assert [(type(c).__name__, c.limit) for c in first.required_constraints] == expected
-        assert [(type(c).__name__, c.limit) for c in again.required_constraints] == expected
-
-    @pytest.mark.parametrize(
-        "make_kwargs",
-        [
-            lambda: {"settings": Settings(evaluator={"max_constants": 12})},
-            lambda: {"settings": Settings(evaluator={"max_constants": -1})},
-            lambda: {"required_constraints": [MaxConstants(12)]},
-        ],
-        ids=["max_constants-12", "max_constants-disabled", "explicit-MaxConstants-12"],
-    )
-    def test_estimator_limits_disabled_for_scoring(self, make_kwargs):
-        # Regression: the estimator's own default limit (8) must not cut a 9-constant expression.
-        se = _make_se(symbol_library=_LIB2(), **make_kwargs())
-        error = se.evaluate_expr(_NINE_CONSTANTS).error
-        assert se.models[0].status == "ok"
-        assert error == pytest.approx(_STD_Y, rel=1e-3)
-
-
-class TestCheckConstraints:
-    def _se(self):
-        return Evaluator(
-            _X1,
-            _y,
-            symbol_library=_LIB1(),
-            required_constraints=[MaxConstants(1), MaxTokens(3), OutputBounds([[1.0]], lower=0.0)],
-            advisory_constraints=[MaxTreeDepth(2), RequiredVariables()],
-        )
-
-    def test_check_constraints_splits_required_and_advisory(self):
-        # C * sin(X_0 + C): 2 constants, 8 tokens, height 4. OutputBounds has no pre-check.
-        expr = ["C", "*", "sin", "(", "X_0", "+", "C", ")"]
-        assert self._se().check_constraints(expr) == (
-            [
-                _violation("MaxConstants", "pre", "2 constants, limit 1", 1.0),
-                _violation("MaxTokens", "pre", "8 tokens, limit 3", 5.0),
-            ],
-            [_violation("MaxTreeDepth", "pre", "depth 4, limit 2", 2.0)],
-        )
-
-    def test_check_constraints_same_class_in_both_lists(self):
-        se = Evaluator(
-            _X1, _y, symbol_library=_LIB1(), required_constraints=[MaxTokens(5)], advisory_constraints=[MaxTokens(2)]
-        )
-        assert se.check_constraints(["X_0", "+", "C"]) == (
-            [],
-            [_violation("MaxTokens", "pre", "3 tokens, limit 2", 1.0)],
-        )
-
-    def test_check_constraints_has_no_side_effects(self):
-        se = Evaluator(_X1, _y, symbol_library=_LIB1(), required_constraints=[MaxConstants(0)])
-        recorder = _Recorder()
-        se.register_callbacks(recorder)
-        assert se.check_constraints(["C"]) == ([_violation("MaxConstants", "pre", "1 constant, limit 0", 1.0)], [])
-        assert (se.total_evaluations, se.trace, se.models, recorder.events) == (0, [], [], [])
-
-    @pytest.mark.parametrize(
-        "make, make_expr, messages",
-        [
-            (lambda: MaxTokens(3), lambda sl: ["(", "X_0", "+", "C", ")"], ["5 tokens, limit 3"]),
-            (
-                lambda: MaxTokens(3),
-                lambda sl: Expression.from_tree(tokens_to_tree(["(", "X_0", "+", "C", ")"], sl), sl),
-                [],
-            ),
-            (lambda: MaxConstants(1), lambda sl: ["C", "+", "C"], ["2 constants, limit 1"]),
-            (
-                lambda: MaxTokens(5),
-                lambda sl: Expression.from_tree(tokens_to_tree(["X_0", "+", "X_0", "*", "X_0"], sl), sl),
-                [],
-            ),
-        ],
-        ids=["list-as-given", "tree-written-out", "not-simplified", "tree-minimal-brackets"],
-    )
-    def test_check_constraints_input_form(self, make, make_expr, messages):
-        se = Evaluator(_X1, _y, symbol_library=_LIB1(), required_constraints=[make()])
-        required, _ = se.check_constraints(make_expr(se.symbol_library))
-        assert [r.message for r in required] == messages
-
-    @pytest.mark.parametrize(
-        "make_kwargs, expr, error, match",
-        [
-            (
-                lambda: {"settings": Settings(evaluator={"max_constants": -1})},
-                ["X_0", "X_0"],
-                ExpressionParseError,
+                lambda: _ev(
+                    ranking_function=_fit_ranking(), required_constraints=[OutputBounds([[0.0, -1.0]], lower=0.0)]
+                ),
+                _EXACT,
+                "rejected",
+                _INF,
+                r"OutputBounds: .*",
+                [2.0],
                 None,
             ),
-            (lambda: {"required_constraints": [MaxTokens(10)]}, ["X_0", "X_0"], ExpressionParseError, None),
-            (lambda: {}, "X_0", TypeError, "str"),
+            (_ev, ["log", "(", "X_0", "-", "X_0", ")"], "undefined", _INF, "rmse score is inf", ANY, None),
+            (
+                lambda: _ev(ranking_function=_FixedRanking(RankingResult(1.0, status="rejected", status_detail="r"))),
+                ["X_0"],
+                "rejected",
+                _INF,
+                "r",
+                None,
+                None,
+            ),
+            (
+                lambda: _ev(ranking_function=_FixedRanking(RankingResult(_INF, status="rejected"))),
+                ["X_0"],
+                "rejected",
+                _INF,
+                "rejected by the ranking",
+                None,
+                None,
+            ),
+            (
+                lambda: _ev(ranking_function=_FixedRanking(RankingResult(score=math.nan))),
+                ["X_0"],
+                "undefined",
+                _INF,
+                "fixed score is nan",
+                None,
+                None,
+            ),
+            (
+                lambda: _ev(
+                    ranking_function=_FixedRanking(
+                        RankingResult(score=0.3, status="undefined", status_detail="no finite behaviour")
+                    )
+                ),
+                ["X_0"],
+                "undefined",
+                _INF,
+                "no finite behaviour",
+                None,
+                None,
+            ),
+            (
+                lambda: _ev(ranking_function=_FixedRanking(RuntimeError("boom"))),
+                ["X_0"],
+                "error",
+                _INF,
+                "RuntimeError: boom",
+                None,
+                "expression X_0: RuntimeError: boom",
+            ),
+            *[
+                (
+                    lambda status=status: _ev(ranking_function=_FixedRanking(RankingResult(score=0.3, status=status))),
+                    ["X_0"],
+                    "error",
+                    _INF,
+                    re.escape(f"the fixed ranking returned a status it may not set: {status!r}"),
+                    None,
+                    "status it may not set",
+                )
+                for status in ("ok", "invalid", "error", "weird")
+            ],
+            (
+                lambda: _ev(settings=Settings(evaluator={"max_constants": 12})),
+                _NINE_CONSTANTS,
+                "ok",
+                _STD_Y,
+                "",
+                ANY,
+                None,
+            ),
+            (
+                lambda: _ev(settings=Settings(evaluator={"max_constants": -1})),
+                _NINE_CONSTANTS,
+                "ok",
+                _STD_Y,
+                "",
+                ANY,
+                None,
+            ),
+            (lambda: _ev(required_constraints=[MaxConstants(12)]), _NINE_CONSTANTS, "ok", _STD_Y, "", ANY, None),
+            (_ev, ["C"] + ["+", "C"] * 7, "ok", _STD_Y, "", ANY, None),
+            (_ev, ["X_0"] + ["+", "X_0"] * 50, "ok", math.sqrt(87997), "", ANY, None),  # 101 tokens: no default limit
+            *[
+                (
+                    lambda mode=mode: _ev(settings=Settings(evaluator={"fold_constants": mode})),
+                    ["C", "*", "X_7"],
+                    "invalid",
+                    _INF,
+                    r".*X_7.*",
+                    None,
+                    None,
+                )
+                for mode in ("none", "default")
+            ],
         ],
-        ids=["parsed-with-no-constraints", "parsed-for-token-only", "wrong-type"],
+        ids=[
+            "ok",
+            "parse-error",
+            "unclosed-bracket",
+            "pre-check-rejected",
+            "post-check-rejected",
+            "rmse-nonfinite",
+            "ranking-rejected",
+            "ranking-rejected-no-detail",
+            "ranking-nan",
+            "ranking-undefined-finite-score",
+            "ranking-raises",
+            "ranking-status-ok",
+            "ranking-status-invalid",
+            "ranking-status-error",
+            "ranking-status-weird",
+            "estimator-limit-12",
+            "estimator-limit-disabled",
+            "estimator-limit-explicit-constraint",
+            "eight-constants-at-limit",
+            "long-101-tokens",
+            "unknown-symbol",
+            "unknown-symbol-folding",
+        ],
     )
-    def test_check_constraints_error_contract(self, make_kwargs, expr, error, match):
-        se = Evaluator(_X1, _y, symbol_library=_LIB1(), **make_kwargs())
-        with pytest.raises(error, match=match):
-            se.check_constraints(expr)
+    def test_status_per_outcome(self, make_se, expr, status, error, detail, parameters, warning):
+        """Each outcome gets its status, error, detail; the model is stored. (clause)"""
+        # Hand values: C*X_1-X_0 fits y exactly with C = 2; nine constants fit the best constant,
+        # std of y (_STD_Y); residuals of X_0 are 2, -8, -2, 4 (sqrt 22).
+        se = make_se()
+        with pytest.warns(UserWarning, match=warning) if warning else nullcontext():
+            model = se.evaluate_expr(expr)
+        assert model == se.models[0]
+        assert (model.status, model.error) == (status, pytest.approx(error, rel=1e-3, abs=1e-6))
+        assert re.fullmatch(detail, model.status_detail or "")
+        assert _rounded(model.parameters) == parameters
 
-    def test_check_constraints_returns_raising_check(self):
-        # The raising check is reported in either list, and the checks after it still run.
-        se = Evaluator(
-            _X1,
-            _y,
-            symbol_library=_LIB1(),
-            required_constraints=[_Boom(), MaxTokens(0)],
-            advisory_constraints=[_Boom()],
-            settings=Settings(evaluator={"max_constants": -1}),
-        )
-        with pytest.warns(UserWarning, match=r"_Boom\.pre_check raised RuntimeError: boom") as record:
-            required, advisory = se.check_constraints(["X_0"])
-        assert len([w for w in record if issubclass(w.category, UserWarning)]) == 2
-        assert (required, advisory) == (
-            [_raised("_Boom", "pre"), _violation("MaxTokens", "pre", "1 token, limit 0", 1.0)],
-            [_raised("_Boom", "pre")],
-        )
-
-    @settings(max_examples=60, deadline=None)
-    @given(tokens=infix_expressions(), as_tree=st.booleans())
-    def test_check_constraints_required_empty_iff_not_rejected(self, tokens, as_tree):
-        library = _LIB2()
-        se = Evaluator(
-            _X,
-            _y,
-            symbol_library=library,
-            ranking_function=_FixedRanking(RankingResult(score=0.0)),
-            success_threshold=-1,
-            required_constraints=[MaxConstants(1), MaxTreeDepth(3), MaxTokens(9)],
-        )
-        expr = Expression.from_tree(tokens_to_tree(tokens, library), library) if as_tree else tokens
-        failed, _ = se.check_constraints(expr)
-        se.evaluate_expr(expr)
-        expected = ("rejected", f"{failed[0].constraint}: {failed[0].message}") if failed else ("ok", None)
-        assert (se.models[0].status, se.models[0].status_detail) == expected
-
-    # Reason: regression (check_constraints ran the pre-checks on the expression as given, evaluate_expr on
-    # its stored form: with fold_constants, C*C*X_0 was reported by MaxConstants(1) but stored and
-    # accepted as C*X_0, breaking "an empty required list means evaluate_expr(expr) will not reject").
-    @pytest.mark.parametrize("fold", ["keep", "default"])
-    def test_check_constraints_checks_the_stored_form(self, fold):
-        se = Evaluator(
-            _X1,
-            _y,
-            symbol_library=_LIB1(),
-            ranking_function=_FixedRanking(RankingResult(score=0.0)),
-            success_threshold=-1,
-            required_constraints=[MaxConstants(1)],
-            settings=Settings(evaluator={"fold_constants": fold}),
-        )
-        expr = ["C", "*", "C", "*", "X_0"]
-        required, _ = se.check_constraints(expr)
-        se.evaluate_expr(expr)
-        assert (required, se.models[0].status) == ([], "ok")
-
-    # Reason: clause (check_constraints free_constants: "They shape the stored form"): with fold "keep" a
-    # spec'd C_0 is kept, so C_0*C*X_0 keeps 2 constants and breaks MaxConstants(1); without the spec it
-    # folds to C*X_0, which passes. evaluate_expr agrees either way.
     @pytest.mark.parametrize(
-        "specs, failed, status",
-        [([Constant("C_0", bounds=(0.0, 3.0))], ["MaxConstants"], "rejected"), (None, [], "ok")],
-        ids=["spec-keeps-label", "no-spec"],
-    )
-    def test_specs_shape_the_checked_stored_form(self, specs, failed, status):
-        se = Evaluator(
-            _X1,
-            _y,
-            symbol_library=_LIB1(),
-            ranking_function=_FixedRanking(RankingResult(score=0.0)),
-            success_threshold=-1,
-            required_constraints=[MaxConstants(1)],
-            settings=Settings(evaluator={"fold_constants": "keep"}),
-        )
-        expr = ["C_0", "*", "C", "*", "X_0"]
-        required, _ = se.check_constraints(Expression(expr, free_constants=specs))
-        se.evaluate_expr(Expression(expr, free_constants=specs))
-        assert ([r.constraint for r in required], se.models[0].status) == (failed, status)
-
-
-class TestConstraintEvaluation:
-    @pytest.mark.parametrize(
-        "make_required, detail",
+        "parameters, extra, advisory, path",
         [
-            (lambda: [MaxTreeDepth(2), MaxConstants(0)], "MaxTreeDepth: depth 3, limit 2"),
-            (lambda: [MaxConstants(0), MaxTreeDepth(2)], "MaxConstants: 1 constant, limit 0"),
+            (np.array([1.5]), {"fit": object()}, [], r"ranking_data\['fit'\]"),
+            (np.array([1 + 2j]), {"iterations": 3}, [], "parameters"),
+            (np.array([1.5]), {"iterations": 3}, [_OddAmount()], r"advisory_violations\[0\]"),
         ],
-        ids=["depth-first", "constants-first"],
+        ids=["extra", "complex-parameters", "advisory-amount"],
     )
-    def test_first_failed_required_pre_check_decides(self, make_required, detail):
+    def test_unsaveable_model_gives_error_with_warning(self, parameters, extra, advisory, path):
+        """A model that cannot be saved is stored as an emptied error. (detail)"""
+        # Decided (module docs, status 3): status "error", empty ranking_data, no parameters, a warning;
+        # it never counts as a success.
+        outcome = RankingResult(score=0.0, parameters=parameters, extra=extra)
         se = Evaluator(
-            _X1, _y, symbol_library=_LIB1(), ranking_function=_CountingRanking(), required_constraints=make_required()
+            _X, _y, ranking_function=_FixedRanking(outcome), success_threshold=1.0, advisory_constraints=advisory
         )
-        assert se.evaluate_expr(["C", "*", "sin", "(", "X_0", ")"]).error == _INF
+        with pytest.warns(UserWarning, match="cannot be saved"):
+            assert se.evaluate_expr(["X_0"]).error == np.inf
         model = se.models[0]
-        assert (model.status, model.error, model.status_detail) == ("rejected", _INF, detail)
-        assert se.ranking.calls == 0
-        assert se.total_evaluations == 1
+        assert (model.status, model.error, model.ranking_data, model.parameters) == ("error", np.inf, {}, None)
+        assert model.advisory_violations == []
+        assert model.status_detail.startswith("the model cannot be saved: ")
+        assert re.search(path, model.status_detail)
+        assert se.stop_reason is None  # the score 0.0 below the threshold does not count
 
-    def test_required_post_check_rejects_and_keeps_fit(self):
-        # Fitted C = 2 gives 2 * (-1) - 0 = -2 at the point (0, -1), below the lower bound 0.
-        se = Evaluator(
-            _X,
-            _y,
-            symbol_library=_LIB2(),
-            ranking_function=_fit_ranking(),
-            success_threshold=-1,
-            required_constraints=[OutputBounds([[0.0, -1.0]], lower=0.0)],
-        )
-        assert se.evaluate_expr(["C", "*", "X_1", "-", "X_0"]).error == _INF
-        model = se.models[0]
-        assert (model.status, model.error) == ("rejected", _INF)
-        assert model.status_detail == "OutputBounds: output outside [0.0, inf] at 1 of 1 point"
-        np.testing.assert_array_equal(model.parameters, [2.0])
-        assert model.ranking_data == {"k": 1}
+    @pytest.mark.parametrize(
+        "operation",
+        [
+            lambda: np.log(np.zeros(1)),
+            lambda: np.sqrt(-np.ones(1)),
+            lambda: np.exp(np.full(1, 1000.0)),
+        ],
+        ids=["divide", "invalid", "overflow"],
+    )
+    @pytest.mark.parametrize("verbose, warns", [(0, False), (1, False), (2, True)], ids=["0", "1", "2"])
+    def test_numpy_warnings_surface_only_at_verbose_2(self, operation, verbose, warns):
+        """NumPy warnings during evaluation surface only at verbose=2. (clause)"""
 
-    def test_post_checks_run_only_for_ok_models(self):
-        spy = _Spy()
-        se = _make_se(symbol_library=_LIB2(), required_constraints=[spy])
-        se.evaluate_expr(["log", "(", "X_0", "-", "X_0", ")"])
-        assert (se.models[0].status, spy.post) == ("undefined", [])
+        class _WarningRanking(_FixedRanking):
+            def score(self, expr):
+                operation()
+                return RankingResult(score=0.1)
+
+        se = Evaluator(_X, _y, ranking_function=_WarningRanking(None), success_threshold=-1)
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            se.evaluate_expr(["X_0"], verbose=verbose)
+        assert any(issubclass(w.category, RuntimeWarning) for w in caught) is warns
+
+    @pytest.mark.parametrize(
+        "kwargs, warm, expr, count, pieces, absent",
+        [
+            ({}, [], ["X_0"], 0, lambda m: [], []),
+            ({"verbose": 0}, [["X_0"]], ["X_0"], 0, lambda m: [], []),
+            (
+                {"verbose": 1},
+                [],
+                ["C", "*", "X_0"],
+                1,
+                lambda m: ["C*X_0", "ok", str(m.error), f"parameters {m.parameters}"],
+                [" ("],
+            ),
+            (
+                {"verbose": 1},
+                [],
+                ["X_0", "X_0"],
+                1,
+                lambda m: ["X_0X_0", "invalid", f"({m.status_detail})"],
+                ["parameters"],
+            ),
+            ({"verbose": 1}, [], _NINE_CONSTANTS, 1, lambda m: ["rejected", f"({m.status_detail})"], ["parameters"]),
+            ({"verbose": 1}, [["X_0", "+", "X_1"]], ["X_0", "+", "X_1"], 1, lambda m: ["X_0+X_1"], []),
+        ],
+        ids=["default-silent-new", "silent-hit", "new-ok", "new-with-detail", "new-rejected", "cache-hit"],
+    )
+    def test_verbose_logs_at_debug(self, caplog, kwargs, warm, expr, count, pieces, absent):
+        """verbose=1 logs each outcome at DEBUG; the default logs none. (clause)"""
+        se = _ev()
+        for earlier in warm:
+            se.evaluate_expr(earlier)
+        with caplog.at_level(logging.DEBUG, logger=_LOGGER):
+            model = se.evaluate_expr(expr, **kwargs)
+        records = [r for r in caplog.records if r.name == _LOGGER]
+        message = " ".join(r.getMessage() for r in records)
+        assert [r.levelno for r in records] == [logging.DEBUG] * count
+        assert [p in message for p in pieces(model)] == [True] * len(pieces(model))
+        assert [p in message for p in absent] == [False] * len(absent)
+
+    def test_repeat_is_counted_cache_hit(self):
+        """A repeat is not rescored; it is counted, traced and a copy. (clause)"""
+        se = _ev(ranking_function=_CountingRanking())
         se.evaluate_expr(["X_0"])
-        assert len(spy.post) == 1
+        se.evaluate_expr(["X_1"])
+        repeat = se.evaluate_expr(["X_0"])
+        assert (se.ranking.calls, list(se.trace), se.total_evaluations) == (2, [0, 1, 0], 3)
+        assert [m.expr for m in se.models] == [["X_0"], ["X_1"]]
+        assert repeat.expr == ["X_0"]  # the entry it hits, not the latest model
+        for model in (repeat, se.models[0], se.evaluate_expr(["X_0"])):
+            model.expr.append("+")
+            model.ranking_data["x"] = 1
+            model.parameters[0] = 99.0
+            model.error = 99.0
+        stored = se.models[0]
+        assert (stored.expr, stored.ranking_data, stored.error) == (["X_0"], {"k": 1}, 0.5)
+        np.testing.assert_array_equal(stored.parameters, [2.0])
 
+    def test_callbacks_get_every_call_and_each_improvement(self):
+        """on_expr_evaluated sees every call, on_best_expression each gain. (clause)"""
+        # Calls: invalid, A, B, A, invalid with A the best. Failed models never become best; a cache hit
+        # is never a new best and carries its status. The evaluator has no experiment id: "".
+        se = _ev()
+        recorder = _Recorder()
+        se.register_callbacks(recorder)
+        bad = ["C", "*", "X_1", "X_0"]
+        se.evaluate_expr(bad)
+        a = se.evaluate_expr(_EXACT)
+        b = se.evaluate_expr(["X_0"])
+        se.evaluate_expr(_EXACT)
+        se.evaluate_expr(bad)
+        assert a.error < b.error
+        assert recorder.events == [
+            ExprEvaluated("C*X_1X_0", _INF, 1, "", False, "invalid"),
+            ExprEvaluated("C*X_1-X_0", a.error, 2, "", True, "ok"),
+            ExprEvaluated("X_0", b.error, 3, "", False, "ok"),
+            ExprEvaluated("C*X_1-X_0", a.error, 4, "", False, "ok"),
+            ExprEvaluated("C*X_1X_0", _INF, 5, "", False, "invalid"),
+        ]
+        assert recorder.best == [BestExpressionFound("", "C*X_1-X_0", a.error, 2)]
+
+    @pytest.mark.parametrize(
+        "settings, call, exc, match",
+        [
+            ({}, lambda se: se.evaluate_expr("X_0"), TypeError, None),
+            (
+                {},
+                lambda se: se.evaluate_expr(Expression(_E, free_constants=[_OUT_OF_BOUNDS])),
+                ValueError,
+                "outside 'bounds'",
+            ),
+            (
+                {},
+                lambda se: se.evaluate_expr(Expression(_E + ["X_0"], free_constants=[_OUT_OF_BOUNDS])),
+                ValueError,
+                "outside 'bounds'",
+            ),
+            (
+                {"settings": Settings(evaluator={"simplify_expr": True})},
+                lambda se: se.evaluate_expr(Expression(_E, free_constants=[_OUT_OF_BOUNDS])),
+                ValueError,
+                "outside 'bounds'",
+            ),
+            (
+                {},
+                lambda se: se.check_constraints(Expression(_E, free_constants=[_OUT_OF_BOUNDS])),
+                ValueError,
+                "outside 'bounds'",
+            ),
+            (
+                {},
+                lambda se: se.check_constraints(Expression(_E + ["X_0"], free_constants=[_OUT_OF_BOUNDS])),
+                ValueError,
+                "outside 'bounds'",
+            ),
+            (
+                {"settings": Settings(evaluator={"fold_constants": "default"})},
+                lambda se: se.evaluate_expr(
+                    Expression(["C_1", "*", "C", "*", "X_0"], free_constants=[Constant("C_1", value=10.0)])
+                ),
+                ValueError,
+                "outside 'bounds'",
+            ),
+            (
+                {},
+                lambda se: se.evaluate_expr(
+                    Expression(_E, free_constants=[Constant(label="C_0", prior=_UnsaveablePrior(0, 1))])
+                ),
+                TypeError,
+                None,
+            ),
+            # Regression: specs were once the second argument; an old-style call was taken as verbose,
+            # scored "error" and counted before raising. verbose is keyword-only now.
+            ({}, lambda se: se.evaluate_expr(_E, [_fix("C_0", 1.0)]), TypeError, None),
+        ],
+        ids=[
+            "str",
+            "spec-outside-bounds",
+            "malformed-with-unfit-spec",
+            "simplify",
+            "check-constraints",
+            "check-constraints-malformed",
+            "fold-label-with-unfit-spec",
+            "unsaveable-spec",
+            "old-style-specs-argument",
+        ],
+    )
+    def test_evaluate_expr_invalid_input_records_nothing(self, settings, call, exc, match):
+        """Bad input raises before anything is recorded or counted. (clause)"""
+        # Specs are checked against the input, before simplifying: no "Unable to simplify" warning.
+        se = _ev(**settings)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            with pytest.raises(exc, match=match):
+                call(se)
+        assert (se.models, list(se.trace), se.total_evaluations) == ([], [], 0)
+
+    @pytest.mark.parametrize(
+        "evaluator, tokens, specs, stored, kept, repeat, models",
+        [
+            (
+                {},
+                ["C_0", "*", "X_0", "X_0"],
+                [_fix("C_0", 1.0)],
+                ["C_0", "*", "X_0", "X_0"],
+                ["C_0"],
+                ["C_0", "*", "X_0", "X_0"],
+                2,
+            ),
+            (
+                {"simplify_expr": True},
+                ["C_0", "*", "X_0", "X_0"],
+                [_fix("C_0", 1.0)],
+                ["C_0", "*", "X_0", "X_0"],
+                ["C_0"],
+                ["C_0", "*", "X_0", "X_0"],
+                2,
+            ),
+            ({"simplify_expr": True}, ["X_0", "+"], None, ["X_0", "+"], None, ["X_0", "+"], 1),
+            (
+                {"fold_constants": "keep"},
+                ["C", "*", "*", "X_0"],
+                None,
+                ["C", "*", "*", "X_0"],
+                None,
+                ["C", "*", "*", "X_0"],
+                1,
+            ),
+            (
+                {"canonicalise_constants": True},
+                ["C_3", "*", "X_0", "X_0", "C_3"],
+                None,
+                ["C_0", "*", "X_0", "X_0", "C_0"],
+                None,
+                ["C_5", "*", "X_0", "X_0", "C_5"],
+                1,
+            ),
+        ],
+        ids=["plain-specs", "simplify-specs", "simplify", "fold-keep", "canonicalise"],
+    )
+    def test_malformed_input_is_invalid_without_warning(self, evaluator, tokens, specs, stored, kept, repeat, models):
+        """A malformed input is invalid, kept with its specs, no warning. (clause)"""
+        # Specs key the model; with canonicalise_constants the tokens are canonicalised token-wise.
+        se = _ev(settings=Settings(evaluator=evaluator))
+        with _no_user_warning():
+            model = se.evaluate_expr(Expression(tokens, free_constants=specs))
+            se.evaluate_expr(repeat)
+        assert (model.status, model.error, model.expr, _labels(model), len(se.models)) == (
+            "invalid",
+            _INF,
+            stored,
+            kept,
+            models,
+        )
+
+    def test_expression_in_other_library_uses_evaluators(self):
+        """Evaluation and checks read another library's Expression in ours. (implied)"""
+        # C_1 is the named constant 50 in the evaluator's library, so C_1 * C_1 * X_0 fits y = 2500 x exactly
+        # with no parameters and passes MaxConstants(0). Read in the default library, C_1 would be a free
+        # constant, which fold_constants folds to C * X_0, one constant, failing MaxConstants(0).
+        lib = SymbolLibrary.default_symbols(1)
+        lib.add_symbol("C_1", "lit", 5, "50.0")
+        se = Evaluator(
+            _X3,
+            _X3[:, 0] * 2500.0,
+            symbol_library=lib,
+            seed=0,
+            success_threshold=-1,
+            required_constraints=[MaxConstants(0)],
+            settings=Settings(evaluator={"fold_constants": "default"}),
+        )
+        expr = Expression(["C_1", "*", "C_1", "*", "X_0"], SymbolLibrary.default_symbols(1))
+        assert se.check_constraints(expr) == ([], [])
+        model = se.evaluate_expr(expr)
+        assert (model.status, model.expr) == ("ok", ["C_1", "*", "C_1", "*", "X_0"])
+        assert model.error < 1e-9
+        assert model.parameters.size == 0
+
+    # Reason: regression (#cache-key: the cache was keyed on "".join(tokens), so token lists that
+    # join to the same string shared one entry).
+    @pytest.mark.parametrize(
+        "lib, X, y, first, second, second_error, second_status",
+        [
+            (
+                lambda: SymbolLibrary.default_symbols(2),
+                _X,
+                _X[:, 0] * _X[:, 1],
+                ["X_1", "*", "X_0"],
+                ["X_1", "*", "X", "_0"],
+                math.inf,
+                "invalid",
+            ),
+            (
+                lambda: _u_library(),
+                np.array([[1.0], [2.0]]),
+                np.array([-1.0, -2.0]),
+                ["u", "-", "X_0"],
+                ["u-", "X_0"],
+                0.0,
+                "ok",  # first: residual 10, RMSE 10
+            ),
+        ],
+        ids=["typo", "custom-lib"],
+    )
+    def test_cache_key_distinguishes_token_lists_with_equal_join(
+        self, lib, X, y, first, second, second_error, second_status
+    ):
+        """Token lists that join to one string are separate models. (regression)"""
+        se = Evaluator(X, y, symbol_library=lib(), seed=0, success_threshold=-1)
+        se.evaluate_expr(first)
+        assert se.evaluate_expr(second).error == pytest.approx(second_error)
+        assert len(se.models) == 2
+        assert se.models[1].status == second_status
+
+
+# ── Evaluator stopping ─────────────────────────────────────────────────────────
+
+
+class TestStopping:
+    @pytest.mark.parametrize(
+        "make_se, calls, callback, reason",
+        [
+            (lambda: _ev(max_evaluations=2), [["X_0"], ["X_1"]], None, "max_evaluations"),
+            (lambda: _ev(max_evaluations=2), [["X_0"], ["X_0"]], None, "max_evaluations"),
+            (lambda: _ev(success_threshold=1e-6), [["X_0"], _EXACT], None, "success_threshold"),
+            (lambda: _ev(max_evaluations=1, success_threshold=1e-3), [_EXACT], None, "success_threshold"),
+            (lambda: _ev(max_evaluations=1), [["X_0"]], _StopWith(on_expr="time_limit"), "max_evaluations"),
+        ],
+        ids=["budget-new-model", "budget-cache-hit", "threshold", "threshold-wins-over-budget", "evaluator-first"],
+    )
+    def test_stop_reasons_of_the_evaluator(self, make_se, calls, callback, reason):
+        """The last budgeted call or success stops; it returns its model. (clause)"""
+        se = make_se()
+        se.register_callbacks(callback)
+        for expr in calls[:-1]:
+            se.evaluate_expr(expr)
+        assert se.stop_reason is None
+        returned = se.evaluate_expr(calls[-1])
+        assert se.stop_reason == reason
+        assert returned == se.models[se.trace[-1]]
+
+    @pytest.mark.parametrize(
+        "make_cb, warm, act, reason, skips",
+        [
+            (lambda: _StopWith(on_expr="custom"), lambda se: None, lambda se: se.evaluate_expr(["X_0"]), "custom", []),
+            (
+                lambda: _StopWith(on_best="plateau"),
+                lambda se: None,
+                lambda se: se.evaluate_expr(["X_0"]),
+                "plateau",
+                [],
+            ),
+            (
+                lambda: _StopWith(on_expr="plateau"),
+                lambda se: se.evaluate_expr(["X_0"]),
+                lambda se: se.evaluate_expr(["X_0"]),
+                "plateau",
+                [],
+            ),
+            (
+                lambda: _StopWith(on_expr=False),
+                lambda se: None,
+                lambda se: se.evaluate_expr(["X_0"]),
+                "callback:_StopWith",
+                [],
+            ),
+            (
+                lambda: _SkipLog("time_limit"),
+                lambda se: None,
+                lambda se: (se.evaluate_expr(["X_0"]), se.count_skip("rejected")),
+                "time_limit",
+                [("rejected", 1, 1)],
+            ),
+        ],
+        ids=["on_expr_evaluated", "on_best_expression", "cache-hit", "returns-False", "on_skip"],
+    )
+    def test_callback_stop_reasons(self, make_cb, warm, act, reason, skips):
+        """A callback's stop request stops with its reason (False: its class). (clause)"""
+        se = _ev()
+        warm(se)
+        cb = make_cb()
+        se.register_callbacks(cb)
+        act(se)
+        assert se.stop_reason == reason
+        assert [(e.reason, e.skips_in_a_row, e.evaluation_number) for e in getattr(cb, "skips", [])] == skips
+
+    @pytest.mark.parametrize("expr", [["X_1"], ["X_0"]], ids=["new", "cached"])
+    def test_stopped_evaluator_ignores_calls(self, expr):
+        """After a stop the first reason stays; calls warn, are not counted. (clause)"""
+        # Decided: the warning names the stop reason; no callback fires.
+        se = _ev()
+        se.evaluate_expr(["X_0"])
+        se.stop("exhausted")
+        se.stop("other")
+        recorder = _Recorder()
+        se.register_callbacks(recorder)
+        with pytest.warns(UserWarning, match="exhausted"):
+            assert se.evaluate_expr(expr) is None
+        assert (se.stop_reason, se.total_evaluations, list(se.trace), len(se.models)) == ("exhausted", 1, [0], 1)
+        assert recorder.events == []
+
+    @pytest.mark.parametrize("method", ["stop", "count_skip"])
+    @pytest.mark.parametrize("reason", ["", 3, None], ids=["empty", "int", "none"])
+    def test_bad_reason_raises(self, method, reason):
+        """stop and count_skip raise ValueError for a non-str or empty reason. (clause)"""
+        se = _ev()
+        with pytest.raises(ValueError, match="reason"):
+            getattr(se, method)(reason)
+        assert se.skips == {}
+
+
+# ── Constraints ────────────────────────────────────────────────────────────────
+# Expected values follow the module docs "Evaluation statuses" and "Constraints". Constraint
+# objects are built inside the tests (or in lambdas), never at import time.
+
+
+class TestConstraints:
     @pytest.mark.filterwarnings("ignore::UserWarning")
     @pytest.mark.parametrize(
         "ranking, expr, status, expected",
@@ -2154,65 +1512,77 @@ class TestConstraintEvaluation:
         ],
     )
     def test_advisory_violations_recorded_by_stage(self, ranking, expr, status, expected):
+        """Failed advisory checks are recorded by stage; outcome unchanged. (clause)"""
         # At the point (1, 1): X_0 - X_1 = 0 passes the required lower bound 0 but not the advisory
         # 0.5; X_0 - X_1 - X_1 = -1 fails the required bound (and would fail the advisory one).
         point = [[1.0, 1.0]]
-        se = Evaluator(
-            _X,
-            _y,
-            symbol_library=_LIB2(),
-            ranking_function=ranking(),
-            seed=42,
-            success_threshold=-1,
-            required_constraints=[MaxConstants(1), OutputBounds(point, lower=0.0)],
-            advisory_constraints=[MaxTreeDepth(1), OutputBounds(point, lower=0.5)],
-        )
-        se.evaluate_expr(expr)
-        assert se.models[0].status == status
-        assert se.models[0].advisory_violations == expected
 
-    @pytest.mark.parametrize(
-        "expr",
-        [["X_0", "+", "X_0"], ["C", "*", "X_1", "-", "X_0"], ["log", "(", "X_0", "-", "X_0", ")"]],
-        ids=["constant-free", "fitted", "undefined"],
-    )
-    def test_advisory_constraints_never_change_error(self, expr):
-        plain = _make_se(symbol_library=_LIB2())
-        advised = _make_se(
-            symbol_library=_LIB2(),
-            advisory_constraints=[MaxTreeDepth(1), RequiredVariables(["X_1"]), OutputBounds([[1.0, 1.0]], lower=100.0)],
-        )
-        plain.evaluate_expr(expr)
+        def build(advisory):
+            return Evaluator(
+                _X,
+                _y,
+                symbol_library=_LIB2(),
+                ranking_function=ranking(),
+                seed=42,
+                success_threshold=-1,
+                required_constraints=[MaxConstants(1), OutputBounds(point, lower=0.0)],
+                advisory_constraints=advisory,
+            )
+
+        advised, plain = build([MaxTreeDepth(1), OutputBounds(point, lower=0.5)]), build([])
         advised.evaluate_expr(expr)
-        assert advised.models[0].advisory_violations != []
-        assert (advised.models[0].error, advised.models[0].status) == (plain.models[0].error, plain.models[0].status)
+        plain.evaluate_expr(expr)
+        model = advised.models[0]
+        assert (model.status, model.advisory_violations) == (status, expected)
+        assert (model.error, model.status) == (plain.models[0].error, plain.models[0].status)
+        assert plain.models[0].advisory_violations == []
 
     @pytest.mark.parametrize(
-        "make_expr, simplify, allowed",
+        "make_expr, evaluator, allowed, labels",
         [
-            (lambda sl: ["X_0", "+", "C"], False, {"X_0+C"}),
-            (lambda sl: Expression.from_tree(tokens_to_tree(["(", "X_0", "+", "C", ")"], sl), sl), False, {"X_0+C"}),
+            (lambda sl: ["X_0", "+", "C"], {}, {"X_0+C"}, []),
+            (
+                lambda sl: Expression.from_tree(tokens_to_tree(["(", "X_0", "+", "C", ")"], sl), sl),
+                {},
+                {"X_0+C"},
+                [],
+            ),
             # simplified: C + X_1 in either order (same-cost forms may come back in either order)
-            (lambda sl: ["C", "+", "X_0", "*", "X_1", "/", "X_0"], True, {"C+X_1", "X_1+C"}),
+            (lambda sl: ["C", "+", "X_0", "*", "X_1", "/", "X_0"], {"simplify_expr": True}, {"C+X_1", "X_1+C"}, []),
+            (
+                lambda sl: ["C_3", "*", "X_0", "+", "C_3"],
+                {"canonicalise_constants": True},
+                {"C_0*X_0+C_0"},
+                [],
+            ),
+            (
+                lambda sl: Expression(["C_0", "*", "X_0"], sl, [Constant("C_0", bounds=(0.0, 3.0))]),
+                {},
+                {"C_0*X_0"},
+                ["C_0"],
+            ),
         ],
-        ids=["list", "tree-written-out", "simplified"],
+        ids=["list", "tree-written-out", "simplified", "canonicalised", "with-specs"],
     )
-    def test_checks_receive_stored_expression(self, make_expr, simplify, allowed):
-        required, advisory = _Spy(), _Spy()
+    def test_checks_and_ranking_receive_the_stored_form(self, make_expr, evaluator, allowed, labels):
+        """Checks and the ranking get one shared Expression, the stored form. (clause)"""
+        required, advisory, ranking = _Spy(), _Spy(), _ExprRecordingRanking()
         se = _make_se(
             symbol_library=_LIB2(),
             required_constraints=[required],
             advisory_constraints=[advisory],
-            settings=Settings(evaluator={"simplify_expr": simplify}),
+            ranking_function=ranking,
+            settings=Settings(evaluator=evaluator),
         )
         se.evaluate_expr(make_expr(se.symbol_library))
         model = se.models[0]
-        expected = model.expr
-        assert "".join(expected) in allowed
-        assert [list(e.tokens) for e in required.pre + advisory.pre] == [expected, expected]
-        assert [m.expr for m in required.post] == [expected]
-        assert [m.expr for m in advisory.post] == [expected]
+        [received] = ranking.received
+        assert "".join(model.expr) in allowed
+        assert required.pre[0] is received and advisory.pre[0] is received
+        assert list(received.tokens) == model.expr
+        assert [m.expr for m in required.post + advisory.post] == [model.expr, model.expr]
         np.testing.assert_array_equal(required.post[0].parameters, model.parameters)
+        assert [c.label for c in received.free_constants] == labels
 
     @pytest.mark.parametrize(
         "make, detail, parameters, ranking_data",
@@ -2229,6 +1599,7 @@ class TestConstraintEvaluation:
         ids=["pre_check", "post_check", "returns-non-CheckResult"],
     )
     def test_required_check_exception_gives_error_status(self, make, detail, parameters, ranking_data):
+        """A required check that raises or returns no CheckResult gives error. (detail)"""
         # A pre-check that raises stops before scoring; a post-check that raises keeps the fit. The
         # advisory pre-checks ran before and stay recorded, as for every parsed expression.
         se = Evaluator(
@@ -2244,369 +1615,303 @@ class TestConstraintEvaluation:
         se.register_callbacks(recorder)
         check = detail.split(" ")[0]  # "<Class>.<check>"
         with pytest.warns(UserWarning, match=check.replace(".", r".*")):
-            assert se.evaluate_expr(["C", "*", "X_1", "-", "X_0"]).error == _INF
+            assert se.evaluate_expr(_EXACT).error == _INF
         model = se.models[0]
         assert (model.status, model.error, model.status_detail) == ("error", _INF, detail)
-        assert model.expr == ["C", "*", "X_1", "-", "X_0"]
+        assert model.expr == _EXACT
         assert model.advisory_violations == [_violation("MaxTreeDepth", "pre", "depth 3, limit 1", 2.0)]
         assert (None if model.parameters is None else model.parameters.tolist()) == parameters
         assert model.ranking_data == ranking_data
         assert (se.total_evaluations, len(recorder.events)) == (1, 1)
-        assert se.evaluate_expr(["C", "*", "X_1", "-", "X_0"]).error == _INF
+        assert se.evaluate_expr(_EXACT).error == _INF
         assert (se.total_evaluations, len(se.models)) == (2, 1)
 
-    @pytest.mark.parametrize("make, check", [(_Boom, "pre_check"), (_BoomPost, "post_check")], ids=["pre", "post"])
-    def test_advisory_check_exception_is_recorded_with_error(self, make, check):
-        # The raising check is recorded with error set; the advisory constraints after it are still
-        # checked. X_0 + X_0 has height 2 and is 2 at the point (1, 1).
+    @pytest.mark.parametrize(
+        "make, stage, error, expected",
+        [
+            (
+                _Boom,
+                "pre",
+                "RuntimeError: boom",
+                lambda raised: [
+                    raised,
+                    _violation("MaxTreeDepth", "pre", "depth 2, limit 1", 1.0),
+                    _violation("OutputBounds", "post", "output outside [100.0, inf] at 1 of 1 point", 98.0),
+                ],
+            ),
+            (
+                _BoomPost,
+                "post",
+                "RuntimeError: boom",
+                lambda raised: [
+                    _violation("MaxTreeDepth", "pre", "depth 2, limit 1", 1.0),
+                    raised,
+                    _violation("OutputBounds", "post", "output outside [100.0, inf] at 1 of 1 point", 98.0),
+                ],
+            ),
+            (
+                _ReturnsBool,
+                "pre",
+                "TypeError: pre_check returned bool, expected CheckResult",
+                lambda raised: [
+                    raised,
+                    _violation("MaxTreeDepth", "pre", "depth 2, limit 1", 1.0),
+                    _violation("OutputBounds", "post", "output outside [100.0, inf] at 1 of 1 point", 98.0),
+                ],
+            ),
+        ],
+        ids=["pre", "post", "returns-bool"],
+    )
+    def test_advisory_check_exception_is_recorded_with_error(self, make, stage, error, expected):
+        """A raising advisory check is recorded with its error; the rest run. (detail)"""
+        # X_0 + X_0 has height 2 and is 2 at the point (1, 1); the error and status are unchanged.
         plain = _make_se(symbol_library=_LIB2())
         advised = _make_se(
             symbol_library=_LIB2(),
             advisory_constraints=[make(), MaxTreeDepth(1), OutputBounds([[1.0, 1.0]], lower=100.0)],
         )
         plain.evaluate_expr(["X_0", "+", "X_0"])
-        with pytest.warns(UserWarning, match=f"{make.__name__}.*{check}"):
+        with pytest.warns(UserWarning, match=f"{make.__name__}.*{stage}_check"):
             advised.evaluate_expr(["X_0", "+", "X_0"])
         model = advised.models[0]
         assert (model.status, model.error) == ("ok", plain.models[0].error)
-        raised = _raised(make.__name__, check.split("_")[0])
-        assert model.advisory_violations == [
-            *([raised] if check == "pre_check" else []),
-            _violation("MaxTreeDepth", "pre", "depth 2, limit 1", 1.0),
-            *([raised] if check == "post_check" else []),
-            _violation("OutputBounds", "post", "output outside [100.0, inf] at 1 of 1 point", 98.0),
-        ]
+        assert model.advisory_violations == expected(_raised(make.__name__, stage, error))
 
     def test_unimplemented_results_are_ignored(self):
+        """A check that reports it is not implemented is skipped. (detail)"""
         se = _make_se(symbol_library=_LIB2(), required_constraints=[_Unimpl()], advisory_constraints=[_Unimpl()])
         se.evaluate_expr(["X_0"])
         assert (se.models[0].status, se.models[0].advisory_violations) == ("ok", [])
         assert se.check_constraints(["X_0"]) == ([], [])
 
     @pytest.mark.parametrize(
-        "expr, status, error, detail",
+        "req1_pre, req1_post, log, status, detail, parameters",
         [
-            (["C", "*", "X_1", "-", "X_0"], "ok", 0.0, None),
-            (["X_0"], "ok", math.sqrt(22), None),  # residuals 2, -8, -2, 4
-            (["X_1", "-", "X_0"], "ok", math.sqrt(29.25), None),  # residual = X_1
-            (["C"] + ["+", "C"] * 7, "ok", _STD_Y, None),  # 8 constants: at the default limit
-            (_NINE_CONSTANTS, "rejected", _INF, "MaxConstants: 9 constants, limit 8"),
-            (["X_0"] + ["+", "X_0"] * 50, "ok", math.sqrt(87997), None),  # 101 tokens: no default limit
-            (["X_0", "X_0"], "invalid", _INF, ANY),
-            (["log", "(", "X_0", "-", "X_0", ")"], "undefined", _INF, ANY),
+            (
+                True,
+                True,
+                ["adv.pre", "req1.pre", "req2.pre", "score", "req1.post", "req2.post", "adv.post"],
+                "ok",
+                None,
+                [2.0],
+            ),
+            (False, True, ["adv.pre", "req1.pre"], "rejected", "_LogCheck: no", None),
+            (
+                True,
+                False,
+                ["adv.pre", "req1.pre", "req2.pre", "score", "req1.post"],
+                "rejected",
+                "_LogCheck: no",
+                [2.0],
+            ),
         ],
-        ids=["exact-fit", "X_0", "X_1-X_0", "eight-constants", "nine-constants", "long", "invalid", "undefined"],
+        ids=["all-pass", "required-pre-fails", "required-post-fails"],
     )
-    def test_default_settings_regression(self, expr, status, error, detail):
-        se = _make_se()
-        assert se.evaluate_expr(expr).error == pytest.approx(error, rel=1e-3, abs=1e-6)
-        model = se.models[0]
-        assert (model.status, model.status_detail, model.advisory_violations) == (status, detail, [])
-
-
-# ── Background knowledge ──────────────────────────────────────────────────────
-
-
-def _lib_pmc():
-    return SymbolLibrary.from_symbol_list(["+", "*", "C"], num_variables=2)
-
-
-def _task_parts(**kwargs):
-    # The parts of a task's background knowledge, as Evaluator takes them (flat).
-    parts = dict(
-        advisory_constraints=[MaxTreeDepth(4)],
-        description="Toy task",
-        variables={"X_0": VariableInfo("x", "position")},
-        target=VariableInfo("F"),
-    )
-    parts.update(kwargs)
-    return parts
-
-
-def _bk_from_parts(lib, advisory_constraints=(), constant_bounds=(-5.0, 5.0), **parts):
-    return BackgroundKnowledge(lib, constraints=advisory_constraints, constant_bounds=constant_bounds, **parts)
-
-
-class TestBackgroundKnowledge:
-    def test_background_knowledge_built_from_arguments(self):
-        lib = _lib_pmc()
-        hint = MaxTreeDepth(4)
-        grammar = Grammar.from_symbol_library(lib)
-        samplers = [UniformSampling(0, 1), UniformSampling(2, 3)]
-        parts = _task_parts(advisory_constraints=[hint], reference_grammar=grammar)
-        se = Evaluator(_X, _y, symbol_library=lib, constant_bounds=(-2, 2), samplers=samplers, **parts)
-        bk = se.background_knowledge
-        expected = _bk_from_parts(lib, constant_bounds=(-2, 2), samplers=samplers, **parts)
-        assert bk.to_dict() == expected.to_dict()
-        assert bk.symbol_library is lib
-        assert se.advisory_constraints is bk.constraints
-        assert bk.constraints[0] is not hint and bk.constraints[0].symbol_library is lib
-        assert hint.symbol_library is None
-        with pytest.raises(AttributeError):
-            se.background_knowledge = expected
-
-    def test_minimal_background_knowledge_defaults(self):
-        se = Evaluator(_X, _y)
-        bk = se.background_knowledge
-        assert bk.symbol_library is se.symbol_library
-        assert bk.constant_bounds == (-5.0, 5.0)
-        assert bk.constraints == ()
-        assert bk.samplers is None
-        assert (bk.description, bk.variables, bk.target) == ("", {}, None)
-
-    @pytest.mark.parametrize(
-        "kwargs, match",
-        [
-            ({"constant_bounds": (2, -2)}, None),
-            ({"variables": {"X_9": VariableInfo("z")}}, "X_9"),
-            ({"samplers": [UniformSampling(0, 1)]}, None),
-            ({"default_constant": Constant("C_0")}, "default_constant"),
-        ],
-        ids=["bad-bounds", "unknown-variable", "samplers-count", "default-with-label"],
-    )
-    def test_background_knowledge_argument_errors(self, kwargs, match):
-        with pytest.raises(ValueError, match=match):
-            Evaluator(_X, _y, symbol_library=_lib_pmc(), **kwargs)
-
-    # Reason: clause (default_constant -> background knowledge -> evaluator.default_constant, completed
-    # from constant_bounds -> the ranking -> EvalResult.default_constant). y = 50 x: C reaches 50 only under the default's bounds (0, inf);
-    # under the uniform default on (-2, 3) the RMSE would be at least 47 * rms(x).
-    def test_default_constant_setting_reaches_fit_and_results(self):
-        X = np.array([[1.0], [2.0], [3.0], [4.0]])
-        template = Constant(bounds=(0, float("inf")))
-        se = Evaluator(
-            X,
-            50.0 * X[:, 0],
-            symbol_library=SymbolLibrary.default_symbols(1),
-            constant_bounds=(-2, 3),
-            default_constant=template,
-            seed=0,
+    def test_check_order(self, req1_pre, req1_post, log, status, detail, parameters):
+        """Checks run in the documented order; a failure ends its stage. (clause)"""
+        _CHECK_LOG.clear()
+        se = _ev(
+            ranking_function=_LoggingRMSE(),
+            required_constraints=[_LogCheck("req1", req1_pre, req1_post), _LogCheck("req2")],
+            advisory_constraints=[_LogCheck("adv")],
         )
-        assert se.evaluate_expr(["C", "*", "X_0"]).error < 1e-4
-        expected = Constant(prior=UniformSampling(-2.0, 3.0), bounds=(0, float("inf"))).to_dict()
-        assert se.default_constant.to_dict() == expected
-        assert se.background_knowledge.default_constant.to_dict() == expected
-        assert se.get_results()[0].default_constant.to_dict() == expected
+        model = se.evaluate_expr(_EXACT)
+        assert _CHECK_LOG == log
+        assert (model.status, model.status_detail, _rounded(model.parameters)) == (status, detail, parameters)
 
-    def test_describe_lists_settings_limits_as_enforced(self):
-        lib = _lib_pmc()
+
+class TestCheckConstraints:
+    def test_check_constraints_reports_all_failures(self):
+        """Every failed pre-check is reported, split by role, at no cost. (clause)"""
+        # C * sin(X_0 + C): 2 constants, 8 tokens, height 4. OutputBounds has no pre-check.
+        recorder = _Recorder()
+        se = Evaluator(
+            _X1,
+            _y,
+            symbol_library=_LIB1(),
+            required_constraints=[MaxConstants(1), MaxTokens(3), OutputBounds([[1.0]], lower=0.0)],
+            advisory_constraints=[MaxTreeDepth(2), RequiredVariables()],
+        )
+        se.register_callbacks(recorder)
+        expr = ["C", "*", "sin", "(", "X_0", "+", "C", ")"]
+        assert se.check_constraints(expr) == (
+            [
+                _violation("MaxConstants", "pre", "2 constants, limit 1", 1.0),
+                _violation("MaxTokens", "pre", "8 tokens, limit 3", 5.0),
+            ],
+            [_violation("MaxTreeDepth", "pre", "depth 4, limit 2", 2.0)],
+        )
+        assert se.check_constraints(["X_0"]) == ([], [])
+        assert (se.total_evaluations, len(se.models), recorder.events) == (0, 0, [])
+        assert se.evaluate_expr(["X_0"]).status == "ok"
+
+    @settings(max_examples=60, deadline=None)
+    @given(tokens=infix_expressions(), as_tree=st.booleans())
+    def test_check_constraints_required_empty_iff_not_rejected(self, tokens, as_tree):
+        """No required failure means evaluate_expr does not reject. (clause)"""
+        library = _LIB2()
         se = Evaluator(
             _X,
             _y,
-            symbol_library=lib,
-            required_constraints=[MaxTreeDepth(3)],
-            **_task_parts(),
-            settings=Settings(evaluator={"max_expr_length": 10}),
+            symbol_library=library,
+            ranking_function=_FixedRanking(RankingResult(score=0.0)),
+            success_threshold=-1,
+            required_constraints=[MaxConstants(1), MaxTreeDepth(3), MaxTokens(9)],
         )
-        expected = _bk_from_parts(lib, **_task_parts())
-        assert se.describe() == expected.describe([MaxConstants(8), MaxTokens(10), MaxTreeDepth(3)])
-
-    def test_describe_and_priors_ignore_answer_ranking_and_budget(self):
-        lib = _lib_pmc()
-        a = Evaluator(
-            _X, _y, symbol_library=lib, ground_truth=["X_0", "+", "X_1"], success_threshold=1e-6, **_task_parts()
-        )
-        b = Evaluator(
-            _X,
-            symbol_library=lib,
-            **_task_parts(),
-            ranking_function="bed",
-            ground_truth=["X_0", "*", "X_1"],
-            success_threshold=0.5,
-            max_evaluations=7,
-            seed=0,
-        )
-        assert a.describe() == b.describe()
-        assert a.priors() == b.priors()
-
-    def test_priors_are_constraint_summaries(self):
-        se = Evaluator(_X, _y, symbol_library=_lib_pmc(), required_constraints=[MaxTreeDepth(3)], **_task_parts())
-        assert se.priors() == {
-            "required": [MaxConstants(8).summary(), MaxTreeDepth(3).summary()],
-            "advisory": [MaxTreeDepth(4).summary()],
-        }
-
-
-class TestGetModel:
-    def test_get_model_returns_cached_result_without_billing(self):
-        se = Evaluator(_X, _y, symbol_library=_LIB2())
-        assert se.get_model(["X_0"]) is None
-        se.evaluate_expr(["X_0"])
-        for _ in range(3):
-            assert se.get_model(["X_0"]).to_dict() == se.models[0].to_dict()
-        assert se.total_evaluations == 1 and se.trace == [0]
-
-    # Reason: clause (get_model, get_metric and stored_tokens use the stored form of evaluate_expr:
-    # with simplify_expr, the input and its simplified form both find the model, with the
-    # evaluator's simplify_* settings).
-    @pytest.mark.parametrize(
-        "settings, stored", [({}, ["X_1"]), ({"settings": Settings(evaluator={"simplify_max_iterations": 0})}, None)]
-    )
-    def test_lookups_with_simplify_expr_match_evaluate_expr(self, settings, stored):
-        expr = ["X_0", "*", "X_1", "/", "X_0"]
-        se = Evaluator(
-            _X,
-            _y,
-            symbol_library=_LIB2(),
-            settings=settings.get("settings", Settings()).replace(evaluator={"simplify_expr": True}),
-        )
+        expr = Expression.from_tree(tokens_to_tree(tokens, library), library) if as_tree else tokens
+        failed, _ = se.check_constraints(expr)
         se.evaluate_expr(expr)
-        stored_expr = se.models[0].expr
-        if stored is not None:
-            assert stored_expr == stored
-        assert se.stored_tokens(expr) == stored_expr
-        assert se.get_model(expr).to_dict() == se.models[0].to_dict()
-        assert se.get_model(stored_expr).to_dict() == se.models[0].to_dict()
-        assert se.get_metric(expr, "mse") == se.get_metric(stored_expr, "mse")
-        assert se.total_evaluations == 1
+        expected = ("rejected", f"{failed[0].constraint}: {failed[0].message}") if failed else ("ok", None)
+        assert (se.models[0].status, se.models[0].status_detail) == expected
 
-    # Reason: clause (stored_tokens Raises: "TypeError: If expr is neither a token list nor an
-    # Expression").
-    @pytest.mark.parametrize("expr", ["X_0", None, 42], ids=["str", "None", "int"])
-    def test_stored_tokens_rejects_non_expressions(self, expr):
-        se = Evaluator(_X, _y, symbol_library=_LIB2())
-        with pytest.raises(TypeError, match="Expression"):
-            se.stored_tokens(expr)
+    @pytest.mark.parametrize(
+        "fold, expr, specs, failed, status",
+        [
+            ("keep", ["C", "*", "C", "*", "X_0"], None, [], "ok"),
+            ("default", ["C", "*", "C", "*", "X_0"], None, [], "ok"),
+            (
+                "keep",
+                ["C_0", "*", "C", "*", "X_0"],
+                [Constant("C_0", bounds=(0.0, 3.0))],
+                ["MaxConstants"],
+                "rejected",
+            ),
+            ("keep", ["C_0", "*", "C", "*", "X_0"], None, [], "ok"),
+        ],
+        ids=["fold-keep", "fold-default", "spec-keeps-label", "no-spec"],
+    )
+    def test_check_constraints_checks_the_stored_form(self, fold, expr, specs, failed, status):
+        """check_constraints agrees with evaluate_expr on the stored form. (regression)"""
+        # check_constraints ran the pre-checks on the expression as given, evaluate_expr on its stored
+        # form: with fold_constants, C*C*X_0 was reported by MaxConstants(1) but stored and accepted as
+        # C*X_0. Specs "shape the stored form": with fold "keep" a spec'd C_0 is kept, so C_0*C*X_0 keeps
+        # 2 constants; without the spec it folds to C*X_0.
+        se = Evaluator(
+            _X1,
+            _y,
+            symbol_library=_LIB1(),
+            ranking_function=_FixedRanking(RankingResult(score=0.0)),
+            success_threshold=-1,
+            required_constraints=[MaxConstants(1)],
+            settings=Settings(evaluator={"fold_constants": fold}),
+        )
+        required, _ = se.check_constraints(Expression(expr, free_constants=specs))
+        se.evaluate_expr(Expression(expr, free_constants=specs))
+        assert ([r.constraint for r in required], se.models[0].status) == (failed, status)
+
+    @pytest.mark.parametrize(
+        "check, error, match",
+        [
+            (_Boom, "RuntimeError: boom", r"_Boom\.pre_check raised RuntimeError: boom"),
+            (
+                _ReturnsBool,
+                "TypeError: pre_check returned bool, expected CheckResult",
+                r"_ReturnsBool\.pre_check raised TypeError: pre_check returned bool, expected CheckResult",
+            ),
+        ],
+        ids=["raises", "returns-bool"],
+    )
+    def test_check_constraints_returns_raising_check(self, check, error, match):
+        """A raising or non-CheckResult check is reported failed. (detail)"""
+        se = Evaluator(
+            _X1,
+            _y,
+            symbol_library=_LIB1(),
+            required_constraints=[check(), MaxTokens(0)],
+            advisory_constraints=[check()],
+            settings=Settings(evaluator={"max_constants": -1}),
+        )
+        with pytest.warns(UserWarning, match=match) as record:
+            required, advisory = se.check_constraints(["X_0"])
+        assert len([w for w in record if issubclass(w.category, UserWarning)]) == 2
+        assert (required, advisory) == (
+            [_raised(check.__name__, "pre", error), _violation("MaxTokens", "pre", "1 token, limit 0", 1.0)],
+            [_raised(check.__name__, "pre", error)],
+        )
+
+    @pytest.mark.parametrize(
+        "make_se, make_expr, exc",
+        [
+            (
+                lambda: _ev(settings=Settings(evaluator={"max_constants": -1})),
+                lambda lib: ["X_0", "+"],
+                ExpressionParseError,
+            ),
+            (lambda: _ev(), lambda lib: Expression(["C_0", "*", "X_0"], lib, [Constant("C_0", value=9.0)]), ValueError),
+        ],
+        ids=["malformed-without-constraints", "spec-outside-bounds"],
+    )
+    def test_check_constraints_invalid_input_raises(self, make_se, make_expr, exc):
+        """Malformed input raises even with no constraints; bad specs too. (clause)"""
+        se = make_se()
+        with pytest.raises(exc):
+            se.check_constraints(make_expr(se.symbol_library))
 
 
-# ── Free-constant specs (constants rework, stage 1 step 5) ────────────────────
-
-_X3 = np.array([[1.0], [2.0], [3.0]])
-_y3 = 2 * _X3[:, 0]
-_E = ["C_0", "*", "X_0"]
-
-
-def _fix(label, value):
-    return Constant(label=label, value=value, fixed=True)
-
-
-_OUT_OF_BOUNDS = Constant("C_0", value=9.0)  # outside the default bounds (-5, 5)
-
-
-def _spec_se(**kwargs):
-    return Evaluator(_X3, _y3, symbol_library=SymbolLibrary.default_symbols(1), seed=0, success_threshold=-1, **kwargs)
-
-
-class _RecordingRanking(RankingFunction):
-    """A custom ranking that records the specs it is given."""
-
-    name = "recording"
-
-    def setup(self, X, y, ground_truth, background_knowledge, seed, settings):
-        self.received = []
-
-    def score(self, expr):
-        self.received.append(expr.free_constants)
-        return RankingResult(score=1.0)
+# ── Free-constant specs ────────────────────────────────────────────────────────
 
 
 class TestFreeConstants:
-    # Reason: clause (evaluate_expr Raises: a spec that cannot be saved raises TypeError; nothing is
-    # recorded or counted).
-    def test_unsaveable_spec_raises_and_records_nothing(self):
-        class _Unsaveable(UniformSampling):
-            def to_dict(self):
-                return {**super().to_dict(), "extra": object()}
+    def test_specs_identify_models(self):
+        """Specs make separate models, match in any order, stored sorted. (clause)"""
+        lib = SymbolLibrary.default_symbols(2)
+        expr, two = ["C_0", "*", "X_1", "-", "X_0"], ["C_0", "*", "X_1", "-", "C_1", "*", "X_0"]
+        wide = Constant("C_0", prior=UniformSampling(0, 10), bounds=(0.0, 10.0))
+        narrow = Constant("C_0", prior=UniformSampling(0, 5), bounds=(0.0, 5.0))
+        c0, c1 = Constant("C_0", value=2.0, fixed=True), Constant("C_1", value=1.0, fixed=True)
+        given = [c1, c0]
+        se = _ev()
+        se.evaluate_expr(expr)
+        se.evaluate_expr(Expression(expr, lib, [wide]))
+        se.evaluate_expr(Expression(expr, lib, [narrow]))
+        se.evaluate_expr(Expression(two, lib, given))
+        se.evaluate_expr(Expression(two, lib, [c0, c1]))
+        se.evaluate_expr(Expression(two, lib, [_fix("C_1", 1.0), _fix("C_0", 2.0)]))  # equal by value
+        se.evaluate_expr(Expression(expr, lib, []))  # an empty list means no specs
+        assert list(se.trace) == [0, 1, 2, 3, 3, 3, 0]
+        assert [m.free_constants for m in se.models] == [None, (wide,), (narrow,), (c0, c1)]
+        assert [c.label for c in given] == ["C_1", "C_0"]  # the caller's list is not reordered
+        # Fixed C_0 = 2, C_1 = 1 reproduce y = 2*X_1 - X_0 exactly.
+        assert (se.models[3].error, _rounded(se.models[3].parameters)) == (pytest.approx(0, abs=1e-9), [2.0, 1.0])
+        assert se.get_metric(Expression(two, lib, [c0, c1]), "mae") == pytest.approx(0, abs=1e-9)
 
-        se = Evaluator(_X, _y)
-        with pytest.raises(TypeError):
-            se.evaluate_expr(
-                Expression(["C_0", "*", "X_0"], free_constants=[Constant(label="C_0", prior=_Unsaveable(0, 1))])
-            )
-        assert (se.total_evaluations, len(se.models)) == (0, 0)
-
-    # Reason: clause (evaluate_expr: same tokens with different specs are a different candidate,
-    # specs stored as ModelResult.free_constants and passed to the ranking; get_model by tokens + specs).
-    def test_same_tokens_with_different_specs_are_separate_models(self):
-        se = _spec_se()
-        spec = _fix("C_0", 1.0)
-        se.evaluate_expr(_E)
-        se.evaluate_expr(Expression(_E, free_constants=[spec]))
-        assert len(se.models) == 2
-        assert se.trace == [0, 1]
-        assert se.models[0].error < 1e-6  # C_0 fitted to 2
-        # C_0 fixed to 1: residual 2x - x = x, RMSE = sqrt((1 + 4 + 9) / 3)
-        assert se.models[1].error == pytest.approx(math.sqrt(14 / 3))
-        np.testing.assert_array_equal(se.models[1].parameters, [1.0])
-        assert [c.to_dict() for c in se.models[1].free_constants] == [spec.to_dict()]
-        assert se.models[0].free_constants is None
-        assert se.get_model(_E).to_dict() == se.models[0].to_dict()
-        assert se.get_model(Expression(_E, free_constants=[_fix("C_0", 1.0)])).to_dict() == se.models[1].to_dict()
-
-    # Reason: clause (get_metric uses the model of the given specs; ValueError for specs not evaluated).
-    def test_get_metric_uses_the_model_of_the_given_specs(self):
-        se = _spec_se()
-        se.evaluate_expr(_E)
-        se.evaluate_expr(Expression(_E, free_constants=[_fix("C_0", 1.0)]))
-        assert se.get_metric(Expression(_E, free_constants=[_fix("C_0", 1.0)]), "mae") == pytest.approx(
-            2.0
-        )  # mean |2x - x|
-        assert se.get_metric(_E, "mae") < 1e-6
-        assert se.get_model(Expression(_E, free_constants=[_fix("C_0", 5.0)])) is None
-        with pytest.raises(ValueError, match=r"'C_0\*X_0' has not been evaluated"):
-            se.get_metric(Expression(_E, free_constants=[_fix("C_0", 5.0)]), "r2")
-
-    # Reason: clause (specs in any order, None or empty means none, stored sorted by label, matched by
-    # value) + implied (the caller's list is not mutated).
     @pytest.mark.parametrize(
-        "first, second, stored",
+        "make_se, expr, expected, default",
         [
+            (lambda: _ev(constant_bounds=(3.0, 4.0)), _EXACT, 3.0, uniform_default((3.0, 4.0))),
             (
-                lambda: [Constant("C_1", bounds=(-1.0, 1.0)), Constant("C_0", prior=UniformSampling(0.0, 2.0))],
-                lambda: [Constant("C_0", prior=UniformSampling(0.0, 2.0)), Constant("C_1", bounds=(-1.0, 1.0))],
-                ("C_0", "C_1"),
+                lambda: Evaluator(
+                    np.array([[1.0], [2.0], [3.0], [4.0]]),
+                    50.0 * np.array([1.0, 2.0, 3.0, 4.0]),
+                    symbol_library=SymbolLibrary.default_symbols(1),
+                    constant_bounds=(-2, 3),
+                    default_constant=Constant(bounds=(0, float("inf"))),
+                    seed=0,
+                ),
+                ["C", "*", "X_0"],
+                50.0,
+                Constant(prior=UniformSampling(-2.0, 3.0), bounds=(0, float("inf"))),
             ),
-            (lambda: None, lambda: [], None),
         ],
-        ids=["reordered", "empty-is-none"],
+        ids=["bounds-only", "default-template"],
     )
-    def test_equivalent_specs_share_one_entry(self, first, second, stored):
-        se = _spec_se()
-        expr = ["C_0", "*", "X_0", "+", "C_1"]
-        first_specs = first()
-        given_order = None if first_specs is None else [c.label for c in first_specs]
-        se.evaluate_expr(Expression(expr, free_constants=first_specs))
-        se.evaluate_expr(Expression(expr, free_constants=second()))
-        assert len(se.models) == 1
-        assert se.trace == [0, 0]
-        labels = se.models[0].free_constants
-        assert (None if labels is None else tuple(c.label for c in labels)) == stored
-        assert (None if first_specs is None else [c.label for c in first_specs]) == given_order
-        assert se.get_model(Expression(expr, free_constants=second())).to_dict() == se.models[0].to_dict()
-
-    # Reason: clause (error contract: a spec value outside the bounds it inherits from default_constant
-    # raises ValueError, also for a malformed expression and with the setting simplify_expr (checked
-    # against the input before simplifying, so no warning), and nothing is recorded or counted;
-    # check_constraints checks it the same way). Label errors are raised when the Expression is built.
-    @pytest.mark.parametrize(
-        "settings, call",
-        [
-            ({}, lambda se: se.evaluate_expr(Expression(_E, free_constants=[_OUT_OF_BOUNDS]))),
-            ({}, lambda se: se.evaluate_expr(Expression(_E + ["X_0"], free_constants=[_OUT_OF_BOUNDS]))),
-            (
-                {"settings": Settings(evaluator={"simplify_expr": True})},
-                lambda se: se.evaluate_expr(Expression(_E, free_constants=[_OUT_OF_BOUNDS])),
-            ),
-            ({}, lambda se: se.check_constraints(Expression(_E, free_constants=[_OUT_OF_BOUNDS]))),
-            ({}, lambda se: se.check_constraints(Expression(_E + ["X_0"], free_constants=[_OUT_OF_BOUNDS]))),
-        ],
-        ids=["evaluate_expr", "malformed", "simplify", "check_constraints", "check_constraints-malformed"],
-    )
-    def test_invalid_specs_raise_and_record_nothing(self, settings, call):
-        se = _spec_se(**settings)
-        with warnings.catch_warnings():
-            warnings.simplefilter("error")  # checked before simplifying: no "Unable to simplify" warning
-            with pytest.raises(ValueError, match="outside 'bounds'"):
-                call(se)
-        assert se.models == []
-        assert se.trace == []
-        assert se.total_evaluations == 0
+    def test_constant_bounds_limit_fit(self, make_se, expr, expected, default):
+        """constant_bounds and default_constant bound the fit. (clause)"""
+        # The RMSE of C*X_1-X_0 is convex in C with its minimum at 2, so within [3, 4] the fit is 3.
+        # y = 50 x: C reaches 50 only under the template's bounds (0, inf), not the uniform default.
+        se = make_se()
+        model = se.evaluate_expr(expr)
+        assert model.parameters == pytest.approx([expected], abs=1e-4)
+        assert se.default_constant.to_dict() == default.to_dict()
+        assert se.background_knowledge.default_constant.to_dict() == default.to_dict()
+        assert se.get_results()[0].default_constant.to_dict() == default.to_dict()
 
     # Reason: implied (specs are checked against the evaluator's symbol library, not the default one, also
     # on the simplify path, which checks them before simplifying): with the free constant renamed to K,
     # K_0 is a labelled constant that a spec can address.
     @pytest.mark.parametrize("simplify_expr", [False, True], ids=["plain", "simplify"])
     def test_specs_are_checked_with_the_evaluators_library(self, simplify_expr):
+        """Specs are checked in the evaluator's library. (implied)"""
         se = Evaluator(
             _X3,
             _y3,
@@ -2615,161 +1920,261 @@ class TestFreeConstants:
             success_threshold=-1,
             settings=Settings(evaluator={"simplify_expr": simplify_expr}),
         )
-        expr = Expression(["K_0", "*", "X_0"], se.symbol_library, [_fix("K_0", 1.0)])
+        # y = 2x with K_0 bounded to [0, 1]: the fit hits K_0 = 1, residuals x, so RMSE sqrt(14/3). With
+        # simplify_expr, evaluate_expr reuses the stored form check_constraints made, specs included.
+        expr = Expression(["K_0", "*", "X_0"], se.symbol_library, [Constant("K_0", bounds=(0.0, 1.0))])
         assert se.check_constraints(expr) == ([], [])
         model = se.evaluate_expr(expr)
         assert model.error == pytest.approx(math.sqrt(14 / 3))
 
-    # Reason: boundary (the ValueError applies to a well-formed expr only; a malformed one is
-    # "invalid", stored with its specs and keyed by them).
-    def test_malformed_expression_with_specs_is_invalid_and_keyed_by_specs(self):
-        se = _spec_se()
-        expr = ["C_0", "*", "X_0", "X_0"]
-        spec = _fix("C_0", 1.0)
-        assert se.evaluate_expr(Expression(expr, free_constants=[spec])).error == math.inf
-        assert se.models[0].status == "invalid"
-        assert [c.to_dict() for c in se.models[0].free_constants] == [spec.to_dict()]
-        se.evaluate_expr(expr)
-        assert len(se.models) == 2
 
-    # Reason: regression (specs used to be the second argument of evaluate_expr; an old-style call
-    # was taken as verbose, scored "error" and counted before raising): verbose is keyword-only, so
-    # the call raises before anything is recorded.
-    def test_old_style_specs_argument_raises_and_records_nothing(self):
-        se = _spec_se()
-        with pytest.raises(TypeError):
-            se.evaluate_expr(_E, [_fix("C_0", 1.0)])
-        assert (se.models, se.total_evaluations) == ([], 0)
-
-    # Reason: clause (the ranking's score receives the specs as free_constants: None without specs,
-    # the stored tuple with them).
-    def test_custom_ranking_receives_specs(self):
-        ranking = _RecordingRanking()
-        se = _spec_se(ranking_function=ranking)
-        se.evaluate_expr(_E)
-        se.evaluate_expr(Expression(_E, free_constants=[_fix("C_0", 1.0)]))
-        assert ranking.received[0] == ()
-        assert [c.to_dict() for c in ranking.received[1]] == [_fix("C_0", 1.0).to_dict()]
-
-    # Reason: clause (BED receives the specs; default_constant reaches EvalResult and survives
-    # save/load) + plan test "resampling from a saved result". C_1 - C_1 makes the score independent
-    # of the default's draws: every column is x + 3 against x, so BED = 3.
-    def test_bed_score_with_specs_is_reproduced_from_saved_result(self, tmp_path):
-        X = np.linspace(-1, 1, 10).reshape(-1, 1)
-        lib = SymbolLibrary.default_symbols(1)
-        se = Evaluator(
-            X,
-            ground_truth=["X_0"],
-            ranking_function="bed",
-            symbol_library=lib,
-            seed=0,
-            success_threshold=-1,
-            constant_bounds=(-2.0, 4.0),
-            settings=Settings(bed={"num_points_sampled": -1}),
-        )
-        expr = ["X_0", "+", "C_0", "+", "(", "C_1", "-", "C_1", ")"]
-        spec = _fix("C_0", 3.0)
-        assert se.evaluate_expr(Expression(expr, free_constants=[spec])).error == pytest.approx(3.0, abs=1e-9)
-        se.get_results().save(str(tmp_path))
-        result = Results.load(str(tmp_path))[0]
-        model = result.all_models[0]
-        default = uniform_default((-2.0, 4.0))
-        assert result.default_constant.to_dict() == default.to_dict()
-        assert se.default_constant.to_dict() == default.to_dict()
-        resolved = Expression(model.expr, lib, model.free_constants).resolve(result.default_constant)
-        expected_c0 = Constant("C_0", prior=default.prior, bounds=(-2.0, 4.0), value=3.0, fixed=True)
-        assert [c.to_dict() for c in resolved] == [expected_c0.to_dict(), default.to_dict()]
-        rebed = bed(
-            Expression(model.expr, lib, model.free_constants),
-            ["X_0"],
-            X,
-            symbol_library=lib,
-            seed=1,
-            default_constant=result.default_constant,
-        )
-        assert rebed == pytest.approx(model.error, abs=1e-9)
+# ── Stored form: simplify, fold, canonicalise ──────────────────────────────────
 
 
-class TestSimplifySettings:
-    # Reason: clause (EvaluatorSettings simplify_expr: simplified "with the simplify_* settings") + boundary (limits 0 and max_time None, and an int max_time, are accepted;
-    # settled: max_iterations=0 returns the input as the same tree).
+class TestStoredForm:
     @pytest.mark.parametrize(
-        "settings, expr, expected",
+        "evaluator_settings, expr, reference",
         [
+            ({"simplify_expr": True}, ["X_1", "*", "X_0", "/", "X_0"], lambda e, lib: simplify(e, lib).tokens),
             (
-                {"settings": Settings(evaluator={"simplify_rules": DefaultRules(exclude=["powers"])})},
-                ["X_0", "*", "X_0"],
-                ["X_0", "*", "X_0"],
+                {"fold_constants": "default"},
+                ["C", "*", "C", "*", "X_0"],
+                lambda e, lib: fold(e, lib, mode="default").tokens,
             ),
             (
-                {"settings": Settings(evaluator={"simplify_max_iterations": 0})},
-                ["X_0", "*", "X_0", "/", "X_0"],
-                ["X_0", "*", "X_0", "/", "X_0"],
+                {"canonicalise_constants": True},
+                ["C_3", "*", "X_0", "+", "C_3"],
+                lambda e, lib: canonicalise(e, lib).tokens,
             ),
             (
-                {
-                    "settings": Settings(
-                        evaluator={"simplify_max_iterations": 0, "simplify_max_nodes": 0, "simplify_max_time": None}
-                    )
-                },
-                ["X_0", "*", "X_0", "/", "X_0"],
-                ["X_0", "*", "X_0", "/", "X_0"],
+                {"simplify_expr": True, "canonicalise_constants": True},
+                ["C_5", "*", "X_0", "+", "C_5", "+", "C_2", "*", "X_1", "+", "C_2"],
+                lambda e, lib: canonicalise(simplify(e, lib).tokens, lib).tokens,
             ),
-            ({"settings": Settings(evaluator={"simplify_max_time": 10})}, ["X_0", "*", "X_0", "/", "X_0"], ["X_0"]),
+            (
+                {"simplify_expr": True, "fold_constants": "keep"},
+                ["C", "*", "C", "*", "X_1", "*", "X_0", "/", "X_0"],
+                lambda e, lib: simplify(e, lib, fold="keep").tokens,
+            ),
+            ({}, ["C", "*", "C", "*", "X_0"], lambda e, lib: e),
+            (
+                {"simplify_max_iterations": 5, "simplify_fold_aware": False},
+                ["X_1", "*", "X_0", "/", "X_0"],
+                lambda e, lib: e,
+            ),
         ],
-        ids=["exclude-powers", "no-steps", "zero-limits", "int-time"],
+        ids=[
+            "simplify",
+            "fold-default",
+            "canonicalise",
+            "simplify-then-canonicalise",
+            "simplify-with-fold",
+            "default-keeps-input",
+            "simplify-fields-inert",
+        ],
     )
-    def test_simplify_settings_are_used(self, settings, expr, expected):
-        # Compared as trees: with no steps the input comes back as the same tree, written out with
-        # Node.to_list, which may add redundant brackets.
-        se = _make_se(settings=settings.get("settings", Settings()).replace(evaluator={"simplify_expr": True}))
-        se.evaluate_expr(expr)
-        lib = se.symbol_library
-        assert tokens_to_tree(se.models[0].expr, lib).to_list(lib) == tokens_to_tree(expected, lib).to_list(lib)
+    def test_stored_form_matches_reference(self, evaluator_settings, expr, reference):
+        """The stored form is the documented pipeline, at no cost. (clause)"""
+        se = _ev(settings=Settings(evaluator=evaluator_settings))
+        stored = se.stored_tokens(expr)
+        assert (se.total_evaluations, len(se.models)) == (0, 0)
+        expected = list(reference(expr, se.symbol_library))
+        assert (stored, se.evaluate_expr(expr).expr) == (expected, expected)
 
-    # Reason: clause ("With the setting simplify_expr, the specs of labels that simplification removes are
-    # dropped"; a fixed spec is used as its value; settled: free_constants None when no spec remains).
     @pytest.mark.parametrize(
-        "expr, specs, expected_expr, kept",
+        "make_se, first, second, stored, trace, parameters",
         [
             (
+                lambda: _ev(settings=Settings(evaluator={"simplify_expr": True})),
+                ["X_1", "*", "X_0", "/", "X_0"],
+                ["X_1"],
+                ["X_1"],
+                [0, 0],
+                ANY,
+            ),
+            (
+                lambda: _canon_se(settings=Settings(evaluator={"canonicalise_constants": True})),
+                ["C_4", "*", "X_0", "+", "C_4"],
+                ["C_1", "*", "X_0", "+", "C_1"],
+                ["C_0", "*", "X_0", "+", "C_0"],
+                [0, 0],
+                [2.0],
+            ),
+            (
+                lambda: _canon_se(
+                    SymbolLibrary.default_symbols(1, const_symbol="K"),
+                    settings=Settings(evaluator={"canonicalise_constants": True}),
+                ),
+                ["K_4", "*", "X_0", "+", "K_4"],
+                ["K_1", "*", "X_0", "+", "K_1"],
+                ["K_0", "*", "X_0", "+", "K_0"],
+                [0, 0],
+                [2.0],
+            ),
+            (
+                lambda: _canon_se(),
+                ["C_4", "*", "X_0", "+", "C_4"],
+                ["C_1", "*", "X_0", "+", "C_1"],
+                ["C_4", "*", "X_0", "+", "C_4"],
+                [0, 1],
+                [2.0],
+            ),
+        ],
+        ids=["simplify", "canonicalise-C", "canonicalise-K", "default-keeps-labels"],
+    )
+    def test_inputs_with_one_stored_form_share_a_model(self, make_se, first, second, stored, trace, parameters):
+        """Inputs with one stored form share a model, unmutated. (clause)"""
+        se = make_se()
+        given = list(first)
+        se.evaluate_expr(first)
+        se.evaluate_expr(second)
+        assert first == given
+        assert (se.models[0].expr, list(se.trace), _rounded(se.models[0].parameters)) == (stored, trace, parameters)
+        assert len(se.models) == trace[-1] + 1
+
+    @settings(max_examples=10, deadline=None)
+    @given(infix_expressions(max_leaves=5))
+    def test_simplified_form_never_longer(self, expr):
+        """With simplify_expr the stored form is never longer than the input. (detail)"""
+        se = _ev(settings=Settings(evaluator={"simplify_expr": True}))
+        assert len(se.stored_tokens(expr)) <= len(expr)
+
+    @pytest.mark.parametrize(
+        "evaluator, expr, specs, expected, kept",
+        [
+            (
+                {"simplify_expr": True},
                 ["C_1", "+", "C_2", "-", "C_1"],
                 [Constant("C_1", value=1.0), Constant("C_2", value=2.0)],
                 ["C_2"],
                 ["C_2"],
             ),
-            (["X_0", "+", "C_1", "-", "2"], [_fix("C_1", 2.0)], ["X_0"], None),
+            ({"simplify_expr": True}, ["X_0", "+", "C_1", "-", "2"], [_fix("C_1", 2.0)], ["X_0"], None),
+            (
+                {"fold_constants": "default"},
+                ["C_0", "*", "C", "*", "X_0"],
+                [Constant("C_0", bounds=(0.0, 3.0))],
+                ["C", "*", "X_0"],
+                None,
+            ),
+            (
+                {"fold_constants": "keep"},
+                ["C_0", "*", "C", "*", "X_0"],
+                [Constant("C_0", bounds=(0.0, 3.0))],
+                ["C_0", "*", "C", "*", "X_0"],
+                ["C_0"],
+            ),
+            (
+                {"simplify_expr": True, "canonicalise_constants": True},
+                "C_5 * X_0 + C_5 + C_2 - C_2".split(),
+                [_fix("C_2", 1.0)],
+                ["C_0", "*", "X_0", "+", "C_0"],
+                None,
+            ),
+            (
+                {"canonicalise_constants": True},
+                ["C_3", "*", "X_0", "+", "C_3"],
+                [_fix("C_3", 1.0)],
+                ["C_3", "*", "X_0", "+", "C_3"],
+                ["C_3"],
+            ),
         ],
-        ids=["label-cancelled", "fixed-combined"],
+        ids=[
+            "simplify-cancelled",
+            "simplify-fixed-combined",
+            "fold-default",
+            "fold-keep",
+            "canonicalise-after-last-spec-drops",
+            "canonicalise-skipped-with-spec",
+        ],
     )
-    def test_simplify_with_specs(self, expr, specs, expected_expr, kept):
-        se = _spec_se(settings=Settings(evaluator={"simplify_expr": True}))
+    def test_specs_of_removed_labels_are_dropped(self, evaluator, expr, specs, expected, kept):
+        """Specs of labels that simplify or fold removes are dropped. (clause)"""
+        # A fixed spec is used as its value; free_constants is None when no spec remains; with
+        # canonicalise_constants the labels are renamed only once no specs are left.
+        se = _spec_se(settings=Settings(evaluator=evaluator))
         se.evaluate_expr(Expression(expr, free_constants=specs))
         model = se.models[0]
-        assert model.expr == expected_expr
-        labels = None if model.free_constants is None else [c.label for c in model.free_constants]
-        assert labels == kept
+        lib = se.symbol_library
+        assert tokens_to_tree(model.expr, lib).to_list(lib) == tokens_to_tree(expected, lib).to_list(lib)
+        assert _labels(model) == kept
 
-    # Reason: regression (a malformed expression is "invalid" and stored with its specs, also with
-    # simplify_expr) + regression (it emitted "Unable to simplify" before being scored "invalid"; the
-    # status alone reports it).
-    def test_malformed_expression_with_specs_is_invalid_without_warning_when_simplifying(self):
-        se = _spec_se(settings=Settings(evaluator={"simplify_expr": True}))
-        with warnings.catch_warnings():
-            warnings.simplefilter("error")
-            assert (
-                se.evaluate_expr(Expression(["C_0", "*", "X_0", "X_0"], free_constants=[_fix("C_0", 1.0)])).error
-                == math.inf
-            )
-        assert se.models[0].status == "invalid"
-        assert [c.label for c in se.models[0].free_constants] == ["C_0"]
+    @pytest.mark.parametrize(
+        "failure, evaluator, expr, stored, warm",
+        [
+            (Exception("bad"), {}, ["C", "*", "X_0"], ["C", "*", "X_0"], lambda se: None),
+            (PanicException("boom"), {}, ["C", "*", "X_0"], ["C", "*", "X_0"], lambda se: None),
+            (
+                Exception("bad"),
+                {"fold_constants": "keep"},
+                ["C", "*", "C", "*", "X_0"],
+                ["C", "*", "X_0"],
+                lambda se: None,
+            ),
+            (
+                Exception("bad"),
+                {"canonicalise_constants": True},
+                ["C_3", "*", "X_0", "+", "C_3"],
+                ["C_0", "*", "X_0", "+", "C_0"],
+                lambda se: None,
+            ),
+            (Exception("bad"), {}, ["C", "*", "X_0"], ["C", "*", "X_0"], lambda se: se.get_model(["C", "*", "X_0"])),
+        ],
+        ids=["exception", "panic", "folded", "canonicalised", "after-silent-lookup"],
+    )
+    def test_simplify_failure_keeps_input_with_warning(self, failure, evaluator, expr, stored, warm):
+        """If simplification fails, the input is used, folded, with a warning. (clause)"""
+        # A panic in egglog is a pyo3 PanicException, a BaseException, and used to crash the run (regression).
+        # A silent lookup that filled the stored-form memory first must not swallow the warning.
+        se = _ev(settings=Settings(evaluator={"simplify_expr": True, **evaluator}))
+        plain = _ev(settings=Settings(evaluator=evaluator))
+        with patch("SRToolkit.evaluation.evaluator.simplify", side_effect=failure):
+            with _no_user_warning():
+                warm(se)
+            with pytest.warns(UserWarning, match="Unable to simplify"):
+                model = se.evaluate_expr(expr)
+        assert (model.expr, model.error) == (stored, plain.evaluate_expr(expr).error)
 
+    def test_simplify_keyboard_interrupt_propagates(self):
+        """A KeyboardInterrupt during simplification is not swallowed. (implied)"""
+        se = _ev(settings=Settings(evaluator={"simplify_expr": True}))
+        with patch("SRToolkit.evaluation.evaluator.simplify", side_effect=KeyboardInterrupt):
+            with pytest.raises(KeyboardInterrupt):
+                se.evaluate_expr(["C", "*", "X_0"])
 
-class TestStoredFormCache:
+    @pytest.mark.parametrize(
+        "size, inputs, simplified",
+        [
+            (100_000, [["X_0"], ["X_0"]], [["X_0"]]),
+            (
+                100_000,
+                [Expression(_E), Expression(_E, free_constants=[_fix("C_0", 2.0)])],
+                [_E, _E],
+            ),
+            (
+                2,
+                [["X_0"], ["X_1"], ["X_0"], ["X_0", "+", "X_1"], ["X_0"], ["X_1"]],
+                [["X_0"], ["X_1"], ["X_0", "+", "X_1"], ["X_1"]],
+            ),
+        ],
+        ids=["repeat", "specs-are-part-of-input", "lru-size-2"],
+    )
+    def test_stored_form_memory(self, monkeypatch, size, inputs, simplified):
+        """Stored forms are remembered per input and specs; LRU is evicted. (clause)"""
+        # With a limit of 2, a is used again before c arrives, so c evicts b, not a: simplify runs for
+        # a, b, c and then b again.
+        monkeypatch.setattr("SRToolkit.evaluation.evaluator._STORED_FORM_CACHE_SIZE", size)
+        se = _ev(settings=Settings(evaluator={"simplify_expr": True, "fold_constants": "keep"}))
+        with patch("SRToolkit.evaluation.evaluator.simplify", wraps=simplify) as spy:
+            for expr in inputs:
+                se.stored_tokens(expr)
+        assert [list(call.args[0].tokens) for call in spy.call_args_list] == simplified
+
     # Reason: clause (Stored form: with simplify_expr "a repeated input is not simplified again and
     # gets the same stored form, even with a simplify_max_time limit"): simplify answers differently
     # on its second call, as a time limit can make it; evaluations and lookups all see the first answer.
     def test_repeated_input_is_simplified_once(self):
+        """A repeated input is not simplified again and keeps its stored form. (clause)"""
         se = _make_se(settings=Settings(evaluator={"simplify_expr": True}))
         expr = ["X_0", "*", "X_1", "/", "X_0"]
         answers = [Expression(["X_1"], se.symbol_library), Expression(expr, se.symbol_library)]
@@ -2779,572 +2184,618 @@ class TestStoredFormCache:
             se.evaluate_expr(expr)
         assert (spy.call_count, stored, se.trace) == (1, [["X_1"], ([], []), True], [0, 0])
 
-    # Reason: clause (Stored form: the memory is per input and specs): the same tokens with and
-    # without specs are two inputs.
-    def test_specs_are_part_of_the_input(self):
-        se = _spec_se(settings=Settings(evaluator={"simplify_expr": True, "fold_constants": "keep"}))
-        expr = ["C_0", "*", "X_0"]
-        with patch("SRToolkit.evaluation.evaluator.simplify", wraps=simplify) as spy:
-            plain = se.evaluate_expr(expr)
-            with_specs = se.evaluate_expr(Expression(expr, free_constants=[_fix("C_0", 2.0)]))
-        assert spy.call_count == 2
-        assert plain.free_constants is None and [c.label for c in with_specs.free_constants] == ["C_0"]
-
-    # Reason: clause (Stored form: a repeated input gets the same stored form, specs included): the
-    # repeat is a cache hit with its specs, so it finds the first model instead of a new one.
-    def test_repeat_with_specs_keeps_its_specs(self):
-        se = _spec_se(settings=Settings(evaluator={"simplify_expr": True}))
-        expr = Expression(["C_0", "*", "X_0"], free_constants=[_fix("C_0", 2.0)])
-        first = se.evaluate_expr(expr)
-        assert se.evaluate_expr(expr).to_dict() == first.to_dict()
-        assert (len(se.models), se.trace) == (1, [0, 0])
-
-    # Reason: clause (evaluate_expr: "If a well-formed expression cannot be simplified, a UserWarning is
-    # emitted") + regression risk: a silent lookup that filled the memory first must not swallow it.
-    def test_simplify_failure_warns_after_a_silent_lookup(self):
-        se = _make_se(settings=Settings(evaluator={"simplify_expr": True}))
-        with patch("SRToolkit.evaluation.evaluator.simplify", side_effect=Exception("bad")):
-            with warnings.catch_warnings():
-                warnings.simplefilter("error")
-                se.get_model(["C", "*", "X_0"])
-            with pytest.warns(UserWarning, match="Unable to simplify"):
-                se.evaluate_expr(["C", "*", "X_0"])
-
-    # Reason: clause (Stored form: the evaluator remembers "the 100,000 most recently used inputs"):
-    # past the size limit, the least recently used input is forgotten. With a limit of 2, a is used
-    # again before c arrives, so c evicts b, not a: simplify runs for a, b, c and then b again.
-    def test_least_recently_used_input_is_forgotten_first(self, monkeypatch):
-        monkeypatch.setattr("SRToolkit.evaluation.evaluator._STORED_FORM_CACHE_SIZE", 2)
-        se = _make_se(settings=Settings(evaluator={"simplify_expr": True}))
-        a, b, c = ["X_0"], ["X_1"], ["X_0", "+", "X_1"]
-        with patch("SRToolkit.evaluation.evaluator.simplify", wraps=simplify) as spy:
-            for expr in (a, b, a, c, a, b):
-                se.stored_tokens(expr)
-        assert [list(call.args[0].tokens) for call in spy.call_args_list] == [a, b, c, b]
-
-    # Reason: clause (Stored form: the memory is only "with simplify_expr"; folding alone is redone
-    # on every call).
-    def test_without_simplify_expr_nothing_is_remembered(self):
-        se = _make_se(settings=Settings(evaluator={"fold_constants": "default"}))
-        with patch("SRToolkit.evaluation.evaluator.fold", wraps=fold) as spy:
-            se.stored_tokens(["X_0", "+", "1", "+", "1"])
-            se.stored_tokens(["X_0", "+", "1", "+", "1"])
-        assert spy.call_count == 2
-
-
-@pytest.fixture
-def parses(monkeypatch):
-    """The token lists parsed while the test runs, by any path (Expression.tree, simplify)."""
-    calls = []
-    real = expression_tree.tokens_to_tree
-
-    def counting(tokens, *args, **kwargs):
-        calls.append(list(tokens))
-        return real(tokens, *args, **kwargs)
-
-    monkeypatch.setattr(expression_tree, "tokens_to_tree", counting)
-    monkeypatch.setattr(expression_module, "tokens_to_tree", counting)
-    return calls
-
-
-class _ExprRecordingRanking(_FixedRanking):
-    """Scores every expression 0 and records the expressions it is given."""
-
-    def __init__(self):
-        super().__init__(RankingResult(score=0.0))
-        self.received = []
-
-    def score(self, expr):
-        self.received.append(expr)
-        return self.outcome
-
-
-def _tree_checked_se(**kwargs):
-    # Required and advisory constraints that all read the tree.
-    return _make_se(
-        symbol_library=_LIB2(),
-        required_constraints=[MaxTreeDepth(20), MaxTreeSize(40)],
-        advisory_constraints=[NoNesting(["sin"])],
-        **kwargs,
-    )
-
-
-_SIN_EXPR = ["C", "*", "sin", "(", "X_1", ")", "-", "X_0"]
-
-
-class TestParsedOnce:
-    # Reason: clause (stage-2 goal: one Expression is built at entry and shared, so a new expression is
-    # parsed once although tree constraints, the ranking and the compiler all read its tree; also
-    # with specs, which the stored form keeps as given).
-    @pytest.mark.parametrize("specs", [None, [Constant("C_0", bounds=(0.0, 3.0))]], ids=["no-specs", "specs"])
-    def test_new_expression_parses_once(self, parses, specs):
-        se = _tree_checked_se()
-        tokens = ["C_0", "*", "sin", "(", "X_1", ")", "-", "X_0"]
-        assert se.evaluate_expr(Expression(tokens, se.symbol_library, specs)).status == "ok"
-        assert parses == [tokens]
-
-    # Reason: clause (check_constraints runs the pre-checks on the stored form, shared like in
-    # evaluate_expr: the input is parsed once).
-    def test_check_constraints_parses_once(self, parses):
-        se = _tree_checked_se()
-        assert se.check_constraints(_SIN_EXPR) == ([], [])
-        assert parses == [_SIN_EXPR]
-
-    # Reason: clause (with simplify_expr the input is parsed by simplify and the stored form once more).
-    def test_simplified_expression_parses_twice(self, parses):
-        se = _tree_checked_se(settings=Settings(evaluator={"simplify_expr": True}))
-        model = se.evaluate_expr(["C", "+", "X_0", "*", "X_1", "/", "X_0"])
-        assert model.status == "ok"
-        assert len(parses) == 2
-        assert parses[1] == model.expr
-
-    # Reason: clause (Stored form: a repeat is found in the store without parsing, also through the
-    # simplify_expr memory of stored forms).
-    @pytest.mark.parametrize("simplify_expr", [False, True], ids=["plain", "simplify"])
-    def test_repeat_does_not_parse(self, parses, simplify_expr):
-        se = _tree_checked_se(settings=Settings(evaluator={"simplify_expr": simplify_expr}))
-        se.evaluate_expr(_SIN_EXPR)
-        parses.clear()
-        with warnings.catch_warnings():
-            warnings.simplefilter("error")  # a successful simplification leaves nothing to warn about
-            se.evaluate_expr(_SIN_EXPR)
-        assert (parses, se.total_evaluations, len(se.models)) == ([], 2, 1)
-
-    # Reason: clause (ExpressionConstraint.pre_check and RankingFunction.score: the evaluator passes one
-    # shared Expression, the stored form).
-    def test_checks_and_ranking_share_one_expression(self):
-        required, advisory, ranking = _Spy(), _Spy(), _ExprRecordingRanking()
-        se = _make_se(
-            symbol_library=_LIB2(),
-            required_constraints=[required],
-            advisory_constraints=[advisory],
-            ranking_function=ranking,
-        )
-        se.evaluate_expr(_SIN_EXPR)
-        [expr] = ranking.received
-        assert isinstance(expr, Expression)
-        assert required.pre[0] is expr and advisory.pre[0] is expr
-        assert list(expr.tokens) == se.models[0].expr
-
-    # Reason: implied (an Expression built with another library object is rebuilt in the evaluator's
-    # library, as a token list would be). C_1 is the named constant 50 in the evaluator's library, so
-    # X_0 + C_1 fits y = x + 50 exactly with no parameters; read in the default library C_1 would be a
-    # free constant bounded to (-5, 5).
-    def test_expression_in_other_library_uses_evaluators(self):
-        lib = SymbolLibrary.default_symbols(1)
-        lib.add_symbol("C_1", "lit", 5, "50.0")
-        se = Evaluator(_X3, _X3[:, 0] + 50.0, symbol_library=lib, seed=0, success_threshold=-1)
-        model = se.evaluate_expr(Expression(["X_0", "+", "C_1"], SymbolLibrary.default_symbols(1)))
-        assert model.error < 1e-9
-        assert model.parameters.size == 0
-
-
-class TestFoldConstants:
-    # Reason: clause (EvaluatorSettings fold_constants: every expression scored "or looked up" is folded,
-    # after simplifying with simplify_expr; default "none") + get_model and stored_tokens find it from
-    # the input. C*C*X_0 folds to C*X_0 without simplification; implied: with the evaluator's library
-    # (constant symbol K).
     @pytest.mark.parametrize(
-        "simplify_expr, const", [(False, "C"), (True, "C"), (False, "K")], ids=["fold", "simplify", "fold-K"]
-    )
-    def test_expressions_are_folded(self, simplify_expr, const):
-        lib = SymbolLibrary.default_symbols(2, const_symbol=const)
-        se = _make_se(
-            symbol_library=lib, settings=Settings(evaluator={"fold_constants": "keep", "simplify_expr": simplify_expr})
-        )
-        expr = [const, "*", const, "*", "X_0"]
-        se.evaluate_expr(expr)
-        assert se.models[0].expr == [const, "*", "X_0"]
-        assert se.stored_tokens(expr) == [const, "*", "X_0"]
-        found = se.get_model(expr)
-        assert (found.expr, found.error) == (se.models[0].expr, se.models[0].error)
-
-    # Reason: clause (with simplify_expr the expression is simplified, then folded, with the
-    # evaluator's library and without a warning; fold alone would leave the first input as it is).
-    def test_simplified_then_folded_with_library(self):
-        lib = SymbolLibrary.default_symbols(2, const_symbol="K")
-        se = _make_se(
-            symbol_library=lib, settings=Settings(evaluator={"fold_constants": "keep", "simplify_expr": True})
-        )
-        with warnings.catch_warnings():
-            warnings.simplefilter("error")
-            se.evaluate_expr(["K", "*", "X_0", "+", "X_1", "*", "X_0", "/", "X_1", "*", "K"])
-            se.evaluate_expr(["K", "*", "K", "*", "X_1"])
-        assert "".join(se.models[0].expr) in {"K*X_0", "X_0*K"}
-        assert se.models[1].expr == ["K", "*", "X_1"]
-
-    # Reason: clause (module docs: "Specs that do not fit a well-formed expression raise; nothing is
-    # then recorded or counted"), also when only fold_constants would fold the label away. 10 is
-    # outside the default bounds (-5, 5).
-    def test_bad_specs_raise_before_folding(self):
-        se = _make_se(settings=Settings(evaluator={"fold_constants": "default"}))
-        with pytest.raises(ValueError):
-            se.evaluate_expr(Expression(["C_1", "*", "C", "*", "X_0"], free_constants=[Constant("C_1", value=10.0)]))
-        assert len(se.models) == 0
-
-    # Reason: boundary (a malformed expression is "invalid" also with folding, stored as given).
-    def test_malformed_expression_is_invalid(self):
-        se = _make_se(settings=Settings(evaluator={"fold_constants": "keep"}))
-        assert se.evaluate_expr(["C", "*", "*", "X_0"]).error == math.inf
-        assert (se.models[0].status, se.models[0].expr) == ("invalid", ["C", "*", "*", "X_0"])
-
-    # Reason: regression (with folding an unknown symbol was folded away and scored as "ok"); it is
-    # "invalid" as without folding.
-    @pytest.mark.parametrize("setting", ["none", "default"])
-    def test_unknown_symbol_not_folded_away(self, setting):
-        se = _spec_se(settings=Settings(evaluator={"fold_constants": setting}))
-        model = se.evaluate_expr(["C", "*", "X_7"])
-        assert model.status == "invalid" and "X_7" in model.status_detail
-
-    # Reason: clause (stored_tokens: "The specs' values are not checked against default_constant:
-    # specs that do not fit match no model"; it records nothing and emits no warnings) + regression
-    # (with fold_constants such a lookup raised). C_0 = 9 lies outside the default bounds (-5, 5).
-    # Which tokens stored_tokens returns then is unspecified.
-    @pytest.mark.parametrize(
-        "settings",
+        "make_se, expr, stored, lookups",
         [
-            {},
-            {"settings": Settings(evaluator={"fold_constants": "keep"})},
-            {"settings": Settings(evaluator={"simplify_expr": True})},
+            (
+                lambda: _ev(settings=Settings(evaluator={"simplify_expr": True})),
+                ["X_0", "*", "X_1", "/", "X_0"],
+                ["X_1"],
+                [["X_0", "*", "X_1", "/", "X_0"], ["X_1"]],
+            ),
+            (
+                lambda: _ev(settings=Settings(evaluator={"simplify_expr": True, "simplify_max_iterations": 0})),
+                ["X_0", "*", "X_1", "/", "X_0"],
+                ANY,
+                [["X_0", "*", "X_1", "/", "X_0"]],
+            ),
+            (
+                lambda: _ev(settings=Settings(evaluator={"fold_constants": "keep"})),
+                ["C", "*", "C", "*", "X_0"],
+                ["C", "*", "X_0"],
+                [["C", "*", "C", "*", "X_0"], ["C", "*", "X_0"]],
+            ),
+            (
+                lambda: _ev(
+                    symbol_library=SymbolLibrary.default_symbols(2, const_symbol="K"),
+                    settings=Settings(evaluator={"fold_constants": "keep"}),
+                ),
+                ["K", "*", "K", "*", "X_0"],
+                ["K", "*", "X_0"],
+                [["K", "*", "K", "*", "X_0"], ["K", "*", "X_0"]],
+            ),
+            (
+                lambda: _ev(settings=Settings(evaluator={"canonicalise_constants": True})),
+                ["C_0", "*", "X_0", "+", "C_0"],
+                ["C_0", "*", "X_0", "+", "C_0"],
+                [["C_3", "*", "X_0", "+", "C_3"]],
+            ),
+            (
+                lambda: _ev(
+                    symbol_library=SymbolLibrary.default_symbols(2, const_symbol="K"),
+                    settings=Settings(evaluator={"canonicalise_constants": True}),
+                ),
+                ["K_0", "*", "X_0", "+", "K_0"],
+                ["K_0", "*", "X_0", "+", "K_0"],
+                [["K_3", "*", "X_0", "+", "K_3"]],
+            ),
+        ],
+        ids=[
+            "simplify",
+            "simplify-no-steps",
+            "fold-keep",
+            "fold-K",
+            "canonicalise",
+            "canonicalise-K",
+        ],
+    )
+    def test_lookups_find_the_model_from_the_input(self, make_se, expr, stored, lookups):
+        """get_model, get_metric and stored_tokens find a model by its input. (clause)"""
+        # Lookups use the stored form of evaluate_expr, with the evaluator's library, at no cost.
+        se = make_se()
+        se.evaluate_expr(expr)
+        model = se.models[0]
+        assert model.expr == stored
+        assert [se.stored_tokens(e) for e in lookups] == [model.expr] * len(lookups)
+        assert [se.get_model(e).to_dict() for e in lookups] == [model.to_dict()] * len(lookups)
+        assert [se.get_metric(e, "mae") for e in lookups] == [se.get_metric(model.expr, "mae")] * len(lookups)
+        assert se.total_evaluations == 1
+
+    @pytest.mark.parametrize(
+        "evaluator, stored",
+        [
+            ({}, ["C_0", "*", "X_0"]),
+            ({"fold_constants": "keep"}, ANY),
+            ({"simplify_expr": True}, ANY),
         ],
         ids=["plain", "fold", "simplify"],
     )
-    def test_lookup_with_unfit_specs_misses(self, settings):
-        se = _spec_se(**settings)
+    def test_stored_tokens_ignores_unfit_specs(self, evaluator, stored):
+        """A lookup with specs that do not fit finds nothing, silently. (detail)"""
+        # Decided: the specs' values are not checked against default_constant; which tokens
+        # stored_tokens returns then is unspecified, but it records nothing and does not warn. With
+        # fold_constants such a lookup once raised (regression). C_0 = 9 is outside the bounds (-5, 5).
+        se = _spec_se(settings=Settings(evaluator=evaluator))
         expr = Expression(["C_0", "*", "X_0"], free_constants=[Constant("C_0", value=9.0)])
         with warnings.catch_warnings():
             warnings.simplefilter("error")
-            se.stored_tokens(expr)
+            assert se.stored_tokens(expr) == stored
             assert se.get_model(expr) is None
         assert (len(se.models), se.total_evaluations) == (0, 0)
 
-    # Reason: clause (stored_tokens: "A failed simplification is not warned about"; get_model
-    # shares it).
-    def test_lookup_does_not_warn_when_simplification_fails(self):
-        se = _make_se(settings=Settings(evaluator={"simplify_expr": True}))
-        with patch("SRToolkit.evaluation.evaluator.simplify", side_effect=Exception("bad")):
-            with warnings.catch_warnings():
-                warnings.simplefilter("error")
-                assert se.get_model(["X_0"]) is None
-                assert se.stored_tokens(["X_0"]) == ["X_0"]
+    def test_simplify_settings_reach_simplify(self, monkeypatch):
+        """Every simplify_* setting and fold_constants go to simplify. (clause)"""
+        # simplify is replaced at the egglog boundary: limits such as max_time have no deterministic effect.
+        seen = {}
 
-    # Reason: clause (default "none", and None is "none": the expression is stored and scored as given).
+        def spy(expr, **kwargs):
+            seen.update(kwargs)
+            return expr
+
+        monkeypatch.setattr("SRToolkit.evaluation.evaluator.simplify", spy)
+        rules = DefaultRules(exclude=["powers"])
+        settings_given = {
+            "simplify_expr": True,
+            "simplify_rules": rules,
+            "simplify_max_iterations": 3,
+            "simplify_max_nodes": 50,
+            "simplify_max_time": 2.5,
+            "simplify_fold_aware": False,
+            "fold_constants": "keep",
+        }
+        _ev(settings=Settings(evaluator=settings_given)).evaluate_expr(["X_0"])
+        assert seen == {
+            "rules": rules,
+            "max_iterations": 3,
+            "max_nodes": 50,
+            "max_time": 2.5,
+            "fold": "keep",
+            "fold_aware": False,
+        }
+
+
+class TestGetModel:
+    def test_get_model_is_free_and_spec_exact(self):
+        """get_model costs nothing and matches only the same specs. (clause)"""
+        recorder = _Recorder()
+        se = _ev()
+        se.register_callbacks(recorder)
+        expr = ["C_0", "*", "X_1", "-", "X_0"]
+        assert se.get_model(expr) is None
+        se.evaluate_expr(expr)
+        assert se.get_model(expr) == se.models[0]
+        assert se.get_model(Expression(expr, se.symbol_library, [Constant("C_0", value=2.0, fixed=True)])) is None
+        assert (se.total_evaluations, len(recorder.events)) == (1, 1)
+
+    @pytest.mark.parametrize("method", ["get_model", "stored_tokens", "check_constraints", "get_metric"])
+    @pytest.mark.parametrize("expr", ["X_0", None, 42], ids=["str", "None", "int"])
+    def test_lookups_reject_non_expression(self, method, expr):
+        """Lookups raise TypeError for input that is not an expression. (clause)"""
+        with pytest.raises(TypeError, match="Expression"):
+            getattr(_ev(), method)(expr)
+
+
+# ── Skips reported by the approach (count_skip) ────────────────────────────────
+
+
+class TestSkips:
+    def test_count_skip_counts_by_reason(self):
+        """Skips are counted by reason, cost no budget, reach on_skip. (clause)"""
+        log = _SkipLog()
+        se = _ev()
+        se.register_callbacks(log)
+        se.count_skip("rejected")
+        se.count_skip("rejected")
+        se.count_skip("x")
+        assert (se.skips, se.total_evaluations) == ({"rejected": 2, "x": 1}, 0)
+        assert [(e.reason, e.skips_in_a_row) for e in log.skips] == [("rejected", 1), ("rejected", 2), ("x", 3)]
+        assert se.get_results()[0].skips == {"rejected": 2, "x": 1}
+
+    # Reason: clause (count_skip: max_consecutive_skips skips in a row stop the run; every counted
+    # evaluate_expr call, a cache hit too, resets the count; lookups do not).
+    def test_skip_limit_stops_after_that_many_in_a_row(self):
+        """max_consecutive_skips in a row stop; evaluations reset. (clause)"""
+        se = _ckpt_se(settings=Settings(evaluator={"max_consecutive_skips": 3}))
+        for _ in range(2):
+            se.count_skip("a")
+        se.evaluate_expr(["X_0"])  # new model
+        for _ in range(2):
+            se.count_skip("a")
+        se.evaluate_expr(["X_0"])  # cache hit
+        se.count_skip("a")
+        se.get_model(["X_0"])  # lookups do not reset the count
+        se.check_constraints(["X_0"])
+        se.count_skip("a")
+        assert not se.should_stop
+        se.count_skip("a")
+        assert se.stop_reason == "max_consecutive_skips"
+
     @pytest.mark.parametrize(
-        "setting",
+        "evaluator, before, reason",
         [
-            {"settings": Settings(evaluator={"fold_constants": "none"})},
+            ({}, 9999, "max_consecutive_skips"),
+            ({"max_consecutive_skips": -1}, 9999, None),
+            ({"max_consecutive_skips": 1}, 0, "max_consecutive_skips"),
+            ({"max_consecutive_skips": np.int64(1)}, 0, "max_consecutive_skips"),
         ],
-        ids=["none"],
+        ids=["default-10000", "negative-no-limit", "one", "numpy-one"],
     )
-    def test_default_does_not_fold(self, setting):
-        se, plain = _make_se(), _make_se(**setting)
-        se.evaluate_expr(["C", "*", "C", "*", "X_0"])
-        plain.evaluate_expr(["C", "*", "C", "*", "X_0"])
-        assert se.models[0].expr == ["C", "*", "C", "*", "X_0"]
-        assert se.models[0].error == plain.models[0].error
+    def test_skip_limit_boundaries(self, evaluator, before, reason):
+        """Default 10000 in a row; negative: no limit; 1 is the smallest. (boundary)"""
+        # Regression: max_consecutive_skips=None raised ValueError; None means the default.
+        se = _ckpt_se(settings=Settings(evaluator=evaluator))
+        for _ in range(before):
+            se.count_skip("a")
+        assert not se.should_stop
+        se.count_skip("a")
+        assert se.stop_reason == reason
 
-    # Reason: clause (module docs: "folded labels lose their specs"; free_constants None when none
-    # remain) and fold mode "keep" keeps a spec'd label.
+    def test_skip_limit_precedes_callback_stop(self):
+        """The skip limit beats a callback's stop; skips after a stop count. (detail)"""
+        # Decided: the skip limit is recorded first; skips after a stop are counted and reported to
+        # on_skip without a warning, and the first stop reason is kept.
+        se = _ev(settings=Settings(evaluator={"max_consecutive_skips": 1}))
+        se.register_callbacks(_SkipLog(reason="callback"))
+        se.count_skip("x")
+        se.count_skip("x")
+        assert (se.stop_reason, se.skips) == ("max_consecutive_skips", {"x": 2})
+        stopped, log = _ev(), _SkipLog(reason="time_limit")
+        stopped.register_callbacks(log)
+        stopped.stop("done")
+        with _no_user_warning():
+            stopped.count_skip("rejected")
+        assert (stopped.skips, len(log.skips), stopped.stop_reason) == ({"rejected": 1}, 1, "done")
+
+    # Reason: clause (a resume continues from the counts of its snapshot, or from zero without one; a
+    # finished run keeps its counts) + implied (checkpoints saved before skips were recorded have
+    # neither header; the format version did not change, so they still resume, with no counts).
     @pytest.mark.parametrize(
-        "mode, expr, kept", [("default", ["C", "*", "X_0"], None), ("keep", ["C_0", "*", "C", "*", "X_0"], ["C_0"])]
+        "snapshot, finished, drop_headers, expected, after",
+        [
+            (True, False, False, {"rejected": 1}, {"rejected": 1, "evaluated": 1}),
+            (False, False, False, {}, {"evaluated": 1}),
+            (True, True, False, {"rejected": 2}, {"rejected": 2, "evaluated": 1}),
+            (True, True, True, {}, {"evaluated": 1}),
+            (True, False, True, {}, {"evaluated": 1}),
+        ],
+        ids=["snapshot", "no-snapshot", "finished", "old-checkpoint-finished", "old-checkpoint-snapshot"],
     )
-    def test_specs_of_folded_labels_are_dropped(self, mode, expr, kept):
-        se = _spec_se(settings=Settings(evaluator={"fold_constants": mode}))
-        se.evaluate_expr(Expression(["C_0", "*", "C", "*", "X_0"], free_constants=[Constant("C_0", bounds=(0.0, 3.0))]))
-        model = se.models[0]
-        lib = se.symbol_library
-        assert tokens_to_tree(model.expr, lib).to_list(lib) == tokens_to_tree(expr, lib).to_list(lib)
-        assert (None if model.free_constants is None else [c.label for c in model.free_constants]) == kept
+    def test_resume_restores_the_skips(self, tmp_path, snapshot, finished, drop_headers, expected, after):
+        """A resume continues from the skip counts of its snapshot. (clause)"""
+        path = tmp_path / "run.sqlite"
+        se = _ckpt_se(path)
+        se.evaluate_expr(["X_0"])
+        se.count_skip("rejected")
+        if snapshot:
+            se.save_snapshot(b"state")
+            assert Results.from_checkpoint(path)[0].skips == {"rejected": 1}  # saved with the snapshot
+        se.count_skip("rejected")  # after the snapshot: a resume redoes it
+        se.stop("done" if finished else "interrupted")
+        se.close()
+        if drop_headers:
+            store = ModelStore(path, "resume")
+            store.set_header("skips", None)
+            store.set_header("snapshot_skips", None)
+            store.close()
+        resumed = _ckpt_se(path, resume=True)
+        assert resumed.skips == expected
+        assert Results.from_checkpoint(path)[0].skips == expected  # the file agrees before any new commit
+        assert resumed.get_results()[0].skips == expected
+        resumed.count_skip("evaluated")
+        assert resumed.skips == after
 
-    # Reason: clause (evaluate_expr: if a well-formed expression cannot be simplified it is used "as
-    # given (still folded and canonicalised)"): C*C folds to one C; the shared C_3 becomes C_0.
+    # Reason: clause (a resume continues from the skips in a row of its snapshot; one that already
+    # meets the limit stops at once, as with the other limits).
     @pytest.mark.parametrize(
-        "settings, expr, stored",
+        "in_a_row, at_resume, after_one_more",
+        [(2, None, "max_consecutive_skips"), (3, "max_consecutive_skips", "max_consecutive_skips")],
+        ids=["below", "at-limit"],
+    )
+    def test_resume_restores_the_skips_in_a_row(self, tmp_path, in_a_row, at_resume, after_one_more):
+        """A resume continues from the skips in a row of its snapshot. (clause)"""
+        path = tmp_path / "run.sqlite"
+        se = _ckpt_se(path, settings=Settings(evaluator={"max_consecutive_skips": 3}))
+        se.evaluate_expr(["X_0"])
+        for _ in range(in_a_row):
+            se.count_skip("a")
+        se.save_snapshot(b"state")
+        se.close()
+        store = ModelStore(path, "resume")
+        store.set_header("stop_reason", None)  # as extend_run does for a finished run
+        store.close()
+        resumed = _ckpt_se(path, resume=True, settings=Settings(evaluator={"max_consecutive_skips": 3}))
+        assert resumed.stop_reason == at_resume
+        resumed.count_skip("a")  # below: the 3rd in a row, so the count was restored, not reset
+        assert resumed.stop_reason == after_one_more
+
+
+# ── Callbacks and limits of a run ──────────────────────────────────────────────
+
+
+class TestCallbacksAndLimits:
+    # Regression (code review): without a checkpoint an unsaveable callback config was recorded unchecked,
+    # so the run went on and only saving its results raised.
+    # Also clause: the first counted call may be count_skip; nothing is counted, and the next call
+    # raises again.
+    @pytest.mark.parametrize("first_call", _FIRST_CALLS, ids=_FIRST_CALL_IDS)
+    @pytest.mark.parametrize("with_checkpoint", [False, True], ids=["in-memory", "checkpoint"])
+    def test_unsaveable_callback_config_raises_at_the_first_call(self, tmp_path, with_checkpoint, first_call):
+        """An unsaveable callback config raises at the first call. (regression)"""
+        se = _ckpt_se(tmp_path / "run.sqlite" if with_checkpoint else None)
+        se.register_callbacks(_SetConfig())
+        with pytest.raises(TypeError, match="callbacks"):
+            first_call(se)
+        with pytest.raises(TypeError, match="callbacks"):
+            first_call(se)
+        assert (se.total_evaluations, se.skips, se.limits[0]["callbacks"]) == (0, {}, None)
+
+    # Reason: clause (the first segment holds the run's limits; its callbacks are recorded at the first
+    # counted call, an evaluation or a skip, in the checkpoint too; a callback registered later is not
+    # recorded, without a warning; a run without calls keeps its segment with callbacks None, also with
+    # seed None).
+    @pytest.mark.parametrize(
+        "register, act, callbacks, seed",
         [
             (
-                {"settings": Settings(evaluator={"fold_constants": "keep"})},
-                ["C", "*", "C", "*", "X_0"],
-                ["C", "*", "X_0"],
+                lambda: [TimeLimitCallback(60)],
+                lambda se: se.evaluate_expr(["X_0"]),
+                [TimeLimitCallback(60).to_dict()],
+                0,
             ),
             (
-                {"settings": Settings(evaluator={"canonicalise_constants": True})},
-                ["C_3", "*", "X_0", "+", "C_3"],
-                ["C_0", "*", "X_0", "+", "C_0"],
+                lambda: [TimeLimitCallback(60)],
+                lambda se: se.count_skip("rejected"),
+                [TimeLimitCallback(60).to_dict()],
+                0,
             ),
+            (lambda: [], lambda se: se.evaluate_expr(["X_0"]), [], 0),
+            (
+                lambda: [],
+                lambda se: (
+                    se.evaluate_expr(["X_0"]),
+                    se.register_callbacks(_Recorder()),
+                    se.evaluate_expr(["C", "*", "X_0"]),
+                ),
+                [],
+                0,
+            ),
+            (lambda: [], lambda se: None, None, None),
         ],
-        ids=["folded", "canonicalised"],
+        ids=["early-eval", "early-skip", "none", "late", "no-call"],
     )
-    def test_folded_and_canonicalised_after_failed_simplification(self, settings, expr, stored):
-        se = _make_se(settings=settings.get("settings", Settings()).replace(evaluator={"simplify_expr": True}))
-        with patch("SRToolkit.evaluation.evaluator.simplify", side_effect=Exception("bad")):
-            with pytest.warns(UserWarning, match="Unable to simplify"):
-                se.evaluate_expr(expr)
-        assert se.models[0].expr == stored
+    @pytest.mark.parametrize("with_checkpoint", [False, True], ids=["in-memory", "checkpoint"])
+    def test_first_segment_records_limits_and_callbacks(
+        self, tmp_path, with_checkpoint, register, act, callbacks, seed
+    ):
+        """The first segment holds the limits and the first call's callbacks. (clause)"""
+        path = tmp_path / "run.sqlite" if with_checkpoint else None
+        se = _ckpt_se(path, max_evaluations=np.int64(5), success_threshold=0.25, seed=seed)
+        assert se.limits[0]["callbacks"] is None  # before the first call
+        for cb in register():
+            se.register_callbacks(cb)
+        with _no_user_warning():
+            act(se)
+        expected = [
+            {
+                "calls": 0,
+                "max_evaluations": 5,
+                "success_threshold": 0.25,
+                "callbacks": callbacks,
+                "previous_stop_reason": None,
+            }
+        ]
+        assert se.limits == expected
+        assert se.get_results()[0].limits == expected
+        se.close()
+        if with_checkpoint:
+            assert Results.from_checkpoint(path)[0].limits == expected
 
-    # Reason: clause (simplify_fold_aware reaches simplify as fold_aware; fold_constants as fold).
-    def test_settings_reach_simplify(self):
-        se = _make_se(
-            settings=Settings(evaluator={"fold_constants": "keep", "simplify_fold_aware": False, "simplify_expr": True})
-        )
-        with patch("SRToolkit.evaluation.evaluator.simplify", wraps=simplify) as spy:
+    # Regression (dev-check): recording callbacks in a checkpoint used plain JSON, so a config holding an
+    # array raised TypeError at the first evaluation, and tuples came back from the checkpoint as lists.
+    def test_callback_configs_round_trip_through_the_checkpoint(self, tmp_path):
+        """Callback configs with tuples and arrays survive the checkpoint. (regression)"""
+        path = tmp_path / "run.sqlite"
+        se = _ckpt_se(path)
+        se.register_callbacks(_ArrayConfig())
+        se.evaluate_expr(["X_0"])
+        se.save_snapshot(b"state")
+        recorded = se.get_results()[0].limits[0]["callbacks"][0]
+        se.close()
+        saved = Results.from_checkpoint(path)[0].limits[0]["callbacks"][0]
+        for config in (recorded, saved):
+            assert config["window"] == (1, 2)
+            np.testing.assert_array_equal(config["weights"], [0.5, 1.5])
+        se = _ckpt_se(path, resume=True)
+        se.register_callbacks(_ArrayConfig())
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")  # the same callbacks: no "callbacks differ" warning
             se.evaluate_expr(["X_0"])
-        assert (spy.call_args.kwargs["fold"], spy.call_args.kwargs["fold_aware"]) == ("keep", False)
 
-
-_y3_affine = 2 * _X3[:, 0] + 2  # fitted by C_0*X_0 + C_0 with C_0 = 2
-
-
-def _canon_se(lib=None, **kwargs):
-    lib = SymbolLibrary.default_symbols(1) if lib is None else lib
-    return Evaluator(_X3, _y3_affine, symbol_library=lib, seed=0, success_threshold=-1, **kwargs)
-
-
-class TestCanonicalisation:
-    # Reason: clause (with canonicalise_constants the canonical form is cached and stored: C_1*X_0+C_1
-    # after C_4*X_0+C_4 is a cache hit) + implied (canonicalised with the evaluator's library; input not mutated).
+    # Reason: clause (a plain resume with changed limits raises and points to extend_run; other changed
+    # settings, which an extension cannot change either, get no such hint).
     @pytest.mark.parametrize(
-        "const, lib",
+        "changes, match",
         [
-            ("C", lambda: SymbolLibrary.default_symbols(1)),
-            ("K", lambda: SymbolLibrary.default_symbols(1, const_symbol="K")),
+            ({"max_evaluations": 10}, "max_evaluations. Change limits with Dataset.extend_run"),
+            ({"max_evaluations": 10, "success_threshold": 0.5}, "max_evaluations, success_threshold. Change"),
+            ({"seed": 1}, r"seed\.$"),
+            (
+                {"settings": Settings(evaluator={"max_consecutive_skips": 5})},
+                r"max_consecutive_skips\.$",
+            ),  # a setting, not a limit
         ],
-        ids=["C", "K"],
+        ids=["budget", "both-limits", "seed", "skip-limit"],
     )
-    def test_relabelled_expressions_are_one_canonical_model(self, const, lib):
-        se = _canon_se(lib(), settings=Settings(evaluator={"canonicalise_constants": True}))
-        first = f"{const}_4 * X_0 + {const}_4".split()
-        error = se.evaluate_expr(first).error
-        assert first == f"{const}_4 * X_0 + {const}_4".split()
-        assert se.evaluate_expr(f"{const}_1 * X_0 + {const}_1".split()).error == error
-        assert len(se.models) == 1
-        assert se.trace == [0, 0]
-        assert se.models[0].expr == f"{const}_0 * X_0 + {const}_0".split()
-        assert error < 1e-6
-        np.testing.assert_allclose(se.models[0].parameters, [2.0], rtol=1e-6)
+    def test_resume_with_changed_limits_points_to_extend_run(self, tmp_path, changes, match):
+        """A resume with changed limits raises and points to extend_run. (clause)"""
+        path = tmp_path / "run.sqlite"
+        _saved_run(path, _CALLS[:2], max_evaluations=5)
+        with pytest.raises(ValueError, match=match):
+            _ckpt_se(path, resume=True, **{"max_evaluations": 5, **changes})
 
-    # Reason: clause (canonicalise_constants defaults to False: relabelled expressions are separate
-    # models stored as written; lookups match as given) + boundary (None means the default, for
-    # canonicalise_constants and simplify_expr).
-    @pytest.mark.parametrize(
-        "settings",
-        [{}, {"settings": Settings(evaluator={"canonicalise_constants": False, "simplify_expr": False})}],
-        ids=["omitted", "False"],
-    )
-    def test_default_keeps_labels_and_lookups_match_as_given(self, settings):
-        se = _canon_se(**settings)
-        se.evaluate_expr(["C_4", "*", "X_0", "+", "C_4"])
-        se.evaluate_expr(["C_1", "*", "X_0", "+", "C_1"])
-        assert [m.expr for m in se.models] == [["C_4", "*", "X_0", "+", "C_4"], ["C_1", "*", "X_0", "+", "C_1"]]
-        assert se.get_model(["C_0", "*", "X_0", "+", "C_0"]) is None
+    # Reason: clause (a plain resume with other callbacks warns and records nothing; the same ones
+    # are silent).
+    @pytest.mark.parametrize("limit, warned", [(60, []), (120, [True])], ids=["same", "other"])
+    def test_resume_with_other_callbacks_warns(self, tmp_path, limit, warned):
+        """A resume with other callbacks warns; the same ones are silent. (clause)"""
+        path = tmp_path / "run.sqlite"
+        se = _ckpt_se(path)
+        se.register_callbacks(TimeLimitCallback(60))
+        _evaluate(se, _CALLS[:2])
+        se.save_snapshot(b"state")
+        se.close()
+        se = _ckpt_se(path, resume=True)
+        se.register_callbacks(TimeLimitCallback(limit))
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            se.evaluate_expr(["X_0"])
+        assert ["callbacks differ" in str(w.message) for w in caught] == warned
+        assert se.limits[0]["callbacks"] == [TimeLimitCallback(60).to_dict()]
 
-    # Reason: clause (get_model / get_metric / stored_tokens with canonicalise_constants find a model
-    # under another labelling, without billing) + implied (with the evaluator's library).
+    # Reason: clause (callback states are restored from the snapshot at the first counted call, an
+    # evaluation or a skip, before on_skip; a callback without saved state keeps its own; a
+    # TimeLimitCallback spans all sessions).
     @pytest.mark.parametrize(
-        "const, lib",
+        "first_call, saved_log, extra_log, skips",
         [
-            ("C", lambda: SymbolLibrary.default_symbols(1)),
-            ("K", lambda: SymbolLibrary.default_symbols(1, const_symbol="K")),
+            (lambda se: se.evaluate_expr(["X_0"]), [("set_state", {"seen": 2}), "eval"], ["eval"], {}),
+            (lambda se: se.count_skip("rejected"), [("set_state", {"seen": 2})], [], {"rejected": 1}),
         ],
-        ids=["C", "K"],
+        ids=["evaluate_expr", "count_skip"],
     )
-    def test_lookups_canonicalise_with_the_setting(self, const, lib):
-        se = _canon_se(lib(), settings=Settings(evaluator={"canonicalise_constants": True}))
-        se.evaluate_expr(f"{const}_0 * X_0 + {const}_0".split())
-        relabelled = f"{const}_3 * X_0 + {const}_3".split()
-        assert se.stored_tokens(relabelled) == se.models[0].expr
-        assert se.get_model(relabelled).to_dict() == se.models[0].to_dict()
-        assert se.get_metric(relabelled, "mae") < 1e-6
+    def test_callback_state_restored_from_snapshot(self, tmp_path, first_call, saved_log, extra_log, skips):
+        """Callback states come back at the first counted call after a resume. (clause)"""
+        path = tmp_path / "run.sqlite"
+        se = _ckpt_se(path)
+        timer = TimeLimitCallback(10)
+        se.register_callbacks(_StateLog())
+        se.register_callbacks(timer)
+        _evaluate(se, _CALLS[:2])
+        timer.set_state({"elapsed": 20.0})  # as if 20 s had been used
+        se.save_snapshot(b"state")  # seen = 2
+        se.close()
+        se = _ckpt_se(path, resume=True)
+        saved, extra = _StateLog(), _StateLog()  # the third has no saved state
+        for cb in (saved, TimeLimitCallback(10), extra):
+            se.register_callbacks(cb)
+        first_call(se)
+        assert (saved.log, extra.log) == (saved_log, extra_log)
+        assert (se.stop_reason, se.skips) == ("time_limit", skips)
+
+
+# ── Evaluator.get_metric ───────────────────────────────────────────────────────
+
+
+class TestGetMetric:
+    @pytest.mark.parametrize(
+        "make_se, args, expected",
+        [
+            (_ev, ("mse",), 22 / 4),
+            (_ev, (), 1 - 22 / 66.75),
+            (_ev, (_max_abs_residual,), 4.0),
+            (lambda: _ev(ranking_function=_RenamedRMSE()), ("r2",), 1 - 22 / 66.75),
+        ],
+        ids=["mse", "default-r2", "callable", "renamed-ranking-with-targets"],
+    )
+    def test_get_metric_uses_fitted_model(self, make_se, args, expected):
+        """get_metric scores the fitted model on X, y without budget. (clause)"""
+        # C*X_1 by least squares: C = sum(X_1*y) / sum(X_1^2) = 117/117 = 1; residuals 1, -4, -1, 2:
+        # SSE 22, SST 66.75 (mean of y 4.25), largest residual 4. The ranking's flag decides whether it
+        # has targets, not its name.
+        se = make_se()
+        model = se.evaluate_expr(["C", "*", "X_1"])
+        assert se.get_metric(["C", "*", "X_1"], *args) == pytest.approx(expected, rel=1e-3)
+        assert se.get_metric(["C", "*", "X_1"], "rmse") == pytest.approx(model.error, rel=1e-9)
         assert se.total_evaluations == 1
 
-    # Reason: clause (canonicalise_constants is ignored with free_constants: labels with specs are kept).
-    def test_canonicalise_is_ignored_with_specs(self):
-        se = _canon_se(settings=Settings(evaluator={"canonicalise_constants": True}))
-        expr = ["C_4", "*", "X_0", "+", "C_4"]
-        spec = _fix("C_4", 1.0)
-        se.evaluate_expr(Expression(expr, free_constants=[spec]))
-        assert se.models[0].expr == expr
-        assert se.stored_tokens(Expression(expr, free_constants=[spec])) == expr
-        assert se.get_model(Expression(expr, free_constants=[spec])).to_dict() == se.models[0].to_dict()
-        assert se.get_metric(Expression(expr, free_constants=[spec]), "mae") > 0
-
-    # Reason: clause (the canonical form is scored, and a fit is seeded by its tokens): with max_iter=0
-    # the parameters are the seeded starting point, so they match those of the canonical form.
-    def test_fit_starts_from_the_canonical_forms_seed(self):
-        relabelled = _canon_se(settings=Settings(minimize={"max_iter": 0}, evaluator={"canonicalise_constants": True}))
-        relabelled.evaluate_expr(["C_4", "*", "X_0", "+", "C_4"])
-        canonical = _canon_se(settings=Settings(minimize={"max_iter": 0}))
-        canonical.evaluate_expr(["C_0", "*", "X_0", "+", "C_0"])
-        np.testing.assert_array_equal(relabelled.models[0].parameters, canonical.models[0].parameters)
-
-    # Reason: clause (canonicalised after simplifying): simplify keeps
-    # the shared labels C_5 and C_2, the stored form must be canonical (a fixed point of canonicalise).
-    def test_simplified_expression_is_canonicalised(self):
-        lib = SymbolLibrary.default_symbols(2)
-        se = Evaluator(
-            _X,
-            _y,
-            symbol_library=lib,
-            seed=0,
-            success_threshold=-1,
-            settings=Settings(evaluator={"simplify_expr": True, "canonicalise_constants": True}),
-        )
-        se.evaluate_expr("C_5 * X_0 + C_5 + C_2 * X_1 + C_2".split())
-        stored = se.models[0].expr
-        assert list(canonicalise(stored, lib).tokens) == stored
-        assert sorted(t for t in stored if t.startswith("C")) == ["C_0", "C_0", "C_1", "C_1"]
-
-    # Reason: clause (Stored form: when simplification drops every spec, the model has none and is
-    # canonicalised): C_2 - C_2 cancels, so the spec of C_2 goes and C_5 is relabelled C_0.
-    def test_canonicalised_when_no_specs_remain(self):
-        lib = SymbolLibrary.default_symbols(1)
-        se = _canon_se(lib, settings=Settings(evaluator={"simplify_expr": True, "canonicalise_constants": True}))
-        se.evaluate_expr(Expression("C_5 * X_0 + C_5 + C_2 - C_2".split(), free_constants=[_fix("C_2", 1.0)]))
-        model = se.models[0]
-        assert model.free_constants is None
-        assert list(canonicalise(model.expr, lib).tokens) == model.expr
-        assert sorted(t for t in model.expr if t.startswith("C")) == ["C_0", "C_0"]
-
-    # Reason: boundary (a malformed expression is canonicalised token-wise, still "invalid").
-    def test_malformed_expression_is_canonicalised_and_invalid(self):
-        se = _canon_se(settings=Settings(evaluator={"canonicalise_constants": True}))
-        assert se.evaluate_expr(["C_3", "*", "X_0", "X_0", "C_3"]).error == math.inf
-        assert se.models[0].status == "invalid"
-        assert se.models[0].expr == ["C_0", "*", "X_0", "X_0", "C_0"]
-        se.evaluate_expr(["C_5", "*", "X_0", "X_0", "C_5"])
-        assert len(se.models) == 1
-
-
-class TestCacheKey:
-    # Reason: regression (#cache-key: the cache was keyed on "".join(tokens), so token lists that
-    # join to the same string shared one entry).
     @pytest.mark.parametrize(
-        "lib, X, y, first, second, second_error, second_status",
+        "make_se, expr, metric",
         [
+            (_ev, _NINE_CONSTANTS, "r2"),
+            (_ev, ["X_0"], _raising_metric),
             (
-                lambda: SymbolLibrary.default_symbols(2),
-                _X,
-                _X[:, 0] * _X[:, 1],
-                ["X_1", "*", "X_0"],
-                ["X_1", "*", "X", "_0"],
-                math.inf,
-                "invalid",
+                lambda: Evaluator(
+                    _X_BED,
+                    None,
+                    symbol_library=_LIB_BED,
+                    ranking_function="bed",
+                    ground_truth=["X_0", "+", "X_1"],
+                    seed=0,
+                ),
+                ["X_0"],
+                "r2",
             ),
             (
-                lambda: _u_library(),
-                np.array([[1.0], [2.0]]),
-                np.array([-1.0, -2.0]),
-                ["u", "-", "X_0"],
-                ["u-", "X_0"],
-                0.0,
-                "ok",  # first: residual 10, RMSE 10
+                lambda: Evaluator(
+                    _X, _y, ranking_function="bed", seed=0, settings=Settings(bed={"num_points_sampled": -1})
+                ),
+                ["X_1", "-", "X_0"],
+                "r2",
+            ),
+            (lambda: _ev(y=None, ground_truth=["X_1", "*", "X_1"]), ["X_0"], "r2"),
+        ],
+        ids=["not-ok", "metric-raises", "bed", "bed-with-y", "y-generated"],
+    )
+    def test_get_metric_nan_cases(self, make_se, expr, metric):
+        """get_metric gives NaN in the documented cases. (clause)"""
+        se = make_se()
+        se.evaluate_expr(expr)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)  # the raising metric warns
+            assert math.isnan(se.get_metric(expr, metric))
+
+    @pytest.mark.parametrize(
+        "make_expr, metric, exc, match",
+        [
+            (lambda lib: ["X_0"], "r2", ValueError, "Expression 'X_0' has not been evaluated"),
+            (
+                lambda lib: Expression(["C_0", "*", "X_1", "-", "X_0"], lib, [Constant("C_0", value=2.0, fixed=True)]),
+                "r2",
+                ValueError,
+                "has not been evaluated",
+            ),
+            (lambda lib: ["C_0", "*", "X_1", "-", "X_0"], "nope", ValueError, "Unknown metric"),
+            (lambda lib: ["X_0"], "nope", ValueError, "Unknown metric"),  # the metric is checked first
+            (
+                lambda lib: ["C_0", "*", "X_1", "-", "X_0"],
+                3,
+                TypeError,
+                r"^\[Evaluator\.get_metric\] metric must be a string or a callable",
             ),
         ],
-        ids=["typo", "custom-lib"],
+        ids=["not-evaluated", "other-specs", "unknown-name", "unknown-name-not-evaluated", "metric-int"],
     )
-    def test_cache_key_distinguishes_token_lists_with_equal_join(
-        self, lib, X, y, first, second, second_error, second_status
-    ):
-        se = Evaluator(X, y, symbol_library=lib(), seed=0, success_threshold=-1)
-        se.evaluate_expr(first)
-        assert se.evaluate_expr(second).error == pytest.approx(second_error)
-        assert len(se.models) == 2
-        assert se.models[1].status == second_status
+    def test_get_metric_invalid_input_raises(self, make_expr, metric, exc, match):
+        """An unevaluated model or a bad metric raises. (clause)"""
+        se = _ev()
+        se.evaluate_expr(["C_0", "*", "X_1", "-", "X_0"])
+        with pytest.raises(exc, match=match):
+            se.get_metric(make_expr(se.symbol_library), metric)
 
 
-def _u_library():
-    """``u`` is a named constant 10, so ``u - X_0`` and ``u- X_0`` (unary minus) both join to "u-X_0"."""
-    lib = SymbolLibrary.from_symbol_list(["-", "u-"], 1)
-    lib.add_symbol("u", "lit", 5, "10.0")
-    return lib
+# ── Evaluator.get_results ──────────────────────────────────────────────────────
 
 
-# ── Checkpoints and snapshots (stages 2a, 2c) ─────────────────────────────────
+class TestGetResults:
+    @pytest.mark.parametrize(
+        "metadata, dataset_name, remaining",
+        [
+            ({"dataset_name": "toy", "fold": 3}, "toy", {"fold": 3}),
+            ({"dataset_name": "only"}, "only", None),
+        ],
+        ids=["with-other-keys", "only-dataset-name"],
+    )
+    def test_get_results_collects_run(self, metadata, dataset_name, remaining):
+        """get_results appends the run in place, says 'returned', runs on. (clause)"""
+        se = _ev(metadata=metadata)
+        se.evaluate_expr(["X_0"])
+        se.evaluate_expr(["X_1"])
+        se.evaluate_expr(["X_0"])
+        results = Results()
+        assert se.get_results("A", results=results) is results
+        run = results[0]
+        assert (len(results), run.num_evaluated, run.evaluation_calls) == (1, 2, 3)
+        assert (run.approach_name, run.stop_reason, run.dataset_name, se.should_stop) == (
+            "A",
+            "returned",
+            dataset_name,
+            False,
+        )
+        assert run.metadata == remaining
+        assert 0 < run.wall_time <= se.wall_time
+        se.evaluate_expr(["X_0", "+", "X_1"])  # the run goes on; the result is a snapshot
+        assert (run.trace, run.num_evaluated) == ([0, 1, 0], 2)
 
-_CX = np.array([[1.0], [2.0], [3.0]])
-_CY = 2 * _CX[:, 0]
-# Models 0 (X_0), 1 (C*X_0, error ~0), a hit, 2 (invalid), 3 (X_0+C), a hit: trace [0, 1, 0, 2, 3, 1].
-_CALLS = [["X_0"], ["C", "*", "X_0"], ["X_0"], ["X_0", "X_0"], ["X_0", "+", "C"], ["C", "*", "X_0"]]
-_SCORED = []  # one entry per expression scored by a _CountingRMSE
+    @pytest.mark.parametrize(
+        "top_k, kept", [(1, 1), (0, 0), (-1, 3), (10, 3)], ids=["one", "zero-none", "negative-all", "larger-all"]
+    )
+    def test_get_results_top_k(self, top_k, kept):
+        """top_k best models are kept as top models; 0 none, negative all. (clause)"""
+        se = _ev()
+        se.evaluate_expr(["X_0"])
+        se.evaluate_expr(["X_1"])
+        se.evaluate_expr(_EXACT)
+        run = se.get_results(top_k=top_k)[0]
+        assert (len(run.top_models()), len(run.all_models)) == (kept, 3)
 
-
-class _CountingRMSE(RMSERanking):
-    def score(self, expr):
-        _SCORED.append(expr)
-        return super().score(expr)
-
-
-@dataclasses.dataclass(frozen=True, eq=False)
-class _FingerprintSection(SettingsSection):
-    """A custom section, to check that the fingerprint covers every section."""
-
-    name = "custom"
-    a: float = 1.0
-
-
-_GT_A = Constant("C_0", value=1.0, fixed=True)
-_GT_B = Constant("C_1", value=2.0, fixed=True)
-_GT_TOKENS = ["C_0", "*", "X_0", "+", "C_1"]
-
-
-def _ckpt_se(checkpoint=None, **kwargs):
-    args = dict(seed=0, success_threshold=-1, ranking_function=_CountingRMSE())
-    args.update(kwargs)
-    return Evaluator(_CX, _CY, checkpoint=checkpoint, **args)
-
-
-def _evaluate(se, calls):
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", UserWarning)  # calls after a stop
-        for expr in calls:
+    # Reason: clause (keep_all_models=False keeps the top_k models and a RunSummary; the result
+    # answers as the full one, including ties, a failed model and top_k above the finite models).
+    @pytest.mark.parametrize("top_k", [1, 3, 20])
+    def test_get_results_compact_answers_like_full(self, top_k):
+        """Compact results answer like the full ones from top_k models. (clause)"""
+        se = _make_se(seed=0, success_threshold=1e-3)
+        for expr in _TIE_CALLS:
             se.evaluate_expr(expr)
+        full = se.get_results("A", top_k)[0]
+        compact = se.get_results("A", top_k, keep_all_models=False)[0]
+        assert compact.summary is not None
+        assert (compact.all_models, compact.trace) == (full.top_models(top_k), [])
+        assert (compact.stop_reason, compact.success_threshold, compact.checkpoint) == (full.stop_reason, 1e-3, None)
+        # Errors: X_1 2.35 < C 4.09 < X_0 4.69 (length 1), X_0*X_1 31.7 (length 3), the last 6e-9.
+        assert [m.expr for m in compact.pareto_front()] == [["X_1"], ["C", "*", "X_1", "-", "X_0"]]
+        budgets = range(-1, len(_TIE_CALLS) + 3)
+        np.testing.assert_equal(result_answers(compact, top_k, budgets), result_answers(full, top_k, budgets))
+
+    @pytest.mark.parametrize("top_k", [0, -1])
+    def test_compact_rejects_nonpositive_top_k(self, top_k):
+        """Compact results need a positive top_k. (clause)"""
+        se = _ev()
+        se.evaluate_expr(["X_0"])
+        with pytest.raises(ValueError, match="top_k"):
+            se.get_results(top_k=top_k, keep_all_models=False)
 
 
-def _snapshot(se):
-    return [m.to_dict() for m in se.models], list(se.trace), se.invalid
-
-
-def _saved_run(path, calls=_CALLS, **kwargs):
-    se = _ckpt_se(path, **kwargs)
-    _evaluate(se, calls)
-    se.close()
-
-
-def _straight(calls, **kwargs):
-    se = _ckpt_se(**kwargs)
-    _evaluate(se, calls)
-    return se
-
-
-class _StateLog(Callback):
-    def __init__(self, state=None):
-        self.log = []
-        self.seen = 0
-        self.state = state
-
-    def on_expr_evaluated(self, event):
-        self.seen += 1
-        self.log.append("eval")
-
-    def on_best_expression(self, event):
-        self.log.append("best")
-
-    def get_state(self):
-        return {"seen": self.seen} if self.state is None else self.state
-
-    def set_state(self, state):
-        self.log.append(("set_state", state))
-        self.seen = state["seen"]
-
-
-def _stepped(path=None, resume=False, signal_after=None, approach=None, **kwargs):
-    # One session of a SteppedApproach (batches of 2) run through Approach.run.
-    se = _ckpt_se(path, resume=resume, **kwargs)
-    approach = approach or SteppedApproach()
-    if signal_after is not None:
-        se.register_callbacks(SignalAfter(signal_after))
-    with se.stop_on_signals():
-        approach.run(se, seed=0)
-    return se, approach
+# ── Checkpoints and snapshots ──────────────────────────────────────────────────
 
 
 class TestCheckpoints:
@@ -3353,6 +2804,7 @@ class TestCheckpoints:
 
     @pytest.mark.parametrize("signal_after", [3, 4], ids=["mid-step", "end-of-step"])
     def test_resumed_run_equals_uninterrupted_run(self, tmp_path, signal_after):
+        """A run interrupted and resumed equals the uninterrupted run. (clause)"""
         straight, _ = _stepped(max_evaluations=10)
         path = tmp_path / "run.sqlite"
         first, _ = _stepped(path, signal_after=signal_after, max_evaluations=10)
@@ -3365,8 +2817,107 @@ class TestCheckpoints:
         assert _snapshot(se) == _snapshot(straight)
         assert result_dict(se.get_results()[0]) == result_dict(straight.get_results()[0])
 
+    @pytest.mark.parametrize("keep_all_models", [True, False], ids=["full", "compact"])
+    def test_checkpoint_matches_memory_run(self, tmp_path, keep_all_models):
+        """A checkpoint committed at stop gives the memory run's results. (clause)"""
+        path = tmp_path / "run.sqlite"
+        memory, saved = _ckpt_se(metadata={"source": "toy"}), _ckpt_se(path, metadata={"source": "toy"})
+        _evaluate(memory, _CALLS)
+        _evaluate(saved, _CALLS)
+        memory.stop("done")
+        saved.stop("done")
+        expected = memory.get_results("A", top_k=2, keep_all_models=keep_all_models)[0].to_dict()
+        actual = Results.from_checkpoint(path, "A", top_k=2, keep_all_models=keep_all_models)[0].to_dict()
+        ignored = {"wall_time", "checkpoint"}
+        assert {k: v for k, v in actual.items() if k not in ignored} == {
+            k: v for k, v in expected.items() if k not in ignored
+        }
+        saved.close()
+
+    @pytest.mark.parametrize(
+        "kwargs, session, expected",
+        [
+            (
+                {},
+                lambda se: (
+                    _evaluate(se, [["X_0"], ["C", "*", "X_0"]]),
+                    se.save_snapshot(b"s"),
+                    _evaluate(se, [["X_0", "+", "C"], ["X_0", "*", "X_0"]]),
+                ),
+                (b"s", 2, 2, None),
+            ),
+            ({}, lambda se: _evaluate(se, [["X_0"], ["C", "*", "X_0"]]), (None, 0, 0, None)),
+            (
+                {},
+                lambda se: (_evaluate(se, [["X_0"]]), se.save_snapshot(b"s"), se.stop("done")),
+                (b"s", 1, 1, "done"),
+            ),
+            ({"max_evaluations": 4}, lambda se: _evaluate(se, _CALLS[:4]), (None, 4, 3, "max_evaluations")),
+            ({"success_threshold": 100.0}, lambda se: _evaluate(se, [["X_0"]]), (None, 1, 1, "success_threshold")),
+            (
+                {},
+                lambda se: (SteppedApproach(stop_after_asks=2).run(se, seed=0), se.get_results()),
+                (ANY, 4, ANY, "returned"),
+            ),
+            (
+                {},
+                lambda se: (
+                    _evaluate(se, _CALLS[:2]),
+                    se.save_snapshot(b"state"),
+                    _evaluate(se, _CALLS[2:4]),
+                    se.stop("done"),
+                ),
+                (b"state", 4, 3, "done"),
+            ),
+            ({}, lambda se: (_evaluate(se, _CALLS[:4]), se.stop("done")), (None, 4, 3, "done")),
+        ],
+        ids=[
+            "from-snapshot",
+            "no-snapshot-starts-over",
+            "finished-stays-stopped",
+            "finished-budget",
+            "finished-threshold",
+            "finished-returned",
+            "finished-kept-whole-with-snapshot",
+            "finished-kept-whole-no-snapshot",
+        ],
+    )
+    def test_resume_starting_point(self, tmp_path, kwargs, session, expected):
+        """Resume goes back to the last snapshot; a finished run stays. (clause)"""
+        # A finished run is not cut back to its snapshot, nor emptied without one (a search approach).
+        path = tmp_path / "run.sqlite"
+        se = _ckpt_se(path, **kwargs)
+        session(se)
+        se.close()
+        resumed = _ckpt_se(path, resume=True, **kwargs)
+        state = getattr(resumed.resumed_from, "state", None)
+        assert (state, resumed.total_evaluations, len(resumed.models), resumed.stop_reason) == expected
+
+    @pytest.mark.parametrize(
+        "limits, reason",
+        [
+            ({"success_threshold": 0.5}, "success_threshold"),
+            ({"max_evaluations": 2}, "max_evaluations"),
+            ({"success_threshold": 0.0}, None),  # error 0.0 is not strictly below 0.0
+        ],
+        ids=["threshold", "budget", "error-equals-threshold"],
+    )
+    def test_resume_meeting_a_limit_starts_stopped(self, tmp_path, limits, reason):
+        """A resumed run that already meets a limit starts stopped. (clause)"""
+        path = tmp_path / "run.sqlite"
+        se = _ckpt_se(path, **limits)
+        _evaluate(se, [["X_0"], ["X_0", "+", "X_0"]])  # the 2nd call fits y = 2 X_0 exactly: error 0.0
+        se.save_snapshot(b"s")
+        se.close()
+        store = ModelStore(path, "resume")
+        store.set_header("stop_reason", None)  # as extend_run does when only the callbacks change
+        store.close()
+        resumed = _ckpt_se(path, resume=True, **limits)
+        assert (resumed.stop_reason, resumed.total_evaluations) == (reason, 2)
+
     def test_crash_resumes_from_last_snapshot(self, tmp_path, monkeypatch):
-        # S3: models committed after the snapshot stay readable, but a resume cuts back to the snapshot.
+        """Models committed after the snapshot are cut back by a resume. (clause)"""
+        # They stay readable until then, but a resume rewinds to the snapshot.
         now = [0.0]
         monkeypatch.setattr(model_store.time, "monotonic", lambda: now[0])
         path = tmp_path / "run.sqlite"
@@ -3387,63 +2938,8 @@ class TestCheckpoints:
         assert (list(resumed.trace), resumed.total_evaluations, resumed.stop_reason) == ([0, 1], 2, None)
         assert Results.from_checkpoint(crash / "run.sqlite")[0].trace == [0, 1]  # rewound and committed
 
-    def test_resume_without_snapshot_starts_empty(self, tmp_path):
-        path = tmp_path / "run.sqlite"
-        _saved_run(path, _CALLS[:2])
-        se = _ckpt_se(path, resume=True)
-        assert (se.resumed_from, se.models, list(se.trace)) == (None, [], [])
-
-    @pytest.mark.parametrize(
-        "kwargs, approach, reason",
-        [
-            ({"max_evaluations": 4}, lambda: SteppedApproach(), "max_evaluations"),
-            ({"success_threshold": 100.0}, lambda: SteppedApproach(), "success_threshold"),
-            ({}, lambda: SteppedApproach(stop_after_asks=2, stop_with="done"), "done"),
-            ({}, lambda: SteppedApproach(stop_after_asks=2), "returned"),  # saved by get_results
-        ],
-        ids=["budget", "threshold", "approach-stop", "returned"],
-    )
-    def test_resumed_finished_run_stays_stopped(self, tmp_path, kwargs, approach, reason):
-        path = tmp_path / "run.sqlite"
-        first, _ = _stepped(path, approach=approach(), **kwargs)
-        expected = first.get_results()[0].to_dict()
-        assert expected["stop_reason"] == reason
-        first.close()
-        se, _ = _stepped(path, resume=True, approach=approach(), **kwargs)
-        assert se.stop_reason == reason
-        assert se.get_results()[0].to_dict() == expected  # nothing more was evaluated
-
-    def test_wall_time_ends_at_the_stop_and_adds_up_across_sessions(self, tmp_path, monkeypatch):
-        now = [100.0]
-        monkeypatch.setattr(model_store.time, "monotonic", lambda: now[0])  # the same module as the evaluator's
-        path = tmp_path / "run.sqlite"
-        se = _ckpt_se(path)
-        now[0] = 110.0
-        se.stop("interrupted")
-        now[0] = 150.0  # after the stop: not counted
-        assert (se.wall_time, se.get_results()[0].wall_time) == (10.0, 10.0)
-        se.close()
-        now[0] = 200.0
-        se = _ckpt_se(path, resume=True)
-        now[0] = 205.0
-        assert se.wall_time == 15.0  # still running: until now, plus the first session
-        se.stop("done")
-        se.close()
-        assert Results.from_checkpoint(path)[0].wall_time == 15.0
-
-    def test_snapshot_saves_wall_time(self, tmp_path, monkeypatch):
-        now = [100.0]
-        monkeypatch.setattr(model_store.time, "monotonic", lambda: now[0])
-        path = tmp_path / "run.sqlite"
-        se = _ckpt_se(path)
-        now[0] = 105.0
-        se.save_snapshot(b"state")
-        now[0] = 107.0
-        # As after a crash: read before close, which would save the wall time itself.
-        assert Results.from_checkpoint(path)[0].wall_time == 5.0
-        se.close()
-
     def test_resume_restores_best_error(self, tmp_path):
+        """A resumed run remembers its best error: a worse model is no best. (clause)"""
         path = tmp_path / "run.sqlite"
         se = _ckpt_se(path)
         _evaluate(se, [["X_0", "+", "C"], ["X_0"]])  # best error sqrt(2/3)
@@ -3457,13 +2953,18 @@ class TestCheckpoints:
         se.evaluate_expr(["C", "*", "X_0"])  # error ~0
         assert (first, sorted(cb.log[len(first) :])) == (["eval"], ["best", "eval"])
 
-    def test_save_snapshot_records_state_and_callbacks(self, tmp_path):
+    def test_snapshot_holds_state_callbacks_rngs_and_skips(self, tmp_path):
+        """A snapshot holds the state, callback states, global RNGs and skips. (clause)"""
         path = tmp_path / "run.sqlite"
         se = _ckpt_se(path)
         cb = _StateLog()
         se.register_callbacks(cb)
         _evaluate(se, _CALLS[:2])
+        se.count_skip("x")
+        se.count_skip("x")
+        np.random.seed(1)
         se.save_snapshot(b"state")
+        expected = np.random.random()
         snap = ModelStore(path, "read").snapshot
         assert (snap.state, snap.num_calls, snap.num_models, snap.callbacks) == (
             b"state",
@@ -3471,112 +2972,29 @@ class TestCheckpoints:
             2,
             CallbackDispatcher([cb]).get_state(),
         )
-
-    def test_snapshots_need_a_checkpoint(self, tmp_path, monkeypatch):
-        now = [0.0]
-        monkeypatch.setattr(model_store.time, "monotonic", lambda: now[0])
-        in_memory, on_disk = _ckpt_se(), _ckpt_se(tmp_path / "run.sqlite")
-        _evaluate(in_memory, _CALLS[:1])
-        _evaluate(on_disk, _CALLS[:1])
-        now[0] = 299.0
-        assert (in_memory.snapshot_due, on_disk.snapshot_due) == (False, False)
-        now[0] = 300.0  # the default interval
-        assert (in_memory.snapshot_due, on_disk.snapshot_due) == (False, True)
-        assert (in_memory.save_snapshot(b"state"), in_memory.resumed_from) == (None, None)
-
-    def test_snapshot_interval(self, tmp_path, monkeypatch):
-        now = [0.0]
-        monkeypatch.setattr(model_store.time, "monotonic", lambda: now[0])
-        every_10s = _ckpt_se(tmp_path / "a.sqlite", snapshot_interval=10)
-        _evaluate(every_10s, _CALLS[:1])
-        now[0] = 10.0
-        assert every_10s.snapshot_due
-        never, _ = _stepped(tmp_path / "b.sqlite", snapshot_interval=None, max_evaluations=4)
-        now[0] = 1e9
-        assert not never.snapshot_due
-        assert ModelStore(tmp_path / "b.sqlite", "read").snapshot.num_calls == 4  # taken when the loop ended
-
-    @pytest.mark.parametrize("interval", [0, -1.0, float("nan")])
-    def test_snapshot_interval_must_be_positive(self, interval):
-        with pytest.raises(ValueError, match="snapshot_interval"):
-            _ckpt_se(snapshot_interval=interval)
-
-    @pytest.mark.parametrize("resumed", [False, True], ids=["new-run", "resumed-run"])
-    def test_snapshot_before_the_first_event_saves_the_callback_states(self, tmp_path, resumed):
-        # A new run saves the callbacks' current states; a resumed run, whose callbacks have not
-        # been restored yet, keeps the states it resumed with.
-        path = tmp_path / "run.sqlite"
-        se = _ckpt_se(path)
-        se.register_callbacks(_StateLog())
-        if resumed:
-            _evaluate(se, _CALLS[:2])
-            se.save_snapshot(b"state")  # seen = 2
-            se.close()
-            se = _ckpt_se(path, resume=True)
-            se.register_callbacks(_StateLog())  # seen = 0 until restored
-        se.save_snapshot(b"again")
-        callbacks = ModelStore(path, "read").snapshot.callbacks
-        assert [c["state"] for c in callbacks] == [{"seen": 2 if resumed else 0}]
-
-    @pytest.mark.parametrize("snapshot", [False, True], ids=["no-snapshot", "calls-after-snapshot"])
-    def test_resumed_finished_run_is_kept_whole(self, tmp_path, snapshot):
-        # A finished run is not cut back to its snapshot, nor emptied without one (a search approach).
-        path = tmp_path / "run.sqlite"
-        se = _ckpt_se(path)
-        _evaluate(se, _CALLS[:2])
-        if snapshot:
-            se.save_snapshot(b"state")
-        _evaluate(se, _CALLS[2:4])
-        se.stop("done")
         se.close()
-        se = _ckpt_se(path, resume=True)
-        assert (se.stop_reason, se.total_evaluations) == ("done", 4)
-        se.close()
-        assert Results.from_checkpoint(path)[0].stop_reason == "done"
-
-    def test_callback_state_restored_from_snapshot(self, tmp_path):
-        path = tmp_path / "run.sqlite"
-        se = _ckpt_se(path)
-        se.register_callbacks(_StateLog())
-        _evaluate(se, _CALLS[:2])
-        se.save_snapshot(b"state")  # seen = 2
-        _evaluate(se, _CALLS[2:4])
-        se.close()
-        se = _ckpt_se(path, resume=True)
-        saved, extra = _StateLog(), _StateLog()  # the second has no saved state
-        se.register_callbacks(saved)
-        se.register_callbacks(extra)
-        se.evaluate_expr(["X_0"])
-        assert (saved.log, extra.log) == ([("set_state", {"seen": 2}), "eval"], ["eval"])
-
-    # Reason: clause (TimeLimitCallback: in a resumed run the limit spans all sessions; the saved state
-    # is restored at the first counted call, a skip too, before on_skip).
-    def test_resumed_time_limit_counts_earlier_sessions_at_the_first_skip(self, tmp_path):
-        path = tmp_path / "run.sqlite"
-        se = _ckpt_se(path)
-        cb = TimeLimitCallback(10)
-        se.register_callbacks(cb)
-        se.count_skip("rejected")  # the timer has not started: no stop
-        cb.set_state({"elapsed": 20.0})  # as if 20 s had been used
-        se.save_snapshot(b"state")
-        se.close()
-        se = _ckpt_se(path, resume=True)
-        se.register_callbacks(TimeLimitCallback(10))
-        se.count_skip("rejected")
-        assert (se.stop_reason, se.skips) == ("time_limit", {"rejected": 2})
+        np.random.seed(99)
+        resumed = _ckpt_se(path, resume=True)
+        model_store._restore_rngs(resumed.resumed_from.rngs)  # what the Approach step loop does on resume
+        assert (np.random.random(), resumed.skips) == (expected, {"x": 2})
 
     @pytest.mark.parametrize(
-        "changed, name",
+        "started, resumed, match",
         [
-            ({"X": _CX + 1}, r"\bX\b"),
-            ({"y": _CY + 1}, r"\by\b"),
-            ({"ground_truth": ["C", "*", "X_0"]}, "ground_truth"),
-            ({"ranking_function": _CountingRMSE()}, "ranking_function"),
-            ({"settings": Settings(minimize={"max_iter": 50})}, r"minimize\.max_iter"),
-            ({"settings": Settings(evaluator={"simplify_expr": True})}, r"evaluator\.simplify_expr"),
-            ({"settings": Settings(evaluator={"canonicalise_constants": True})}, "canonicalise_constants"),
-            ({"settings": Settings(evaluator={"simplify_rules": DefaultRules(exclude=["powers"])})}, "simplify_rules"),
+            ({}, {"X": _CX + 1}, r"\bX\b"),
+            ({}, {"y": _CY + 1}, r"\by\b"),
+            ({}, {"ground_truth": ["C", "*", "X_0"]}, "ground_truth"),
+            ({}, {"ranking_function": _CountingRMSE()}, "ranking_function"),
+            ({}, {"settings": Settings(minimize={"max_iter": 50})}, r"minimize\.max_iter"),
+            ({}, {"settings": Settings(evaluator={"simplify_expr": True})}, r"evaluator\.simplify_expr"),
+            ({}, {"settings": Settings(evaluator={"canonicalise_constants": True})}, "canonicalise_constants"),
             (
+                {},
+                {"settings": Settings(evaluator={"simplify_rules": DefaultRules(exclude=["powers"])})},
+                "simplify_rules",
+            ),
+            (
+                {},
                 {
                     "settings": Settings(
                         evaluator={"fold_constants": "none", "simplify_expr": False}, minimize={"max_iter": 50}
@@ -3584,24 +3002,22 @@ class TestCheckpoints:
                 },
                 "max_iter",
             ),
-            ({"required_constraints": [MaxTreeDepth(10)]}, "required_constraints"),
-            ({"advisory_constraints": [MaxTreeDepth(10)]}, "advisory_constraints"),
-            ({"symbol_library": SymbolLibrary.from_symbol_list(["+", "*", "C"], num_variables=1)}, "symbol_library"),
-            ({"constant_bounds": (-1.0, 1.0)}, "default_constant"),
-            ({"seed": 1}, "seed"),
-            ({"max_evaluations": 7}, "max_evaluations"),  # S6: no unmarked extended runs
-            ({"success_threshold": 0.5}, "success_threshold"),
-            # One sampler per variable of the default library the run uses.
+            ({}, {"required_constraints": [MaxTreeDepth(10)]}, "required_constraints"),
+            ({}, {"advisory_constraints": [MaxTreeDepth(10)]}, "advisory_constraints"),
             (
-                {
-                    "samplers": [UniformSampling(0.0, 1.0)]
-                    * len(SymbolLibrary.get_or_default().get_symbols_of_type("var"))
-                },
-                "samplers",
+                {},
+                {"symbol_library": SymbolLibrary.from_symbol_list(["+", "*", "C"], num_variables=1)},
+                "symbol_library",
             ),
+            ({}, {"constant_bounds": (-1.0, 1.0)}, "default_constant"),
+            ({}, {"seed": 1}, "seed"),
+            ({}, {"max_evaluations": 7}, "max_evaluations"),  # no unmarked extended runs
+            ({}, {"success_threshold": 0.5}, "success_threshold"),
+            ({}, {"samplers": [UniformSampling(0.0, 1.0)]}, "samplers"),  # the library has X's one variable
             # The same default spec, so only the bounds differ.
-            ({"default_constant": uniform_default((-5, 5)), "constant_bounds": (-1.0, 1.0)}, "constant_bounds"),
+            ({}, {"default_constant": uniform_default((-5, 5)), "constant_bounds": (-1.0, 1.0)}, "constant_bounds"),
             (
+                {},
                 {
                     "ground_truth": Expression(
                         ["C_0", "*", "X_0"], free_constants=[Constant("C_0", value=1.0, fixed=True)]
@@ -3609,12 +3025,65 @@ class TestCheckpoints:
                 },
                 "ground_truth_constants",
             ),
-            ({"settings": Settings(custom=_FingerprintSection(a=2.0))}, r"custom\.a"),
+            ({}, {"settings": Settings(custom=_FingerprintSection(a=2.0))}, r"custom\.a"),
             # The limits are compared as the MaxConstants / MaxTokens they add, not as settings; the
             # settings after them are still compared.
             (
+                {},
                 {"settings": Settings(evaluator={"max_constants": 3, "max_expr_length": 20, "ranking_seed": 1})},
                 r"(?s)\A(?!.*evaluator\.max_)(?=.*evaluator\.ranking_seed).*required_constraints",
+            ),
+            # A part given at the start and given again with another value is a change.
+            (
+                {"ground_truth": Expression(_GT_TOKENS, free_constants=[_GT_A])},
+                {"ground_truth": Expression(_GT_TOKENS, free_constants=[Constant("C_0", value=3.0, fixed=True)])},
+                "ground_truth_constants",
+            ),
+            (
+                {"settings": Settings(minimize={"max_iter": 50})},
+                {"settings": Settings(minimize={"max_iter": 60})},
+                r"minimize\.max_iter",
+            ),
+            # Accepted: a setting left out, passed at its default or as None is no change (regression:
+            # the fingerprint hashed settings as passed). The defaults are the evaluator's own, simplify's
+            # for simplify_*, the ranking's default_settings, and DefaultRules() for simplify_rules;
+            # values compare as saved, so a tuple equals a list; snapshot_interval is not checked, and
+            # limits and default_constant are checked on their own.
+            ({}, {"settings": Settings(evaluator={"simplify_expr": False})}, None),
+            ({}, {"settings": Settings(minimize={"method": "L-BFGS-B"})}, None),
+            ({}, {"settings": Settings(evaluator={"simplify_max_iterations": 30, "simplify_fold_aware": True})}, None),
+            ({}, {"settings": Settings(evaluator={"max_consecutive_skips": 10000})}, None),
+            ({}, {"constant_bounds": [-5, 5]}, None),
+            (
+                {"ranking_function": "bed", "ground_truth": ["C", "*", "X_0"]},
+                {
+                    "ranking_function": "bed",
+                    "ground_truth": ["C", "*", "X_0"],
+                    "settings": Settings(bed={"num_consts_sampled": 32}, evaluator={"backend": "stack"}),
+                },
+                None,
+            ),
+            ({}, {"snapshot_interval": 10}, None),
+            ({}, {"settings": Settings(evaluator={"canonicalise_constants": False, "fold_constants": "none"})}, None),
+            ({}, {"settings": Settings(evaluator={"max_constants": 8})}, None),
+            ({}, {"default_constant": uniform_default((-5, 5))}, None),
+            ({}, {"settings": Settings(evaluator={"simplify_rules": DefaultRules()})}, None),
+            ({}, {"settings": Settings(custom=_FingerprintSection())}, None),
+            (
+                {"ground_truth": Expression(_GT_TOKENS, free_constants=[_GT_A, _GT_B])},
+                {"ground_truth": Expression(_GT_TOKENS, free_constants=[_GT_B, _GT_A])},
+                None,
+            ),
+            ({"ground_truth": _GT_TOKENS}, {"ground_truth": Expression(_GT_TOKENS)}, None),
+            (
+                {"symbol_library": SymbolLibrary.default_symbols(1), "samplers": [UniformSampling(0.0, 1.0)]},
+                {"symbol_library": SymbolLibrary.default_symbols(1), "samplers": {"X_0": UniformSampling(0.0, 1.0)}},
+                None,
+            ),
+            (
+                {"ranking_function": _NO_THRESHOLD_RANKING},
+                {"ranking_function": _NO_THRESHOLD_RANKING},
+                None,
             ),
         ],
         ids=[
@@ -3639,124 +3108,111 @@ class TestCheckpoints:
             "ground_truth_constants",
             "custom-section",
             "limits-as-constraints",
+            "given-ground-truth-constants-changed",
+            "given-setting-changed",
+            "ok-default-bool",
+            "ok-default-str",
+            "ok-simplify-defaults",
+            "ok-evaluator-defaults",
+            "ok-tuple-as-list",
+            "ok-bed-defaults",
+            "ok-snapshot-interval",
+            "ok-protocol-defaults",
+            "ok-limit-default",
+            "ok-default-constant",
+            "ok-default-rules",
+            "ok-custom-section-default",
+            "ok-gt-constants-any-order",
+            "ok-gt-list-as-expression",
+            "ok-samplers-sequence-as-mapping",
+            "ok-no-threshold",
         ],
     )
-    def test_changed_fingerprint_part_raises(self, tmp_path, changed, name):
+    def test_resume_compares_the_fingerprint(self, tmp_path, started, resumed, match):
+        """A resume must match the saved run in every part that changes it. (clause)"""
         path = tmp_path / "run.sqlite"
         base = {"X": _CX, "y": _CY, "seed": 0}
-        se = Evaluator(**base, checkpoint=path)
+        se = Evaluator(**{**base, **started}, checkpoint=path)
         se.evaluate_expr(["X_0"])
         se.close()
-        with pytest.raises(ValueError, match=name):
-            Evaluator(**{**base, **changed}, checkpoint=path, resume=True)
-        Evaluator(**base, checkpoint=path, resume=True).close()  # the file is kept
+        with pytest.raises(ValueError, match=match) if match else nullcontext() as info:
+            Evaluator(**{**base, **resumed}, checkpoint=path, resume=True).close()
+        assert info is None or "differ from the saved run" in str(info.value)
+        Evaluator(**{**base, **started}, checkpoint=path, resume=True).close()  # the file is kept
 
-    # Reason: clause (a resume must match the saved run in the ground truth's specs and in every changed
-    # setting): a part given at the start and given again with another value is a change.
     @pytest.mark.parametrize(
-        "started, resumed, name",
+        "prepare, kwargs, exc, match, left",
         [
+            (lambda p: p.write_bytes(b"junk"), {}, FileExistsError, None, b"junk"),
+            (lambda p: None, {"resume": True}, FileNotFoundError, None, None),
+            (lambda p: p.write_text("keep"), {"resume": True}, ValueError, "checkpoint", b"keep"),
+            (_saved_run, {"resume": True, "X": _CX + 1}, ValueError, "X", ANY),
             (
-                {"ground_truth": Expression(_GT_TOKENS, free_constants=[_GT_A])},
-                {"ground_truth": Expression(_GT_TOKENS, free_constants=[Constant("C_0", value=3.0, fixed=True)])},
-                "ground_truth_constants",
+                _saved_run,
+                {"resume": True, "settings": Settings(evaluator={"max_consecutive_skips": 5})},
+                ValueError,
+                "evaluator.max_consecutive_skips",
+                ANY,
             ),
-            (
-                {"settings": Settings(minimize={"max_iter": 50})},
-                {"settings": Settings(minimize={"max_iter": 60})},
-                r"minimize\.max_iter",
-            ),
-        ],
-        ids=["ground_truth_constants", "setting"],
-    )
-    def test_changed_value_of_a_given_part_raises(self, tmp_path, started, resumed, name):
-        path = tmp_path / "run.sqlite"
-        base = {"X": _CX, "y": _CY, "seed": 0}
-        se = Evaluator(**base, **started, checkpoint=path)
-        se.evaluate_expr(["X_0"])
-        se.close()
-        with pytest.raises(ValueError, match=name):
-            Evaluator(**base, **resumed, checkpoint=path, resume=True)
-
-    # Reason: regression (the fingerprint hashed settings as passed, so a setting left out, passed at its
-    # default, or passed as None (the default) counted as a change and the resume was refused) + clause
-    # (Checkpoints: the defaults are the evaluator's own, simplify's for simplify_*, and the ranking's
-    # default_settings, with DefaultRules() for simplify_rules; values compare as saved, so a tuple
-    # equals a list; snapshot_interval is not checked, and limits and default_constant are checked on
-    # their own).
-    @pytest.mark.parametrize(
-        "started, resumed",
-        [
-            ({}, {"settings": Settings(evaluator={"simplify_expr": False})}),
-            ({}, {"settings": Settings(minimize={"method": "L-BFGS-B"})}),
-            ({}, {"settings": Settings(evaluator={"simplify_max_iterations": 30, "simplify_fold_aware": True})}),
-            ({}, {"settings": Settings(evaluator={"max_consecutive_skips": 10000})}),
-            ({}, {"constant_bounds": [-5, 5]}),
-            (
-                {"ranking_function": "bed", "ground_truth": ["C", "*", "X_0"]},
-                {"ranking_function": "bed", "ground_truth": ["C", "*", "X_0"], "settings": Settings(bed={"num_consts_sampled": 32}, evaluator={"backend": "stack"})},
-            ),
-            ({}, {"snapshot_interval": 10}),
-            ({}, {"settings": Settings(evaluator={"canonicalise_constants": False, "fold_constants": "none"})}),
-            ({}, {"settings": Settings(evaluator={"max_constants": 8})}),
-            ({}, {"default_constant": uniform_default((-5, 5))}),
-            ({}, {"settings": Settings(evaluator={"simplify_rules": DefaultRules()})}),
-            ({}, {"settings": Settings(custom=_FingerprintSection())}),
-            (
-                {"ground_truth": Expression(_GT_TOKENS, free_constants=[_GT_A, _GT_B])},
-                {"ground_truth": Expression(_GT_TOKENS, free_constants=[_GT_B, _GT_A])},
-            ),
-            ({"ground_truth": _GT_TOKENS}, {"ground_truth": Expression(_GT_TOKENS)}),
-            (
-                {"symbol_library": SymbolLibrary.default_symbols(1), "samplers": [UniformSampling(0.0, 1.0)]},
-                {"symbol_library": SymbolLibrary.default_symbols(1), "samplers": {"X_0": UniformSampling(0.0, 1.0)}},
-            ),
+            (_saved_run, {"resume": True, "max_evaluations": 10}, ValueError, "max_evaluations", ANY),
+            (lambda p: None, {"max_evaluations": 0}, ValueError, "max_evaluations", None),
+            (lambda p: None, {"metadata": {"f": object()}}, TypeError, "metadata", None),
         ],
         ids=[
-            "default-bool", "default-str", "simplify-defaults",
-            "evaluator-defaults", "tuple-as-list", "bed-defaults", "snapshot-interval",
-            "protocol-defaults", "limit-default", "default-constant", "default-rules",
-            "custom-section-default", "gt-constants-any-order", "gt-list-as-expression",
-            "samplers-sequence-as-mapping",
+            "exists",
+            "missing",
+            "not-a-checkpoint",
+            "other-data",
+            "other-setting",
+            "other-budget",
+            "constructor-fails",
+            "unsaveable-metadata",
         ],
-    )  # fmt: skip
-    def test_resume_accepts_defaults_and_unchecked_settings(self, tmp_path, started, resumed):
+    )
+    def test_checkpoint_open_errors(self, tmp_path, prepare, kwargs, exc, match, left):
+        """An unusable checkpoint raises; no file is made or changed. (clause)"""
         path = tmp_path / "run.sqlite"
-        base = {"X": _CX, "y": _CY, "seed": 0}
-        se = Evaluator(**base, **started, checkpoint=path)
-        se.evaluate_expr(["X_0"])
-        se.close()
-        Evaluator(**base, **resumed, checkpoint=path, resume=True).close()  # accepted: no ValueError
+        prepare(path)
+        args = dict(seed=0, success_threshold=-1, ranking_function=_CountingRMSE(), checkpoint=path)
+        args.update(kwargs)
+        with pytest.raises(exc, match=match):
+            Evaluator(args.pop("X", _CX), _CY, **args)
+        assert _file_bytes(path) == left
+        assert sorted(p.name for p in tmp_path.iterdir()) == (["run.sqlite"] if path.exists() else [])  # no -wal/-shm
 
     @pytest.mark.parametrize(
-        "make_file, kwargs, error, match",
+        "kwargs, now, act, due",
         [
-            (None, {"checkpoint": None}, ValueError, "checkpoint"),
-            (None, {}, FileNotFoundError, None),
-            (lambda path: path.write_text("keep"), {}, ValueError, "checkpoint"),
+            ({"snapshot_interval": 1e-9}, 1.0, lambda se: None, False),
+            ({"snapshot_interval": None}, 1e9, lambda se: se.evaluate_expr(["X_0"]), False),
+            ({"snapshot_interval": 1e-9}, 1.0, lambda se: se.evaluate_expr(["X_0"]), True),
+            (
+                {"snapshot_interval": 1e-9},
+                1.0,
+                lambda se: (se.evaluate_expr(["X_0"]), se.save_snapshot(b"s")),
+                False,
+            ),
+            ({}, 299.0, lambda se: se.evaluate_expr(["X_0"]), False),
+            ({}, 300.0, lambda se: se.evaluate_expr(["X_0"]), True),
         ],
-        ids=["no-checkpoint", "missing-file", "not-a-checkpoint"],
+        ids=["no-call-yet", "interval-none", "due", "just-saved", "default-interval-299s", "default-interval-300s"],
     )
-    def test_resume_errors(self, tmp_path, make_file, kwargs, error, match):
-        path = tmp_path / "run.sqlite"
-        if make_file is not None:
-            make_file(path)
-        with pytest.raises(error, match=match):
-            _ckpt_se(**{"checkpoint": path, **kwargs}, resume=True)
-
-    @pytest.mark.parametrize(
-        "kwargs, name",
-        [({"metadata": {"f": object()}}, "metadata")],
-        ids=["metadata"],
-    )
-    def test_unsaveable_metadata_or_setting_with_checkpoint_raises(self, tmp_path, kwargs, name):
-        path = tmp_path / "run.sqlite"
-        with pytest.raises(TypeError, match=name):  # the message names what cannot be saved
-            _ckpt_se(path, **kwargs)
-        assert sorted(p.name for p in tmp_path.iterdir()) == []  # no file, -wal or -shm
-        _ckpt_se(**kwargs).close()  # accepted without a checkpoint
+    @pytest.mark.parametrize("with_checkpoint", [True, False], ids=["checkpoint", "no-checkpoint"])
+    def test_snapshot_due(self, tmp_path, monkeypatch, with_checkpoint, kwargs, now, act, due):
+        """A snapshot is due after the interval once a call was counted. (clause)"""
+        # Without a checkpoint a snapshot is never due and save_snapshot does nothing. The default
+        # interval is 300 s.
+        clock = [0.0]
+        monkeypatch.setattr(model_store.time, "monotonic", lambda: clock[0])
+        se = _ckpt_se(tmp_path / "run.sqlite" if with_checkpoint else None, **kwargs)
+        act(se)
+        clock[0] = now
+        assert se.snapshot_due is (due and with_checkpoint)
+        assert se.save_snapshot(b"s") is None
+        se.close()
 
     def test_unsaveable_callback_state_raises_at_snapshot(self, tmp_path):
+        """An unsaveable callback state raises at the snapshot. (regression)"""
         path = tmp_path / "run.sqlite"
         se = _ckpt_se(path)
         se.register_callbacks(_StateLog(state={"f": object()}))
@@ -3765,11 +3221,46 @@ class TestCheckpoints:
         with pytest.raises(TypeError):
             se.save_snapshot(b"state")
         se.close()
-        # Regression (code review): the snapshot's skip counts were saved although the snapshot was not.
+        # Code review: the snapshot's skip counts were saved although the snapshot was not.
         store = ModelStore(path, "read")
         assert (store.snapshot, store.get_header("snapshot_skips")) == (None, None)
 
+    def test_wall_time_ends_at_the_stop_and_adds_up_across_sessions(self, tmp_path, monkeypatch):
+        """wall_time stops at the stop and adds up across sessions. (clause)"""
+        now = [100.0]
+        monkeypatch.setattr(model_store.time, "monotonic", lambda: now[0])  # the same module as the evaluator's
+        path = tmp_path / "run.sqlite"
+        se = _ckpt_se(path)
+        now[0] = 110.0
+        se.stop("interrupted")
+        now[0] = 150.0  # after the stop: not counted
+        assert (se.wall_time, se.get_results()[0].wall_time) == (10.0, 10.0)
+        se.close()
+        now[0] = 200.0
+        se = _ckpt_se(path, resume=True)
+        now[0] = 205.0
+        assert se.wall_time == 15.0  # still running: until now, plus the first session
+        se.stop("done")
+        se.close()
+        se = _ckpt_se(path, resume=True)  # a finished run resumes stopped
+        now[0] = 300.0
+        assert se.wall_time == 15.0
+        se.close()
+        assert Results.from_checkpoint(path)[0].wall_time == 15.0
+
+    def test_session_without_time_adds_no_wall_time(self, tmp_path, monkeypatch):
+        """A session closed at once adds 0 s to a resumed run. (boundary)"""
+        now = [100.0]
+        monkeypatch.setattr(model_store.time, "monotonic", lambda: now[0])
+        path = tmp_path / "run.sqlite"
+        _ckpt_se(path).close()
+        se = _ckpt_se(path, resume=True)
+        now[0] = 105.0
+        assert se.wall_time == 5.0
+        se.close()
+
     def test_close_leaves_a_complete_checkpoint(self, tmp_path, monkeypatch):
+        """close leaves one complete file; closing again does nothing. (clause)"""
         now = [0.0]
         monkeypatch.setattr(model_store.time, "monotonic", lambda: now[0])  # the evaluator's clock too
         path = tmp_path / "run.sqlite"
@@ -3802,6 +3293,7 @@ class TestCheckpoints:
         ids=["models", "trace", "evaluate_expr", "get_model", "get_metric", "get_results"],
     )
     def test_use_after_close_raises(self, tmp_path, use):
+        """Using a closed evaluator raises sqlite3.ProgrammingError. (implied)"""
         se = _ckpt_se(tmp_path / "run.sqlite")
         se.evaluate_expr(["X_0"])
         se.close()
@@ -3809,32 +3301,122 @@ class TestCheckpoints:
             use(se)
 
 
+# ── Storage: commits, threads, lifetime ────────────────────────────────────────
+
+
+class TestStorage:
+    @pytest.mark.parametrize(
+        "budget, callback, last_call, reason",
+        [
+            (3, None, lambda se: se.evaluate_expr(["X_0", "*", "X_0"]), "max_evaluations"),
+            (-1, None, lambda se: se.evaluate_expr(["X_0"]), "success_threshold"),
+            (-1, None, lambda se: se.stop("done"), "done"),
+            (-1, _StopOnNextCall, lambda se: se.evaluate_expr(["X_0", "*", "X_0"]), "callback"),
+        ],
+        ids=["budget", "threshold", "stop", "callback"],
+    )
+    def test_evaluator_commits_when_it_stops(self, tmp_path, budget, callback, last_call, reason):
+        """The run is committed at every stop. (clause)"""
+        path = tmp_path / "run.sqlite"
+        se = Evaluator(np.array([[1.0], [2.0]]), np.array([1.0, 2.0]), max_evaluations=budget, checkpoint=path)
+        se.evaluate_expr(["X_0", "+", "X_0"])
+        se.evaluate_expr(["X_0", "*", "X_0"])
+        assert _committed(path) == (0, 0)
+        se.register_callbacks(None if callback is None else callback())
+        last_call(se)
+        assert se.stop_reason == reason
+        assert _committed(path) == (len(se.models), len(se.trace))
+
+    @pytest.mark.parametrize(
+        "commit, trace",
+        [
+            (lambda se: se.evaluate_expr(["C", "*", "X_0"]), [0, 1]),
+            (lambda se: se.get_results(), [0]),
+            (lambda se: se.close(), [0]),
+            (lambda se: se.save_snapshot(b"s"), [0]),
+        ],
+        ids=["commit-due", "get-results", "close", "save-snapshot"],
+    )
+    def test_commit_saves_skips_and_wall_time(self, tmp_path, monkeypatch, commit, trace):
+        """Each commit writes the trace, skips and wall time so far. (clause)"""
+        now = [0.0]
+        monkeypatch.setattr(model_store.time, "monotonic", lambda: now[0])
+        path = tmp_path / "run.sqlite"
+        se = _ckpt_se(path)
+        se.evaluate_expr(["X_0"])
+        se.count_skip("rejected")
+        now[0] = 30.0  # a commit is due at the next new model
+        commit(se)
+        saved = Results.from_checkpoint(path)[0]  # what a crash right after the commit would keep
+        assert (saved.trace, saved.skips, saved.wall_time) == (trace, {"rejected": 1}, 30.0)
+        se.close()
+
+    # Reason: implied (the store does not tie the evaluator to the thread that created it, as the
+    # old lists did not; e.g. an approach evaluating from a worker thread).
+    @pytest.mark.parametrize("resume", [False, True], ids=["created", "resumed"])
+    def test_evaluator_works_from_another_thread(self, tmp_path, resume):
+        """An evaluator, with stop_on_signals, works from another thread. (implied)"""
+        path = tmp_path / "run.sqlite"
+        if resume:
+            Evaluator(np.array([[1.0], [2.0]]), np.array([1.0, 2.0]), checkpoint=path).close()
+        se = Evaluator(np.array([[1.0], [2.0]]), np.array([1.0, 2.0]), checkpoint=path, resume=resume)
+        before = signal.getsignal(signal.SIGINT)
+
+        def work():
+            with se.stop_on_signals():  # outside the main thread the block runs without handlers
+                se.evaluate_expr(["X_0"])
+
+        worker = threading.Thread(target=work)
+        worker.start()
+        worker.join()
+        assert (len(se.models), list(se.trace), se.models[0].expr) == (1, [0], ["X_0"])
+        assert signal.getsignal(signal.SIGINT) is before
+
+    # Reason: implied (a dropped evaluator frees its database at once, without waiting for the garbage
+    # collector; grids create many evaluators).
+    def test_dropped_evaluator_frees_its_store(self):
+        """A dropped evaluator frees its store without the garbage collector. (implied)"""
+        se = Evaluator(np.array([[1.0], [2.0]]), np.array([1.0, 2.0]))
+        se.evaluate_expr(["X_0"])
+        store = weakref.ref(se._store)
+        gc.disable()
+        try:
+            del se
+            assert store() is None
+        finally:
+            gc.enable()
+
+
+# ── Steps and signals ──────────────────────────────────────────────────────────
+
+
 class TestSteps:
     @pytest.mark.parametrize(
-        "end, raises",
-        [(lambda: None, nullcontext()), (lambda: _raise_boom(), pytest.raises(RuntimeError, match="boom"))],
-        ids=["normal-end", "exception"],
+        "pre, mid, end, raises",
+        [
+            (lambda: None, lambda: send_signal(signal.SIGINT), lambda: None, nullcontext()),
+            (
+                lambda: None,
+                lambda: send_signal(signal.SIGINT),
+                _raise_boom,
+                pytest.raises(RuntimeError, match="boom"),
+            ),
+            (lambda: send_signal(signal.SIGINT), lambda: None, lambda: None, nullcontext()),
+        ],
+        ids=["normal-end", "exception", "signal-before-step"],
     )
-    def test_step_defers_first_signal_to_block_end(self, tmp_path, end, raises):
+    def test_step_defers_first_signal_to_block_end(self, tmp_path, pre, mid, end, raises):
+        """A first signal stops evaluation only when the step ends. (clause)"""
         se = _ckpt_se(tmp_path / "run.sqlite")
         with raises, se.stop_on_signals():
+            pre()
             with se.step():
                 se.evaluate_expr(["X_0"])
-                send_signal(signal.SIGINT)
+                mid()
                 assert se.should_stop is False
                 se.evaluate_expr(["X_0", "+", "C"])  # still counted
                 end()
         assert (se.stop_reason, se.total_evaluations) == ("interrupted", 2)
-
-    def test_signal_outside_a_step_waits_for_the_end_of_the_next_step(self, tmp_path):
-        se = _ckpt_se(tmp_path / "run.sqlite")
-        with se.stop_on_signals():
-            send_signal(signal.SIGINT)
-            with se.step():
-                se.evaluate_expr(["X_0"])
-                assert se.should_stop is False
-            assert se.stop_reason == "interrupted"
-        assert se.total_evaluations == 1
 
     @pytest.mark.parametrize(
         "kwargs, stop",
@@ -3842,6 +3424,7 @@ class TestSteps:
         ids=["budget", "stop"],
     )
     def test_step_does_not_defer_other_stops(self, kwargs, stop):
+        """Stops other than a signal take effect inside a step. (clause)"""
         se = _ckpt_se(**kwargs)
         with se.step():
             se.evaluate_expr(["X_0"])
@@ -3850,24 +3433,6 @@ class TestSteps:
             with pytest.warns(UserWarning):
                 assert se.evaluate_expr(["X_0", "+", "C"]) is None
         assert se.total_evaluations == 1
-
-    def test_second_signal_inside_step_raises(self, tmp_path):
-        se = _ckpt_se(tmp_path / "run.sqlite")
-        with pytest.raises(KeyboardInterrupt), se.stop_on_signals(), se.step():
-            send_signal(signal.SIGINT)
-            send_signal(signal.SIGINT)
-        assert se.stop_reason == "interrupted"
-
-
-def _raise_boom():
-    raise RuntimeError("boom")
-
-
-# ── Stopping on signals (stage 2b) ─────────────────────────────────────────────
-
-
-def _sentinel_handler(signum, frame):
-    raise AssertionError("the previous handler was called")
 
 
 class TestStopOnSignals:
@@ -3882,6 +3447,7 @@ class TestStopOnSignals:
         ids=["should_stop", "evaluate_expr", "end-of-block", "sigterm"],
     )
     def test_first_signal_stops_at_next_safe_point(self, tmp_path, sig, safe_point):
+        """A first signal stops with 'interrupted' at the next safe point. (clause)"""
         path = tmp_path / "run.sqlite"
         se = _ckpt_se(path)
         with warnings.catch_warnings():
@@ -3896,50 +3462,64 @@ class TestStopOnSignals:
         assert (saved.trace, saved.stop_reason) == ([0], "interrupted")
 
     @pytest.mark.parametrize(
-        "between", [lambda se: None, lambda se: se.should_stop], ids=["back-to-back", "after-a-safe-point"]
+        "wrap, body, reason",
+        [
+            (
+                lambda se: nullcontext(),
+                lambda se: (se.evaluate_expr(["X_0"]), send_signal(signal.SIGINT), send_signal(signal.SIGINT)),
+                "interrupted",
+            ),
+            (
+                lambda se: nullcontext(),
+                lambda se: (
+                    se.evaluate_expr(["X_0"]),
+                    send_signal(signal.SIGINT),
+                    se.should_stop,
+                    send_signal(signal.SIGINT),
+                ),
+                "interrupted",
+            ),
+            (
+                lambda se: se.step(),
+                lambda se: (send_signal(signal.SIGINT), send_signal(signal.SIGINT)),
+                "interrupted",
+            ),
+            (
+                lambda se: nullcontext(),
+                lambda se: (se.stop("done"), send_signal(signal.SIGINT), send_signal(signal.SIGINT)),
+                "done",
+            ),
+        ],
+        ids=["back-to-back", "after-a-safe-point", "inside-step", "after-a-stop"],
     )
-    def test_second_signal_raises_keyboard_interrupt(self, tmp_path, between):
+    def test_second_signal_raises_keyboard_interrupt(self, tmp_path, wrap, body, reason):
+        """A second signal raises KeyboardInterrupt; a pending stop applies. (clause)"""
         path = tmp_path / "run.sqlite"
         se = _ckpt_se(path)
         with pytest.raises(KeyboardInterrupt):
-            with se.stop_on_signals():
-                se.evaluate_expr(["X_0"])
-                send_signal(signal.SIGINT)
-                between(se)
-                send_signal(signal.SIGINT)
-        assert se.stop_reason == "interrupted"  # the pending stop is applied on the way out
-        assert Results.from_checkpoint(path)[0].stop_reason == "interrupted"
-
-    def test_signal_after_a_stop_keeps_the_first_reason(self, tmp_path):
-        se = _ckpt_se(tmp_path / "run.sqlite")
-        with pytest.raises(KeyboardInterrupt):
-            with se.stop_on_signals():
-                se.stop("done")
-                send_signal(signal.SIGINT)
-                assert (se.should_stop, se.stop_reason) == (True, "done")
-                send_signal(signal.SIGINT)
-        assert se.stop_reason == "done"
-
-    def _raise(self):
-        raise RuntimeError("boom")
+            with se.stop_on_signals(), wrap(se):
+                body(se)
+        assert se.stop_reason == reason  # an earlier stop keeps its reason
+        assert Results.from_checkpoint(path)[0].stop_reason == reason
 
     @pytest.mark.parametrize(
         "body, raises",
         [
-            (lambda self: None, nullcontext()),
-            (lambda self: self._raise(), pytest.raises(RuntimeError, match="boom")),
-            (lambda self: (send_signal(signal.SIGINT), send_signal(signal.SIGINT)), pytest.raises(KeyboardInterrupt)),
+            (lambda: None, nullcontext()),
+            (_raise_boom, pytest.raises(RuntimeError, match="boom")),
+            (lambda: (send_signal(signal.SIGINT), send_signal(signal.SIGINT)), pytest.raises(KeyboardInterrupt)),
         ],
         ids=["normal-exit", "exception", "second-signal"],
     )
     def test_handlers_restored_after_block(self, tmp_path, body, raises):
+        """Signal handlers return after the block, however it ends. (clause)"""
         se = _ckpt_se(tmp_path / "run.sqlite")
         old = {sig: signal.signal(sig, _sentinel_handler) for sig in (signal.SIGINT, signal.SIGTERM)}
         try:
             with raises:
                 with se.stop_on_signals():
                     installed = (signal.getsignal(signal.SIGINT), signal.getsignal(signal.SIGTERM))
-                    body(self)
+                    body()
             assert _sentinel_handler not in installed
             assert (signal.getsignal(signal.SIGINT), signal.getsignal(signal.SIGTERM)) == (
                 _sentinel_handler,
@@ -3948,380 +3528,3 @@ class TestStopOnSignals:
         finally:
             for sig, handler in old.items():
                 signal.signal(sig, handler)
-
-    def test_block_in_worker_thread_runs_without_handlers(self):
-        se = _ckpt_se()
-        before = signal.getsignal(signal.SIGINT)
-        errors = []
-
-        def work():
-            try:
-                with se.stop_on_signals():
-                    se.evaluate_expr(["X_0"])
-            except Exception as e:  # reported below
-                errors.append(e)
-
-        worker = threading.Thread(target=work)
-        worker.start()
-        worker.join()
-        assert (errors, list(se.trace), signal.getsignal(signal.SIGINT)) == ([], [0], before)
-
-
-# --------------------------------------------------------------------------- #
-# Limits of a run (checkpoint stage 6)
-# --------------------------------------------------------------------------- #
-class _ArrayConfig(Callback):
-    # A callback whose config holds a tuple and an array, as SRToolkit's encoder saves them.
-    def to_dict(self):
-        return {**super().to_dict(), "window": (1, 2), "weights": np.array([0.5, 1.5])}
-
-
-class _SetConfig(Callback):
-    # A callback whose config holds a set, which cannot be saved.
-    def to_dict(self):
-        return {**super().to_dict(), "limit": {1}}
-
-
-# The first counted call of a run: an evaluation or a skip.
-_FIRST_CALLS = [lambda se: se.evaluate_expr(["X_0"]), lambda se: se.count_skip("rejected")]
-_FIRST_CALL_IDS = ["evaluate_expr", "count_skip"]
-
-
-class TestLimits:
-    # Regression (code review): without a checkpoint an unsaveable callback config was recorded unchecked,
-    # so the run went on and only saving its results raised.
-    # Also clause: the first counted call may be count_skip; nothing is counted, and the next call
-    # raises again.
-    @pytest.mark.parametrize("first_call", _FIRST_CALLS, ids=_FIRST_CALL_IDS)
-    @pytest.mark.parametrize("with_checkpoint", [False, True], ids=["in-memory", "checkpoint"])
-    def test_unsaveable_callback_config_raises_at_the_first_call(self, tmp_path, with_checkpoint, first_call):
-        se = _ckpt_se(tmp_path / "run.sqlite" if with_checkpoint else None)
-        se.register_callbacks(_SetConfig())
-        with pytest.raises(TypeError, match="callbacks"):
-            first_call(se)
-        with pytest.raises(TypeError, match="callbacks"):
-            first_call(se)
-        assert (se.total_evaluations, se.skips, se.limits[0]["callbacks"]) == (0, {}, None)
-
-    # Regression (dev-check): recording callbacks in a checkpoint used plain JSON, so a config holding an
-    # array raised TypeError at the first evaluation, and tuples came back from the checkpoint as lists.
-    def test_callback_configs_round_trip_through_the_checkpoint(self, tmp_path):
-        path = tmp_path / "run.sqlite"
-        se = _ckpt_se(path)
-        se.register_callbacks(_ArrayConfig())
-        se.evaluate_expr(["X_0"])
-        se.save_snapshot(b"state")
-        recorded = se.get_results()[0].limits[0]["callbacks"][0]
-        se.close()
-        saved = Results.from_checkpoint(path)[0].limits[0]["callbacks"][0]
-        for config in (recorded, saved):
-            assert config["window"] == (1, 2)
-            np.testing.assert_array_equal(config["weights"], [0.5, 1.5])
-        se = _ckpt_se(path, resume=True)
-        se.register_callbacks(_ArrayConfig())
-        with warnings.catch_warnings():
-            warnings.simplefilter("error")  # the same callbacks: no "callbacks differ" warning
-            se.evaluate_expr(["X_0"])
-
-    # Reason: clause (the first segment holds the run's limits; its callbacks are recorded at the
-    # first counted call, an evaluation or a skip, in the checkpoint too).
-    @pytest.mark.parametrize("first_call", _FIRST_CALLS, ids=_FIRST_CALL_IDS)
-    @pytest.mark.parametrize("with_checkpoint", [False, True], ids=["in-memory", "checkpoint"])
-    def test_first_segment_records_limits_and_callbacks(self, tmp_path, with_checkpoint, first_call):
-        path = tmp_path / "run.sqlite" if with_checkpoint else None
-        se = _ckpt_se(path, max_evaluations=np.int64(5), success_threshold=0.25)
-        assert se.limits[0]["callbacks"] is None  # before the first call
-        se.register_callbacks(TimeLimitCallback(60))
-        first_call(se)
-        expected = [
-            {
-                "calls": 0,
-                "max_evaluations": 5,
-                "success_threshold": 0.25,
-                "callbacks": [TimeLimitCallback(60).to_dict()],
-                "previous_stop_reason": None,
-            }
-        ]
-        assert se.limits == expected
-        assert se.get_results()[0].limits == expected
-        se.close()
-        if with_checkpoint:
-            assert Results.from_checkpoint(path)[0].limits == expected
-
-    # Reason: clause (a plain resume with changed limits raises and points to extend_run; other changed
-    # settings, which an extension cannot change either, get no such hint).
-    @pytest.mark.parametrize(
-        "changes, match",
-        [
-            ({"max_evaluations": 10}, "max_evaluations. Change limits with Dataset.extend_run"),
-            ({"max_evaluations": 10, "success_threshold": 0.5}, "max_evaluations, success_threshold. Change"),
-            ({"seed": 1}, r"seed\.$"),
-            (
-                {"settings": Settings(evaluator={"max_consecutive_skips": 5})},
-                r"max_consecutive_skips\.$",
-            ),  # a setting, not a limit
-        ],
-        ids=["budget", "both-limits", "seed", "skip-limit"],
-    )
-    def test_resume_with_changed_limits_points_to_extend_run(self, tmp_path, changes, match):
-        path = tmp_path / "run.sqlite"
-        _saved_run(path, _CALLS[:2], max_evaluations=5)
-        with pytest.raises(ValueError, match=match):
-            _ckpt_se(path, resume=True, **{"max_evaluations": 5, **changes})
-
-    # Reason: boundary (a run that makes no call keeps its first segment, without callbacks, in the
-    # checkpoint; also with seed None).
-    def test_run_without_calls_keeps_its_segment(self, tmp_path):
-        path = tmp_path / "run.sqlite"
-        _ckpt_se(path, seed=None, max_evaluations=5).close()
-        assert Results.from_checkpoint(path)[0].limits == [
-            {
-                "calls": 0,
-                "max_evaluations": 5,
-                "success_threshold": -1.0,
-                "callbacks": None,
-                "previous_stop_reason": None,
-            }
-        ]
-
-    # Reason: clause (a plain resume with other callbacks warns and records nothing; the same ones
-    # are silent).
-    @pytest.mark.parametrize("limit, warned", [(60, []), (120, [True])], ids=["same", "other"])
-    def test_resume_with_other_callbacks_warns(self, tmp_path, limit, warned):
-        path = tmp_path / "run.sqlite"
-        se = _ckpt_se(path)
-        se.register_callbacks(TimeLimitCallback(60))
-        _evaluate(se, _CALLS[:2])
-        se.save_snapshot(b"state")
-        se.close()
-        se = _ckpt_se(path, resume=True)
-        se.register_callbacks(TimeLimitCallback(limit))
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            se.evaluate_expr(["X_0"])
-        assert ["callbacks differ" in str(w.message) for w in caught] == warned
-        assert se.limits[0]["callbacks"] == [TimeLimitCallback(60).to_dict()]
-
-
-# --------------------------------------------------------------------------- #
-# Skips reported by the approach (count_skip)
-# --------------------------------------------------------------------------- #
-class TestSkips:
-    def test_count_skip_counts_by_reason_into_the_results(self):
-        se = _ckpt_se()
-        for reason in ["rejected", "evaluated", "rejected", "custom"]:
-            se.count_skip(reason)
-        assert se.get_results()[0].skips == {"rejected": 2, "evaluated": 1, "custom": 1}
-
-    @pytest.mark.parametrize("reason", ["", None, 3], ids=["empty", "none", "int"])
-    def test_count_skip_rejects_a_bad_reason(self, reason):
-        se = _ckpt_se()
-        with pytest.raises(ValueError, match="reason"):
-            se.count_skip(reason)
-        assert se.skips == {}
-
-    # Reason: clause (a resume continues from the counts of its snapshot, or from zero without one; a
-    # finished run keeps its counts).
-    @pytest.mark.parametrize(
-        "snapshot, finished, expected",
-        [(True, False, {"rejected": 1}), (False, False, {}), (True, True, {"rejected": 2})],
-        ids=["snapshot", "no-snapshot", "finished"],
-    )
-    def test_resume_restores_the_skips(self, tmp_path, snapshot, finished, expected):
-        path = tmp_path / "run.sqlite"
-        se = _ckpt_se(path)
-        se.evaluate_expr(["X_0"])
-        se.count_skip("rejected")
-        if snapshot:
-            se.save_snapshot(b"state")
-            assert Results.from_checkpoint(path)[0].skips == {"rejected": 1}  # saved with the snapshot
-        se.count_skip("rejected")  # after the snapshot: a resume redoes it
-        se.stop("done" if finished else "interrupted")
-        se.close()
-        resumed = _ckpt_se(path, resume=True)
-        assert resumed.skips == expected
-        assert Results.from_checkpoint(path)[0].skips == expected  # the file agrees before any new commit
-        assert resumed.get_results()[0].skips == expected
-
-    # Reason: clause (count_skip: max_consecutive_skips skips in a row stop the run; every counted
-    # evaluate_expr call, a cache hit too, resets the count; lookups do not).
-    def test_skip_limit_stops_after_that_many_in_a_row(self):
-        se = _ckpt_se(settings=Settings(evaluator={"max_consecutive_skips": 3}))
-        for _ in range(2):
-            se.count_skip("a")
-        se.evaluate_expr(["X_0"])  # new model
-        for _ in range(2):
-            se.count_skip("a")
-        se.evaluate_expr(["X_0"])  # cache hit
-        se.count_skip("a")
-        se.get_model(["X_0"])  # lookups do not reset the count
-        se.check_constraints(["X_0"])
-        se.count_skip("a")
-        assert not se.should_stop
-        se.count_skip("a")
-        assert se.stop_reason == "max_consecutive_skips"
-
-    # Reason: boundary (default 10000; negative means no limit) + regression (max_consecutive_skips=None
-    # raised ValueError; None means the default).
-    @pytest.mark.parametrize(
-        "kwargs, stops",
-        [
-            ({}, True),
-            ({"settings": Settings(evaluator={"max_consecutive_skips": -1})}, False),
-        ],
-        ids=["default", "negative-no-limit"],
-    )
-    def test_skip_limit_default_and_no_limit(self, kwargs, stops):
-        se = _ckpt_se(**kwargs)
-        for _ in range(9999):
-            se.count_skip("a")
-        assert not se.should_stop
-        se.count_skip("a")
-        assert se.should_stop is stops
-
-    # Reason: boundary (1 is the smallest allowed limit; numpy integers are accepted).
-    @pytest.mark.parametrize("value", [1, np.int64(1)], ids=["int", "numpy"])
-    def test_skip_limit_of_one_stops_at_the_first_skip(self, value):
-        se = _ckpt_se(settings=Settings(evaluator={"max_consecutive_skips": value}))
-        se.count_skip("a")
-        assert se.stop_reason == "max_consecutive_skips"
-
-    # Reason: clause (a resume continues from the skips in a row of its snapshot; one that already
-    # meets the limit stops at once, as with the other limits).
-    @pytest.mark.parametrize(
-        "in_a_row, at_resume, after_one_more",
-        [(2, None, "max_consecutive_skips"), (3, "max_consecutive_skips", "max_consecutive_skips")],
-        ids=["below", "at-limit"],
-    )
-    def test_resume_restores_the_skips_in_a_row(self, tmp_path, in_a_row, at_resume, after_one_more):
-        path = tmp_path / "run.sqlite"
-        se = _ckpt_se(path, settings=Settings(evaluator={"max_consecutive_skips": 3}))
-        se.evaluate_expr(["X_0"])
-        for _ in range(in_a_row):
-            se.count_skip("a")
-        se.save_snapshot(b"state")
-        se.close()
-        store = ModelStore(path, "resume")
-        store.set_header("stop_reason", None)  # as extend_run does for a finished run
-        store.close()
-        resumed = _ckpt_se(path, resume=True, settings=Settings(evaluator={"max_consecutive_skips": 3}))
-        assert resumed.stop_reason == at_resume
-        resumed.count_skip("a")  # below: the 3rd in a row, so the count was restored, not reset
-        assert resumed.stop_reason == after_one_more
-
-    # Reason: implied (checkpoints saved before skips were recorded have neither header; the format
-    # version did not change, so they still resume, with no counts).
-    @pytest.mark.parametrize("finished", [True, False], ids=["finished", "snapshot"])
-    def test_checkpoint_without_skips_resumes_with_none(self, tmp_path, finished):
-        path = tmp_path / "run.sqlite"
-        se = _ckpt_se(path)
-        se.evaluate_expr(["X_0"])
-        se.count_skip("rejected")
-        se.save_snapshot(b"state")
-        se.stop("done" if finished else "interrupted")
-        se.close()
-        store = ModelStore(path, "resume")
-        store.set_header("skips", None)
-        store.set_header("snapshot_skips", None)
-        store.close()
-        resumed = _ckpt_se(path, resume=True)
-        assert resumed.skips == {}
-        resumed.count_skip("evaluated")
-        assert resumed.skips == {"evaluated": 1}
-
-
-# ── Moved from the model_store review (audited in item 28 of notes/quality_review.md) ──────────
-
-
-def _committed(path) -> tuple[int, int]:
-    # (models, trace rows) visible to a separate connection, i.e. what survives a crash now.
-    with sqlite3.connect(path) as con:
-        return tuple(con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("models", "trace"))
-
-
-_X2 = np.array([[1.0], [2.0], [3.0]])
-_y2 = np.array([2.0, 4.0, 6.0])
-
-
-class _StopOnNextCall(Callback):
-    def on_expr_evaluated(self, event):
-        return "callback"  # a string stops with that reason
-
-
-class TestCheckpointEvaluator:
-    def test_existing_file_raises_and_is_kept(self, tmp_path):
-        path = tmp_path / "run.sqlite"
-        path.write_text("keep")
-        with pytest.raises(FileExistsError):
-            Evaluator(np.array([[1.0], [2.0]]), np.array([1.0, 2.0]), checkpoint=path)
-        assert path.read_text() == "keep"
-
-    @pytest.mark.parametrize(
-        "budget, callback, last_call, reason",
-        [
-            (3, None, lambda se: se.evaluate_expr(["X_0", "*", "X_0"]), "max_evaluations"),
-            (-1, None, lambda se: se.evaluate_expr(["X_0"]), "success_threshold"),
-            (-1, None, lambda se: se.stop("done"), "done"),
-            (-1, _StopOnNextCall, lambda se: se.evaluate_expr(["X_0", "*", "X_0"]), "callback"),
-        ],
-        ids=["budget", "threshold", "stop", "callback"],
-    )
-    def test_evaluator_commits_when_it_stops(self, tmp_path, budget, callback, last_call, reason):
-        path = tmp_path / "run.sqlite"
-        se = Evaluator(np.array([[1.0], [2.0]]), np.array([1.0, 2.0]), max_evaluations=budget, checkpoint=path)
-        se.evaluate_expr(["X_0", "+", "X_0"])
-        se.evaluate_expr(["X_0", "*", "X_0"])
-        assert _committed(path) == (0, 0)
-        se.register_callbacks(None if callback is None else callback())
-        last_call(se)
-        assert se.stop_reason == reason
-        assert _committed(path) == (len(se.models), len(se.trace))
-
-    def test_evaluator_commits_when_results_are_collected(self, tmp_path):
-        path = tmp_path / "run.sqlite"
-        se = Evaluator(np.array([[1.0], [2.0]]), np.array([1.0, 2.0]), checkpoint=path, success_threshold=-1)
-        se.evaluate_expr(["X_0", "+", "X_0"])
-        se.get_results()
-        assert _committed(path) == (1, 1)
-
-    # Reason: implied (the store does not tie the evaluator to the thread that created it, as the
-    # old lists did not; e.g. an approach evaluating from a worker thread).
-    @pytest.mark.parametrize("resume", [False, True], ids=["created", "resumed"])
-    def test_evaluator_works_from_another_thread(self, tmp_path, resume):
-        path = tmp_path / "run.sqlite"
-        if resume:
-            Evaluator(np.array([[1.0], [2.0]]), np.array([1.0, 2.0]), checkpoint=path).close()
-        se = Evaluator(np.array([[1.0], [2.0]]), np.array([1.0, 2.0]), checkpoint=path, resume=resume)
-        worker = threading.Thread(target=se.evaluate_expr, args=(["X_0"],))
-        worker.start()
-        worker.join()
-        assert (len(se.models), list(se.trace), se.models[0].expr) == (1, [0], ["X_0"])
-
-    def test_checkpoint_and_memory_runs_agree(self, tmp_path):
-        def run(checkpoint):
-            se = Evaluator(_X2, _y2, seed=0, success_threshold=-1, checkpoint=checkpoint)
-            for expr in (["C", "*", "X_0"], ["X_0", "+", "C"], ["C", "*", "X_0"], ["X_0", "X_0"]):
-                se.evaluate_expr(expr)
-            return [m.to_dict() for m in se.models], list(se.trace), se.invalid, result_dict(se.get_results()[0])
-
-        assert run(tmp_path / "run.sqlite") == run(None)
-
-    def test_failing_constructor_leaves_no_file(self, tmp_path):
-        path = tmp_path / "run.sqlite"
-        with pytest.raises(ValueError):
-            Evaluator(np.array([[1.0], [2.0]]), checkpoint=path)  # RMSE needs y or a ground truth
-        assert not path.exists()
-
-
-# Reason: implied (a dropped evaluator frees its database at once, without waiting for the garbage
-# collector; grids create many evaluators).
-def test_dropped_evaluator_frees_its_store():
-    se = Evaluator(np.array([[1.0], [2.0]]), np.array([1.0, 2.0]))
-    se.evaluate_expr(["X_0"])
-    store = weakref.ref(se._store)
-    gc.disable()
-    try:
-        del se
-        assert store() is None
-    finally:
-        gc.enable()

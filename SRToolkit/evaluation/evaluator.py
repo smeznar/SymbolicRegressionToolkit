@@ -30,11 +30,8 @@ a ``status_detail`` saying why. The evaluator checks in this order and stops at 
 5. ``"rejected"``: a post-check of a required constraint fails. The fit is kept in ``parameters``.
 6. ``"ok"``: otherwise.
 
-Whatever its status above, a model that cannot be saved (see
-[ModelResult.to_dict][SRToolkit.utils.types.ModelResult.to_dict], e.g. a ranking's ``extra`` with
-a value that cannot be saved) becomes ``"error"``: it is stored with empty ``ranking_data`` and
-``advisory_violations``, ``parameters`` ``None`` and a ``status_detail`` starting
-``"the model cannot be saved: "``, and the evaluator emits a warning.
+A model that cannot be saved (see [ModelResult.to_dict][SRToolkit.utils.types.ModelResult.to_dict])
+is stored as ``"error"`` instead, with a warning.
 
 Every status except ``"ok"`` gets the error ``+inf``, so an evaluated expression never gives
 ``NaN`` and failed models rank after every scored one. Every call counts toward
@@ -55,7 +52,7 @@ validity_rate = 1 - counts["invalid"] / (sum(counts.values()) - counts["error"])
 Evaluation stops at the first of these, which is recorded as ``stop_reason`` and saved in the
 results as [EvalResult.stop_reason][SRToolkit.utils.types.EvalResult]:
 
-- ``"success_threshold"``: a new expression has an error below ``success_threshold``;
+- ``"success_threshold"``: a new expression has an error strictly below ``success_threshold``;
 - ``"max_evaluations"``: the call used the last evaluation of the budget (a call that does both
   records ``"success_threshold"``);
 - ``"max_consecutive_skips"``: the approach skipped ``max_consecutive_skips`` expressions in a row
@@ -86,11 +83,9 @@ as [EvalResult.default_constant][SRToolkit.utils.types.EvalResult]. Expressions 
 how their constants are written (``C_0*X_0 + C_0`` and ``C_1*X_0 + C_1``) are separate models
 unless the setting ``evaluator.canonicalise_constants`` makes them one (see Stored form below).
 
-Specs are checked against the expression as given, before anything else: their labels when the
-``Expression`` is built, their values against the bounds they inherit from ``default_constant``
-when it is evaluated. Specs that do not fit raise, also for a malformed expression; nothing is then
-recorded or counted. The ranking's [score][SRToolkit.evaluation.ranking.RankingFunction.score]
-receives the stored form as an ``Expression``, with its specs.
+Specs that do not fit the expression or ``default_constant`` raise; nothing is then recorded or
+counted. The ranking's [score][SRToolkit.evaluation.ranking.RankingFunction.score] receives the
+stored form as an ``Expression``, with its specs.
 
 ## Stored form
 
@@ -118,10 +113,8 @@ stored form, the pre-checks see it, and
 input to it first. [stored_tokens][SRToolkit.evaluation.evaluator.Evaluator.stored_tokens]
 returns it.
 
-With ``simplify_expr``, the evaluator remembers the stored form of the 100,000 most recently used
-inputs, so a repeated input is not simplified again and gets the same stored form, even with a
-``simplify_max_time`` limit. The memory is not saved in a checkpoint: a resumed run simplifies
-each input again, and with a time limit can store it differently than before.
+With ``simplify_expr``, a recently used input keeps its stored form within a run, even with a
+``simplify_max_time`` limit; after a resume, a time limit can simplify an input differently.
 
 ## Constraints
 
@@ -136,9 +129,9 @@ library on its own copies, so the instances passed in are not changed.
   ``"<ClassName>: <message>"``, e.g. ``"MaxConstants: 9 constants, limit 8"``, and the later checks
   of that stage are not run. The settings ``evaluator.max_constants`` (default 8) and
   ``evaluator.max_expr_length`` add a ``MaxConstants`` and a ``MaxTokens`` in front of the list,
-  unless a negative setting disables them or the list already has one of that class (see
-  [Evaluator][SRToolkit.evaluation.evaluator.Evaluator]), so ``[]`` still allows at most
-  8 constants.
+  unless a negative setting disables them or the list already has one of that class (a setting
+  changed from its default to another limit than the listed one raises ``ValueError``), so ``[]``
+  still allows at most 8 constants.
 - ``advisory_constraints``: pre-checks run on every parsed expression, post-checks on every ``"ok"``
   model. Each failed check is recorded in
   [ModelResult.advisory_violations][SRToolkit.utils.types.ModelResult] as a
@@ -187,22 +180,7 @@ are not recorded. Three methods derive the usual fixed-target and fixed-budget q
 
 A run that never reaches the threshold is censored, not missing: it shows that more than
 ``evaluation_calls`` calls were needed. Keep such runs when aggregating, for example as the
-fraction of runs solved within each budget:
-
-```python
-import numpy as np
-from SRToolkit.experiments import ExperimentGrid
-
-grid = ExperimentGrid.from_dict("results/grid.json")
-results = grid.load_results("Nguyen-1", "ProGED")
-
-budgets = np.array([100, 1_000, 10_000])  # at most the experiment's max_evaluations
-needed = [r.calls_to_threshold() for r in results]
-solved = [np.mean([n is not None and n <= b for n in needed]) for b in budgets]
-
-curves = np.stack([r.best_error_within(budgets) for r in results])
-median_curve = np.nanmedian(curves, axis=0)
-```
+fraction of runs whose ``calls_to_threshold()`` is at most each budget.
 
 A run whose ``stop_reason`` is neither ``"success_threshold"`` nor ``"max_evaluations"`` (e.g.
 ``"time_limit"``) ended with budget left: ``best_error_within`` past its last call is only an upper
@@ -219,6 +197,7 @@ below), before comparing approaches.
 evaluator holds an open database connection, so it cannot be pickled or deep-copied; release it
 with [close][SRToolkit.evaluation.evaluator.Evaluator.close] when done (a dropped evaluator
 loses only what was not committed). It is not thread-safe: call it from one thread at a time.
+With a ``checkpoint``, any call that commits can raise ``sqlite3.Error`` if the write fails.
 
 ## Checkpoints
 
@@ -261,12 +240,14 @@ results = dataset.extend_run(approach, path, max_evaluations=50_000)
 
 The run goes back to its last snapshot and continues from there with the new limits. So the result
 is the same as a run that had these limits from the start. The work since that snapshot is done
-again. If the run already meets the new limits, it stops right away. Each extension that changes
-something is recorded in [EvalResult.limits][SRToolkit.utils.types.EvalResult] (a plain resume adds
-nothing). Each entry is a dict with ``calls`` (the calls kept when the segment starts),
-``max_evaluations`` (negative: no limit), ``success_threshold`` (``None``: none), ``callbacks`` (the
-``to_dict()`` of each callback; ``None`` if the segment made no call) and ``previous_stop_reason``
-(why the segment before ended; ``None`` for the first, or after a crash).
+again. If the run already meets the new limits, it stops right away.
+
+[EvalResult.limits][SRToolkit.utils.types.EvalResult] holds one segment for the run's start and
+one per extension that changes something (a plain resume adds nothing), each a dict with ``calls``
+(calls kept when the segment starts), ``max_evaluations``, ``success_threshold``, ``callbacks``
+(their ``to_dict()``) and ``previous_stop_reason``. The ``callbacks`` of a segment are ``None``
+until its first counted call of ``evaluate_expr`` or ``count_skip``, then the registered ones
+(``[]`` if none).
 
 To change callbacks, extend the run too: a plain resume with other callbacks only warns.
 """
@@ -299,7 +280,7 @@ from SRToolkit.evaluation.callbacks import (
     ExprEvaluated,
     ExprSkipped,
 )
-from SRToolkit.evaluation.model_store import ModelStore, Snapshot, _capture_rngs
+from SRToolkit.evaluation.model_store import _LIMIT_KEYS, ModelStore, Snapshot, _capture_rngs, _fingerprint_changes
 from SRToolkit.evaluation.ranking import RankingFunction, build_ranking
 from SRToolkit.evaluation.results import Results
 from SRToolkit.utils.expression import Expression, _as_expression, canonicalise
@@ -329,6 +310,21 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+def _metric_function(metric: Any, caller: str) -> Callable[..., float]:
+    # The metric function of a built-in name or a callable; ValueError / TypeError otherwise.
+    if isinstance(metric, str):
+        if metric not in REGRESSION_METRICS:
+            raise ValueError(
+                f"[{caller}] Unknown metric '{metric}'. Available built-in metrics: "
+                f"{sorted(REGRESSION_METRICS)}. Alternatively pass a callable with signature "
+                "metric(predict, X, y) -> float."
+            )
+        return REGRESSION_METRICS[metric]
+    if callable(metric):
+        return metric
+    raise TypeError(f"[{caller}] metric must be a string or a callable, got {type(metric).__name__}.")
+
+
 def evaluate_metric(
     expr: list[str] | Expression,
     parameters: np.ndarray | None,
@@ -338,53 +334,38 @@ def evaluate_metric(
     symbol_library: SymbolLibrary | None = None,
     backend: str = "stack",
 ) -> float:
-    """Score an expression on ``(X, y)`` by reusing already-fitted ``parameters`` — no refitting.
-
-    Builds a constants-bound prediction function ``predict(X) -> y_pred`` from ``expr`` and
-    ``parameters`` and applies ``metric``. This is the shared scoring core behind
-    [Evaluator.get_metric][SRToolkit.evaluation.evaluator.Evaluator.get_metric] (train
-    data) and [HoldoutMetric][SRToolkit.evaluation.result_augmentation.HoldoutMetric] (held-out
-    data) — the same call against different arrays.
+    """Score an expression with already-fitted ``parameters`` on ``(X, y)``, without refitting.
 
     Args:
         expr: The expression, as an infix token list or an
             [Expression][SRToolkit.utils.expression.Expression].
-        parameters: Fitted values of every parameter, fixed values included (as
-            ``ModelResult.parameters`` holds them; the specs of an ``Expression`` are not used).
-            ``None`` is treated as an empty array.
-        X: Inputs of shape ``(n_samples, n_features)`` to score on.
-        y: Targets of shape ``(n_samples,)`` to score against.
-        metric: A built-in name in
-            [REGRESSION_METRICS][SRToolkit.utils.measures.REGRESSION_METRICS]
+        parameters: Fitted values of every parameter, fixed values included, as
+            ``ModelResult.parameters`` holds them. ``None``: no parameters.
+        X: Inputs of shape ``(n_samples, n_features)``.
+        y: Targets of shape ``(n_samples,)``.
+        metric: A built-in name in [REGRESSION_METRICS][SRToolkit.utils.measures.REGRESSION_METRICS]
             (``"mse"``, ``"rmse"``, ``"mae"``, ``"r2"``, ``"nrmse"``) or a callable
-            ``metric(predict, X, y) -> float``.
+            ``metric(predict, X, y) -> float``, where ``predict(X) -> y_pred`` has the parameters bound in.
         symbol_library: The library to compile ``expr`` in. ``None``: an ``Expression``'s own
             library, otherwise the active or default library.
-        backend: Compilation backend forwarded to
-            [compile_expr][SRToolkit.utils.expression_compiler.compile_expr]. Default ``"stack"``.
+        backend: Compilation backend of [compile_expr][SRToolkit.utils.expression_compiler.compile_expr].
 
     Returns:
-        The metric value as a float, or ``NaN`` if the metric raises during computation.
+        The metric value. ``NaN``, with a ``UserWarning``, if the metric raises.
 
     Raises:
-        ValueError: If ``metric`` is a string that is not a known built-in metric.
+        ValueError: If ``metric`` is an unknown name.
         TypeError: If ``metric`` is neither a string nor a callable, or ``expr`` is neither a
             token list nor an ``Expression``.
         ExpressionParseError: If ``expr`` is not a well-formed expression.
-    """
-    if isinstance(metric, str):
-        if metric not in REGRESSION_METRICS:
-            raise ValueError(
-                f"[evaluate_metric] Unknown metric '{metric}'. Available built-in metrics: "
-                f"{sorted(REGRESSION_METRICS)}. Alternatively pass a callable with signature "
-                "metric(predict, X, y) -> float."
-            )
-        metric_fn = REGRESSION_METRICS[metric]
-    elif callable(metric):
-        metric_fn = metric
-    else:
-        raise TypeError(f"[evaluate_metric] metric must be a string or a callable, got {type(metric).__name__}.")
 
+    See Also:
+        - [Evaluator.get_metric][SRToolkit.evaluation.evaluator.Evaluator.get_metric]: the same on
+          the evaluator's data, for a model it has evaluated.
+        - [HoldoutMetric][SRToolkit.evaluation.result_augmentation.HoldoutMetric]: the same on
+          held-out data, added to results.
+    """
+    metric_fn = _metric_function(metric, "evaluate_metric")
     expr = _as_expression(expr, symbol_library)
     raw = compile_expr(expr, symbol_library, backend=backend)
     params = parameters if parameters is not None else np.array([])
@@ -515,6 +496,121 @@ def _as_ground_truth(ground_truth: Any, symbol_library: SymbolLibrary, default_c
 
 
 class Evaluator:
+    """Score candidate expressions for an approach, enforce the run's limits and collect the results.
+
+    The evaluator is an approach's view of the task:
+    [evaluate_expr][SRToolkit.evaluation.evaluator.Evaluator.evaluate_expr] scores a candidate with
+    the ranking function (RMSE by default) and stores it in ``models``. Each distinct model (an
+    expression with its free-constant specs) is scored once; repeating it returns the cached model
+    but still counts toward ``max_evaluations``. Statuses, stopping, constraints and checkpoints are
+    described in the [module docs][SRToolkit.evaluation.evaluator]. Usually built by
+    [Dataset.create_evaluator][SRToolkit.dataset.dataset.Dataset.create_evaluator].
+
+    Args:
+        X: Input data of shape ``(n_samples, n_variables)``, one column per variable of
+            ``symbol_library``.
+        y: Targets of shape ``(n_samples,)``. RMSE needs ``y``, or a ``ground_truth`` whose free
+            constants all have fixed values to generate it from.
+        symbol_library: The tokens. ``None``: the active library
+            ([get_active][SRToolkit.utils.symbol_library.SymbolLibrary.get_active]), or if none is
+            active, [default_symbols(X.shape[1])][SRToolkit.utils.symbol_library.SymbolLibrary.default_symbols].
+        max_evaluations: Budget of counted calls to ``evaluate_expr``, cache hits included.
+            Negative (default): no limit.
+        success_threshold: Error strictly below which an expression counts as successful and
+            evaluation stops. ``None``: the ranking's default (``1e-7`` for RMSE). Negative: never reached.
+        ranking_function: ``"rmse"`` (default), ``"bed"``, a
+            [RankingFunction][SRToolkit.evaluation.ranking.RankingFunction] instance, or a
+            ``"module.ClassName"`` import path (see [build_ranking][SRToolkit.evaluation.ranking.build_ranking]).
+        ground_truth: The target expression, as a token list or an
+            [Expression][SRToolkit.utils.expression.Expression] with the specs of its labelled
+            constants. BED compares against it; RMSE generates ``y`` from it if ``y`` is not given.
+        seed: Seed of the ranking (unless the setting ``evaluator.ranking_seed`` is set), recorded
+            with the results. NumPy's global random state is not touched.
+        metadata: Information about the run; a ``"dataset_name"`` key is copied to
+            [EvalResult.dataset_name][SRToolkit.utils.types.EvalResult].
+        required_constraints: [ExpressionConstraint][SRToolkit.utils.expression_constraints.ExpressionConstraint]s
+            every evaluated expression must satisfy. ``None``: none, apart from the
+            ``MaxConstants`` (default 8) and ``MaxTokens`` the settings ``evaluator.max_constants``
+            and ``evaluator.max_expr_length`` add in front. A listed ``MaxConstants`` or
+            ``MaxTokens`` replaces the one from its setting, unless that setting is set to another
+            value than its default and differs from the listed limit: that raises ``ValueError``.
+        advisory_constraints: Constraints whose failed checks are recorded in each model's
+            ``advisory_violations`` without changing its error.
+        variables: Information per variable, keyed by token (e.g. ``"X_0"``).
+        target: Information about the target.
+        named_constants: Information per named constant, keyed by token (e.g. ``"c"``).
+        description: Free text about the task.
+        reference_grammar: A [Grammar][SRToolkit.utils.grammar.grammar.Grammar] an approach may
+            start from.
+        constant_bounds: ``(lower, upper)`` range of free constants, used to build
+            ``default_constant``. ``None``: ``(-5, 5)``.
+        default_constant: The default spec of free constants, a
+            [Constant][SRToolkit.utils.free_constants.Constant] template; a partial one is
+            completed from ``constant_bounds``. ``None``: uniform over ``constant_bounds``.
+        samplers: The input distribution, one [Sampler][SRToolkit.dataset.sampling.Sampler] per
+            variable (a sequence, or a mapping by token); BED can draw its points from them.
+        settings: The run's [Settings][SRToolkit.utils.settings.Settings]. ``None``: the defaults.
+        checkpoint: A file to store the models and trace in (see
+            [Checkpoints][SRToolkit.evaluation.evaluator]). ``None`` (default): in memory.
+        resume: Continue the run saved in ``checkpoint``. If it already meets a limit, the
+            evaluator starts stopped.
+        snapshot_interval: Seconds between snapshots in a run with a ``checkpoint``. ``None``: a
+            snapshot only when the step loop ends.
+
+    Raises:
+        ValueError: If ``X`` does not have one column per variable of ``symbol_library``,
+            ``max_evaluations`` is ``0``, the ranking lacks data it needs (e.g. RMSE with neither
+            ``y`` nor ``ground_truth``), ``resume=True`` meets a checkpoint of another run, or
+            another argument is out of range; the message names it.
+        TypeError: If an argument has the wrong type (e.g. a single constraint instead of a
+            sequence), or, with a ``checkpoint``, ``metadata``, ``samplers``, the ranking or a
+            constraint cannot be saved.
+        ExpressionParseError: If ``ground_truth`` does not parse.
+        ImportError: If an import-path ``ranking_function`` cannot be imported.
+        FileExistsError: If ``checkpoint`` exists and ``resume`` is ``False``.
+        FileNotFoundError: If ``resume=True`` and ``checkpoint`` does not exist.
+        sqlite3.OperationalError: If the ``checkpoint`` file cannot be created or opened.
+
+    Attributes:
+        X: The input data.
+        y: The targets as given, or ``None``.
+        symbol_library: The symbol library.
+        ranking: The active [RankingFunction][SRToolkit.evaluation.ranking.RankingFunction].
+        settings: The settings.
+        ground_truth: The target expression as an ``Expression``, or ``None``. An approach must
+            not read it.
+        max_evaluations: The budget of counted calls; negative for no limit.
+        success_threshold: The threshold in use, or ``None`` if there is none.
+        seed: The seed.
+        metadata: The metadata as passed.
+        models: Read-only [view][SRToolkit.evaluation.model_store.ModelsView] of the
+            [ModelResult][SRToolkit.utils.types.ModelResult] of every evaluated model, in the
+            order they were first evaluated.
+        trace: Read-only [view][SRToolkit.evaluation.model_store.TraceView]: for each counted call
+            of ``evaluate_expr``, the index into ``models`` of the requested expression.
+        stop_reason: Why evaluation stopped, or ``None`` while it runs.
+        checkpoint: The ``checkpoint`` passed.
+        snapshot_interval: The ``snapshot_interval`` passed.
+        resumed_from: The [Snapshot][SRToolkit.evaluation.model_store.Snapshot] a resumed run
+            continues from, or ``None``.
+        limits: The run's limit segments (see [Extending runs][SRToolkit.evaluation.evaluator]).
+        skips: How many expressions the approach skipped, by reason (see
+            [count_skip][SRToolkit.evaluation.evaluator.Evaluator.count_skip]).
+        default_constant: The complete default spec of free constants.
+
+    Examples:
+        >>> X = np.array([[1, 2], [8, 4], [5, 4], [7, 9]])
+        >>> y = np.array([3, 0, 3, 11])
+        >>> se = Evaluator(X, y)
+        >>> rmse = se.evaluate_expr(["C", "*", "X_1", "-", "X_0"]).error
+        >>> print(rmse < 1e-6)
+        True
+
+    Notes:
+        Whether two expressions are equivalent is undecidable, so ``success_threshold`` is only
+        a proxy for success. Inspect the best expressions manually.
+    """
+
     def __init__(
         self,
         X: np.ndarray,
@@ -541,176 +637,6 @@ class Evaluator:
         resume: bool = False,
         snapshot_interval: float | None = 300.0,
     ):
-        """Evaluate expressions on data with a ranking function and collect the results.
-
-        Each distinct model (an expression with its free-constant specs) is scored once and
-        cached; repeating it returns the cached model but still counts toward
-        ``max_evaluations``. Statuses, free constants, constraints and the evaluation trace
-        are described in the [module docs][SRToolkit.evaluation.evaluator]; results are
-        collected with [get_results][SRToolkit.evaluation.evaluator.Evaluator.get_results].
-
-        Args:
-            X: Input data of shape ``(n_samples, n_features)``.
-            y: Target values of shape ``(n_samples,)``. RMSE needs ``y`` or a ``ground_truth``
-                to generate it from, each of whose free constants has a fixed value in its specs;
-                BED can use it in place of a ground truth.
-            symbol_library: Symbol library defining the tokens. ``None`` (default): the active
-                library ([get_or_default][SRToolkit.utils.symbol_library.SymbolLibrary.get_or_default]).
-            max_evaluations: Budget of counted calls to
-                [evaluate_expr][SRToolkit.evaluation.evaluator.Evaluator.evaluate_expr],
-                cache hits included. A negative value (default ``-1``) means no limit.
-            success_threshold: Error below which an expression counts as successful and the search
-                stops. ``None`` (default) uses the ranking's default (``1e-7`` for RMSE; for BED
-                estimated from the ground truth, or none without one). A negative value is never
-                reached.
-            ranking_function: ``"rmse"`` (default), ``"bed"``, a
-                [RankingFunction][SRToolkit.evaluation.ranking.RankingFunction] instance, or a
-                ``"module.ClassName"`` import path (see
-                [build_ranking][SRToolkit.evaluation.ranking.build_ranking]).
-            ground_truth: The target expression, as a token list or an
-                [Expression][SRToolkit.utils.expression.Expression] carrying the specs of its
-                labelled constants, read in ``symbol_library`` (an ``Expression`` with another
-                library is rebuilt from its tokens). It must parse, and its specs must fit
-                ``default_constant``. BED compares against it, keeping fixed values, sampling the
-                other constants from their priors and using ``default_constant`` for constants
-                without a spec; RMSE uses it, with the fixed values of its specs, to generate ``y``
-                when ``y`` is not given.
-            seed: Random seed. If given, the constructor also calls ``np.random.seed(seed)``, which
-                sets NumPy's global random state. The ranking gets it too, unless the
-                ``evaluator.ranking_seed`` setting is set.
-            metadata: Optional information about this evaluation (e.g. dataset name). A
-                ``"dataset_name"`` key is copied to
-                [EvalResult][SRToolkit.utils.types.EvalResult] ``dataset_name``.
-            required_constraints: Constraints every evaluated expression must satisfy (see the
-                [module docs][SRToolkit.evaluation.evaluator]); ``None`` means ``[]``. The
-                settings ``evaluator.max_constants`` and ``evaluator.max_expr_length`` add a
-                [MaxConstants][SRToolkit.utils.expression_constraints.MaxConstants] and a
-                [MaxTokens][SRToolkit.utils.expression_constraints.MaxTokens] in front, unless a
-                negative setting disables them or the list already has one of that class.
-            advisory_constraints: Constraints whose failed checks are recorded in each model's
-                ``advisory_violations`` without changing its error; stored like
-                ``required_constraints``. ``None`` (default) means none.
-            variables: Information per variable, keyed by token (e.g. ``"X_0"``).
-            target: Information about the target.
-            named_constants: Information per named constant, keyed by ``"lit"`` token (e.g. ``"c"``).
-            description: Free text about the task.
-            reference_grammar: A [Grammar][SRToolkit.utils.grammar.grammar.Grammar] an approach may
-                start from.
-            constant_bounds: ``(lower, upper)`` range used only to build or complete
-                ``default_constant`` (see
-                [BackgroundKnowledge][SRToolkit.dataset.background_knowledge.BackgroundKnowledge]).
-                ``None``: ``(-5, 5)``.
-            default_constant: The default spec of free constants, a
-                [Constant][SRToolkit.utils.free_constants.Constant] template; a partial one is
-                completed from ``constant_bounds``. ``None``:
-                [uniform_default(constant_bounds)][SRToolkit.utils.free_constants.uniform_default].
-            samplers: The input distribution, one [Sampler][SRToolkit.dataset.sampling.Sampler] per
-                variable (a sequence, or a mapping by token). BED draws its points from them when
-                ``bed.num_points_sampled > 0``. ``None`` (default): no input distribution.
-            settings: The run's [Settings][SRToolkit.utils.settings.Settings]: the ``evaluator``
-                section (see [EvaluatorSettings][SRToolkit.utils.settings.EvaluatorSettings]) and
-                the ranking's sections. ``None``: the defaults.
-            checkpoint: A file to store the models and trace in, committed as described in
-                [model_store][SRToolkit.evaluation.model_store]; created, or continued with
-                ``resume=True`` (see [Checkpoints][SRToolkit.evaluation.evaluator]). ``None``
-                (default): they are kept in memory.
-            resume: Continue the run saved in ``checkpoint`` (see
-                [Checkpoints][SRToolkit.evaluation.evaluator]). If the run already meets a limit,
-                the evaluator starts stopped. Default ``False``.
-            snapshot_interval: Seconds between snapshots during a run with a ``checkpoint`` (see
-                [Checkpoints][SRToolkit.evaluation.evaluator]). ``None``: a snapshot only when
-                the step loop ends. Default ``300.0``. Not checked on resume, so a resume may change
-                it.
-
-        Raises:
-            TypeError: If ``max_evaluations`` is not an ``int`` or numpy integer (``bool`` is
-                rejected), or ``settings`` is not a ``Settings``. If an item of
-                ``required_constraints`` or ``advisory_constraints`` is not an
-                [ExpressionConstraint][SRToolkit.utils.expression_constraints.ExpressionConstraint]
-                (e.g. the grammar constraint [MaxDepth][SRToolkit.utils.grammar.constraints.MaxDepth],
-                or a single constraint passed instead of a sequence). The message names the item.
-                Also raised as for
-                [BackgroundKnowledge][SRToolkit.dataset.background_knowledge.BackgroundKnowledge],
-                and by [build_ranking][SRToolkit.evaluation.ranking.build_ranking] for a
-                ``ranking_function`` of the wrong type. If ``ground_truth`` is neither a list of
-                token strings nor an ``Expression``. With a ``checkpoint`` (only then), also if
-                ``metadata``, ``samplers``, the ranking or a constraint cannot be saved (see
-                [serialization][SRToolkit.utils.serialization]). No file is then left behind.
-            ValueError: If ``max_evaluations`` is ``0``, ``snapshot_interval`` is not positive, or
-                ``checkpoint`` is an empty path. If ``resume=True`` and ``checkpoint`` is ``None``,
-                is not a checkpoint (or one of another format version), or was saved with another
-                run (see [Checkpoints][SRToolkit.evaluation.evaluator]); the message names what
-                differs. If ``evaluator.max_constants`` or ``evaluator.max_expr_length`` differs
-                from its default (a value written at its default counts as not given), is
-                non-negative and differs from the limit of a constraint of its class in
-                ``required_constraints``. If ``ground_truth`` is an ndarray, or a spec of it that is
-                not fixed has a ``value`` outside the bounds it takes from ``default_constant``
-                (see [Expression.resolve][SRToolkit.utils.expression.Expression.resolve]). Also
-                raised as for ``BackgroundKnowledge`` (e.g.
-                ``constant_bounds`` not finite with ``lower < upper``, a ``default_constant`` with a
-                ``label``, a ``value`` or ``fixed=True``, or ``samplers`` without one sampler per
-                variable), and by the ranking's ``setup`` for missing or malformed data (e.g. RMSE
-                with neither ``y`` nor ``ground_truth``).
-            ExpressionParseError: If ``ground_truth`` does not parse.
-            ImportError: If an import-path ``ranking_function`` cannot be imported.
-            FileExistsError: If a file exists at ``checkpoint`` and ``resume`` is ``False``.
-            FileNotFoundError: If ``resume=True`` and no file exists at ``checkpoint``.
-            sqlite3.OperationalError: If the ``checkpoint`` file cannot be created or opened (e.g.
-                its directory does not exist or is not writable).
-
-        Attributes:
-            X: The input data.
-            y: The target values as given (``None`` if RMSE generated them).
-            symbol_library: The symbol library used.
-            background_knowledge: The background knowledge (read-only).
-            ranking: The active [RankingFunction][SRToolkit.evaluation.ranking.RankingFunction]. It
-                owns the ranking's state: the
-                [ParameterEstimator][SRToolkit.evaluation.parameter_estimator.ParameterEstimator]
-                for RMSE, or the behaviour matrix and points ``bed_X`` for BED.
-            settings: The settings used.
-            ground_truth: The target expression as an ``Expression`` in ``symbol_library``, or ``None``.
-            max_evaluations: The budget of counted calls; negative for no limit.
-            success_threshold: The ``success_threshold`` passed, or the ranking's default if it
-                was ``None`` (still ``None`` if the ranking has no default).
-            seed: The random seed.
-            metadata: The metadata dict as passed.
-            models: Read-only [view][SRToolkit.evaluation.model_store.ModelsView] of the
-                [ModelResult][SRToolkit.utils.types.ModelResult] of every evaluated model, in the
-                order they were first evaluated.
-            trace: Read-only [view][SRToolkit.evaluation.model_store.TraceView] with one entry per
-                counted call to
-                [evaluate_expr][SRToolkit.evaluation.evaluator.Evaluator.evaluate_expr]
-                (cache hits included, calls after stopping excluded): the index into ``models`` of
-                the requested expression.
-            stop_reason: Why evaluation stopped (see the
-                [module docs][SRToolkit.evaluation.evaluator]), or ``None`` while it runs.
-            checkpoint: The ``checkpoint`` passed, or ``None``.
-            snapshot_interval: The ``snapshot_interval`` passed.
-            resumed_from: The [Snapshot][SRToolkit.evaluation.model_store.Snapshot] a resumed
-                evaluator continues from, or ``None`` (a new run, or a checkpoint without one).
-            limits: The run's limit segments (see
-                [EvalResult.limits][SRToolkit.utils.types.EvalResult]); a resume reads them from
-                the checkpoint.
-            skips: How many expressions the approach skipped without evaluating them, by reason; a
-                resume restores them (see
-                [count_skip][SRToolkit.evaluation.evaluator.Evaluator.count_skip]).
-            default_constant: The run's default spec, complete:
-                [background_knowledge.default_constant][SRToolkit.dataset.background_knowledge.BackgroundKnowledge],
-                built from ``default_constant`` and ``constant_bounds``. The ranking and the results
-                use it.
-
-        Examples:
-            >>> X = np.array([[1, 2], [8, 4], [5, 4], [7, 9]])
-            >>> y = np.array([3, 0, 3, 11])
-            >>> se = Evaluator(X, y)
-            >>> rmse = se.evaluate_expr(["C", "*", "X_1", "-", "X_0"]).error
-            >>> print(rmse < 1e-6)
-            True
-
-        Note:
-            Whether two expressions are equivalent is undecidable, so ``success_threshold`` is only
-            a proxy for success. Inspect the best expressions manually.
-        """
         if settings is None:
             settings = Settings()
         if not isinstance(settings, Settings):
@@ -723,8 +649,19 @@ class Evaluator:
         self._interrupted = False  # set by a signal caught by stop_on_signals
         self._current_best_error = float("inf")
 
+        if np.ndim(X) != 2:
+            raise ValueError(f"[Evaluator] X must be a 2D array (n_samples, n_features), got shape {np.shape(X)}.")
         if symbol_library is None:
-            symbol_library = SymbolLibrary.get_or_default()
+            try:
+                symbol_library = SymbolLibrary.get_active()
+            except RuntimeError:
+                symbol_library = SymbolLibrary.default_symbols(X.shape[1])
+        variables_in_library = symbol_library.get_symbols_of_type("var")
+        if X.shape[1] != len(variables_in_library):
+            raise ValueError(
+                f"[Evaluator] X has {X.shape[1]} columns but the symbol library has {len(variables_in_library)} "
+                f"variables {variables_in_library}; give one column per variable."
+            )
         self.symbol_library = symbol_library
         if isinstance(max_evaluations, bool) or not isinstance(max_evaluations, (int, np.integer)):
             raise TypeError(f"[Evaluator] max_evaluations must be an int, got {type(max_evaluations).__name__}.")
@@ -732,6 +669,12 @@ class Evaluator:
             raise ValueError("[Evaluator] max_evaluations must be positive, or negative for no limit; got 0.")
         self.max_evaluations = max_evaluations
         self.seed = seed
+        if snapshot_interval is not None and not snapshot_interval > 0:
+            raise ValueError(f"[Evaluator] snapshot_interval must be positive or None, got {snapshot_interval!r}.")
+        if checkpoint is not None and not os.fspath(checkpoint):
+            raise ValueError("[Evaluator] checkpoint must not be empty; pass None for a database in memory.")
+        if resume and checkpoint is None:
+            raise ValueError("[Evaluator] resume=True needs a checkpoint to resume.")
 
         # Constraints: types first (both lists), then the limit settings, then set-up copies.
         required = (
@@ -767,9 +710,6 @@ class Evaluator:
         except (TypeError, ValueError) as e:
             raise type(e)(f"[Evaluator] {e}") from None
 
-        if seed is not None:
-            np.random.seed(seed)
-
         # The ranking function owns all of its data-derived state (parameter estimator for RMSE,
         # behaviour matrix + evaluation points bed_X for BED); the evaluator just calls score().
         # A ranking_seed (fixed per dataset) replaces the evaluator's seed here, so every ranking,
@@ -797,11 +737,7 @@ class Evaluator:
         self.resumed_from: Snapshot | None = None
         self._in_step = False  # inside se.step(): a signal takes effect when the step ends
         self.checkpoint = checkpoint
-        if snapshot_interval is not None and not snapshot_interval > 0:
-            raise ValueError(f"[Evaluator] snapshot_interval must be positive or None, got {snapshot_interval!r}.")
         self.snapshot_interval = snapshot_interval
-        if resume and checkpoint is None:
-            raise ValueError("[Evaluator] resume=True needs a checkpoint to resume.")
         # The run's limit segments (see EvalResult.limits); a resume reads them from the checkpoint.
         self.limits: list[dict[str, Any]] = [
             {
@@ -836,14 +772,10 @@ class Evaluator:
             return
         if resume:
             saved = self._store.get_header("fingerprint", {})
-            changed = sorted(k for k in fingerprint.keys() | saved.keys() if fingerprint.get(k) != saved.get(k))
+            changed = _fingerprint_changes(saved, fingerprint)
             if changed:
                 self._store.close()
-                hint = (
-                    " Change limits with Dataset.extend_run."
-                    if set(changed) <= {"max_evaluations", "success_threshold"}
-                    else ""
-                )
+                hint = " Change limits with Dataset.extend_run." if set(changed) <= _LIMIT_KEYS else ""
                 raise ValueError(
                     f"[Evaluator] Cannot resume {os.fspath(checkpoint)!r}: these parameters differ from the "
                     f"saved run: {', '.join(changed)}.{hint}"
@@ -923,13 +855,14 @@ class Evaluator:
 
     @property
     def should_stop(self) -> bool:
-        """Whether evaluation has stopped: ``stop_reason is not None``.
+        """Whether evaluation has stopped (``stop_reason`` is set); an approach loops while it is ``False``.
 
-        Later calls to [evaluate_expr][SRToolkit.evaluation.evaluator.Evaluator.evaluate_expr]
-        warn and return ``None`` without being counted. After a signal caught by
-        [stop_on_signals][SRToolkit.evaluation.evaluator.Evaluator.stop_on_signals], reading
-        it outside a [step][SRToolkit.evaluation.evaluator.Evaluator.step] stops evaluation
-        with the reason ``"interrupted"``.
+        After a signal caught by
+        [stop_on_signals][SRToolkit.evaluation.evaluator.Evaluator.stop_on_signals], reading it
+        outside a [step][SRToolkit.evaluation.evaluator.Evaluator.step] stops with ``"interrupted"``.
+
+        See Also:
+            - [stop][SRToolkit.evaluation.evaluator.Evaluator.stop]: stop with a reason of your own.
         """
         if self._interrupted and not self._in_step and self.stop_reason is None:
             self.stop("interrupted")
@@ -940,14 +873,14 @@ class Evaluator:
         """Defer an interrupt to the end of one step of an approach.
 
         Inside the ``with`` block a signal caught by
-        [stop_on_signals][SRToolkit.evaluation.evaluator.Evaluator.stop_on_signals] does not stop
-        evaluation; the stop applies when the block ends (also with an exception). So the step's
-        candidates are all evaluated and told: without it, Ctrl-C after the 2nd of 5 candidates would
-        stop at the 3rd, the approach would be told 2, and its final snapshot would hold a state an
-        uninterrupted run never reaches, so a resumed run would differ from it. Other stops (budget,
-        threshold, callbacks, [stop][SRToolkit.evaluation.evaluator.Evaluator.stop]) apply at
-        once, since they happen at the same call in every run. The default step loop of
-        [Approach][SRToolkit.approaches.approach.Approach] wraps each step in it.
+        [stop_on_signals][SRToolkit.evaluation.evaluator.Evaluator.stop_on_signals] stops
+        evaluation only when the block ends (also with an exception), so a step is never cut in
+        half and a resumed run matches an uninterrupted one. Other stops (budget, threshold,
+        callbacks, [stop][SRToolkit.evaluation.evaluator.Evaluator.stop]) apply at once. The
+        step loop of [Approach][SRToolkit.approaches.approach.Approach] wraps each step in it.
+
+        See Also:
+            - [stop_on_signals][SRToolkit.evaluation.evaluator.Evaluator.stop_on_signals]: catch the signals.
         """
         self._in_step = True
         try:
@@ -959,9 +892,14 @@ class Evaluator:
 
     @property
     def snapshot_due(self) -> bool:
-        """Whether a snapshot is due: with a ``checkpoint``, at the first new model or call
-        ``snapshot_interval`` seconds or more after the last snapshot (or the start). Always
-        ``False`` without a ``checkpoint`` or with ``snapshot_interval=None``.
+        """Whether a snapshot is due.
+
+        ``True`` once ``snapshot_interval`` seconds or more have passed since the last snapshot
+        (or the start) and a call was counted since. Always ``False`` without a ``checkpoint`` or with
+        ``snapshot_interval=None``.
+
+        See Also:
+            - [save_snapshot][SRToolkit.evaluation.evaluator.Evaluator.save_snapshot]: save one.
         """
         return (
             self.checkpoint is not None
@@ -973,12 +911,9 @@ class Evaluator:
         """Save a snapshot of the run, replacing the previous one, and commit.
 
         The snapshot holds ``state``, the global random states (Python's ``random``, NumPy's and,
-        if PyTorch is imported, its CPU and CUDA states), the callbacks' states and the
-        skip counts (``skips`` and the count of skips in a row), at the current
-        number of calls and models. Does nothing without a ``checkpoint``. Only the step loop of
-        [Approach][SRToolkit.approaches.approach.Approach] should call it, between two
-        steps, where ``state`` is the approach's whole search state: a resumed run always
-        continues with that loop.
+        if imported, PyTorch's), the callbacks' states and the skip counts, so a resumed run continues exactly from here. Does nothing without a
+        ``checkpoint``. Only the step loop of [Approach][SRToolkit.approaches.approach.Approach]
+        should call it, between two steps.
 
         Args:
             state: The approach's search state, as returned by its
@@ -986,8 +921,9 @@ class Evaluator:
 
         Raises:
             TypeError: If a callback's state cannot be saved.
-            sqlite3.Error: If the commit fails (see
-                [ModelStore.commit][SRToolkit.evaluation.model_store.ModelStore.commit]).
+
+        See Also:
+            - [snapshot_due][SRToolkit.evaluation.evaluator.Evaluator.snapshot_due]: whether one is due.
         """
         if self.checkpoint is None:
             return
@@ -1008,28 +944,24 @@ class Evaluator:
         ``should_stop`` or call to
         [evaluate_expr][SRToolkit.evaluation.evaluator.Evaluator.evaluate_expr] outside a
         [step][SRToolkit.evaluation.evaluator.Evaluator.step], or at the end of the block, and
-        commits the checkpoint. A second signal raises ``KeyboardInterrupt`` at once.
-
-        Cluster schedulers send SIGTERM some time before they kill a job (30 s by default on SLURM):
-        if the current step ends in that time and the approach implements the
-        [step interface][SRToolkit.approaches.approach.Approach.supports_steps], the job
-        resumes without losing work.
+        commits the checkpoint. A second signal raises ``KeyboardInterrupt`` at once. So a cluster
+        job sent SIGTERM before it is killed can resume without losing work, if the approach
+        implements the [step interface][SRToolkit.approaches.approach.Approach.supports_steps].
 
         The previous handlers are restored at the end of the block. Outside the main thread, where
         Python cannot install signal handlers, the block runs without them.
 
-        Examples:
-            >>> import os
-            >>> se = Evaluator(np.array([[1.0], [2.0]]), np.array([1.0, 3.0]))
-            >>> with se.stop_on_signals():
-            ...     os.kill(os.getpid(), signal.SIGINT)  # as Ctrl-C would
-            ...     se.should_stop
-            True
-            >>> se.stop_reason
-            'interrupted'
-
         Raises:
             KeyboardInterrupt: At a second signal.
+
+        See Also:
+            - [step][SRToolkit.evaluation.evaluator.Evaluator.step]: defer the stop to the end of a step.
+
+        Examples:
+            >>> se = Evaluator(np.array([[1.0], [2.0]]), np.array([1.0, 3.0]))
+            >>> with se.stop_on_signals():
+            ...     while not se.should_stop:
+            ...         se.stop("done")  # an approach's search loop
         """
         # signal.signal raises ValueError outside the main thread, so run the block unprotected there.
         if threading.current_thread() is not threading.main_thread():
@@ -1062,18 +994,10 @@ class Evaluator:
                 self._interrupted = False
 
     def stop(self, reason: str) -> None:
-        """Stop evaluation and record why, unless it has already stopped (the first reason is kept).
+        """Stop evaluation and record why; if it has already stopped, the first reason is kept.
 
         An approach calls this when it ends its search with budget left, e.g. because its search
-        space is exhausted, so the results explain the early end. The first stop saves ``reason``
-        and commits the checkpoint.
-
-        Examples:
-            >>> se = Evaluator(np.array([[1.0], [2.0]]), np.array([1.0, 2.0]))
-            >>> se.stop("grammar exhausted")
-            >>> se.stop("other")
-            >>> se.should_stop, se.stop_reason
-            (True, 'grammar exhausted')
+        space is exhausted, so the results explain the early end. Commits the checkpoint.
 
         Args:
             reason: Short free text, saved as
@@ -1081,8 +1005,16 @@ class Evaluator:
 
         Raises:
             ValueError: If ``reason`` is not a non-empty ``str``.
-            sqlite3.Error: If the commit fails (see
-                [ModelStore.commit][SRToolkit.evaluation.model_store.ModelStore.commit]).
+
+        See Also:
+            - [should_stop][SRToolkit.evaluation.evaluator.Evaluator.should_stop]: whether evaluation has stopped.
+
+        Examples:
+            >>> se = Evaluator(np.array([[1.0], [2.0]]), np.array([1.0, 2.0]))
+            >>> se.stop("grammar exhausted")
+            >>> se.stop("other")
+            >>> se.should_stop, se.stop_reason
+            (True, 'grammar exhausted')
         """
         if not isinstance(reason, str) or not reason:
             raise ValueError(f"[Evaluator.stop] reason must be a non-empty str, got {reason!r}.")
@@ -1125,39 +1057,24 @@ class Evaluator:
 
         Call it for each expression the approach discards without passing it to
         ``evaluate_expr``, so the results show how many it discarded and why (see
-        [EvalResult.skips][SRToolkit.utils.types.EvalResult]). It uses no budget and may be called
-        from ``search``, ``ask`` or ``tell``. The built-in approaches use the reasons
-        ``"evaluated"`` (evaluated before), ``"rejected"`` (breaks a required constraint) and
-        ``"not_expression"`` (e.g. a latent vector that does not decode); others are allowed.
+        [EvalResult.skips][SRToolkit.utils.types.EvalResult]). It uses no budget. The built-in
+        approaches use the reasons ``"evaluated"`` (evaluated before), ``"rejected"`` (breaks a
+        required constraint) and ``"not_expression"`` (e.g. a latent vector that does not
+        decode); others are allowed. Step approaches report skips through
+        [Candidate][SRToolkit.approaches.approach.Candidate] instead.
 
-        Skips in a row are counted too. Every counted call of ``evaluate_expr`` (cache hits
-        included) resets them; lookups (``get_model``, ``check_constraints``) do not. When they
-        reach the setting ``evaluator.max_consecutive_skips`` (see
-        [EvaluatorSettings][SRToolkit.utils.settings.EvaluatorSettings]), evaluation
-        [stops][SRToolkit.evaluation.evaluator.Evaluator.stop] with the reason
-        ``"max_consecutive_skips"``.
-
-        Each skip, like each evaluation, is then reported to the callbacks'
-        [on_skip][SRToolkit.evaluation.callbacks.Callback.on_skip], which may also stop
-        evaluation; on the same skip ``"max_consecutive_skips"`` is checked first, so its reason is
-        kept. Skips are still counted and reported after evaluation has stopped. Step approaches
-        report skipped proposals through [Candidate][SRToolkit.approaches.approach.Candidate]
-        instead; the step loop counts them here.
-
-        The counts are saved with each commit and snapshot. A resumed run continues from the counts
-        of its snapshot, or from zero without one, so they match its models; a finished run resumed
-        as is keeps its counts.
+        When the skips since the last counted ``evaluate_expr`` call reach the setting
+        ``evaluator.max_consecutive_skips``, evaluation stops with the reason
+        ``"max_consecutive_skips"``. Each skip is also reported to the callbacks'
+        [on_skip][SRToolkit.evaluation.callbacks.Callback.on_skip], which may stop evaluation.
 
         Args:
             reason: Why the expression was skipped.
 
         Raises:
-            TypeError: At the first counted call of ``count_skip`` or ``evaluate_expr``, if a
-                callback's ``to_dict`` cannot be saved; nothing is then counted.
             ValueError: If ``reason`` is not a non-empty ``str``.
-            sqlite3.Error: If the commit of a stop fails, whether the stop comes from
-                ``max_consecutive_skips`` or a callback (see
-                [ModelStore.commit][SRToolkit.evaluation.model_store.ModelStore.commit]).
+            TypeError: At the first counted call of ``count_skip`` or ``evaluate_expr``, if a
+                callback's ``to_dict`` cannot be saved.
 
         Examples:
             >>> se = Evaluator(np.array([[1.0], [2.0]]), np.array([1.0, 2.0]))
@@ -1184,73 +1101,51 @@ class Evaluator:
             self.stop(callback_reason)
 
     def close(self) -> None:
-        """Commit, with the wall time and skips so far, and close the database of ``models`` and ``trace``.
+        """Commit and close the database of ``models`` and ``trace``.
 
-        Call it when done with the evaluator: a ``checkpoint`` file is then complete on its own,
-        without its ``-wal`` and ``-shm`` files. Collect the results first: afterwards every method that reads or writes ``models`` or ``trace`` raises
-        ``sqlite3.ProgrammingError``. Closing again does nothing.
+        Call it when done with the evaluator: a ``checkpoint`` file is then complete on its own.
+        Collect the results first: afterwards every method that reads or writes ``models`` or
+        ``trace`` raises ``sqlite3.ProgrammingError``. Closing again does nothing.
 
         Raises:
             sqlite3.Error: If the final commit fails; the database is closed anyway, and the
                 checkpoint keeps what was committed before.
         """
-        if self.checkpoint is not None and not self._store._closed:
-            self._store.set_header("wall_time", self.wall_time)
-            self._store.set_header("skips", self.skips)
+        if not self._store.closed:
+            self._commit()
         self._store.close()
 
-    def _commit(self) -> None:
-        # Commit with the wall time and skips so far, so a checkpoint keeps them also after a crash.
+    def _commit(self, wall_time: float | None = None) -> None:
+        # Commit with the wall time (now, unless given) and skips so far, so a checkpoint keeps
+        # them also after a crash.
         if self.checkpoint is not None:
-            self._store.set_header("wall_time", self.wall_time)
+            self._store.set_header("wall_time", self.wall_time if wall_time is None else wall_time)
             self._store.set_header("skips", self.skips)
         self._store.commit()
 
     @property
     def wall_time(self) -> float:
-        """Seconds the run has taken: from the evaluator's creation until evaluation stopped, or
-        until now if it has not. A resumed run adds the time of its earlier sessions, saved in the
-        checkpoint.
+        """Seconds the run has taken, from the evaluator's creation until evaluation stopped (or now).
+
+        A resumed run adds the time of its earlier sessions.
         """
         end = time.monotonic() if self._stopped_at is None else self._stopped_at
         return self._earlier_time + end - self._started
 
     @property
     def total_evaluations(self) -> int:
-        """Number of counted calls to
-        [evaluate_expr][SRToolkit.evaluation.evaluator.Evaluator.evaluate_expr], including
-        cache hits but not calls made after evaluation was stopped. Equal to ``len(trace)``.
+        """Number of counted calls to ``evaluate_expr``, cache hits included (``len(trace)``).
+
+        Calls made after evaluation stopped are not counted.
         """
         return len(self.trace)
-
-    @property
-    def invalid(self) -> list[str]:
-        """Strings of the evaluated expressions with status ``"invalid"`` (not well-formed), in
-        the order they were first evaluated.
-        """
-        return self._store.invalid_exprs()
-
-    @property
-    def ranking_function(self) -> str:
-        """The name of the active [RankingFunction][SRToolkit.evaluation.ranking.RankingFunction]
-        (e.g. ``"rmse"``, ``"bed"``).
-        """
-        return self.ranking.name
-
-    @property
-    def parameter_estimator(self) -> Any:
-        """The [ParameterEstimator][SRToolkit.evaluation.parameter_estimator.ParameterEstimator]
-        owned by the ranking function, or ``None`` if the active ranking fits no constants.
-        """
-        return getattr(self.ranking, "parameter_estimator", None)
 
     @property
     def required_constraints(self) -> tuple[ExpressionConstraint, ...]:
         """The set-up copies of the required constraints, in the order they are checked.
 
-        The ``MaxConstants`` and ``MaxTokens`` added by the settings (if any), then copies of the
-        ``required_constraints`` argument. Passing this tuple back as ``required_constraints``
-        with the same settings gives the same constraints.
+        The ``MaxConstants`` and ``MaxTokens`` added by the settings (if any) come first. Passing
+        this tuple back as ``required_constraints`` with the same settings gives the same ones.
         """
         return self._required_constraints
 
@@ -1263,10 +1158,7 @@ class Evaluator:
     def background_knowledge(self) -> "BackgroundKnowledge":
         """What the task tells the approach besides the data (read-only).
 
-        Built in the constructor from the symbol library, ``advisory_constraints``, ``variables``,
-        ``target``, ``named_constants``, ``description``, ``reference_grammar``,
-        ``constant_bounds``, ``default_constant`` and ``samplers``, so it describes the task the
-        evaluator scores. Its ``constraints`` are the advisory constraints.
+        Built from the constructor's arguments; its ``constraints`` are the advisory constraints.
         """
         return self._background_knowledge
 
@@ -1276,14 +1168,16 @@ class Evaluator:
         [BackgroundKnowledge.describe][SRToolkit.dataset.background_knowledge.BackgroundKnowledge.describe]
         of [background_knowledge][SRToolkit.evaluation.evaluator.Evaluator.background_knowledge]
         with [required_constraints][SRToolkit.evaluation.evaluator.Evaluator.required_constraints]
-        listed as enforced (including a ``MaxConstants`` / ``MaxTokens`` added by the settings).
-        For an evaluator from
-        [Dataset.create_evaluator][SRToolkit.dataset.dataset.Dataset.create_evaluator] it
-        equals [Dataset.describe][SRToolkit.dataset.dataset.Dataset.describe]. It does not
-        mention the ground truth, success threshold, ranking or budget.
+        listed as enforced. For an evaluator from
+        [Dataset.create_evaluator][SRToolkit.dataset.dataset.Dataset.create_evaluator] it equals
+        [Dataset.describe][SRToolkit.dataset.dataset.Dataset.describe]. It does not mention the
+        ground truth, success threshold, ranking or budget.
 
         Returns:
             The description, lines separated by ``"\n"``, without a trailing newline.
+
+        See Also:
+            - [priors][SRToolkit.evaluation.evaluator.Evaluator.priors]: the constraints as records.
 
         Examples:
             >>> from SRToolkit.utils.expression_constraints import MaxTreeDepth
@@ -1310,6 +1204,9 @@ class Evaluator:
             ``{"required": [...], "advisory": [...]}``: the
             [summary][SRToolkit.utils.expression_constraints.ExpressionConstraint.summary] of each of
             ``required_constraints`` and ``advisory_constraints``, in order.
+
+        See Also:
+            - [describe][SRToolkit.evaluation.evaluator.Evaluator.describe]: the task as text.
         """
         return {
             "required": [c.summary() for c in self._required_constraints],
@@ -1390,8 +1287,7 @@ class Evaluator:
         """Return the result of an already evaluated expression, or ``None``.
 
         Does not count toward ``max_evaluations`` and fires no callbacks. The expression is matched
-        in its [stored form][SRToolkit.evaluation.evaluator], together with the specs that
-        remain, as by [stored_tokens][SRToolkit.evaluation.evaluator.Evaluator.stored_tokens].
+        in its [stored form][SRToolkit.evaluation.evaluator], together with the specs that remain.
 
         Args:
             expr: The expression, as an infix token list or an
@@ -1404,6 +1300,11 @@ class Evaluator:
 
         Raises:
             TypeError: If ``expr`` is neither a token list nor an ``Expression``.
+
+        See Also:
+            - [stored_tokens][SRToolkit.evaluation.evaluator.Evaluator.stored_tokens]: the form ``expr`` is stored in.
+            - [check_constraints][SRToolkit.evaluation.evaluator.Evaluator.check_constraints]: pre-check
+              a candidate before evaluating it.
 
         Examples:
             >>> X = np.array([[1.0], [2.0]])
@@ -1422,15 +1323,10 @@ class Evaluator:
         """Return the tokens of the stored form of ``expr``.
 
         These are the tokens
-        [evaluate_expr][SRToolkit.evaluation.evaluator.Evaluator.evaluate_expr] stores
-        ``expr`` under (see [Stored form][SRToolkit.evaluation.evaluator]), so two
-        inputs with the same stored tokens and the same remaining specs are one model. Approaches
-        use it to recognise repeats among expressions not yet evaluated. Does not count toward
-        ``max_evaluations``, records nothing and emits no warnings. The specs' values are not
-        checked against ``default_constant``: specs that do not fit match no model. With the
-        ``evaluator.simplify_max_time`` setting, a lookup can miss a model that was evaluated
-        before a resume, or whose input has since been forgotten (see
-        [Stored form][SRToolkit.evaluation.evaluator]).
+        [evaluate_expr][SRToolkit.evaluation.evaluator.Evaluator.evaluate_expr] stores ``expr``
+        under (see [Stored form][SRToolkit.evaluation.evaluator]), so two inputs with the same
+        stored tokens and the same remaining specs are one model. Approaches use it to recognise
+        repeats among expressions not yet evaluated. Costs no budget and records nothing.
 
         Args:
             expr: The expression, as an infix token list or an
@@ -1441,6 +1337,11 @@ class Evaluator:
 
         Raises:
             TypeError: If ``expr`` is neither a token list nor an ``Expression``.
+
+        See Also:
+            - [get_model][SRToolkit.evaluation.evaluator.Evaluator.get_model]: the model of an evaluated expression.
+            - [check_constraints][SRToolkit.evaluation.evaluator.Evaluator.check_constraints]: pre-check
+              a candidate before evaluating it.
 
         Examples:
             >>> X = np.array([[1.0], [2.0]])
@@ -1453,45 +1354,36 @@ class Evaluator:
     def check_constraints(self, expr: list[str] | Expression) -> tuple[list[CheckResult], list[CheckResult]]:
         """Run the constraints' pre-checks on an expression without evaluating it.
 
-        The call is free: it reads no data, does not count toward ``max_evaluations``, fires no
-        callbacks and records nothing. An approach can use it to skip candidates that would be
-        rejected, or to filter them by the advisory constraints. Only pre-checks run, since
-        post-checks need a scored model.
+        The call costs no budget, fires no callbacks and records nothing. An approach can use it to
+        skip candidates that would be rejected, or to filter them by the advisory constraints. Only
+        pre-checks run, since post-checks need a scored model.
 
         The pre-checks are the ones
-        [evaluate_expr][SRToolkit.evaluation.evaluator.Evaluator.evaluate_expr] runs, on the
-        same input: the [stored form][SRToolkit.evaluation.evaluator] of ``expr``. So an empty
-        ``required`` list means ``evaluate_expr(expr)`` will neither reject
-        ``expr`` in a pre-check nor give it the status ``"error"`` there (unless a
-        ``simplify_max_time`` limit simplifies it differently, which the
-        [stored form][SRToolkit.evaluation.evaluator] memory prevents within a run, but not
-        across a resume or after the input is forgotten). Unlike evaluation, every failed
-        pre-check is reported, not only the first. A check that raises, or returns something other
-        than a ``CheckResult``, is reported like a failed one, with ``error`` set (see
-        [CheckResult][SRToolkit.utils.types.CheckResult]), and emits a ``UserWarning``. Checks a
-        constraint does not implement are skipped.
+        [evaluate_expr][SRToolkit.evaluation.evaluator.Evaluator.evaluate_expr] runs, on the same
+        [stored form][SRToolkit.evaluation.evaluator], so an empty ``required`` list means
+        ``evaluate_expr(expr)`` will not reject ``expr`` in a pre-check. Unlike evaluation, every
+        failed pre-check is reported, not only the first. A check that raises is reported as
+        failed, with ``error`` set, and emits a ``UserWarning``.
 
         Args:
             expr: The expression, as an infix token list or an
-                [Expression][SRToolkit.utils.expression.Expression]. The specs of an
-                ``Expression`` are checked as by ``evaluate_expr`` and shape the stored form (see
-                above), which the pre-checks get.
+                [Expression][SRToolkit.utils.expression.Expression] with its specs.
 
         Returns:
             A tuple ``(required, advisory)`` of lists with one
             [CheckResult][SRToolkit.utils.types.CheckResult] per failed pre-check of
-            ``required_constraints`` and of ``advisory_constraints``, in the order of each list,
-            with ``constraint`` and ``stage="pre"`` filled in as in
-            [ModelResult.advisory_violations][SRToolkit.utils.types.ModelResult]. A list is empty if
-            all its pre-checks pass.
+            ``required_constraints`` and of ``advisory_constraints``, in order, with
+            ``constraint`` and ``stage="pre"`` filled in. A list is empty if all its pre-checks pass.
 
         Raises:
             TypeError: If ``expr`` is neither a token list nor an ``Expression``.
-            ExpressionParseError: If ``expr`` is not a well-formed expression (after its specs
-                are checked). It is always parsed, even when there are no constraints.
-            ValueError: If a spec of ``expr`` that is not fixed has a ``value`` outside the bounds
-                it inherits from ``default_constant`` (see
-                [Expression.resolve][SRToolkit.utils.expression.Expression.resolve]).
+            ExpressionParseError: If ``expr`` is not a well-formed expression.
+            ValueError: If a spec of ``expr`` does not fit the expression or ``default_constant``
+                (see [Expression.resolve][SRToolkit.utils.expression.Expression.resolve]).
+
+        See Also:
+            - [get_model][SRToolkit.evaluation.evaluator.Evaluator.get_model]: the model of an evaluated expression.
+            - [stored_tokens][SRToolkit.evaluation.evaluator.Evaluator.stored_tokens]: the form ``expr`` is stored in.
 
         Examples:
             >>> from SRToolkit.utils.expression_constraints import MaxConstants, MaxTreeDepth
@@ -1505,8 +1397,6 @@ class Evaluator:
             [('MaxTreeDepth', 'depth 4, limit 2')]
             >>> se.check_constraints(["C", "*", "X_0"])
             ([], [])
-            >>> se.total_evaluations
-            0
         """
         expr = _as_expression(expr, self.symbol_library)
         if expr.free_constants:
@@ -1527,22 +1417,26 @@ class Evaluator:
         Register callbacks before the first counted call of ``evaluate_expr`` or ``count_skip``:
         that call restores their saved states (in a resumed run) and records their configs in
         [limits][SRToolkit.utils.types.EvalResult]. A callback registered later receives events,
-        but it is not recorded and its saved state is not restored.
-
-        Examples:
-            >>> from SRToolkit.evaluation.callbacks import TimeLimitCallback
-            >>> X = np.array([[1, 2], [8, 4], [5, 4], [7, 9]])
-            >>> y = np.array([3, 0, 3, 11])
-            >>> se = Evaluator(X, y)
-            >>> se.register_callbacks(TimeLimitCallback(time_limit=60))
+        but it is not recorded and its saved state is not restored. A
+        [Dataset][SRToolkit.dataset.dataset.Dataset] sends the experiment start and end hooks; on
+        an evaluator you built yourself, call them yourself.
 
         Args:
             callbacks: A single [Callback][SRToolkit.evaluation.callbacks.Callback], or a
                 [CallbackDispatcher][SRToolkit.evaluation.callbacks.CallbackDispatcher] whose
-                callbacks are added (the dispatcher itself is not changed). ``None`` adds nothing.
+                callbacks are added. ``None`` adds nothing.
 
         Raises:
             TypeError: If ``callbacks`` is of another type (e.g. a list).
+
+        Examples:
+            >>> from SRToolkit.evaluation.callbacks import ExperimentEvent, TimeLimitCallback
+            >>> X = np.array([[1, 2], [8, 4], [5, 4], [7, 9]])
+            >>> y = np.array([3, 0, 3, 11])
+            >>> se = Evaluator(X, y)
+            >>> cb = TimeLimitCallback(time_limit=60)
+            >>> se.register_callbacks(cb)
+            >>> cb.on_experiment_start(ExperimentEvent("toy", "manual", -1, None, None))
         """
         if isinstance(callbacks, Callback):
             self._callbacks.add(callbacks)
@@ -1567,14 +1461,8 @@ class Evaluator:
         and is reported to the callbacks: ``on_expr_evaluated`` for every call, plus
         ``on_best_expression`` when the error improves on the best so far. Evaluation then stops
         if the error is below ``success_threshold``, the budget is used up, or a callback asks to
-        stop (see [Stopping][SRToolkit.evaluation.evaluator]).
-
-        The expression is checked, scored and stored in its
-        [stored form][SRToolkit.evaluation.evaluator], set by the settings
-        ``evaluator.simplify_expr``, ``evaluator.fold_constants`` and
-        ``evaluator.canonicalise_constants``, with the specs that remain. If a well-formed
-        expression cannot be simplified, a ``UserWarning`` is emitted and it is used as given
-        (still folded and canonicalised); a malformed one is ``"invalid"`` without a warning.
+        stop (see [Stopping][SRToolkit.evaluation.evaluator]). The expression is checked, scored
+        and stored in its [stored form][SRToolkit.evaluation.evaluator].
 
         Args:
             expr: The expression, as an infix token list or an
@@ -1589,26 +1477,21 @@ class Evaluator:
 
         Returns:
             The expression's [ModelResult][SRToolkit.utils.types.ModelResult], as ``models``
-            stores it: its ``expr`` in the stored form (simplified, folded, canonicalised), its
-            ``error`` under the active ranking function (``+inf`` if the ``status`` is not
-            ``"ok"``), the fitted ``parameters`` (if any) and the ``status_detail`` of a failure;
-            for a model that could not be saved, the stored ``"error"`` model (see the module
-            docs). A new copy each call, like ``models[i]``: changing it saves nothing. ``None``
-            if evaluation has already stopped: the call then emits a warning and is not counted.
+            stores it: its ``expr`` in the stored form, its ``error`` under the active ranking
+            function (``+inf`` if the ``status`` is not ``"ok"``), the fitted ``parameters`` and
+            the ``status_detail`` of a failure. A new copy each call: changing it saves nothing.
+            ``None`` if evaluation has already stopped: the call then warns and is not counted.
 
         Raises:
-            TypeError: If ``expr`` is neither a token list nor an ``Expression``. If
-                a spec of ``expr`` cannot be saved (see
-                [Constant.to_dict][SRToolkit.utils.free_constants.Constant.to_dict]); nothing is
-                then recorded or counted. At the first counted call of ``evaluate_expr`` or
-                ``count_skip``, if a callback's ``to_dict`` cannot be saved; nothing is then
-                counted.
-            ValueError: If a spec of ``expr`` that is not fixed has a ``value`` outside the bounds
-                it inherits from ``default_constant`` (see
-                [Expression.resolve][SRToolkit.utils.expression.Expression.resolve]). Nothing is
-                then recorded or counted.
-            sqlite3.Error: If a commit of the checkpoint fails (see
-                [ModelStore.commit][SRToolkit.evaluation.model_store.ModelStore.commit]).
+            TypeError: If ``expr`` is neither a token list nor an ``Expression``, or a spec of it
+                cannot be saved; nothing is then recorded or counted.
+            ValueError: If a spec of ``expr`` does not fit the expression or ``default_constant``
+                (see [Expression.resolve][SRToolkit.utils.expression.Expression.resolve]); nothing
+                is then recorded or counted.
+
+        See Also:
+            - [get_model][SRToolkit.evaluation.evaluator.Evaluator.get_model]: look up an evaluated
+              expression without spending budget.
 
         Examples:
             >>> X = np.array([[1, 2], [8, 4], [5, 4], [7, 9]])
@@ -1659,23 +1542,6 @@ class Evaluator:
                 if verbose > 0:
                     logger.debug("Already evaluated %s", expr_str)
                 self._store.add_call(index)
-                if 0 <= self.max_evaluations <= self.total_evaluations:
-                    self.stop("max_evaluations")
-                event = ExprEvaluated(
-                    expression=expr_str,
-                    error=error,
-                    evaluation_number=self.total_evaluations,
-                    experiment_id=self._experiment_id,
-                    is_new_best=False,
-                    status=status,
-                )
-                reason = self._callbacks.on_expr_evaluated(event)
-                if reason is not None:
-                    self.stop(reason)
-                if self._store.commit_due:
-                    self._commit()
-                return self.models[index]
-
             else:
                 model = self._evaluate_new(expr, expr_str, verbose)
                 model.free_constants = specs
@@ -1701,42 +1567,42 @@ class Evaluator:
                         f" ({model.status_detail})" if model.status_detail else "",
                         f", parameters {model.parameters}" if model.parameters is not None else "",
                     )
-                error = model.error
+                error, status = model.error, model.status
 
-                # Threshold before budget, so a call that does both records "success_threshold".
-                if self.success_threshold is not None and error < self.success_threshold:
-                    self.stop("success_threshold")
-                elif 0 <= self.max_evaluations <= self.total_evaluations:
-                    self.stop("max_evaluations")
+            # Threshold before budget, so a call that does both records "success_threshold". A
+            # cached model never meets the threshold or is a new best: the run would have stopped.
+            if self.success_threshold is not None and error < self.success_threshold:
+                self.stop("success_threshold")
+            elif 0 <= self.max_evaluations <= self.total_evaluations:
+                self.stop("max_evaluations")
 
-                is_new_best = error < self._current_best_error
-                if is_new_best:
-                    self._current_best_error = error
-                event = ExprEvaluated(
+            is_new_best = error < self._current_best_error
+            if is_new_best:
+                self._current_best_error = error
+            event = ExprEvaluated(
+                expression=expr_str,
+                error=error,
+                evaluation_number=self.total_evaluations,
+                experiment_id=self._experiment_id,
+                is_new_best=is_new_best,
+                status=status,
+            )
+            reason = self._callbacks.on_expr_evaluated(event)
+            if reason is not None:
+                self.stop(reason)
+            if is_new_best:
+                best_event = BestExpressionFound(
+                    experiment_id=self._experiment_id,
                     expression=expr_str,
                     error=error,
                     evaluation_number=self.total_evaluations,
-                    experiment_id=self._experiment_id,
-                    is_new_best=is_new_best,
-                    status=model.status,
                 )
-                reason = self._callbacks.on_expr_evaluated(event)
+                reason = self._callbacks.on_best_expression(best_event)
                 if reason is not None:
                     self.stop(reason)
-                if is_new_best:
-                    best_event = BestExpressionFound(
-                        experiment_id=self._experiment_id,
-                        expression=expr_str,
-                        error=error,
-                        evaluation_number=self.total_evaluations,
-                    )
-                    reason = self._callbacks.on_best_expression(best_event)
-                    if reason is not None:
-                        self.stop(reason)
-                if self._store.commit_due:
-                    self._commit()
-
-                return self.models[index]
+            if self._store.commit_due:
+                self._commit()
+            return self.models[index]
 
     def _evaluate_new(self, expr: Expression, expr_str: str, verbose: int) -> ModelResult:
         # Parse first, so that each failure gets its own status, and the constraints, the ranking
@@ -1847,34 +1713,33 @@ class Evaluator:
         """Return another metric of an already-evaluated model, without using the budget.
 
         Lets an approach steer its search by a measure other than the ranking error (e.g. R² or a
-        custom callable) without access to ``X`` and ``y``. It does not count toward
-        ``max_evaluations`` and changes nothing: not the ranking, the cache, ``trace`` or the
-        callbacks. The model must already have been evaluated with the same specs by
+        custom callable) without access to ``X`` and ``y``. The metric is computed with the
+        model's fitted parameters on the evaluator's ``X`` and ``y``; nothing is counted or
+        recorded. The model must already have been evaluated with the same specs by
         [evaluate_expr][SRToolkit.evaluation.evaluator.Evaluator.evaluate_expr], so that
-        un-evaluated expressions cannot be scored for free; it is matched as in
-        [get_model][SRToolkit.evaluation.evaluator.Evaluator.get_model]. The metric is
-        computed with the model's fitted parameters on the evaluator's ``X`` and ``y``.
+        un-evaluated expressions cannot be scored for free.
 
         Args:
-            expr: The expression, as in
-                [get_model][SRToolkit.evaluation.evaluator.Evaluator.get_model].
-            metric: The name of a built-in metric in
-                [REGRESSION_METRICS][SRToolkit.utils.measures.REGRESSION_METRICS] (``"mse"``,
-                ``"rmse"``, ``"mae"``, ``"r2"``, ``"nrmse"``), or a callable
+            expr: The expression, as in [get_model][SRToolkit.evaluation.evaluator.Evaluator.get_model].
+            metric: A built-in name in [REGRESSION_METRICS][SRToolkit.utils.measures.REGRESSION_METRICS]
+                (``"mse"``, ``"rmse"``, ``"mae"``, ``"r2"``, ``"nrmse"``), or a callable
                 ``metric(predict, X, y) -> float``, where ``predict(X) -> y_pred`` has the fitted
-                parameters bound in (so a metric can also evaluate the model away from ``X``).
-                Default ``"r2"``.
+                parameters bound in.
 
         Returns:
-            The metric value. ``NaN`` if the ranking does not need targets, if ``y`` was not given to
-            the evaluator (e.g. RMSE generated it from the ground truth), if the model's status is
-            not ``"ok"``, or if the metric raises.
+            The metric value. ``NaN`` if the model's status is not ``"ok"``, the metric raises, the
+            ranking uses no targets (BED), or ``y`` was not given to the evaluator (RMSE generated
+            it from the ground truth).
 
         Raises:
-            ValueError: If ``expr`` has not been evaluated yet with these specs, or ``metric`` is a
-                string that is not a built-in metric.
+            ValueError: If ``expr`` has not been evaluated yet with these specs, or ``metric`` is an
+                unknown name.
             TypeError: If ``metric`` is neither a string nor a callable, or ``expr`` is neither a
                 token list nor an ``Expression``.
+
+        See Also:
+            - [evaluate_metric][SRToolkit.evaluation.evaluator.evaluate_metric]: score fitted
+              parameters on any data.
 
         Examples:
             >>> X = np.array([[1, 2], [8, 4], [5, 4], [7, 9]])
@@ -1889,27 +1754,14 @@ class Evaluator:
             >>> print(se.get_metric(["C", "*", "X_1", "-", "X_0"], max_abs_residual) < 1e-6)
             True
         """
+        # The metric first, so an unknown one raises even for a model that gives nan.
+        _metric_function(metric, "Evaluator.get_metric")
         stored = self._stored_form(_as_expression(expr, self.symbol_library))
-        expr_str = str(stored)
-
         found = self._store.lookup(list(stored.tokens), _spec_key(stored.free_constants))
         if found is None:
             raise ValueError(
-                f"[Evaluator.get_metric] Expression '{expr_str}' has not been evaluated yet. "
+                f"[Evaluator.get_metric] Expression '{stored}' has not been evaluated yet. "
                 "Call evaluate_expr() on it first so its constants are fitted and cached."
-            )
-
-        # Validate the metric up front so unknown names raise regardless of mode.
-        if isinstance(metric, str):
-            if metric not in REGRESSION_METRICS:
-                raise ValueError(
-                    f"[Evaluator.get_metric] Unknown metric '{metric}'. Available built-in metrics: "
-                    f"{sorted(REGRESSION_METRICS)}. Alternatively pass a callable with signature "
-                    "metric(predict, X, y) -> float."
-                )
-        elif not callable(metric):
-            raise TypeError(
-                f"[Evaluator.get_metric] metric must be a string or a callable, got {type(metric).__name__}."
             )
 
         model = self.models[found[0]]
@@ -1938,64 +1790,48 @@ class Evaluator:
         results: "Results | None" = None,
         keep_all_models: bool = True,
     ) -> "Results":
-        """Return the results of the evaluation.
+        """Return the run's results as an [EvalResult][SRToolkit.utils.types.EvalResult] in a ``Results``.
 
-        Saves the [wall_time][SRToolkit.evaluation.evaluator.Evaluator.wall_time] and
-        ``skips`` it reports and commits the checkpoint first. It does not stop evaluation, so it can be called during a
+        Commits the checkpoint first. It does not stop evaluation, so it can be called during a
         run; a checkpoint records the run as finished only once evaluation stops.
         [Approach.run][SRToolkit.approaches.approach.Approach.run] stops it when the search
         returns; after calling ``search`` directly, call ``stop`` yourself.
 
+        Args:
+            approach_name: The name of the approach that produced the expressions.
+            top_k: The number of best models to keep as top models; all if negative or larger than
+                the number evaluated, none if ``0``.
+            results: A [Results][SRToolkit.evaluation.results.Results] to append this run to, in
+                place. ``None``: a new one.
+            keep_all_models: If ``True`` (default), the result holds every model and the trace
+                (with a ``UserWarning`` above 1,000,000 models). If ``False``, only the ``top_k``
+                best models and a [RunSummary][SRToolkit.utils.types.RunSummary], so memory and
+                file size do not grow with the run.
+
+        Returns:
+            ``results`` (or the new ``Results``) with this run appended, its ``wall_time`` set and
+            its ``stop_reason`` the evaluator's, or ``"returned"`` if evaluation has not stopped.
+
+        Raises:
+            ValueError: If ``keep_all_models`` is ``False`` and ``top_k <= 0``.
+
+        See Also:
+            - [Results.from_checkpoint][SRToolkit.evaluation.results.Results.from_checkpoint]: the
+              same from a checkpoint file.
+
         Examples:
-            >>> X = np.array([[1, 2], [8, 4], [5, 4], [7, 9], ])
+            >>> X = np.array([[1, 2], [8, 4], [5, 4], [7, 9]])
             >>> y = np.array([3, 0, 3, 11])
             >>> se = Evaluator(X, y)
             >>> _ = se.evaluate_expr(["C", "*", "X_1", "-", "X_0"])
             >>> results = se.get_results(top_k=1)
-            >>> print(results[0].num_evaluated)
-            1
-            >>> print(results[0].evaluation_calls)
-            1
-            >>> print(results[0].best_expr)
-            C*X_1-X_0
-            >>> print(results[0].min_error < 1e-6)
-            True
-            >>> print(1.99 < results[0].top_models()[0].parameters[0] < 2.01)
-            True
-
-        Args:
-            approach_name: The name of the approach used to discover the equations.
-            top_k: The number of top results to include in the output. If `top_k`
-                is greater than the number of evaluated expressions, all
-                evaluated expressions are included. If `top_k` is less than 0,
-                all evaluated expressions are included.
-            results: A Results object containing the results of the previous evaluation. If provided,
-                the results of the current evaluation are appended to the existing results. Otherwise, a new Results
-                object is created.
-            keep_all_models: If ``True`` (default), the result holds every model and the trace. If
-                ``False``, only the ``top_k`` best models and a
-                [RunSummary][SRToolkit.utils.types.RunSummary] (counts, the best-so-far history with
-                its models, the Pareto front), so memory and file size do not grow with the run;
-                all models stay in the checkpoint, if one is kept. With ``True``, warns
-                (``UserWarning``) above 1,000,000 models. The result's
-                [checkpoint][SRToolkit.utils.types.EvalResult] reference is not set.
-
-        Returns:
-            An instance of the Results object with the results of the evaluation. Its
-            ``stop_reason`` is the evaluator's, or ``"returned"`` if evaluation has not stopped.
-
-        Raises:
-            ValueError: If ``keep_all_models`` is ``False`` and ``top_k <= 0``.
-            sqlite3.Error: If the commit fails (see
-                [ModelStore.commit][SRToolkit.evaluation.model_store.ModelStore.commit]).
+            >>> print(results[0].best_expr, results[0].min_error < 1e-6)
+            C*X_1-X_0 True
         """
         if not keep_all_models and top_k <= 0:
             raise ValueError(f"[Evaluator.get_results] keep_all_models=False needs top_k >= 1, got {top_k}.")
         wall_time = self.wall_time  # read once: it still grows if evaluation has not stopped
-        if self.checkpoint is not None:
-            self._store.set_header("wall_time", wall_time)
-            self._store.set_header("skips", self.skips)
-        self._store.commit()
+        self._commit(wall_time)
         if results is None:
             results = Results()
 

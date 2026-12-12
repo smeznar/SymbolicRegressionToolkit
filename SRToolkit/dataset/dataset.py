@@ -83,9 +83,11 @@ from SRToolkit.evaluation.evaluator import (
     _as_ground_truth,
 )
 from SRToolkit.evaluation.model_store import (
+    _LIMIT_KEYS,
     ModelStore,
     _checkpoint_reference,
     _compact_checkpoint,
+    _fingerprint_changes,
     _remove_checkpoint,
     _run_finished,
 )
@@ -892,11 +894,7 @@ class Dataset:
         probe = dataset.create_evaluator(seed=seed)
         fingerprint = probe._fingerprint()
         probe.close()
-        changed = sorted(
-            k
-            for k in fingerprint.keys() | saved.keys()
-            if k not in ("max_evaluations", "success_threshold") and fingerprint.get(k) != saved.get(k)
-        )
+        changed = _fingerprint_changes(saved, fingerprint, ignore=_LIMIT_KEYS)
         if changed:
             raise ValueError(
                 f"[Dataset.extend_run] {os.fspath(checkpoint)!r} is of a run with other settings than this "

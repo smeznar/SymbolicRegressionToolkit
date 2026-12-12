@@ -796,6 +796,7 @@ class TestStoreCommitClose:
         fail[0] = True
         with pytest.raises(sqlite3.Error):
             fail_with(store)
+        assert store.closed
         fail[0] = False
         with pytest.raises(RuntimeError, match="commit failed"):
             len(store.models)
@@ -851,7 +852,9 @@ class TestStoreCommitClose:
     def test_close_twice_and_due_checks_after_close(self):
         """Closing again does nothing; the due checks still answer. (clause)"""
         store = _abc()
+        assert not store.closed
         store.close()
+        assert store.closed
         assert store.close() is None
         assert (store.commit_due, store.snapshot_due(1e9)) == (False, False)
 

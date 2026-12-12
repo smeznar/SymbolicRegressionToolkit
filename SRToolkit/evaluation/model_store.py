@@ -112,6 +112,17 @@ def _run_finished(path: str | os.PathLike) -> bool:
         store.close()
 
 
+# The fingerprint parts a run extension may change (see Dataset.extend_run).
+_LIMIT_KEYS = frozenset({"max_evaluations", "success_threshold"})
+
+
+def _fingerprint_changes(
+    saved: dict[str, str], current: dict[str, str], ignore: frozenset[str] = frozenset()
+) -> list[str]:
+    # The sorted names of the fingerprint parts that differ between two runs, leaving out ignore.
+    return sorted(k for k in saved.keys() | current.keys() if k not in ignore and saved.get(k) != current.get(k))
+
+
 def _checkpoint_reference(store: "ModelStore", path: str | os.PathLike) -> dict[str, Any]:
     # The reference to the checkpoint at path that EvalResult.checkpoint holds.
     return {"path": os.path.abspath(path), "fingerprint": store.get_header("fingerprint", {})}
@@ -627,6 +638,11 @@ class ModelStore:
         self._pending = 0
         self._dirty = False
         self._last_commit = time.monotonic()
+
+    @property
+    def closed(self) -> bool:
+        """Whether the store is closed, by [close][SRToolkit.evaluation.model_store.ModelStore.close] or a failed commit."""
+        return self._closed
 
     def close(self) -> None:
         """Commit and close the database.

@@ -373,7 +373,8 @@ class BEDRanking(RankingFunction):
         The class description gives how the target behavior and the points are chosen.
 
         Args:
-            X: Input data of shape ``(n_samples, n_features)``.
+            X: Input data of shape ``(n_samples, n_features)``, one column per variable of the
+                library (the [Evaluator][SRToolkit.evaluation.evaluator.Evaluator] checks this).
             y: Observed targets of shape ``(n_samples,)``, used when neither ``bed_gt`` nor
                 ``ground_truth`` is given.
             ground_truth: Target expression, possibly with free parameters, as a token list or an
@@ -386,9 +387,8 @@ class BEDRanking(RankingFunction):
 
         Raises:
             ValueError: If no target behavior can be built, ``bed_gt`` or ``y`` does not have one
-                row per row of ``X``, ``y`` has non-finite values, there is not one sampler per
-                column of ``X``, or a spec of
-                ``ground_truth`` does not fit the default spec; the message names it.
+                row per row of ``X``, ``y`` has non-finite values, or a spec of ``ground_truth``
+                does not fit the default spec; the message names it.
             TypeError: If ``ground_truth`` is neither a token list nor an ``Expression``.
             ExpressionParseError: If ``ground_truth`` does not parse.
         """
@@ -443,8 +443,6 @@ class BEDRanking(RankingFunction):
         # Ground-truth expression: points drawn from the samplers, or rows of X when there are none
         # or a negative num_points_sampled asks for all of X; the behaviour is computed over them.
         if samplers is not None and self.num_points_sampled > 0:
-            if len(samplers) != X.shape[1]:
-                raise ValueError(f"Got {len(samplers)} samplers for {X.shape[1]} variables; give one per variable.")
             # Imported here: SRToolkit.dataset imports this module.
             from SRToolkit.dataset.sampling import _sample_inputs
 

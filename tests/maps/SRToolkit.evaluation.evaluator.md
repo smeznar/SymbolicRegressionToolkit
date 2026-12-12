@@ -1,0 +1,242 @@
+# SRToolkit.evaluation.evaluator
+
+Tests: `tests/evaluation/test_evaluator.py`
+
+Not tested anywhere, on purpose: the wording of most warning and error messages (decided: tests match the
+exception type and the argument name; exact text only where a message is documented or was a regression),
+the `Evaluator` properties that only expose a stored value (`ranking_function`, `parameter_estimator`,
+`invalid`: deprecated or read-only views), the BED setup (decided: pinned in `tests/evaluation/test_ranking.py`),
+the debug-log wording beyond the documented content, the number of parses per expression (decided: performance
+only), `stop_on_signals` in a worker thread beyond "it runs and leaves the handlers alone", and the speed of
+the file (about 8 s: simplify and the Hypothesis tests dominate).
+
+## evaluate_metric
+
+**Behaviour**
+- Built-in and callable metrics score the given parameters without refitting. → `evaluate_metric_builtin_values`
+- metric defaults to r2 and tokens are read in the given library. → `evaluate_metric_defaults_to_r2_in_the_given_library`
+- A metric that raises gives NaN with a UserWarning. → `evaluate_metric_raising_metric_gives_nan`
+
+**Edge cases**
+- NumPy warnings of the model (0/0, x/0, overflow) are silenced; the value is not finite. → `evaluate_metric_silences_numpy_warnings`
+
+**Raises**
+- ValueError, TypeError, ExpressionParseError: unknown or wrong-typed metric, str or malformed expression. → `evaluate_metric_invalid_input_raises`
+
+## Evaluator, Evaluator.required_constraints, Evaluator.advisory_constraints, Evaluator.background_knowledge
+
+**Behaviour**
+- success_threshold None takes the ranking's default; negative never stops; equal does not. → `success_threshold_default_negative_and_equal`
+- RMSE without y scores against y generated from ground_truth. → `rmse_generates_y_from_ground_truth`
+- Ranking setup gets ground truth, bk, settings and the seed (ranking_seed wins). → `ranking_setup_gets_task_facts_and_settings`
+- Settings add MaxConstants / MaxTokens first unless off or listed. → `required_constraints_prefix`
+- The background knowledge is built from the arguments. → `background_knowledge_built_from_arguments`
+- A constraint set is copied and set up on the evaluator's library. → `constraints_are_set_up_copies`
+
+**Raises**
+- Invalid arguments raise, naming the argument. → `init_invalid_arguments_raise`
+
+**Regressions**
+- X's column count was not checked against the library; a 1-D X too. → `x_column_count_must_match_library`
+- With no library given, the default had 25 variables, not X.shape[1]. → `default_library_has_one_variable_per_column`
+- seed reseeded NumPy's global random state. → `seed_leaves_global_numpy_state`
+- An empty checkpoint's error named 'path', not 'checkpoint'. → `init_invalid_arguments_raise[checkpoint-empty]`
+- A malformed ground truth, or specs outside the default bounds, were accepted. → `init_invalid_arguments_raise[ground-truth-malformed]`, `init_invalid_arguments_raise[ground-truth-spec-outside-default-bounds]`
+- A limit written at its default clashed with a listed constraint. → `required_constraints_prefix[default-written-keeps-listed]`
+
+**Not tested, on purpose**
+- The BED constructor (samplers, bed_gt, thresholds). (decided: covered in test_ranking.py)
+
+## Evaluator.describe, Evaluator.priors
+
+**Behaviour**
+- Equal the dataset's, list the limits as enforced, and leave out the answer. → `describe_and_priors_match_dataset`
+
+## Evaluator.register_callbacks
+
+**Behaviour**
+- A callback or dispatcher adds to the registered ones; None adds none. → `register_callbacks_adds`
+
+**Raises**
+- TypeError naming the given type: a list of callbacks. → `register_callbacks_rejects_list`
+
+## Evaluator.evaluate_expr
+
+**Behaviour**
+- Each outcome gets its status, error and detail; the returned model is the stored one. → `status_per_outcome`
+- Failed advisory checks are recorded by stage and never change the outcome. → `advisory_violations_recorded_by_stage`
+- Checks run in the documented order; a failure ends its stage. → `check_order`
+- Checks and the ranking get one shared Expression, the stored form. → `checks_and_ranking_receive_the_stored_form`
+- verbose=1 logs the outcome at DEBUG, with the detail and parameters; the default logs nothing. → `verbose_logs_at_debug`
+- NumPy warnings during evaluation surface only at verbose=2. → `numpy_warnings_surface_only_at_verbose_2`
+- on_expr_evaluated sees every call, on_best_expression each gain. → `callbacks_get_every_call_and_each_improvement`
+- A repeat is a counted, traced cache hit; the returned model is a copy. → `repeat_is_counted_cache_hit`
+- An Expression from another library is read in the evaluator's, by evaluate_expr and check_constraints. → `expression_in_other_library_uses_evaluators`
+- A malformed input is invalid, kept with its specs, without a warning. → `malformed_input_is_invalid_without_warning`
+
+**Edge cases**
+- A model that cannot be saved is stored as an emptied error. → `unsaveable_model_gives_error_with_warning`
+- A required check that raises or returns no CheckResult gives an error. → `required_check_exception_gives_error_status`
+- A raising advisory check is recorded with its error; the rest run. → `advisory_check_exception_is_recorded_with_error`
+- A check that reports it is not implemented is skipped. → `unimplemented_results_are_ignored`
+
+**Raises**
+- Bad input (str, specs outside bounds, unsaveable specs, old-style call) raises and records nothing. → `evaluate_expr_invalid_input_records_nothing`
+
+**Regressions**
+- Token lists that join to one string shared one cache entry. → `cache_key_distinguishes_token_lists_with_equal_join`
+- The estimator's default limit of 8 constants cut 9-constant expressions. → `status_per_outcome[estimator-limit-12]`, `status_per_outcome[estimator-limit-disabled]`, `status_per_outcome[estimator-limit-explicit-constraint]`
+- With folding an unknown symbol was folded away and scored ok. → `status_per_outcome[unknown-symbol-folding]`
+
+**Not tested, on purpose**
+- The wording of the debug log beyond the documented content. (decided: pieces only)
+
+## Evaluator.evaluate_expr (specs and stored form)
+
+**Behaviour**
+- Specs make separate models, match in any order and are stored sorted. → `specs_identify_models`
+- constant_bounds and default_constant bound the fit and reach the results. → `constant_bounds_limit_fit`
+- Specs are checked in the evaluator's library; with simplify_expr the cached stored form keeps them. → `specs_are_checked_with_the_evaluators_library`
+- The stored form is the documented simplify, fold, canonicalise pipeline (with simplify and fold, the simplified form is kept). → `stored_form_matches_reference`
+- Inputs with one stored form share a model; the input is not mutated. → `inputs_with_one_stored_form_share_a_model`
+- Specs of labels that simplify or fold removes are dropped. → `specs_of_removed_labels_are_dropped`
+- Every simplify_* setting and fold_constants reach simplify. → `simplify_settings_reach_simplify`
+- A failed simplification warns and keeps the input, still folded and canonicalised. → `simplify_failure_keeps_input_with_warning`
+- Stored forms are remembered per input and specs; the least recently used is dropped. → `stored_form_memory`
+- A repeated input is not simplified again and keeps its stored form. → `repeated_input_is_simplified_once`
+
+**Edge cases**
+- The simplified form is never longer than the input. → `simplified_form_never_longer`
+- A KeyboardInterrupt during simplification propagates. → `simplify_keyboard_interrupt_propagates`
+
+**Regressions**
+- A panic in egglog (a BaseException) crashed the run. → `simplify_failure_keeps_input_with_warning[panic]`
+- A silent lookup that filled the memory swallowed the warning. → `simplify_failure_keeps_input_with_warning[after-silent-lookup]`
+
+## Evaluator.stop, Evaluator.should_stop, Evaluator.total_evaluations
+
+**Behaviour**
+- The last budgeted call or a success stops, returns its model; success wins over budget. → `stop_reasons_of_the_evaluator`
+- A callback's stop request stops with its reason; False gives callback:<Class>. → `callback_stop_reasons`
+- After a stop the first reason stays; calls warn and are not counted. → `stopped_evaluator_ignores_calls`
+
+**Raises**
+- ValueError: an empty or non-str reason (stop and count_skip). → `bad_reason_raises`
+
+## Evaluator.count_skip
+
+**Behaviour**
+- Skips are counted by reason, cost no budget and reach on_skip. → `count_skip_counts_by_reason`
+- max_consecutive_skips in a row stop the run; evaluations reset the count, lookups do not. → `skip_limit_stops_after_that_many_in_a_row`
+- A resume continues from the skip counts and the skips in a row of its snapshot. → `resume_restores_the_skips`, `resume_restores_the_skips_in_a_row`
+
+**Edge cases**
+- Default 10000; negative means no limit; 1 is the smallest; numpy integers work. → `skip_limit_boundaries`
+- Checkpoints saved before skips were recorded still resume, with no counts. → `resume_restores_the_skips[old-checkpoint-finished]`, `resume_restores_the_skips[old-checkpoint-snapshot]`
+- The skip limit beats a callback's stop; skips after a stop are counted silently. → `skip_limit_precedes_callback_stop`
+
+**Regressions**
+- max_consecutive_skips=None raised ValueError. → `skip_limit_boundaries`
+
+## Evaluator.check_constraints
+
+**Behaviour**
+- Every failed pre-check is reported, split by role, at no cost. → `check_constraints_reports_all_failures`
+- No required failure means evaluate_expr does not reject (property). → `check_constraints_required_empty_iff_not_rejected`
+- It checks the stored form, shaped by specs, like evaluate_expr. → `check_constraints_checks_the_stored_form`
+
+**Edge cases**
+- A raising or non-CheckResult check is reported failed; later checks run. → `check_constraints_returns_raising_check`
+
+**Raises**
+- ExpressionParseError, ValueError: malformed input even with no constraints; specs outside bounds. → `check_constraints_invalid_input_raises`
+
+**Regressions**
+- check_constraints ran on the input as given while evaluate_expr used the stored form. → `check_constraints_checks_the_stored_form[fold-keep]`
+
+## Evaluator.get_model, Evaluator.stored_tokens
+
+**Behaviour**
+- get_model costs nothing and matches only the same specs. → `get_model_is_free_and_spec_exact`
+- Lookups find the model from the input, in the stored form of evaluate_expr. → `lookups_find_the_model_from_the_input`
+
+**Edge cases**
+- A lookup with specs that do not fit finds nothing, silently. → `stored_tokens_ignores_unfit_specs`
+
+**Raises**
+- TypeError: str, None or int instead of an expression. → `lookups_reject_non_expression`
+
+## Evaluator.get_metric
+
+**Behaviour**
+- Scores the fitted model on X, y, with the default r2 or a callable, without budget. → `get_metric_uses_fitted_model`
+- NaN for failed models, a raising metric, BED, and generated y. → `get_metric_nan_cases`
+
+**Raises**
+- ValueError, TypeError: an unevaluated model (named in the message) or specs, an unknown or wrong-typed metric. → `get_metric_invalid_input_raises`
+
+**Regressions**
+- An unknown metric on an unevaluated model reported "not evaluated". → `get_metric_invalid_input_raises[unknown-name-not-evaluated]`
+
+## Evaluator.get_results
+
+**Behaviour**
+- Appends the run in place, says 'returned', and the run goes on; metadata gives dataset_name. → `get_results_collects_run`
+- top_k best models are top models: 0 none, negative all. → `get_results_top_k`
+- Compact results answer like the full ones from top_k models. → `get_results_compact_answers_like_full`
+
+**Raises**
+- ValueError: compact results with top_k not positive. → `compact_rejects_nonpositive_top_k`
+
+## Evaluator.evaluate_expr (limits and callbacks of a run)
+
+**Behaviour**
+- The first segment holds the limits and the first call's callbacks, in the checkpoint too. → `first_segment_records_limits_and_callbacks`
+- A resume with changed limits raises and points to extend_run. → `resume_with_changed_limits_points_to_extend_run`
+- A resume with other callbacks warns; the same ones are silent. → `resume_with_other_callbacks_warns`
+- Callback states are restored at the first counted call after a resume. → `callback_state_restored_from_snapshot`
+
+**Raises**
+- TypeError: an unsaveable callback config at the first call. → `unsaveable_callback_config_raises_at_the_first_call`
+
+**Regressions**
+- Callback configs with tuples and arrays failed to save or came back changed. → `callback_configs_round_trip_through_the_checkpoint`
+
+## Evaluator.save_snapshot, Evaluator.snapshot_due, Evaluator.close, Evaluator.wall_time
+
+**Behaviour**
+- A run interrupted and resumed equals the uninterrupted run. → `resumed_run_equals_uninterrupted_run`
+- A checkpoint committed at stop gives the memory run's results. → `checkpoint_matches_memory_run`
+- Resume goes back to the last snapshot; a finished run stays whole. → `resume_starting_point`
+- A resumed run that already meets a limit starts stopped. → `resume_meeting_a_limit_starts_stopped`
+- Models committed after the snapshot are cut back by a resume. → `crash_resumes_from_last_snapshot`
+- A resumed run remembers its best error. → `resume_restores_best_error`
+- A snapshot holds the state, callback states, global RNGs and skips. → `snapshot_holds_state_callbacks_rngs_and_skips`
+- A resume must match the saved run in every part that changes it; defaults and unchecked parts are accepted. → `resume_compares_the_fingerprint`
+- A snapshot is due after the interval once a call was counted (default 300 s). → `snapshot_due`
+- wall_time stops at the stop and adds up across sessions; a resumed finished run adds none. → `wall_time_ends_at_the_stop_and_adds_up_across_sessions`
+- close leaves one complete checkpoint; closing again does nothing. → `close_leaves_a_complete_checkpoint`
+- The run is committed at every stop. → `evaluator_commits_when_it_stops`
+- Each commit writes the trace, skips and wall time so far. → `commit_saves_skips_and_wall_time`
+
+**Edge cases**
+- A session closed at once adds 0 s of wall time. → `session_without_time_adds_no_wall_time`
+
+**Guarantees**
+- Using a closed evaluator raises sqlite3.ProgrammingError. → `use_after_close_raises`
+- An evaluator works from another thread, also inside stop_on_signals. → `evaluator_works_from_another_thread`
+- A dropped evaluator frees its store without the garbage collector. → `dropped_evaluator_frees_its_store`
+
+**Raises**
+- An unusable checkpoint (existing file, missing file, other data, other limits) raises, leaving no stray file. → `checkpoint_open_errors`
+
+**Regressions**
+- An unsaveable callback state raised at the snapshot but still saved its skip counts. → `unsaveable_callback_state_raises_at_snapshot`
+
+## Evaluator.step, Evaluator.stop_on_signals
+
+**Behaviour**
+- A first signal stops with 'interrupted' at the next safe point. → `first_signal_stops_at_next_safe_point`
+- A first signal stops evaluation only when the step ends; other stops are not deferred. → `step_defers_first_signal_to_block_end`, `step_does_not_defer_other_stops`
+- A second signal raises KeyboardInterrupt and applies the pending stop. → `second_signal_raises_keyboard_interrupt`
+- The previous signal handlers return after the block, however it ends. → `handlers_restored_after_block`

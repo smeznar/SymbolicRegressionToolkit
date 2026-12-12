@@ -443,19 +443,6 @@ class TestBEDRanking:
         with pytest.raises(exc, match=match):
             _raw_setup(BEDRanking(), _X10, y, ground_truth, Settings(bed=bed), samplers=samplers)
 
-    def test_bed_sampler_count_must_match_X(self):
-        """Samplers for a library wider than X raise ValueError. (clause)"""
-        # The background knowledge accepts 2 samplers for a 2-variable library; X has 1 column.
-        with pytest.raises(ValueError, match="2 samplers for 1 variables"):
-            _setup(
-                BEDRanking(),
-                _X10,
-                None,
-                ["X_0"],
-                lib=SymbolLibrary.default_symbols(2),
-                samplers=[UniformSampling(0, 1)] * 2,
-            )
-
     def test_bed_setup_leaves_global_random_state(self):
         """setup with samplers leaves np.random's global state alone. (implied)"""
         np.random.seed(123)
