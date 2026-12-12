@@ -35,7 +35,6 @@ from SRToolkit.bundle import (
 from SRToolkit.bundle._install import _repack
 from SRToolkit.bundle._relocate import _auto_bind, _class_refs, _import_class, bundle_class_index
 from SRToolkit.dataset.sampling import Sampler, UniformSampling
-from SRToolkit.evaluation.callbacks import Callback
 from SRToolkit.utils.grammar import Grammar, Rule
 
 APPROACH = "from .ops import f\n\n\nclass MyGP:\n    def run(self):\n        return f()\n"
@@ -929,15 +928,7 @@ class TestInternalApi:
         with pytest.raises(ValueError, match="alice-gp"):
             _repack("alice-gp", None, tmp_path / "x.srtk")
 
-    @pytest.mark.parametrize(
-        "load, key",
-        [
-            (Approach.from_dict, "approach_class"),
-            (Callback.from_config_dict, "callback_class"),
-        ],
-        ids=["approach", "callback"],
-    )
-    def test_loaders_reject_wrong_kind(self, load, key):
-        """Each loader rejects a class of another kind. (implied)"""
+    def test_loaders_reject_wrong_kind(self):
+        """Approach.from_dict rejects a class of another kind. (implied)"""
         with pytest.raises(TypeError, match="RMSERanking"):
-            load({key: "SRToolkit.evaluation.ranking.RMSERanking"})
+            Approach.from_dict({"approach_class": "SRToolkit.evaluation.ranking.RMSERanking"})

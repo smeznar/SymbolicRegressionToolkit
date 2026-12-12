@@ -151,7 +151,7 @@ itself, which runs at `import SRToolkit` before any test (its effect is checked)
 **Raises**
 - ImportError: unimportable path; the message hints at bind_config. → `import_class_errors`
 - TypeError: not a subclass of base, not a class, or base itself. → `import_class_errors`
-- TypeError: each loader's from_dict rejects a class of the wrong kind. → `loaders_reject_wrong_kind`
+- TypeError: Approach.from_dict rejects a class of the wrong kind. → `loaders_reject_wrong_kind`
 
 ## bundle_class_index, _repack (internal)
 

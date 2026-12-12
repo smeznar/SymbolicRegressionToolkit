@@ -1,11 +1,49 @@
-"""Event-driven callback system for monitoring and controlling SR evaluation.
+"""Callbacks that watch or stop an SR run without changing the approach.
 
-Provides event dataclasses fired during evaluation, the
-[Callback][SRToolkit.evaluation.callbacks.Callback] base class for implementing custom callbacks,
-a [CallbackDispatcher][SRToolkit.evaluation.callbacks.CallbackDispatcher] for managing multiple callbacks,
-and built-in implementations for progress display, early stopping, and logging.
+Pass callbacks to [Dataset.evaluate_approach][SRToolkit.dataset.dataset.Dataset.evaluate_approach]
+(or [extend_run][SRToolkit.dataset.dataset.Dataset.extend_run]), e.g. a progress bar and a time limit:
+
+```python
+dataset.evaluate_approach(approach, callbacks=[ProgressBarCallback(), TimeLimitCallback(timedelta(hours=1))])
+```
+
+## Events
+
+In each experiment a callback receives, in order:
+
+- ``on_experiment_start`` with an [ExperimentEvent][SRToolkit.evaluation.callbacks.ExperimentEvent];
+- for each counted ``evaluate_expr`` call (one made before evaluation stops), ``on_expr_evaluated`` with an
+  [ExprEvaluated][SRToolkit.evaluation.callbacks.ExprEvaluated], then ``on_best_expression`` with a
+  [BestExpressionFound][SRToolkit.evaluation.callbacks.BestExpressionFound] if its error is a new best;
+- ``on_skip`` with an [ExprSkipped][SRToolkit.evaluation.callbacks.ExprSkipped] for each
+  ``count_skip`` call, also after evaluation has stopped;
+- ``on_experiment_end`` with the experiment's [EvalResult][SRToolkit.utils.types.EvalResult], once the
+  run has ended (also when stopped or interrupted), but not if the approach raises.
+
+The start and end events come from ``Dataset``. With a bare evaluator
+([Evaluator.register_callbacks][SRToolkit.evaluation.evaluator.Evaluator.register_callbacks]), call
+``on_experiment_start(ExperimentEvent(...))`` yourself, on the callback or a
+[CallbackDispatcher][SRToolkit.evaluation.callbacks.CallbackDispatcher], before evaluating; otherwise
+[TimeLimitCallback][SRToolkit.evaluation.callbacks.TimeLimitCallback] never starts its timer,
+[ProgressBarCallback][SRToolkit.evaluation.callbacks.ProgressBarCallback] shows no bar and the
+placeholders of [LoggingCallback][SRToolkit.evaluation.callbacks.LoggingCallback] stay unresolved.
+
+## Stopping
+
+``on_expr_evaluated``, ``on_best_expression`` and ``on_skip`` stop the run by returning a reason (a
+``str``), or ``False`` for the reason ``"callback:<ClassName>"``; ``True`` or ``None`` continue. The
+evaluator checks its own limits first and keeps the first reason (see
+[Stopping][SRToolkit.evaluation.evaluator]).
+
+## Configuration and state
+
+``to_dict``/``from_dict`` serialise a callback's configuration, which is saved with the results and in
+bundles. ``get_state``/``set_state`` carry its runtime state (e.g. the time used) through checkpoints,
+so a resumed run continues where it stopped (see [Checkpoints][SRToolkit.evaluation.evaluator]).
 """
 
+import math
+import numbers
 import os
 import time
 import warnings
@@ -13,6 +51,7 @@ from abc import ABC
 from dataclasses import dataclass
 from datetime import timedelta
 
+import numpy as np
 from tqdm import tqdm
 
 from SRToolkit.bundle._relocate import _auto_bind, _import_class
@@ -21,17 +60,14 @@ from SRToolkit.utils import EvalResult
 
 @dataclass
 class ExprEvaluated:
-    """Fired after each expression is evaluated by
-    [evaluate_expr][SRToolkit.evaluation.evaluator.Evaluator.evaluate_expr].
+    """Event for each counted [evaluate_expr][SRToolkit.evaluation.evaluator.Evaluator.evaluate_expr] call.
 
     Attributes:
-        expression: String representation of the evaluated expression.
-        error: Error value returned by the ranking function (RMSE or BED).
-        evaluation_number: Total number of
-            [evaluate_expr][SRToolkit.evaluation.evaluator.Evaluator.evaluate_expr]
-            calls made so far, including cache hits.
+        expression: The evaluated expression as a string.
+        error: The ranking's error (lower is better); ``inf`` when ``status`` is not ``"ok"``.
+        evaluation_number: Number of counted ``evaluate_expr`` calls so far, cache hits included.
         experiment_id: Identifier of the current experiment.
-        is_new_best: ``True`` if this expression achieved a lower error than all previous ones.
+        is_new_best: ``True`` if the error is lower than all earlier ones; never for an ``inf`` error.
         status: How the evaluation ended; see [Status][SRToolkit.utils.types.Status].
     """
 
@@ -45,17 +81,12 @@ class ExprEvaluated:
 
 @dataclass
 class ExprSkipped:
-    """Event fired after each skip counted by ``count_skip``.
-
-    See [count_skip][SRToolkit.evaluation.evaluator.Evaluator.count_skip].
+    """Event for each skip counted by [count_skip][SRToolkit.evaluation.evaluator.Evaluator.count_skip].
 
     Attributes:
         reason: The reason passed to ``count_skip``, e.g. ``"rejected"``.
-        skips_in_a_row: Skips in a row, this one included (see
-            [count_skip][SRToolkit.evaluation.evaluator.Evaluator.count_skip]).
-        evaluation_number: Total number of
-            [evaluate_expr][SRToolkit.evaluation.evaluator.Evaluator.evaluate_expr]
-            calls made so far, including cache hits.
+        skips_in_a_row: Skips in a row, this one included.
+        evaluation_number: Number of counted ``evaluate_expr`` calls so far, cache hits included.
         experiment_id: Identifier of the current experiment.
     """
 
@@ -67,15 +98,13 @@ class ExprSkipped:
 
 @dataclass
 class BestExpressionFound:
-    """Fired when a new best expression is found during evaluation.
+    """Event for a new best expression.
 
     Attributes:
         experiment_id: Identifier of the current experiment.
-        expression: String representation of the new best expression.
-        error: Error value of the new best expression.
-        evaluation_number: Total number of
-            [evaluate_expr][SRToolkit.evaluation.evaluator.Evaluator.evaluate_expr]
-            calls made at the time this event is fired.
+        expression: The new best expression as a string.
+        error: Its error.
+        evaluation_number: Number of counted ``evaluate_expr`` calls so far, this one included.
     """
 
     experiment_id: str
@@ -86,33 +115,40 @@ class BestExpressionFound:
 
 @dataclass
 class ExperimentEvent:
-    """Fired at experiment start and end.
+    """Context of an experiment, given at its start and end.
 
     Attributes:
-        dataset_name: Name of the dataset being evaluated.
-        approach_name: Name of the SR approach being run.
-        max_evaluations: Maximum number of evaluations allowed for this experiment.
-        success_threshold: Error threshold for success, or ``None`` if not set.
-        seed: Random seed used for this experiment, or ``None`` if not set.
+        dataset_name: Name of the dataset.
+        approach_name: Name of the SR approach.
+        max_evaluations: Evaluation budget; negative means no limit.
+        success_threshold: The threshold the run stops at: the dataset's, or the ranking's default if
+            the dataset sets none.
+        seed: Random seed of the experiment, or ``None`` if not set.
     """
 
     dataset_name: str
     approach_name: str
-    max_evaluations: int | None
+    max_evaluations: int
     success_threshold: float | None
     seed: int | None
 
 
 class Callback(ABC):
-    """Abstract base class for SR evaluation callbacks.
+    """Base class for SR evaluation callbacks.
 
-    Implement only the methods you need. To stop the search, return a reason (a ``str``) from
-    [on_expr_evaluated][SRToolkit.evaluation.callbacks.Callback.on_expr_evaluated],
+    Override only the hooks you need; the defaults do nothing. To stop the run, return a reason (a
+    ``str``) from [on_expr_evaluated][SRToolkit.evaluation.callbacks.Callback.on_expr_evaluated],
     [on_best_expression][SRToolkit.evaluation.callbacks.Callback.on_best_expression] or
-    [on_skip][SRToolkit.evaluation.callbacks.Callback.on_skip]; it is
-    recorded as the run's ``stop_reason`` unless evaluation has already stopped (the first reason
-    is kept). ``False`` also stops, with the reason
-    ``"callback:<ClassName>"``. Return ``True`` or ``None`` to continue.
+    [on_skip][SRToolkit.evaluation.callbacks.Callback.on_skip], or ``False`` for the reason
+    ``"callback:<ClassName>"``; return ``True`` or ``None`` to continue. A callback with constructor
+    parameters overrides [to_dict][SRToolkit.evaluation.callbacks.Callback.to_dict] and
+    [from_dict][SRToolkit.evaluation.callbacks.Callback.from_dict].
+
+    See Also:
+        - [CallbackDispatcher][SRToolkit.evaluation.callbacks.CallbackDispatcher]: run several
+          callbacks together.
+        - [Evaluator.register_callbacks][SRToolkit.evaluation.evaluator.Evaluator.register_callbacks]:
+          attach callbacks to an evaluator.
 
     Examples:
         >>> class PrintBestCallback(Callback):
@@ -124,7 +160,7 @@ class Callback(ABC):
     """
 
     def on_expr_evaluated(self, event: ExprEvaluated) -> bool | str | None:
-        """Called after each expression is evaluated.
+        """Called after each counted expression evaluation.
 
         Args:
             event: Data about the evaluated expression.
@@ -146,9 +182,7 @@ class Callback(ABC):
         return None
 
     def on_skip(self, event: ExprSkipped) -> bool | str | None:
-        """Called after each skip counted by ``count_skip``, also after evaluation has stopped.
-
-        See [count_skip][SRToolkit.evaluation.evaluator.Evaluator.count_skip].
+        """Called after each counted skip, also after evaluation has stopped.
 
         Args:
             event: Data about the skip.
@@ -167,7 +201,7 @@ class Callback(ABC):
         pass
 
     def on_experiment_end(self, event: ExperimentEvent, results: EvalResult) -> None:
-        """Called after an experiment completes.
+        """Called after an experiment ends, also when stopped or interrupted, but not if the approach raises.
 
         Args:
             event: Data about the experiment that just ended.
@@ -176,30 +210,21 @@ class Callback(ABC):
         pass
 
     def get_state(self) -> dict:
-        """Return the runtime state to save in a checkpoint, so a resumed run continues from it.
+        """Return the runtime state to save in a checkpoint.
 
-        The evaluator saves it with each snapshot of its checkpoint (see
-        [Checkpoints][SRToolkit.evaluation.evaluator]) and, in a resumed run, passes it to
-        [set_state][SRToolkit.evaluation.callbacks.Callback.set_state] of the matching callback
-        (see [CallbackDispatcher.set_state][SRToolkit.evaluation.callbacks.CallbackDispatcher.set_state]).
-        Configuration belongs in [to_dict][SRToolkit.evaluation.callbacks.Callback.to_dict],
-        not here.
+        In a resumed run it is passed to [set_state][SRToolkit.evaluation.callbacks.Callback.set_state].
+        Configuration belongs in [to_dict][SRToolkit.evaluation.callbacks.Callback.to_dict], not here.
 
         Returns:
-            A dict that ``json.dumps`` accepts; otherwise saving the snapshot raises ``TypeError``. The
-            default is ``{}``.
+            A JSON-serialisable dict; ``{}`` by default.
         """
         return {}
 
     def set_state(self, state: dict) -> None:
-        """Restore the runtime state saved in an earlier session.
+        """Restore the runtime state saved by [get_state][SRToolkit.evaluation.callbacks.Callback.get_state].
 
-        In a resumed run the evaluator calls it once, with what
-        [get_state][SRToolkit.evaluation.callbacks.Callback.get_state] returned, just before the
-        first ``evaluate_expr`` or ``count_skip`` call after the resume, so after
-        ``on_experiment_start`` (see
-        [Checkpoints][SRToolkit.evaluation.evaluator]). A callback without saved state is not
-        called. The default does nothing.
+        Called in a resumed run after ``on_experiment_start`` and before the first event. The default
+        does nothing.
 
         Args:
             state: The saved state.
@@ -207,58 +232,46 @@ class Callback(ABC):
         pass
 
     def to_dict(self) -> dict:
-        """Serialise this callback to a JSON-safe dictionary.
+        """Serialise this callback's configuration to a JSON-safe dict.
 
-        The default implementation stores only the fully-qualified class path.
-        Override in subclasses to include constructor parameters so that
-        [from_dict][SRToolkit.evaluation.callbacks.Callback.from_dict] can
-        reconstruct a functionally identical instance.
+        The default stores only the import path of the class. Override to include the constructor parameters, so
+        that [from_dict][SRToolkit.evaluation.callbacks.Callback.from_dict] rebuilds an equivalent callback.
 
         Returns:
-            A JSON-safe dict with at least a ``"callback_class"`` key.
+            A dict with at least a ``"callback_class"`` key.
         """
         return {"callback_class": f"{self.__class__.__module__}.{self.__class__.__qualname__}"}
 
     @classmethod
     def from_dict(cls, d: dict) -> "Callback":
-        """Reconstruct a callback from a serialised dictionary.
+        """Build a callback from a [to_dict][SRToolkit.evaluation.callbacks.Callback.to_dict] config.
 
-        The default implementation calls ``cls()`` with no arguments. Override in
-        subclasses that require constructor parameters.
+        The default calls ``cls()``. Override if the constructor takes parameters.
 
         Args:
-            d: Dictionary produced by
-                [to_dict][SRToolkit.evaluation.callbacks.Callback.to_dict].
+            d: Config produced by ``to_dict``.
 
         Returns:
-            A new instance of this callback class.
+            A new instance of this class.
         """
         return cls()
 
     @classmethod
     def from_config_dict(cls, config: dict) -> "Callback":
-        """Reconstruct a callback from a config dict that includes a ``callback_class`` path.
+        """Build the callback named by a config's ``callback_class``.
 
-        This is the self-dispatching counterpart to
-        [from_dict][SRToolkit.evaluation.callbacks.Callback.from_dict]: it binds the
-        config to any installed ``.srtk`` bundle, resolves the concrete callback class named
-        by ``callback_class``, and delegates to that class's
-        [from_dict][SRToolkit.evaluation.callbacks.Callback.from_dict]. Mirrors
-        [Dataset.from_dict][SRToolkit.dataset.dataset.Dataset.from_dict], which
-        resolves its own class the same way.
+        Use it to rebuild a callback whose class is not known in advance (e.g. from saved results).
 
         Args:
-            config: A serialised callback config containing a ``callback_class`` key, as
-                produced by
-                [to_dict][SRToolkit.evaluation.callbacks.Callback.to_dict].
+            config: Config produced by [to_dict][SRToolkit.evaluation.callbacks.Callback.to_dict].
 
         Returns:
-            A new instance of the concrete callback class.
+            A new instance of the class named by ``callback_class``.
 
         Raises:
-            ImportError: If ``callback_class`` cannot be imported (e.g. its ``.srtk`` bundle
-                is not installed, or the config has no ``_bundle`` key and was never bound).
-            TypeError: If ``callback_class`` is not a Callback subclass.
+            ImportError: If ``callback_class`` cannot be imported, e.g. its ``.srtk`` bundle is not
+                installed.
+            TypeError: If ``callback_class`` is not a ``Callback`` subclass.
         """
         config = _auto_bind(config)
         target_cls = _import_class(config["callback_class"], "callback", Callback)
@@ -267,14 +280,18 @@ class Callback(ABC):
 
 def _stop_reason(callback: Callback, signal: bool | str | None) -> str | None:
     # A callback's return value as a stop reason: its text, its class for False or "", else None.
-    if isinstance(signal, str) or (isinstance(signal, bool) and not signal):
+    if isinstance(signal, str) or (isinstance(signal, (bool, np.bool_)) and not signal):
         return signal or f"callback:{type(callback).__name__}"
     return None
 
 
 class CallbackDispatcher:
-    """Manages multiple [Callback][SRToolkit.evaluation.callbacks.Callback] instances and
-    dispatches events to all of them.
+    """Send each event to several callbacks, in order.
+
+    Every callback receives every event; the event methods return the first stop reason.
+
+    Args:
+        callbacks: The callbacks to dispatch to. Defaults to none.
 
     Examples:
         >>> dispatcher = CallbackDispatcher([ProgressBarCallback(), EarlyStoppingCallback(threshold=1e-6)])
@@ -283,38 +300,32 @@ class CallbackDispatcher:
     """
 
     def __init__(self, callbacks: list[Callback] | None = None):
-        """Args:
-        callbacks: Initial list of callbacks. Defaults to an empty list.
-        """
         if callbacks is None:
             self._callbacks: list[Callback] = []
         else:
-            self._callbacks = callbacks
+            self._callbacks = list(callbacks)
 
     def get_callbacks(self) -> list[Callback]:
-        """Returns the list of callbacks.
+        """Return the callbacks in this dispatcher.
 
         Returns:
-            A list of [Callback][SRToolkit.evaluation.callbacks.Callback] instances in this dispatcher.
+            The [Callback][SRToolkit.evaluation.callbacks.Callback] instances, in dispatch order.
         """
-        return self._callbacks
+        return list(self._callbacks)
 
     def add(self, callback: Callback) -> None:
-        """Add a callback to the dispatcher.
+        """Append a callback.
 
         Args:
-            callback: The [Callback][SRToolkit.evaluation.callbacks.Callback] instance to add.
+            callback: The callback to add.
         """
         self._callbacks.append(callback)
 
     def remove(self, callback: Callback) -> None:
-        """Remove a callback from the dispatcher.
+        """Remove a callback.
 
         Args:
-            callback: The [Callback][SRToolkit.evaluation.callbacks.Callback] instance to remove.
-
-        Raises:
-            ValueError: If ``callback`` is not currently registered.
+            callback: The callback to remove.
         """
         self._callbacks.remove(callback)
 
@@ -325,8 +336,8 @@ class CallbackDispatcher:
             event: Data about the evaluated expression.
 
         Returns:
-            The reason of the first callback (in order) that asked to stop, ``"callback:<ClassName>"``
-            if it returned ``False`` or an empty string; ``None`` if none did.
+            The first callback's stop reason (``"callback:<ClassName>"`` for ``False``); ``None`` if
+            none asked to stop.
         """
         reasons = [_stop_reason(cb, cb.on_expr_evaluated(event)) for cb in self._callbacks]
         return next((r for r in reasons if r is not None), None)
@@ -366,13 +377,8 @@ class CallbackDispatcher:
     def set_state(self, states: list[dict]) -> None:
         """Restore the states saved by an earlier dispatcher's ``get_state``.
 
-        The state at each position goes to the callback at the same position if its import path
-        (``callback_class``) is the same, and callbacks without a saved state are not called. A
-        non-empty state (not ``{}``, which
-        [get_state][SRToolkit.evaluation.callbacks.Callback.get_state] returns by default) whose
-        class is only at other positions is dropped with a ``UserWarning``: the callbacks were
-        reordered, so e.g. a time limit would start counting from zero. A state of a callback that
-        is no longer there is dropped silently.
+        Each state goes to the callback at the same position if it has the same class. A non-empty
+        state whose class has moved to another position is dropped with a ``UserWarning``.
 
         Args:
             states: The saved states.
@@ -409,57 +415,64 @@ class CallbackDispatcher:
 
 
 class ProgressBarCallback(Callback):
-    """Displays a tqdm progress bar that updates after each expression evaluation.
+    """Show a tqdm progress bar of the counted evaluations in each experiment.
 
-    The bar shows the event's ``evaluation_number``, so in a resumed run it continues from the
-    calls made before.
+    A run without a limit gets an unbounded bar. In a resumed run the bar continues from the calls
+    made before.
 
-    Examples:
-        >>> cb = ProgressBarCallback(desc="My search")
-        >>> cb.desc
-        'My search'
+    Args:
+        desc: Label of the bar. If ``None``, ``"<approach> on <dataset>"``.
     """
 
     def __init__(self, desc: str | None = None):
-        """Args:
-        desc: Description label shown on the progress bar. If ``None``, the label
-            is auto-generated as ``"<approach> on <dataset>"`` when the experiment starts.
-        """
         self.pbar = None
         self.desc = desc
 
     def on_experiment_start(self, event: ExperimentEvent) -> None:
+        """Open a bar sized to the experiment's budget."""
         desc = self.desc or f"{event.approach_name} on {event.dataset_name}"
-        if event.max_evaluations is not None:
-            self.pbar = tqdm(total=event.max_evaluations, desc=desc, unit=" expr")
-        else:
-            self.pbar = tqdm(desc=desc, unit=" expr")
+        total = None if event.max_evaluations < 0 else event.max_evaluations
+        self.pbar = tqdm(total=total, desc=desc, unit=" expr")
 
     def on_expr_evaluated(self, event: ExprEvaluated) -> bool | None:
+        """Return ``None`` (continue) after advancing the bar to ``evaluation_number``."""
         if self.pbar is not None:
             self.pbar.update(event.evaluation_number - self.pbar.n)
         return None
 
     def on_experiment_end(self, event: ExperimentEvent, results: EvalResult) -> None:
-        if self.pbar:
+        """Close the bar."""
+        if self.pbar is not None:
             self.pbar.close()
             self.pbar = None
 
     def to_dict(self) -> dict:
+        """Return the base config plus ``desc``."""
         return {**super().to_dict(), "desc": self.desc}
 
     @classmethod
     def from_dict(cls, d: dict) -> "ProgressBarCallback":
+        """Return a new instance built from a ``to_dict`` config."""
         return cls(desc=d.get("desc"))
 
 
 class EarlyStoppingCallback(Callback):
-    """Stops the search when the best error falls below a threshold or after a number of evaluations.
+    """Stop when the best error drops below ``threshold`` or after ``max_evaluations`` counted calls.
 
-    The evaluator already enforces its own ``success_threshold`` and ``max_evaluations``; use this
-    callback for a tighter threshold or budget, or as an example of a stopping callback. Its stop
-    reasons, ``"early_stopping:success_threshold"`` and ``"early_stopping:max_evaluations"``, differ
-    from the evaluator's, so a run it stops counts as one that ended with budget left.
+    Use it for a tighter threshold or a smaller budget than the evaluator's own. Its stop reasons,
+    ``"early_stopping:success_threshold"`` and ``"early_stopping:max_evaluations"``, differ from the
+    evaluator's, so a run it stops counts as one that ended with budget left.
+
+    Args:
+        threshold: Stop when a new best error is strictly below it. ``None`` for no threshold.
+        max_evaluations: Stop once this many calls are counted. ``None`` for no budget.
+
+    Raises:
+        ValueError: If ``max_evaluations`` is less than 1 or ``threshold`` is NaN.
+
+    See Also:
+        - [TimeLimitCallback][SRToolkit.evaluation.callbacks.TimeLimitCallback]: stop after a
+          wall-clock limit.
 
     Examples:
         >>> cb = EarlyStoppingCallback(threshold=1e-6)
@@ -469,94 +482,83 @@ class EarlyStoppingCallback(Callback):
         True
     """
 
-    def __init__(self, threshold: float | None, max_evaluations: int | None = None):
-        """Args:
-        threshold: Error value below which the search is stopped. If ``None``, each
-            experiment's ``success_threshold`` is used.
-        max_evaluations: Number of evaluations after which the search is stopped. If
-            ``None``, each experiment's ``max_evaluations`` is used (if it has one).
-        """
+    def __init__(self, threshold: float | None = None, max_evaluations: int | None = None):
+        if max_evaluations is not None and max_evaluations < 1:
+            raise ValueError(f"max_evaluations must be at least 1 or None, got {max_evaluations}.")
+        if threshold is not None and math.isnan(threshold):
+            raise ValueError("threshold must not be NaN.")
         self.threshold = threshold
         self.max_evaluations = max_evaluations
-        # The limits of the current experiment: the given ones, or the experiment's where None.
-        self._threshold = threshold
-        self._max_evaluations = max_evaluations
-
-    def on_experiment_start(self, event: ExperimentEvent) -> None:
-        self._threshold = event.success_threshold if self.threshold is None else self.threshold
-        self._max_evaluations = self.max_evaluations
-        if self._max_evaluations is None and event.max_evaluations is not None and event.max_evaluations > 0:
-            self._max_evaluations = event.max_evaluations
 
     def on_expr_evaluated(self, event: ExprEvaluated) -> bool | str | None:
-        if self._max_evaluations is not None and event.evaluation_number >= self._max_evaluations >= 0:
+        """Return ``"early_stopping:max_evaluations"`` once ``max_evaluations`` calls are counted."""
+        if self.max_evaluations is not None and event.evaluation_number >= self.max_evaluations:
             return "early_stopping:max_evaluations"
         return True
 
     def on_best_expression(self, event: BestExpressionFound) -> bool | str | None:
-        if self._threshold is not None and event.error < self._threshold:
+        """Return ``"early_stopping:success_threshold"`` if the error is below ``threshold``."""
+        if self.threshold is not None and event.error < self.threshold:
             return "early_stopping:success_threshold"
         return True
 
     def to_dict(self) -> dict:
+        """Return the base config plus ``threshold`` and ``max_evaluations``."""
         return {**super().to_dict(), "threshold": self.threshold, "max_evaluations": self.max_evaluations}
 
     @classmethod
     def from_dict(cls, d: dict) -> "EarlyStoppingCallback":
+        """Return a new instance built from a ``to_dict`` config."""
         return cls(threshold=d.get("threshold"), max_evaluations=d.get("max_evaluations"))
 
 
 class TimeLimitCallback(Callback):
-    """Stops the search once a wall-clock time limit has elapsed.
+    """Stop the search once a wall-clock time limit has elapsed.
 
-    The timer starts when the experiment begins
-    ([on_experiment_start][SRToolkit.evaluation.callbacks.Callback.on_experiment_start])
-    and uses `time.monotonic` so it is unaffected by system clock adjustments. The stop
-    request (reason ``"time_limit"``) is issued from the next expression evaluation or skip once
-    ``time_limit`` seconds have elapsed, so the search may run slightly past ``time_limit``
-    depending on the time between consecutive evaluations and skips.
+    The timer starts at ``on_experiment_start``. The stop (reason ``"time_limit"``) comes at the next
+    evaluation or skip after the limit, so the search may run slightly past it. In a resumed run the
+    limit spans all sessions; time after the last checkpoint snapshot of a crashed session is lost.
 
-    In a resumed run the limit spans all sessions: the time used up to the last snapshot is
-    restored from the checkpoint. Time after that snapshot in a session that crashed is not counted.
+    Args:
+        time_limit: The limit, in seconds or as a ``datetime.timedelta``.
+
+    Raises:
+        ValueError: If ``time_limit`` is not strictly positive (or is NaN).
+        TypeError: If ``time_limit`` is neither a number nor a ``timedelta``.
+
+    See Also:
+        - [EarlyStoppingCallback][SRToolkit.evaluation.callbacks.EarlyStoppingCallback]: stop on an
+          error threshold or a budget.
 
     Examples:
-        >>> cb = TimeLimitCallback(time_limit=60.0)
-        >>> cb.time_limit
-        60.0
         >>> from datetime import timedelta
         >>> TimeLimitCallback(time_limit=timedelta(minutes=2)).time_limit
         120.0
     """
 
     def __init__(self, time_limit: float | timedelta):
-        """Args:
-            time_limit: Maximum wall-clock duration before the search is stopped at the next
-                expression evaluation or skip. Either a number of seconds or a
-                `datetime.timedelta`, which is converted to seconds and stored as a float.
-                Must be strictly positive.
-
-        Raises:
-            ValueError: If ``time_limit`` is not strictly positive.
-        """
         if isinstance(time_limit, timedelta):
             time_limit = time_limit.total_seconds()
-        if time_limit <= 0:
+        if isinstance(time_limit, bool) or not isinstance(time_limit, numbers.Real):
+            raise TypeError(f"time_limit must be a number or a timedelta, got {type(time_limit).__name__}.")
+        if not time_limit > 0:
             raise ValueError(f"time_limit must be strictly positive, got {time_limit}.")
         self.time_limit: float = time_limit
         self._start_time: float | None = None
 
     def on_experiment_start(self, event: ExperimentEvent) -> None:
+        """Start the timer."""
         self._start_time = time.monotonic()
 
-    def on_expr_evaluated(self, event: ExprEvaluated) -> bool | str | None:
+    def on_expr_evaluated(self, event: ExprEvaluated | ExprSkipped) -> bool | str | None:
+        """Return ``"time_limit"`` once the limit has elapsed."""
         if self._start_time is not None and time.monotonic() - self._start_time >= self.time_limit:
             return "time_limit"
         return True
 
     def on_skip(self, event: ExprSkipped) -> bool | str | None:
-        if self._start_time is not None and time.monotonic() - self._start_time >= self.time_limit:
-            return "time_limit"
-        return True
+        """Return ``"time_limit"`` once the limit has elapsed."""
+        return self.on_expr_evaluated(event)
 
     def get_state(self) -> dict:
         """Return ``{"elapsed": seconds}``, the time counted so far, or ``{}`` before the timer starts."""
@@ -565,68 +567,50 @@ class TimeLimitCallback(Callback):
         return {"elapsed": time.monotonic() - self._start_time}
 
     def set_state(self, state: dict) -> None:
-        """Continue from the saved ``"elapsed"`` time; does nothing without it.
-
-        Afterwards the elapsed time is the saved one plus the time since this call, whether or not
-        ``on_experiment_start`` was called.
-        """
+        """Continue counting from the saved ``"elapsed"`` time."""
         if "elapsed" in state:
             self._start_time = time.monotonic() - state["elapsed"]
 
     def to_dict(self) -> dict:
+        """Return the base config plus ``time_limit`` in seconds."""
         return {**super().to_dict(), "time_limit": self.time_limit}
 
     @classmethod
     def from_dict(cls, d: dict) -> "TimeLimitCallback":
+        """Return a new instance built from a ``to_dict`` config."""
         return cls(time_limit=d["time_limit"])
 
 
 class LoggingCallback(Callback):
-    """Logs each new best expression to stdout or a file.
+    """Log each new best expression to stdout or a file.
 
-    ``log_file`` may contain placeholders that are resolved at experiment start
-    using fields from [ExperimentEvent][SRToolkit.evaluation.callbacks.ExperimentEvent].
-    Available placeholders: ``{dataset_name}``,``{approach_name}``, ``{seed}``. Using
-    per-experiment placeholders (e.g. ``{seed}``) gives each job its own file, which is
-    the recommended approach for parallel execution.
-
-    When multiple jobs share the same resolved file path, writes are protected
-    by ``fcntl.flock`` (POSIX advisory locking) so concurrent processes on
-    Linux / macOS do not corrupt each other's output.  On Windows or network
-    filesystems where ``flock`` is unavailable the lock is silently skipped.
+    Args:
+        log_file: File to append to; ``None`` prints to stdout. May contain the placeholders
+            ``{dataset_name}``, ``{approach_name}`` and ``{seed}``, filled in at experiment start, so
+            that each experiment gets its own file. Writes take a file lock on POSIX, so parallel
+            jobs can share a file.
 
     Examples:
         >>> cb = LoggingCallback()
         >>> cb.on_best_expression(BestExpressionFound("Nguyen-1_ProGED_42", "X_0+C", 0.001, 10))
         [Experiment Nguyen-1_ProGED_42] New best: X_0+C (error=1.000000e-03)
-        >>> cb = LoggingCallback(log_file="logs/{dataset_name}_{seed}.log")
-        >>> cb.on_experiment_start(ExperimentEvent(dataset_name="test", max_evaluations=10, seed=1,
-        ...                                        success_threshold=0, approach_name="ta"))
-        >>> cb._resolved_log_file
-        'logs/test_1.log'
     """
 
     def __init__(self, log_file: str | None = None):
-        """Args:
-        log_file: Destination for log messages.  If ``None``, messages are
-            printed to stdout.  May be a plain path or a template string with
-            placeholders ``{dataset_name}``, ``{approach_name}``, ``{seed}``
-            that are resolved when the experiment starts.
-        """
         self.log_file = log_file
         self._resolved_log_file: str | None = log_file
 
     def on_experiment_start(self, event: ExperimentEvent) -> None:
+        """Fill in the placeholders of ``log_file``."""
         if self.log_file is not None:
             self._resolved_log_file = self.log_file.format(
                 dataset_name=event.dataset_name,
                 approach_name=event.approach_name,
                 seed=event.seed,
             )
-        else:
-            self._resolved_log_file = None
 
     def on_best_expression(self, event: BestExpressionFound) -> None:
+        """Write one line with the experiment, expression and error."""
         log_msg = f"[Experiment {event.experiment_id}] New best: {event.expression} (error={event.error:.6e})\n"
         if self._resolved_log_file is not None:
             os.makedirs(os.path.dirname(os.path.abspath(self._resolved_log_file)), exist_ok=True)
@@ -634,17 +618,19 @@ class LoggingCallback(Callback):
                 try:
                     import fcntl
 
+                    # Released when the file closes, after the write is flushed.
                     fcntl.flock(f, fcntl.LOCK_EX)
-                    f.write(log_msg)
-                    fcntl.flock(f, fcntl.LOCK_UN)
                 except (ImportError, OSError):
-                    f.write(log_msg)
+                    pass  # no locking here (Windows, some network filesystems): write unlocked
+                f.write(log_msg)
         else:
             print(log_msg, end="")
 
     def to_dict(self) -> dict:
+        """Return the base config plus ``log_file``."""
         return {**super().to_dict(), "log_file": self.log_file}
 
     @classmethod
     def from_dict(cls, d: dict) -> "LoggingCallback":
+        """Return a new instance built from a ``to_dict`` config."""
         return cls(log_file=d.get("log_file"))

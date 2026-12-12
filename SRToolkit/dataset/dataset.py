@@ -697,7 +697,10 @@ class Dataset:
             event = ExperimentEvent(
                 dataset_name=dataset_name,
                 approach_name=approach.name,
-                success_threshold=self.success_threshold,
+                # The threshold the evaluator will use (its own fallback to the ranking's default).
+                success_threshold=self.success_threshold
+                if self.success_threshold is not None
+                else build_ranking(self.ranking_function).default_success_threshold(),
                 max_evaluations=self.max_evaluations,
                 seed=seed,
             )

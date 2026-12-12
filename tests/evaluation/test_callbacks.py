@@ -1,12 +1,16 @@
 import io
 import json
-import os
+import math
 import warnings
-from unittest.mock import MagicMock, patch
+from datetime import timedelta
 
+import numpy as np
 import pytest
 from tqdm import tqdm
 
+import SRToolkit.evaluation.callbacks as callbacks_module
+from SRToolkit.approaches.approach import Approach
+from SRToolkit.dataset.dataset import Dataset
 from SRToolkit.evaluation.callbacks import (
     BestExpressionFound,
     Callback,
@@ -19,39 +23,9 @@ from SRToolkit.evaluation.callbacks import (
     ProgressBarCallback,
     TimeLimitCallback,
 )
+from SRToolkit.evaluation.evaluator import Evaluator
+from SRToolkit.utils import SymbolLibrary
 from SRToolkit.utils.types import EvalResult, ModelResult
-
-# ── Helpers ────────────────────────────────────────────────────────────────────
-
-
-class _ConcreteCallback(Callback):
-    """Minimal concrete subclass used to instantiate the abstract base."""
-
-    pass
-
-
-def _make_expr_evaluated(**kwargs):
-    defaults = dict(expression="X_0", error=0.5, evaluation_number=1, experiment_id="exp", is_new_best=False)
-    defaults.update(kwargs)
-    return ExprEvaluated(**defaults)
-
-
-def _make_expr_skipped(**kwargs):
-    defaults = dict(reason="rejected", skips_in_a_row=1, evaluation_number=0, experiment_id="exp")
-    defaults.update(kwargs)
-    return ExprSkipped(**defaults)
-
-
-def _make_best_found(**kwargs):
-    defaults = dict(experiment_id="exp", expression="X_0", error=0.5, evaluation_number=1)
-    defaults.update(kwargs)
-    return BestExpressionFound(**defaults)
-
-
-def _make_experiment_event(**kwargs):
-    defaults = dict(dataset_name="ds", approach_name="ap", max_evaluations=100, success_threshold=1e-4, seed=42)
-    defaults.update(kwargs)
-    return ExperimentEvent(**defaults)
 
 
 def _make_eval_result():
@@ -59,652 +33,642 @@ def _make_eval_result():
     return EvalResult(all_models=[model], trace=[0], approach_name="ap", success_threshold=0.1)
 
 
-# ── ExprEvaluated ──────────────────────────────────────────────────────────────
+_CONTINUE = (True, None)
 
 
-class TestExprEvaluatedDataclass:
-    def test_fields_stored_correctly(self):
-        e = ExprEvaluated(expression="X_0+C", error=0.25, evaluation_number=7, experiment_id="exp1", is_new_best=True)
-        assert e.expression == "X_0+C"
-        assert e.error == 0.25
-        assert e.evaluation_number == 7
-        assert e.experiment_id == "exp1"
-        assert e.is_new_best is True
+def _expr(n=1, error=0.5):
+    return ExprEvaluated("X_0", error, n, "e1", False)
 
 
-# ── BestExpressionFound ────────────────────────────────────────────────────────
+def _skip(n=0):
+    return ExprSkipped("rejected", 1, n, "e1")
 
 
-class TestBestExpressionFoundDataclass:
-    def test_fields_stored_correctly(self):
-        b = BestExpressionFound(experiment_id="e1", expression="sin(X_0)", error=0.01, evaluation_number=42)
-        assert b.experiment_id == "e1"
-        assert b.expression == "sin(X_0)"
-        assert b.error == 0.01
-        assert b.evaluation_number == 42
+def _best(error=0.5, n=1):
+    return BestExpressionFound("e1", "X_0", error, n)
 
 
-# ── ExperimentEvent ────────────────────────────────────────────────────────────
+def _exp(**kwargs):
+    fields = dict(dataset_name="Nguyen-1", approach_name="ProGED", max_evaluations=100, success_threshold=None, seed=1)
+    fields.update(kwargs)
+    return ExperimentEvent(**fields)
 
 
-class TestExperimentEventDataclass:
-    def test_fields_stored_correctly(self):
-        ev = ExperimentEvent(
-            dataset_name="Feynman", approach_name="ProGED", max_evaluations=500, success_threshold=1e-6, seed=0
-        )
-        assert ev.dataset_name == "Feynman"
-        assert ev.approach_name == "ProGED"
-        assert ev.max_evaluations == 500
-        assert ev.success_threshold == 1e-6
-        assert ev.seed == 0
-
-    def test_optional_fields_accept_none(self):
-        ev = ExperimentEvent(
-            dataset_name="ds", approach_name="ap", max_evaluations=None, success_threshold=None, seed=None
-        )
-        assert ev.max_evaluations is None
-        assert ev.success_threshold is None
-        assert ev.seed is None
+_EVENTS = {
+    "on_expr_evaluated": _expr,
+    "on_best_expression": _best,
+    "on_skip": _skip,
+}
 
 
-# ── Callback defaults ───────────────────────────────────────────────────────
+class _Recorder(Callback):
+    """Records ``(hook, *args)`` for every call; returns ``returns`` from ``hook`` only."""
 
+    def __init__(self, returns=None, hook=None):
+        self.returns, self.hook = returns, hook
+        self.calls = []
 
-class TestSRCallbackDefaults:
-    def test_on_expr_evaluated_returns_none(self):
-        cb = _ConcreteCallback()
-        assert cb.on_expr_evaluated(_make_expr_evaluated()) is None
+    def _record(self, hook, *args):
+        self.calls.append((hook, *args))
+        return self.returns if hook == self.hook else None
 
-    def test_on_best_expression_returns_none(self):
-        cb = _ConcreteCallback()
-        assert cb.on_best_expression(_make_best_found()) is None
-
-    # Reason: clause ("Implement only the methods you need": the default on_skip continues).
-    def test_on_skip_returns_none(self):
-        cb = _ConcreteCallback()
-        assert cb.on_skip(_make_expr_skipped()) is None
-
-    def test_on_experiment_start_returns_none(self):
-        cb = _ConcreteCallback()
-        assert cb.on_experiment_start(_make_experiment_event()) is None
-
-    def test_on_experiment_end_returns_none(self):
-        cb = _ConcreteCallback()
-        assert cb.on_experiment_end(_make_experiment_event(), _make_eval_result()) is None
-
-    def test_to_dict_contains_callback_class_key(self):
-        cb = _ConcreteCallback()
-        d = cb.to_dict()
-        assert "callback_class" in d
-        assert d["callback_class"].endswith("_ConcreteCallback")
-
-    def test_from_dict_returns_instance(self):
-        cb = _ConcreteCallback.from_dict({})
-        assert isinstance(cb, _ConcreteCallback)
-
-
-# ── CallbackDispatcher – init and basic accessors ──────────────────────────────
-
-
-class TestCallbackDispatcherInit:
-    def test_default_gives_empty_list(self):
-        d1 = CallbackDispatcher()
-        d2 = CallbackDispatcher()
-        d1._callbacks.append(_ConcreteCallback())
-        assert d2._callbacks == []
-
-    def test_provided_list_is_stored(self):
-        cbs = [_ConcreteCallback()]
-        dispatcher = CallbackDispatcher(callbacks=cbs)
-        assert dispatcher._callbacks is cbs
-
-
-class TestCallbackDispatcherGetCallbacks:
-    def test_returns_same_list(self):
-        cbs = [_ConcreteCallback()]
-        dispatcher = CallbackDispatcher(callbacks=cbs)
-        assert dispatcher.get_callbacks() is cbs
-
-
-class TestCallbackDispatcherAdd:
-    def test_add_single_callback(self):
-        dispatcher = CallbackDispatcher()
-        cb = _ConcreteCallback()
-        dispatcher.add(cb)
-        assert dispatcher._callbacks == [cb]
-
-    def test_add_multiple_callbacks_preserves_order(self):
-        dispatcher = CallbackDispatcher()
-        cb1, cb2 = _ConcreteCallback(), _ConcreteCallback()
-        dispatcher.add(cb1)
-        dispatcher.add(cb2)
-        assert dispatcher._callbacks == [cb1, cb2]
-
-
-class TestCallbackDispatcherRemove:
-    def test_remove_registered_callback(self):
-        cb = _ConcreteCallback()
-        dispatcher = CallbackDispatcher(callbacks=[cb])
-        dispatcher.remove(cb)
-        assert dispatcher._callbacks == []
-
-    def test_remove_nonexistent_raises_value_error(self):
-        dispatcher = CallbackDispatcher()
-        with pytest.raises(ValueError):
-            dispatcher.remove(_ConcreteCallback())
-
-
-# ── CallbackDispatcher – on_expr_evaluated / on_best_expression ──────────────
-
-_HOOKS = [
-    ("on_expr_evaluated", _make_expr_evaluated),
-    ("on_best_expression", _make_best_found),
-    ("on_skip", _make_expr_skipped),
-]
-
-
-class _NamedStop(Callback):
     def on_expr_evaluated(self, event):
-        return False
+        return self._record("on_expr_evaluated", event)
 
     def on_best_expression(self, event):
-        return False
+        return self._record("on_best_expression", event)
 
     def on_skip(self, event):
-        return False
+        return self._record("on_skip", event)
 
+    def on_experiment_start(self, event):
+        return self._record("on_experiment_start", event)
 
-@pytest.mark.parametrize("hook, make_event", _HOOKS)
-class TestCallbackDispatcherStopReason:
-    def _cb(self, hook, value):
-        cb = MagicMock(spec=Callback)
-        getattr(cb, hook).return_value = value
-        return cb
+    def on_experiment_end(self, event, results):
+        return self._record("on_experiment_end", event, results)
 
-    def test_no_stop_returns_none(self, hook, make_event):
-        cbs = [self._cb(hook, None), self._cb(hook, True)]
-        assert getattr(CallbackDispatcher(), hook)(make_event()) is None
-        assert getattr(CallbackDispatcher(callbacks=cbs), hook)(make_event()) is None
 
-    def test_string_is_the_reason(self, hook, make_event):
-        cbs = [self._cb(hook, None), self._cb(hook, "time_limit")]
-        assert getattr(CallbackDispatcher(callbacks=cbs), hook)(make_event()) == "time_limit"
+class _Third(_Recorder):
+    pass
 
-    def test_false_and_empty_string_give_class_name(self, hook, make_event):
-        assert getattr(CallbackDispatcher(callbacks=[_NamedStop()]), hook)(make_event()) == "callback:_NamedStop"
-        cb = self._cb(hook, "")
-        assert getattr(CallbackDispatcher(callbacks=[cb]), hook)(make_event()).startswith("callback:")
 
-    def test_first_reason_wins_and_all_are_called(self, hook, make_event):
-        cbs = [self._cb(hook, True), self._cb(hook, "first"), self._cb(hook, "second")]
-        event = make_event()
-        assert getattr(CallbackDispatcher(callbacks=cbs), hook)(event) == "first"
-        for cb in cbs:
-            getattr(cb, hook).assert_called_once_with(event)
-
-
-# ── CallbackDispatcher – on_experiment_start / end ────────────────────────────
-
-
-class TestCallbackDispatcherOnExperimentStart:
-    def test_dispatches_to_all_callbacks(self):
-        cb1, cb2 = MagicMock(spec=Callback), MagicMock(spec=Callback)
-        event = _make_experiment_event()
-        CallbackDispatcher(callbacks=[cb1, cb2]).on_experiment_start(event)
-        cb1.on_experiment_start.assert_called_once_with(event)
-        cb2.on_experiment_start.assert_called_once_with(event)
-
-    def test_empty_dispatcher_is_no_op(self):
-        CallbackDispatcher().on_experiment_start(_make_experiment_event())
-
-
-class TestCallbackDispatcherOnExperimentEnd:
-    def test_dispatches_to_all_callbacks(self):
-        cb1, cb2 = MagicMock(spec=Callback), MagicMock(spec=Callback)
-        event = _make_experiment_event()
-        result = _make_eval_result()
-        CallbackDispatcher(callbacks=[cb1, cb2]).on_experiment_end(event, result)
-        cb1.on_experiment_end.assert_called_once_with(event, result)
-        cb2.on_experiment_end.assert_called_once_with(event, result)
-
-
-# ── ProgressBarCallback ────────────────────────────────────────────────────────
-
-
-class TestProgressBarCallbackInit:
-    def test_default_no_desc(self):
-        cb = ProgressBarCallback()
-        assert cb.desc is None
-
-    def test_custom_desc_stored(self):
-        cb = ProgressBarCallback(desc="my search")
-        assert cb.desc == "my search"
-
-    def test_pbar_initially_none(self):
-        assert ProgressBarCallback().pbar is None
-
-
-class TestProgressBarCallbackOnExperimentStart:
-    def test_creates_bounded_pbar_when_max_evaluations_set(self):
-        cb = ProgressBarCallback()
-        event = _make_experiment_event(max_evaluations=200)
-        with patch("SRToolkit.evaluation.callbacks.tqdm") as mock_tqdm:
-            cb.on_experiment_start(event)
-            mock_tqdm.assert_called_once()
-            _, kwargs = mock_tqdm.call_args
-            assert kwargs["total"] == 200
-
-    def test_creates_unbounded_pbar_when_max_evaluations_none(self):
-        cb = ProgressBarCallback()
-        event = _make_experiment_event(max_evaluations=None)
-        with patch("SRToolkit.evaluation.callbacks.tqdm") as mock_tqdm:
-            cb.on_experiment_start(event)
-            mock_tqdm.assert_called_once()
-            _, kwargs = mock_tqdm.call_args
-            assert "total" not in kwargs
-
-    def test_uses_custom_desc(self):
-        cb = ProgressBarCallback(desc="custom")
-        with patch("SRToolkit.evaluation.callbacks.tqdm") as mock_tqdm:
-            cb.on_experiment_start(_make_experiment_event())
-            _, kwargs = mock_tqdm.call_args
-            assert kwargs["desc"] == "custom"
-
-    def test_auto_generates_desc_from_event(self):
-        cb = ProgressBarCallback()
-        event = _make_experiment_event(approach_name="ProGED", dataset_name="Feynman")
-        with patch("SRToolkit.evaluation.callbacks.tqdm") as mock_tqdm:
-            cb.on_experiment_start(event)
-            _, kwargs = mock_tqdm.call_args
-            assert kwargs["desc"] == "ProGED on Feynman"
-
-
-class TestProgressBarCallbackOnExprEvaluated:
-    def test_bar_shows_the_evaluation_number(self):
-        cb = ProgressBarCallback()
-        cb.pbar = tqdm(total=10, file=io.StringIO())
-        positions = []
-        for number in (1, 2, 7):  # 7: a resumed run continuing after the calls of earlier sessions
-            cb.on_expr_evaluated(_make_expr_evaluated(evaluation_number=number))
-            positions.append(cb.pbar.n)
-        assert positions == [1, 2, 7]
-
-    def test_no_error_when_pbar_none(self):
-        cb = ProgressBarCallback()
-        cb.on_expr_evaluated(_make_expr_evaluated())
-
-    def test_returns_none(self):
-        cb = ProgressBarCallback()
-        assert cb.on_expr_evaluated(_make_expr_evaluated()) is None
-
-
-class TestProgressBarCallbackOnExperimentEnd:
-    def test_closes_pbar_and_sets_to_none(self):
-        cb = ProgressBarCallback()
-        mock_pbar = MagicMock()
-        cb.pbar = mock_pbar
-        cb.on_experiment_end(_make_experiment_event(), _make_eval_result())
-        mock_pbar.close.assert_called_once()
-        assert cb.pbar is None
-
-    def test_no_error_when_pbar_none(self):
-        cb = ProgressBarCallback()
-        cb.on_experiment_end(_make_experiment_event(), _make_eval_result())
-
-
-class TestProgressBarCallbackSerialization:
-    def test_to_dict_includes_desc(self):
-        d = ProgressBarCallback(desc="test").to_dict()
-        assert d["desc"] == "test"
-
-    def test_to_dict_none_desc(self):
-        d = ProgressBarCallback().to_dict()
-        assert "desc" in d
-        assert d["desc"] is None
-
-    def test_from_dict_with_desc(self):
-        cb = ProgressBarCallback.from_dict({"desc": "hello"})
-        assert cb.desc == "hello"
-
-    def test_from_dict_without_desc_key_gives_none(self):
-        cb = ProgressBarCallback.from_dict({})
-        assert cb.desc is None
-
-
-# ── TimeLimitCallback ─────────────────────────────────────────────────────────
-
-
-# Reason: clause (the stop request comes from the next evaluation or skip once time_limit has elapsed).
-@pytest.mark.parametrize(
-    "hook, make_event",
-    [("on_expr_evaluated", _make_expr_evaluated), ("on_skip", _make_expr_skipped)],
-    ids=["evaluation", "skip"],
-)
-def test_time_limit_callback_stops_once_elapsed(hook, make_event):
-    cb = TimeLimitCallback(time_limit=10)
-    with patch("SRToolkit.evaluation.callbacks.time.monotonic", side_effect=[100.0, 109.0, 110.0]):
-        cb.on_experiment_start(_make_experiment_event())
-        assert getattr(cb, hook)(make_event()) in (True, None)  # 9 s elapsed
-        assert getattr(cb, hook)(make_event()) == "time_limit"  # 10 s elapsed
-
-
-# ── EarlyStoppingCallback ──────────────────────────────────────────────────────
-
-
-class TestEarlyStoppingCallbackInit:
-    def test_stores_threshold_and_max_evaluations(self):
-        cb = EarlyStoppingCallback(threshold=1e-4, max_evaluations=500)
-        assert cb.threshold == 1e-4
-        assert cb.max_evaluations == 500
-
-    def test_max_evaluations_defaults_to_none(self):
-        cb = EarlyStoppingCallback(threshold=1e-4)
-        assert cb.max_evaluations is None
-
-
-class TestEarlyStoppingCallbackOnExperimentStart:
-    def test_none_limits_take_the_experiments(self):
-        cb = EarlyStoppingCallback(threshold=None)
-        cb.on_experiment_start(_make_experiment_event(success_threshold=1e-6, max_evaluations=300))
-        assert cb.on_best_expression(_make_best_found(error=1e-7)) == "early_stopping:success_threshold"
-        assert cb.on_expr_evaluated(_make_expr_evaluated(evaluation_number=299)) is True
-        assert cb.on_expr_evaluated(_make_expr_evaluated(evaluation_number=300)) == "early_stopping:max_evaluations"
-
-    def test_given_limits_are_kept(self):
-        cb = EarlyStoppingCallback(threshold=1e-3, max_evaluations=200)
-        cb.on_experiment_start(_make_experiment_event(success_threshold=1e-6, max_evaluations=300))
-        assert cb.on_best_expression(_make_best_found(error=1e-4)) == "early_stopping:success_threshold"
-        assert cb.on_expr_evaluated(_make_expr_evaluated(evaluation_number=200)) == "early_stopping:max_evaluations"
-
-    def test_experiment_without_limits_never_stops(self):
-        cb = EarlyStoppingCallback(threshold=None)
-        cb.on_experiment_start(_make_experiment_event(success_threshold=None, max_evaluations=-1))
-        assert cb.on_best_expression(_make_best_found(error=0.0)) is True
-        assert cb.on_expr_evaluated(_make_expr_evaluated(evaluation_number=99999)) is True
-
-    # Reason: regression (the first experiment's limits were written into the instance and kept for
-    # later experiments, e.g. the next dataset of a benchmark).
-    def test_reused_instance_takes_each_experiments_limits(self):
-        cb = EarlyStoppingCallback(threshold=None)
-        cb.on_experiment_start(_make_experiment_event(success_threshold=1e-6, max_evaluations=1000))
-        cb.on_experiment_start(_make_experiment_event(success_threshold=None, max_evaluations=100000))
-        assert cb.on_expr_evaluated(_make_expr_evaluated(evaluation_number=1000)) is True
-        assert cb.on_best_expression(_make_best_found(error=1e-7)) is True
-        assert (cb.threshold, cb.max_evaluations) == (None, None)
-
-
-class TestEarlyStoppingCallbackOnExprEvaluated:
-    def test_stops_when_evaluation_number_equals_max(self):
-        cb = EarlyStoppingCallback(threshold=None, max_evaluations=10)
-        assert cb.on_expr_evaluated(_make_expr_evaluated(evaluation_number=10)) == "early_stopping:max_evaluations"
-
-    def test_stops_when_evaluation_number_exceeds_max(self):
-        cb = EarlyStoppingCallback(threshold=None, max_evaluations=10)
-        assert cb.on_expr_evaluated(_make_expr_evaluated(evaluation_number=11)) == "early_stopping:max_evaluations"
-
-    def test_continues_when_below_max(self):
-        cb = EarlyStoppingCallback(threshold=None, max_evaluations=10)
-        assert cb.on_expr_evaluated(_make_expr_evaluated(evaluation_number=9)) is True
-
-    def test_continues_when_max_evaluations_none(self):
-        cb = EarlyStoppingCallback(threshold=None)
-        assert cb.on_expr_evaluated(_make_expr_evaluated(evaluation_number=10000)) is True
-
-    def test_negative_max_evaluations_never_stops(self):
-        # Chained comparison: eval_number >= max_evaluations >= 0 is False when max < 0
-        cb = EarlyStoppingCallback(threshold=None, max_evaluations=-1)
-        assert cb.on_expr_evaluated(_make_expr_evaluated(evaluation_number=99999)) is True
-
-
-class TestEarlyStoppingCallbackOnBestExpression:
-    def test_stops_when_error_below_threshold(self):
-        cb = EarlyStoppingCallback(threshold=1e-4)
-        assert cb.on_best_expression(_make_best_found(error=1e-5)) == "early_stopping:success_threshold"
-
-    def test_continues_when_error_equals_threshold(self):
-        cb = EarlyStoppingCallback(threshold=1e-4)
-        assert cb.on_best_expression(_make_best_found(error=1e-4)) is True
-
-    def test_continues_when_error_above_threshold(self):
-        cb = EarlyStoppingCallback(threshold=1e-4)
-        assert cb.on_best_expression(_make_best_found(error=0.5)) is True
-
-    def test_continues_when_threshold_none(self):
-        cb = EarlyStoppingCallback(threshold=None)
-        assert cb.on_best_expression(_make_best_found(error=0.0)) is True
-
-
-class TestEarlyStoppingCallbackSerialization:
-    def test_to_dict_contains_threshold_and_max_evaluations(self):
-        d = EarlyStoppingCallback(threshold=1e-4, max_evaluations=500).to_dict()
-        assert d["threshold"] == 1e-4
-        assert d["max_evaluations"] == 500
-
-    def test_from_dict_round_trip(self):
-        cb = EarlyStoppingCallback(threshold=1e-4, max_evaluations=500)
-        restored = EarlyStoppingCallback.from_dict(cb.to_dict())
-        assert restored.threshold == 1e-4
-        assert restored.max_evaluations == 500
-
-    def test_from_dict_missing_keys_gives_none(self):
-        cb = EarlyStoppingCallback.from_dict({})
-        assert cb.threshold is None
-        assert cb.max_evaluations is None
-
-
-# ── LoggingCallback ────────────────────────────────────────────────────────────
-
-
-class TestLoggingCallbackInit:
-    def test_default_no_log_file(self):
-        cb = LoggingCallback()
-        assert cb.log_file is None
-        assert cb._resolved_log_file is None
-
-    def test_with_log_file_stores_both(self):
-        cb = LoggingCallback(log_file="logs/out.log")
-        assert cb.log_file == "logs/out.log"
-        assert cb._resolved_log_file == "logs/out.log"
-
-
-class TestLoggingCallbackOnExperimentStart:
-    def test_resolves_all_placeholders(self):
-        cb = LoggingCallback(log_file="logs/{dataset_name}_{approach_name}_{seed}.log")
-        cb.on_experiment_start(_make_experiment_event(dataset_name="Feynman", approach_name="ProGED", seed=7))
-        assert cb._resolved_log_file == "logs/Feynman_ProGED_7.log"
-
-    def test_partial_placeholders(self):
-        cb = LoggingCallback(log_file="logs/{dataset_name}.log")
-        cb.on_experiment_start(_make_experiment_event(dataset_name="Nguyen", approach_name="ap", seed=1))
-        assert cb._resolved_log_file == "logs/Nguyen.log"
-
-    def test_sets_resolved_to_none_when_log_file_none(self):
-        cb = LoggingCallback(log_file=None)
-        cb._resolved_log_file = "stale/path.log"
-        cb.on_experiment_start(_make_experiment_event())
-        assert cb._resolved_log_file is None
-
-
-class TestLoggingCallbackOnBestExpression:
-    def test_prints_to_stdout_when_no_file(self, capsys):
-        cb = LoggingCallback()
-        cb.on_best_expression(
-            BestExpressionFound(experiment_id="exp1", expression="X_0", error=0.001, evaluation_number=10)
-        )
-        captured = capsys.readouterr()
-        assert "[Experiment exp1]" in captured.out
-        assert "X_0" in captured.out
-
-    def test_message_format(self, capsys):
-        cb = LoggingCallback()
-        cb.on_best_expression(BestExpressionFound(experiment_id="E", expression="C", error=1.5e-3, evaluation_number=5))
-        captured = capsys.readouterr()
-        assert captured.out == "[Experiment E] New best: C (error=1.500000e-03)\n"
-
-    def test_writes_to_file(self, tmp_path):
-        log_file = str(tmp_path / "out.log")
-        cb = LoggingCallback(log_file=log_file)
-        cb.on_best_expression(BestExpressionFound(experiment_id="E", expression="X_0", error=0.1, evaluation_number=1))
-        content = open(log_file).read()
-        assert "[Experiment E]" in content
-        assert "X_0" in content
-
-    def test_appends_to_existing_file(self, tmp_path):
-        log_file = str(tmp_path / "out.log")
-        cb = LoggingCallback(log_file=log_file)
-        cb.on_best_expression(BestExpressionFound(experiment_id="E", expression="X_0", error=0.2, evaluation_number=1))
-        cb.on_best_expression(BestExpressionFound(experiment_id="E", expression="X_1", error=0.1, evaluation_number=2))
-        lines = open(log_file).readlines()
-        assert len(lines) == 2
-        assert "X_0" in lines[0]
-        assert "X_1" in lines[1]
-
-    def test_writes_to_file_when_flock_raises_os_error(self, tmp_path):
-        log_file = str(tmp_path / "out.log")
-        cb = LoggingCallback(log_file=log_file)
-        with patch("fcntl.flock", side_effect=OSError):
-            cb.on_best_expression(
-                BestExpressionFound(experiment_id="E", expression="X_0", error=0.1, evaluation_number=1)
-            )
-        content = open(log_file).read()
-        assert "[Experiment E]" in content
-
-    def test_creates_parent_directories(self, tmp_path):
-        log_file = str(tmp_path / "nested" / "dir" / "out.log")
-        cb = LoggingCallback(log_file=log_file)
-        cb.on_best_expression(BestExpressionFound(experiment_id="E", expression="X_0", error=0.1, evaluation_number=1))
-        assert os.path.isfile(log_file)
-
-
-class TestLoggingCallbackSerialization:
-    def test_to_dict_with_log_file(self):
-        d = LoggingCallback(log_file="logs/out.log").to_dict()
-        assert d["log_file"] == "logs/out.log"
-
-    def test_to_dict_without_log_file(self):
-        d = LoggingCallback().to_dict()
-        assert "log_file" in d
-        assert d["log_file"] is None
-
-    def test_from_dict_round_trip(self):
-        cb = LoggingCallback(log_file="logs/{seed}.log")
-        restored = LoggingCallback.from_dict(cb.to_dict())
-        assert restored.log_file == "logs/{seed}.log"
-
-    def test_from_dict_missing_key_gives_none(self):
-        cb = LoggingCallback.from_dict({})
-        assert cb.log_file is None
-
-
-# ── Checkpoint state ──────────────────────────────────────────────────────────
-
-
-class _StateA(Callback):
-    def __init__(self, tag=""):
-        self.tag = tag
+class _Saver(Callback):
+    def __init__(self, v=0):
+        self.v = v
         self.got = []
 
     def get_state(self):
-        return {"tag": self.tag}
+        return {"v": self.v}
 
     def set_state(self, state):
         self.got.append(state)
 
 
-class _StateB(_StateA):
+class _OtherSaver(_Saver):
     pass
 
 
-class _EmptyA(_StateA):
+class _ThirdSaver(_Saver):
+    pass
+
+
+class _Empty(_Saver):
     def get_state(self):
         return {}
 
 
-class _EmptyB(_EmptyA):
+class _OtherEmpty(_Empty):
     pass
 
 
-def _clock(now):
-    return patch("SRToolkit.evaluation.callbacks.time.monotonic", new=lambda: now[0])
+class _BadState(Callback):
+    def get_state(self):
+        return {"x": object()}
 
 
-class TestCallbackState:
-    def test_default_state_is_empty(self):
-        cb = _ConcreteCallback()
-        assert cb.set_state({"x": 1}) is None
-        assert cb.get_state() == {}
+class _Script(Approach):
+    """Runs a fixed list of ``("eval", tokens)`` / ``("skip", reason)`` steps."""
 
-    def test_dispatcher_get_state_lists_callbacks_in_order(self):
-        now = [100.0]
-        limit, other = TimeLimitCallback(time_limit=60), _ConcreteCallback()
-        with _clock(now):
-            limit.on_experiment_start(_make_experiment_event())
-            now[0] = 105.0
-            states = CallbackDispatcher([limit, other]).get_state()
-        assert states == [
-            {"callback_class": limit.to_dict()["callback_class"], "state": {"elapsed": 5.0}},
-            {"callback_class": other.to_dict()["callback_class"], "state": {}},
+    def __init__(self, steps):
+        super().__init__("script")
+        self.steps = steps
+
+    def search(self, evaluator, seed=None):
+        for kind, arg in self.steps:
+            if kind == "eval":
+                evaluator.evaluate_expr(arg)
+            else:
+                evaluator.count_skip(arg)
+
+
+# Data y = X_0 at X = 1, 2, 3 (RMSE). Residuals: X_0*X_0 -> 0, 2, 6; X_0+X_0 -> 1, 2, 3;
+# X_0*X_0*X_0 -> 0, 6, 24.
+_SQ = ["X_0", "*", "X_0"]
+_DBL = ["X_0", "+", "X_0"]
+_CUBE = ["X_0", "*", "X_0", "*", "X_0"]
+_ERR_SQ, _ERR_DBL, _ERR_CUBE = math.sqrt(40 / 3), math.sqrt(14 / 3), math.sqrt(612 / 3)
+_S = [("eval", _SQ), ("eval", _SQ), ("eval", _DBL), ("skip", "rejected"), ("skip", "rejected"), ("eval", _CUBE)]
+
+
+def _run(steps, callback, **dataset_kwargs):
+    ds = Dataset(
+        np.array([[1.0], [2.0], [3.0]]),
+        SymbolLibrary.default_symbols(1),
+        y=np.array([1.0, 2.0, 3.0]),
+        dataset_name="toy",
+        **dataset_kwargs,
+    )
+    return ds.evaluate_approach(_Script(steps), callbacks=[callback], verbose=False)
+
+
+def _of(recorder, hook):
+    return [c[1] for c in recorder.calls if c[0] == hook]
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    now = [0.0]
+    monkeypatch.setattr(callbacks_module.time, "monotonic", lambda: now[0])
+    return now
+
+
+class _Bar(tqdm):
+    made: list = []
+
+    def __init__(self, *args, **kwargs):
+        kwargs["file"] = io.StringIO()
+        super().__init__(*args, **kwargs)
+        self.was_closed = False
+        _Bar.made.append(self)
+
+    def close(self):
+        self.was_closed = True
+        super().close()
+
+
+@pytest.fixture
+def bars(monkeypatch):
+    _Bar.made = []
+    monkeypatch.setattr(callbacks_module, "tqdm", _Bar)
+    return _Bar.made
+
+
+class TestEventsFromDatasetRun:
+    def test_dataset_run_sends_events_in_order(self):
+        """A run sends start, eval/best and skip events, then end. (clause)"""
+        rec = _Recorder()
+        _run(_S, rec)
+        assert [c[0] for c in rec.calls] == [
+            "on_experiment_start",
+            "on_expr_evaluated",
+            "on_best_expression",
+            "on_expr_evaluated",
+            "on_expr_evaluated",
+            "on_best_expression",
+            "on_skip",
+            "on_skip",
+            "on_expr_evaluated",
+            "on_experiment_end",
         ]
 
-    # Reason: clause (a non-empty state whose class is only at another position is dropped with a
-    # warning; that of a removed callback silently; reordered callbacks without state do not warn).
+    def test_expr_events_carry_counts_and_new_best(self):
+        """Eval, best and skip events carry counts, errors and one id. (clause)"""
+        rec = _Recorder()
+        _run(_S, rec)
+        evals, bests, skips = _of(rec, "on_expr_evaluated"), _of(rec, "on_best_expression"), _of(rec, "on_skip")
+        assert [(e.evaluation_number, e.is_new_best, e.status) for e in evals] == [
+            (1, True, "ok"),
+            (2, False, "ok"),
+            (3, True, "ok"),
+            (4, False, "ok"),
+        ]
+        np.testing.assert_allclose([e.error for e in evals], [_ERR_SQ, _ERR_SQ, _ERR_DBL, _ERR_CUBE])
+        assert [b.evaluation_number for b in bests] == [1, 3]
+        np.testing.assert_allclose([b.error for b in bests], [_ERR_SQ, _ERR_DBL])
+        assert [(s.reason, s.skips_in_a_row, s.evaluation_number) for s in skips] == [
+            ("rejected", 1, 3),
+            ("rejected", 2, 3),
+        ]
+        assert len({e.experiment_id for e in evals + bests + skips}) == 1
+
+    def test_experiment_event_describes_the_run(self):
+        """Start and end get the run's ExperimentEvent; end its EvalResult. (clause)"""
+        rec = _Recorder()
+        results = _run(_S, rec, max_evaluations=50, success_threshold=0.5, seed=3)
+        expected = ExperimentEvent("toy", "script", 50, 0.5, 3)
+        (start,), (end,) = _of(rec, "on_experiment_start"), _of(rec, "on_experiment_end")
+        assert start == expected
+        assert end == expected
+        assert rec.calls[-1][2] is results.results[0]
+
+    def test_event_threshold_is_rankings_default(self):
+        """Without a dataset threshold the event has RMSE's default 1e-7. (clause)"""
+        rec = _Recorder()
+        _run(_S, rec)
+        assert _of(rec, "on_experiment_start")[0].success_threshold == pytest.approx(1e-7)
+
     @pytest.mark.parametrize(
-        "targets, num_states, expected, dropped",
+        "steps, returns, expected",
         [
-            ((_StateA, _StateB), 2, [[{"tag": "a"}], [{"tag": "b"}]], []),
-            ((_StateB, _StateA), 2, [[], []], ["_StateA (position 0)", "_StateB (position 1)"]),
-            ((_StateA, _StateB), 1, [[{"tag": "a"}], []], []),
-            ((_StateA,), 2, [[{"tag": "a"}]], []),  # _StateB removed: dropped silently
-            ((_StateA, _StateB, _EmptyB, _EmptyA), 4, [[{"tag": "a"}], [{"tag": "b"}], [], []], []),
+            ([("eval", _SQ)], "mine", "mine"),
+            ([("eval", _SQ)], False, "callback:_Recorder"),
+            ([("eval", ["X_0"])], "mine", "success_threshold"),
         ],
-        ids=["same-order", "swapped-classes", "fewer-states", "more-states", "swapped-stateless"],
+        ids=["str-reason", "false", "evaluator-first"],
     )
-    def test_dispatcher_set_state_matches_position_and_class(self, targets, num_states, expected, dropped):
-        saved = json.loads(
-            json.dumps(CallbackDispatcher([_StateA("a"), _StateB("b"), _EmptyA(), _EmptyB()]).get_state())
+    def test_hook_stop_reason_ends_the_run(self, steps, returns, expected):
+        """A hook's reason stops the run; the evaluator's own check wins. (clause)"""
+        results = _run(steps, _Recorder(returns, "on_expr_evaluated"), success_threshold=1e-6)
+        assert results.results[0].stop_reason == expected
+
+    def test_on_skip_fires_after_stop(self):
+        """on_skip is still called after the run has stopped. (clause)"""
+        rec = _Recorder("stop", "on_expr_evaluated")
+        results = _run([("eval", _SQ), ("skip", "rejected")], rec)
+        assert results.results[0].stop_reason == "stop"
+        assert len(_of(rec, "on_skip")) == 1
+
+
+class TestCallbackSpec:
+    @pytest.mark.parametrize(
+        "hook, args",
+        [
+            ("on_expr_evaluated", (_expr(),)),
+            ("on_best_expression", (_best(),)),
+            ("on_skip", (_skip(),)),
+            ("on_experiment_start", (_exp(),)),
+            ("on_experiment_end", (_exp(), _make_eval_result())),
+        ],
+        ids=["expr", "best", "skip", "start", "end"],
+    )
+    def test_default_hooks_return_none(self, hook, args):
+        """Callback() is instantiable and its hooks return None. (clause)"""
+        assert getattr(Callback(), hook)(*args) is None
+
+    def test_default_state_is_empty(self):
+        """get_state is {} and set_state does nothing by default. (clause)"""
+        cb = Callback()
+        assert cb.get_state() == {}
+        cb.set_state({"x": 1})
+        assert cb.get_state() == {}
+
+    @pytest.mark.parametrize(
+        "make, expected",
+        [
+            (lambda: _Recorder(), {"callback_class": f"{__name__}._Recorder"}),
+            (lambda: ProgressBarCallback("bar"), {"desc": "bar"}),
+            (lambda: ProgressBarCallback(), {"desc": None}),
+            (lambda: EarlyStoppingCallback(1e-3, 10), {"threshold": 1e-3, "max_evaluations": 10}),
+            (lambda: EarlyStoppingCallback(None, 5), {"threshold": None, "max_evaluations": 5}),
+            (lambda: TimeLimitCallback(timedelta(minutes=1)), {"time_limit": 60.0}),
+            (lambda: TimeLimitCallback(60), {"time_limit": 60.0}),
+            (lambda: LoggingCallback("logs/{seed}.log"), {"log_file": "logs/{seed}.log"}),
+            (lambda: LoggingCallback(), {"log_file": None}),
+        ],
+        ids=["subclass", "bar", "bar-default", "early", "early-no-threshold", "time-td", "time-s", "log", "log-stdout"],
+    )
+    def test_config_round_trip(self, make, expected):
+        """to_dict is JSON-safe with the params; from_config_dict rebuilds. (clause)"""
+        cb = make()
+        d = cb.to_dict()
+        assert d.items() >= expected.items()
+        assert d["callback_class"].endswith("." + type(cb).__name__)
+        assert json.loads(json.dumps(d)) == d
+        rebuilt = Callback.from_config_dict(d)
+        assert type(rebuilt) is type(cb)
+        assert rebuilt.to_dict() == d
+
+    @pytest.mark.parametrize(
+        "config, error, match",
+        [
+            ({"callback_class": "SRToolkit.evaluation.ranking.RMSERanking"}, TypeError, "RMSERanking"),
+            ({"callback_class": "nonexistent_pkg.Foo"}, ImportError, "callback class 'nonexistent_pkg.Foo'"),
+            ({}, KeyError, "callback_class"),
+        ],
+        ids=["not-a-callback", "not-importable", "no-class-key"],
+    )
+    def test_from_config_dict_rejects_bad_config(self, config, error, match):
+        """from_config_dict raises for a bad class or missing key. (clause)"""
+        with pytest.raises(error, match=match):
+            Callback.from_config_dict(config)
+
+    def test_unserialisable_state_fails_snapshot(self, tmp_path):
+        """A non-JSON get_state makes saving the snapshot raise. (detail)"""
+        ev = Evaluator(
+            np.array([[1.0], [2.0]]),
+            np.array([1.0, 2.0]),
+            SymbolLibrary.default_symbols(1),
+            checkpoint=tmp_path / "run.sqlite",
         )
+        ev.register_callbacks(_BadState())
+        with pytest.raises(TypeError, match="JSON serializable"):
+            ev.save_snapshot(b"state")
+
+
+class TestCallbackDispatcherSpec:
+    def test_add_and_remove_keep_order(self):
+        """Starts empty; add appends, remove removes, order is kept. (clause)"""
+        a, b, c = Callback(), Callback(), Callback()
+        d = CallbackDispatcher()
+        assert d.get_callbacks() == []
+        d.add(a)
+        d.add(b)
+        d.add(c)
+        d.remove(b)
+        assert d.get_callbacks() == [a, c]
+
+    @pytest.mark.parametrize("hook", list(_EVENTS), ids=["expr", "best", "skip"])
+    @pytest.mark.parametrize(
+        "third, fourth, expected",
+        [
+            ("mine", "second", "mine"),
+            (False, "second", "callback:_Third"),
+            ("", "second", "callback:_Third"),
+            (None, "second", "second"),
+            (None, None, None),
+            (np.False_, "second", "callback:_Third"),
+        ],
+        ids=["str", "false", "empty-str", "later-reason", "no-reason", "numpy-false"],
+    )
+    def test_returns_first_reason_and_calls_all(self, hook, third, fourth, expected):
+        """First stop reason returned; False and "" name the class. (clause)"""
+        event = _EVENTS[hook]()
+        recs = [_Recorder(None, hook), _Recorder(True, hook), _Third(third, hook), _Recorder(fourth, hook)]
+        assert getattr(CallbackDispatcher(recs), hook)(event) == expected
+        assert [r.calls for r in recs] == [[(hook, event)]] * 4
+
+    def test_lifecycle_events_reach_all(self):
+        """Start and end events reach every callback. (clause)"""
+        recs = [_Recorder(), _Recorder()]
+        d = CallbackDispatcher(recs)
+        event, results = _exp(), _make_eval_result()
+        d.on_experiment_start(event)
+        d.on_experiment_end(event, results)
+        assert [r.calls for r in recs] == [[("on_experiment_start", event), ("on_experiment_end", event, results)]] * 2
+
+    def test_get_state_lists_class_and_state(self):
+        """get_state lists import path and state per callback, in order. (clause)"""
+        assert CallbackDispatcher([_Saver(1), _Empty()]).get_state() == [
+            {"callback_class": f"{__name__}._Saver", "state": {"v": 1}},
+            {"callback_class": f"{__name__}._Empty", "state": {}},
+        ]
+
+    @pytest.mark.parametrize(
+        "saved_from, targets, expected_got, warns",
+        [
+            ((_Saver, _OtherSaver), (_Saver, _OtherSaver), [[{"v": 1}], [{"v": 2}]], []),
+            ((_Saver, _OtherSaver), (_OtherSaver, _Saver), [[], []], [UserWarning, UserWarning]),
+            ((_Saver, _OtherSaver), (_Saver, _ThirdSaver), [[{"v": 1}], []], []),
+            ((_Empty, _OtherEmpty), (_OtherEmpty, _Empty), [[], []], []),
+            ((_Saver,), (_Saver, _OtherSaver), [[{"v": 1}], []], []),
+            ((_Saver, _OtherSaver), (_Saver,), [[{"v": 1}]], []),
+        ],
+        ids=["same-order", "swapped", "class-absent", "moved-empty", "fewer-states", "more-states"],
+    )
+    def test_set_state_matches_position_and_class(self, saved_from, targets, expected_got, warns):
+        """States go by position; a moved non-empty one is dropped, warned. (clause)"""
+        saved = json.loads(json.dumps(CallbackDispatcher([cls(i) for i, cls in enumerate(saved_from, 1)]).get_state()))
         callbacks = [cls() for cls in targets]
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
-            CallbackDispatcher(callbacks).set_state(saved[:num_states])
-        assert [cb.got for cb in callbacks] == expected
-        assert [next(d for d in dropped if d in str(w.message)) for w in caught] == dropped
+            CallbackDispatcher(callbacks).set_state(saved)
+        assert [cb.got for cb in callbacks] == expected_got
+        assert [w.category for w in caught if "is dropped" in str(w.message)] == warns
 
-    def test_time_limit_state_is_elapsed_time(self):
-        now = [50.0]
-        cb = TimeLimitCallback(time_limit=60)
-        with _clock(now):
-            assert cb.get_state() == {}
-            now[0] = 100.0
-            cb.on_experiment_start(_make_experiment_event())
-            now[0] = 140.0
-            assert cb.get_state() == {"elapsed": 40.0}
+    def test_remove_unregistered_raises(self):
+        """Removing a callback that was never added raises ValueError. (detail)"""
+        with pytest.raises(ValueError):
+            CallbackDispatcher([Callback()]).remove(Callback())
 
-    @pytest.mark.parametrize("started", [True, False], ids=["after-start", "without-start"])
-    def test_time_limit_continues_from_saved_elapsed(self, started):
-        # 40 s used before; the 100 s until set_state (the replay) do not count; 20 s are left.
-        now = [1000.0]
-        cb = TimeLimitCallback(time_limit=60)
-        with _clock(now):
-            if started:
-                cb.on_experiment_start(_make_experiment_event())
-            now[0] = 1100.0
-            cb.set_state({"elapsed": 40.0})
-            now[0] = 1110.0
-            assert cb.get_state() == {"elapsed": 50.0}
-            now[0] = 1119.0
-            assert cb.on_expr_evaluated(_make_expr_evaluated()) is True
-            now[0] = 1120.0
-            assert cb.on_expr_evaluated(_make_expr_evaluated()) == "time_limit"
+    def test_does_not_mutate_callers_list(self):
+        """The dispatcher copies its input list and get_callbacks's result. (detail)"""
+        a, b = Callback(), Callback()
+        given = [a]
+        d = CallbackDispatcher(given)
+        d.add(b)
+        d.get_callbacks().append(Callback())
+        assert given == [a]
+        assert d.get_callbacks() == [a, b]
 
-    def test_time_limit_set_state_without_elapsed_does_nothing(self):
-        now = [1000.0]
-        cb = TimeLimitCallback(time_limit=60)
-        with _clock(now):
-            cb.on_experiment_start(_make_experiment_event())
-            now[0] = 1010.0
-            cb.set_state({})
-            now[0] = 1059.0
-            assert cb.on_expr_evaluated(_make_expr_evaluated()) is True
-            now[0] = 1060.0
-            assert cb.on_expr_evaluated(_make_expr_evaluated()) == "time_limit"
+
+class TestProgressBarCallbackSpec:
+    @pytest.mark.parametrize(
+        "desc, expected_desc",
+        [(None, "ProGED on Nguyen-1"), ("My search", "My search")],
+        ids=["default-desc", "custom-desc"],
+    )
+    def test_bar_total_and_desc(self, bars, desc, expected_desc):
+        """The bar is sized to the budget and labelled. (clause)"""
+        ProgressBarCallback(desc).on_experiment_start(_exp(max_evaluations=100))
+        (bar,) = bars
+        assert (bar.total, bar.desc) == (100, expected_desc)
+
+    def test_bar_follows_evaluation_number(self, bars):
+        """The bar jumps to evaluation_number, continues, closes at end. (clause)"""
+        cb = ProgressBarCallback()
+        cb.on_experiment_start(_exp())
+        assert cb.on_expr_evaluated(_expr(n=50)) is None
+        (bar,) = bars
+        assert bar.n == 50
+        cb.on_expr_evaluated(_expr(n=52))
+        assert bar.n == 52
+        cb.on_experiment_end(_exp(), _make_eval_result())
+        assert bar.was_closed
+        assert cb.on_expr_evaluated(_expr(n=53)) is None
+        assert bar.n == 52
+
+    def test_no_bar_without_start(self, bars):
+        """Without on_experiment_start no bar is shown and nothing fails. (boundary)"""
+        cb = ProgressBarCallback()
+        assert cb.on_expr_evaluated(_expr()) is None
+        cb.on_experiment_end(_exp(), _make_eval_result())
+        assert bars == []
+
+    def test_no_limit_gives_unbounded_bar(self, bars):
+        """A negative max_evaluations gives an unbounded bar. (clause)"""
+        ProgressBarCallback().on_experiment_start(_exp(max_evaluations=-1))
+        assert (bars[0].total, bars[0].desc) == (None, "ProGED on Nguyen-1")
+
+    def test_no_limit_bar_closed_at_end(self, bars):
+        """A run without a limit also gets its bar closed at the end. (clause)"""
+        cb = ProgressBarCallback()
+        cb.on_experiment_start(_exp(max_evaluations=-1))
+        cb.on_experiment_end(_exp(max_evaluations=-1), _make_eval_result())
+        assert (bars[0].was_closed, cb.pbar) == (True, None)
+
+
+class TestEarlyStoppingCallbackSpec:
+    @pytest.mark.parametrize(
+        "threshold, error, expected",
+        [
+            (1e-6, 1e-7, ("early_stopping:success_threshold",)),
+            (1e-6, 1e-6, _CONTINUE),
+            (1e-6, 1e-5, _CONTINUE),
+            (None, 0.0, _CONTINUE),
+        ],
+        ids=["below", "equal", "above", "no-threshold"],
+    )
+    def test_stops_below_threshold(self, threshold, error, expected):
+        """Stops when a new best is strictly below threshold. (clause)"""
+        result = EarlyStoppingCallback(threshold).on_best_expression(_best(error=error))
+        assert result in expected
+
+    @pytest.mark.parametrize(
+        "max_evaluations, n, expected",
+        [
+            (10, 9, _CONTINUE),
+            (10, 10, ("early_stopping:max_evaluations",)),
+            (10, 11, ("early_stopping:max_evaluations",)),
+            (None, 10**9, _CONTINUE),
+            (1, 1, ("early_stopping:max_evaluations",)),
+        ],
+        ids=["below", "at", "past", "no-budget", "smallest-budget"],
+    )
+    def test_stops_at_max_evaluations(self, max_evaluations, n, expected):
+        """Stops once max_evaluations calls are counted. (clause)"""
+        result = EarlyStoppingCallback(None, max_evaluations).on_expr_evaluated(_expr(n=n))
+        assert result in expected
+
+    def test_none_ignores_experiment_limits(self):
+        """Both default to None, which never takes the experiment's limits. (clause)"""
+        assert EarlyStoppingCallback(max_evaluations=10).to_dict()["threshold"] is None
+        cb = EarlyStoppingCallback()
+        cb.on_experiment_start(_exp(max_evaluations=5, success_threshold=1.0))
+        assert cb.on_expr_evaluated(_expr(n=7)) in _CONTINUE
+        assert cb.on_best_expression(_best(error=0.5)) in _CONTINUE
+
+    @pytest.mark.parametrize(
+        "kwargs, match",
+        [
+            ({"threshold": None, "max_evaluations": 0}, "max_evaluations"),
+            ({"threshold": None, "max_evaluations": -1}, "max_evaluations"),
+            ({"threshold": float("nan")}, "threshold"),
+        ],
+        ids=["zero-budget", "negative-budget", "nan-threshold"],
+    )
+    def test_rejects_invalid_limits(self, kwargs, match):
+        """max_evaluations < 1 or a NaN threshold raise ValueError. (clause)"""
+        with pytest.raises(ValueError, match=match):
+            EarlyStoppingCallback(**kwargs)
+
+
+class TestTimeLimitCallbackSpec:
+    @pytest.mark.parametrize("hook", ["on_expr_evaluated", "on_skip"], ids=["expr", "skip"])
+    @pytest.mark.parametrize("t, expected", [(159.0, _CONTINUE), (160.0, ("time_limit",))], ids=["before", "at-limit"])
+    def test_stops_once_limit_elapsed(self, clock, hook, t, expected):
+        """Returns "time_limit" at the next event once the limit has elapsed. (clause)"""
+        cb = TimeLimitCallback(60)
+        clock[0] = 100.0
+        cb.on_experiment_start(_exp())
+        clock[0] = t
+        assert getattr(cb, hook)(_EVENTS[hook]()) in expected
+
+    def test_never_stops_before_start(self, clock):
+        """Unstarted, or after set_state({}), the timer never runs. (boundary)"""
+        cb = TimeLimitCallback(60)
+        cb.set_state({})
+        clock[0] = 1e6
+        assert cb.on_expr_evaluated(_expr()) in _CONTINUE
+        assert cb.on_skip(_skip()) in _CONTINUE
+        assert cb.get_state() == {}
+
+    def test_state_is_elapsed_time(self, clock):
+        """get_state is {"elapsed": seconds since start}. (clause)"""
+        cb = TimeLimitCallback(60)
+        clock[0] = 100.0
+        cb.on_experiment_start(_exp())
+        clock[0] = 130.0
+        assert cb.get_state() == {"elapsed": pytest.approx(30.0)}
+
+    @pytest.mark.parametrize("started", [True, False], ids=["started", "not-started"])
+    def test_set_state_continues_from_elapsed(self, clock, started):
+        """set_state continues from "elapsed", started or not. (detail)"""
+        cb = TimeLimitCallback(60)
+        if started:
+            cb.on_experiment_start(_exp())
+        clock[0] = 1000.0
+        cb.set_state({"elapsed": 50.0})
+        clock[0] = 1005.0
+        assert cb.on_expr_evaluated(_expr()) in _CONTINUE
+        clock[0] = 1011.0
+        assert cb.on_expr_evaluated(_expr()) == "time_limit"
+
+    def test_accepts_sub_second_limit(self, clock):
+        """Any positive limit is valid: 0.5 s stops after 0.6 s. (boundary)"""
+        cb = TimeLimitCallback(0.5)
+        cb.on_experiment_start(_exp())
+        clock[0] = 0.6
+        assert cb.on_expr_evaluated(_expr()) == "time_limit"
+
+    @pytest.mark.parametrize(
+        "time_limit, error",
+        [
+            (0, ValueError),
+            (-1, ValueError),
+            (timedelta(0), ValueError),
+            (float("nan"), ValueError),
+            ("60", TypeError),
+        ],
+        ids=["zero", "negative", "zero-timedelta", "nan", "str"],
+    )
+    def test_rejects_invalid_limit(self, time_limit, error):
+        """A non-positive or NaN limit raises ValueError, a str TypeError. (clause)"""
+        with pytest.raises(error, match="time_limit"):
+            TimeLimitCallback(time_limit)
+
+    def test_infinite_limit_never_stops(self, clock):
+        """An inf limit is accepted and never stops the run. (detail)"""
+        cb = TimeLimitCallback(float("inf"))
+        cb.on_experiment_start(_exp())
+        clock[0] = 1e12
+        assert cb.on_expr_evaluated(_expr()) in _CONTINUE
+
+
+class TestLoggingCallbackSpec:
+    def test_logs_new_best_to_stdout(self, capsys):
+        """Without log_file each new best is printed; it never stops. (clause)"""
+        cb = LoggingCallback()
+        cb.on_experiment_start(_exp())
+        assert cb.on_best_expression(BestExpressionFound("e1", "X_0+C", 1e-3, 10)) is None
+        assert capsys.readouterr().out == "[Experiment e1] New best: X_0+C (error=1.000000e-03)\n"
+
+    def test_log_file_per_experiment(self, tmp_path):
+        """Placeholders give each experiment its own file, appended to. (clause)"""
+        (tmp_path / "Nguyen-1_ProGED_1.log").write_text("old\n")
+        cb = LoggingCallback(str(tmp_path / "{dataset_name}_{approach_name}_{seed}.log"))
+        cb.on_experiment_start(_exp(seed=1))
+        cb.on_best_expression(BestExpressionFound("e1", "X_0", 1.0, 1))
+        cb.on_experiment_start(_exp(seed=2))
+        cb.on_best_expression(BestExpressionFound("e2", "X_0", 1.0, 1))
+        assert (tmp_path / "Nguyen-1_ProGED_1.log").read_text() == (
+            "old\n[Experiment e1] New best: X_0 (error=1.000000e+00)\n"
+        )
+        assert (
+            tmp_path / "Nguyen-1_ProGED_2.log"
+        ).read_text() == "[Experiment e2] New best: X_0 (error=1.000000e+00)\n"
+
+    def test_placeholders_unresolved_without_start(self, tmp_path):
+        """Without on_experiment_start the file name keeps its placeholders. (boundary)"""
+        LoggingCallback(str(tmp_path / "{seed}.log")).on_best_expression(_best())
+        assert (tmp_path / "{seed}.log").read_text().startswith("[Experiment e1]")
+
+    def test_unknown_placeholder_raises_at_start(self, tmp_path):
+        """An unknown placeholder raises KeyError naming it at start. (detail)"""
+        cb = LoggingCallback(str(tmp_path / "{foo}.log"))
+        with pytest.raises(KeyError, match="foo"):
+            cb.on_experiment_start(_exp())
+
+    @pytest.mark.parametrize(
+        "template, seed, expected",
+        [("{seed}.log", None, "None.log"), ("sub/dir/{seed}.log", 4, "sub/dir/4.log")],
+        ids=["seed-none", "missing-dirs"],
+    )
+    def test_log_file_name_details(self, tmp_path, template, seed, expected):
+        """seed None renders "None"; missing parent dirs are created. (detail)"""
+        cb = LoggingCallback(str(tmp_path / template))
+        cb.on_experiment_start(_exp(seed=seed))
+        cb.on_best_expression(_best())
+        assert (tmp_path / expected).read_text().startswith("[Experiment e1]")
+
+    @pytest.mark.parametrize(
+        "failing_op",
+        [
+            "LOCK_EX",
+            "LOCK_UN",
+        ],
+        ids=["lock-fails", "unlock-fails"],
+    )
+    def test_writes_when_lock_fails(self, tmp_path, monkeypatch, failing_op):
+        """One event gives exactly one line even if (un)locking fails. (detail)"""
+        fcntl = pytest.importorskip("fcntl")
+        real_flock, failing = fcntl.flock, getattr(fcntl, failing_op)
+
+        def flock(f, op):
+            if op == failing:
+                raise OSError("no locks")
+            real_flock(f, op)
+
+        monkeypatch.setattr(fcntl, "flock", flock)
+        LoggingCallback(str(tmp_path / "x.log")).on_best_expression(_best())
+        (line,) = (tmp_path / "x.log").read_text().splitlines()
+        assert line.startswith("[Experiment e1]")
