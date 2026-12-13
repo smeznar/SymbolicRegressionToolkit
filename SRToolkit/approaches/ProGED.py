@@ -1,4 +1,21 @@
-"""ProGED approach — probabilistic grammar-based equation discovery by Brence et al."""
+"""ProGED: symbolic regression by sampling from a probabilistic grammar (Brence et al.).
+
+[ProGED][SRToolkit.approaches.ProGED.ProGED] draws random expressions from a probabilistic
+context-free grammar. The rule weights bias sampling toward likely expressions, and the grammar's
+[GrammarConstraint][SRToolkit.utils.grammar.constraints.GrammarConstraint]s exclude invalid ones,
+so a domain-specific grammar is how prior knowledge enters the search. Pass the grammar to the
+constructor, or leave it out and let ``adapt`` choose one per task from the dataset's background
+knowledge.
+
+Repeated samples and samples that break a required constraint are skipped by default, so they cost
+no budget. A small grammar that keeps repeating itself can therefore end a run on the evaluator's
+``max_consecutive_skips`` (``stop_reason == "max_consecutive_skips"``) instead of on the budget.
+For a grammar with labelled constants, the evaluator setting ``canonicalise_constants`` counts
+samples that differ only in constant labels (``C_0*X_0`` and ``C_1*X_0``) as repeats.
+
+Runs are reproducible: the seed sets NumPy's global random state, and a stopped run can be resumed.
+This is a slimmed-down version of ProGED; the full one is at https://github.com/brencej/ProGED.
+"""
 
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Literal
@@ -17,6 +34,56 @@ if TYPE_CHECKING:
 
 
 class ProGED(Approach):
+    """Random sampling from a probabilistic context-free grammar (a slimmed-down ProGED).
+
+    Each step of the [step interface][SRToolkit.approaches.approach] proposes one sample from the
+    grammar, and a stopped run can be resumed. Resume with the same grammar: a different one is not
+    detected, and the resumed run samples from it.
+
+    Args:
+        grammar: Grammar to sample from: a [Grammar][SRToolkit.utils.grammar.grammar.Grammar], a
+            string for [Grammar.from_grammar_string][SRToolkit.utils.grammar.grammar.Grammar.from_grammar_string],
+            a [SymbolLibrary][SRToolkit.utils.symbol_library.SymbolLibrary] (converted with
+            [Grammar.from_symbol_library][SRToolkit.utils.grammar.grammar.Grammar.from_symbol_library]),
+            or ``None`` to let [adapt][SRToolkit.approaches.ProGED.ProGED.adapt] choose one per task.
+        skip_evaluated: Skip samples that were already evaluated. ``False`` evaluates repeats too,
+            as cache hits that use the budget.
+        skip_rejected: Skip samples that fail a pre-check of a required constraint. ``False``
+            evaluates them, so they use the budget and appear in the results as ``"rejected"``. A
+            sample that fails only a post-check is always evaluated, since post-checks need a
+            scored model.
+        name: Name of the approach (see [Approach][SRToolkit.approaches.approach.Approach]).
+
+    Attributes:
+        grammar: The constructor's grammar as a [Grammar][SRToolkit.utils.grammar.grammar.Grammar],
+            or ``None``; never the grammar ``adapt`` chose. Read-only: pass the grammar to the
+            constructor instead.
+        skip_evaluated: The ``skip_evaluated`` argument.
+        skip_rejected: The ``skip_rejected`` argument.
+
+    Raises:
+        TypeError: If ``grammar`` has an unsupported type.
+        ValueError: If a ``grammar`` string is not a valid grammar.
+
+    See Also:
+        - [Grammar][SRToolkit.utils.grammar.grammar.Grammar]: build or load the grammar to sample from.
+        - [BackgroundKnowledge.sampling_grammar][SRToolkit.dataset.background_knowledge.BackgroundKnowledge.sampling_grammar]:
+          the grammar chosen when none is given.
+        - [EDHiE][SRToolkit.approaches.EDHiE.EDHiE]: the other built-in approach; it also samples
+          from a grammar but searches a learned latent space.
+
+    Examples:
+        >>> from SRToolkit.dataset import Nguyen
+        >>> dataset = Nguyen().create_dataset("NG-1")
+        >>> dataset.max_evaluations = 100
+        >>> results = dataset.evaluate_approach(ProGED(), num_experiments=1, initial_seed=19, verbose=False)
+        >>> results[0].best_expr
+        '(X_0)^3'
+
+    References:
+        [Brence et al. (2021)][cite-proged]
+    """
+
     def __init__(
         self,
         grammar: str | Grammar | SymbolLibrary | None = None,
@@ -24,59 +91,6 @@ class ProGED(Approach):
         skip_rejected: bool = True,
         name: str = "ProGED",
     ) -> None:
-        r"""Random sampling from a probabilistic context-free grammar (a slimmed-down ProGED).
-
-        The grammar's rule weights bias sampling toward likely expressions and its registered
-        [GrammarConstraint][SRToolkit.utils.grammar.GrammarConstraint]s exclude invalid ones; a
-        domain-specific grammar is how this approach uses prior knowledge. Full version:
-        https://github.com/brencej/ProGED.
-
-        Each step of the [step interface][SRToolkit.approaches.approach] proposes one sample, and
-        a stopped run can be resumed. Resuming needs the same grammar (the same constructor
-        argument, or the same task for ``adapt``); a different one is not detected.
-
-        Args:
-            grammar: Grammar to sample from: a [Grammar][SRToolkit.utils.grammar.Grammar], a string
-                for [Grammar.from_grammar_string][SRToolkit.utils.grammar.grammar.Grammar.from_grammar_string],
-                a [SymbolLibrary][SRToolkit.utils.symbol_library.SymbolLibrary] (converted with
-                [Grammar.from_symbol_library][SRToolkit.utils.grammar.grammar.Grammar.from_symbol_library]),
-                or ``None`` to let [adapt][SRToolkit.approaches.ProGED.ProGED.adapt] choose one per
-                task. Sample length is bounded only by the derivation limit of
-                [ask][SRToolkit.approaches.ProGED.ProGED.ask]; a ``MaxTokens`` required constraint
-                rejects long samples. For a grammar with labelled constants as terminals, the
-                evaluator setting ``evaluator.canonicalise_constants`` (see
-                [EvaluatorSettings][SRToolkit.utils.settings.EvaluatorSettings]) treats samples that differ
-                only in constant labels (``C_0*X_0 + C_0`` and ``C_1*X_0 + C_1``) as one expression,
-                so they count as repeats for ``skip_evaluated``.
-            skip_evaluated: Skip samples that were already evaluated (see
-                [ask][SRToolkit.approaches.ProGED.ProGED.ask]). ``False`` evaluates repeats too, as
-                cache hits that use the budget.
-            skip_rejected: Skip samples that break a required constraint. ``False`` evaluates them,
-                so they use the budget and appear in the results as ``"rejected"``.
-            name: Name of the approach (see [Approach][SRToolkit.approaches.approach.Approach]).
-
-        Attributes:
-            name: Name of the approach.
-            grammar: The constructor's grammar as a [Grammar][SRToolkit.utils.grammar.Grammar], or
-                ``None``; never the grammar ``adapt`` chose.
-            skip_evaluated: Whether samples that were already evaluated are skipped.
-            skip_rejected: Whether samples that break a required constraint are skipped.
-
-        Raises:
-            TypeError: If ``grammar`` is not a [Grammar][SRToolkit.utils.grammar.Grammar], ``str``,
-                [SymbolLibrary][SRToolkit.utils.symbol_library.SymbolLibrary] or ``None``.
-
-        Examples:
-            >>> from SRToolkit.dataset import Feynman
-            >>> dataset = Feynman().create_dataset('I.16.6')
-            >>> dataset.max_evaluations = 100
-            >>> results = dataset.evaluate_approach(ProGED(), num_experiments=1, initial_seed=19, verbose=False)
-            >>> results[0].best_expr
-            'C-X_0/C-X_0'
-
-        References:
-            [Brence et al. (2021)][cite-proged]
-        """
         super().__init__(name)
         if isinstance(grammar, SymbolLibrary):
             grammar = Grammar.from_symbol_library(grammar)
@@ -106,8 +120,7 @@ class ProGED(Approach):
         """Choose the grammar for this task, unless the constructor was given one.
 
         Uses [BackgroundKnowledge.sampling_grammar][SRToolkit.dataset.background_knowledge.BackgroundKnowledge.sampling_grammar]:
-        the reference grammar if set, else a generic grammar for the symbol library. ``X`` and
-        ``required_constraints`` are not used.
+        the reference grammar if set, else a generic grammar for the symbol library.
         """
         if self.grammar is not None:
             return
@@ -129,16 +142,16 @@ class ProGED(Approach):
     def ask(self, evaluator: Evaluator, state: None) -> list[Candidate | list[str] | Expression | None]:
         """Propose one sample from the grammar.
 
-        A derivation that needs more than 1000 rule applications, or in which no rule fits, fails
-        and is proposed as ``None`` (the skip ``"not_expression"``), not redrawn. A sample is
-        proposed with the skip reason ``"evaluated"`` if ``skip_evaluated`` is set and its stored
-        form was evaluated before (see
-        [get_model][SRToolkit.evaluation.evaluator.Evaluator.get_model]), else
-        ``"rejected"`` if ``skip_rejected`` is set and it breaks a required constraint.
+        A derivation that needs more than 1000 rule applications (expansions of a non-terminal), or
+        in which the grammar's constraints allow no rule, fails and is proposed as ``None`` (the
+        skip ``"not_expression"``). With ``skip_evaluated``, a sample evaluated before (with
+        ``canonicalise_constants``, up to constant labels) is proposed as the skip ``"evaluated"``;
+        with ``skip_rejected``, one that fails a required constraint's pre-check as the skip
+        ``"rejected"``.
 
         Returns:
-            A one-element list: a [Candidate][SRToolkit.approaches.approach.Candidate], or
-            ``None`` if the derivation failed.
+            A one-element list: a [Candidate][SRToolkit.approaches.approach.Candidate] holding the
+            sample, or ``None`` if the derivation failed.
         """
         assert self._sampling_grammar is not None  # set by the constructor or adapt; checked in start
         tokens = self._sampling_grammar.generate_one(max_retries=1)
@@ -148,24 +161,23 @@ class ProGED(Approach):
         expr = Expression(tokens, evaluator.symbol_library)
         if self.skip_evaluated and evaluator.get_model(expr) is not None:
             return [Candidate(expr, skip="evaluated")]
-        if self.skip_rejected and evaluator.check_constraints(expr)[0]:
+        # An unparseable sample cannot be pre-checked; it is evaluated (as "invalid").
+        if self.skip_rejected and expr.parses and evaluator.check_constraints(expr)[0]:
             return [Candidate(expr, skip="rejected")]
         return [Candidate(expr)]
 
     @classmethod
     def from_dict(cls, d: dict) -> "ProGED":
-        """Rebuild the approach from its ``to_dict`` output.
-
-        Converts the saved grammar back to a [Grammar][SRToolkit.utils.grammar.Grammar], then
-        works as [Approach.from_dict][SRToolkit.approaches.approach.Approach.from_dict].
+        """Rebuild the approach, including its grammar, from its ``to_dict`` output.
 
         Args:
-            d: A dict from [to_dict][SRToolkit.approaches.approach.Approach.to_dict]; its
-                ``"grammar"`` is a [Grammar.to_dict][SRToolkit.utils.grammar.grammar.Grammar.to_dict]
-                dict or ``None``.
+            d: A dict from [to_dict][SRToolkit.approaches.approach.Approach.to_dict].
 
         Returns:
             The approach.
+
+        See Also:
+            - [to_dict][SRToolkit.approaches.approach.Approach.to_dict]: save the approach.
         """
         if d.get("grammar") is not None:
             d = {**d, "grammar": Grammar.from_dict(d["grammar"])}
