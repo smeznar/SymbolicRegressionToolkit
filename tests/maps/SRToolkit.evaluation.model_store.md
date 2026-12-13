@@ -21,6 +21,7 @@ cleanup after a failing constructor, freeing a dropped evaluator's store) is tes
 - A new checkpoint read before the writer's first commit is an empty store. → `read_before_first_commit_is_empty`
 - In read mode commit and close work and change nothing. → `read_mode_commit_and_close_change_nothing`
 - A failed create removes its file with its -wal/-shm files. → `failed_create_removes_file_and_sidecars`
+- A checkpoint without write access still opens in read mode. → `read_mode_reads_a_read_only_file`
 
 **Raises**
 - ValueError: None path with resume/read, empty path, unknown mode, not a checkpoint, other version. → `open_errors`
@@ -28,6 +29,10 @@ cleanup after a failing constructor, freeing a dropped evaluator's store) is tes
 - FileNotFoundError: resume or read of a missing file. → `open_errors`
 - sqlite3.OperationalError: the directory does not exist. → `open_errors[missing-dir]`
 - sqlite3.OperationalError: writing methods in read mode. → `read_mode_write_methods_raise`
+
+**Regressions**
+- Reading a closed checkpoint left -wal / -shm files behind (read-only WAL connection).
+  → `read_mode_leaves_no_sidecar_files`
 
 ## ModelStore.models, ModelStore.trace, ModelsView, ModelsView.__len__, ModelsView.__iter__, TraceView, TraceView.__len__, TraceView.__iter__
 

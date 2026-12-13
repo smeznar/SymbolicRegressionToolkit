@@ -58,7 +58,6 @@ import time
 from collections.abc import Generator, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any, Generic, Literal, TypeVar, cast, overload
 
 import numpy as np
@@ -244,8 +243,11 @@ class ModelStore:
             assert path is not None  # checked above: only mode "create" accepts None
             if not os.path.exists(path):
                 raise FileNotFoundError(f"[ModelStore] {os.fspath(path)!r} does not exist.")
-            target = Path(path).absolute().as_uri() + "?mode=ro" if self._read else os.fspath(path)
-            self._con = sqlite3.connect(target, uri=self._read, isolation_level=None, check_same_thread=False)
+            # Read mode is not a mode=ro connection: that creates -wal and -shm files next to a WAL
+            # database and cannot remove them when it closes. query_only guards against raw SQL writes.
+            self._con = sqlite3.connect(os.fspath(path), isolation_level=None, check_same_thread=False)
+            if self._read:
+                self._con.execute("PRAGMA query_only=ON")
             try:
                 row = self._con.execute("SELECT value FROM header WHERE key = 'format_version'").fetchone()
             except sqlite3.DatabaseError:

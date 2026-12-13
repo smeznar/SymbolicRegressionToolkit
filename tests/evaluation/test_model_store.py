@@ -284,6 +284,24 @@ class TestStoreOpen:
         assert (again.models, again.trace) == ([_A, _B, _C], [0, 1, 0, 2])
         again.close()
 
+    def test_read_mode_leaves_no_sidecar_files(self, tmp_path):
+        """Reading a closed checkpoint leaves no -wal / -shm files. (regression)"""
+        path = tmp_path / "run.sqlite"
+        _snapshot_file(path)
+        reader = ModelStore(path, "read")
+        assert reader.models == [_A, _B, _C]
+        reader.close()
+        assert os.listdir(tmp_path) == ["run.sqlite"]
+
+    def test_read_mode_reads_a_read_only_file(self, tmp_path):
+        """A checkpoint without write access still opens in read mode. (detail)"""
+        path = tmp_path / "run.sqlite"
+        _snapshot_file(path)
+        path.chmod(0o444)
+        reader = ModelStore(path, "read")
+        assert reader.models == [_A, _B, _C]
+        reader.close()
+
     def test_failed_create_removes_file_and_sidecars(self, tmp_path, monkeypatch):
         """A failed create removes its file and -wal/-shm. (detail)"""
         seen = []

@@ -3,6 +3,8 @@
 Sizes are bounded so that property tests stay fast.
 """
 
+import contextlib
+import fcntl
 import os
 import random
 import signal
@@ -12,8 +14,12 @@ import numpy as np
 from hypothesis import strategies as st
 from hypothesis.extra import numpy as hnp
 
+from SRToolkit.approaches import ProGED
 from SRToolkit.approaches.approach import Approach
+from SRToolkit.dataset import Dataset, data_cache
+from SRToolkit.dataset.sampling import UniformSampling
 from SRToolkit.evaluation.callbacks import Callback
+from SRToolkit.experiments import ExperimentGrid
 from SRToolkit.utils.expression_tree import Node
 
 # --- Expressions -----------------------------------------------------------------------------
@@ -289,11 +295,18 @@ class EventLog(Callback):
     events: list = []
     ended: list = []  # the stop reason of each experiment that ended
     references: list = []  # the checkpoint reference of each experiment that ended
+    ids: list = []  # the experiment id of each evaluation event
+    experiments: list = []  # ("start" or "end", the ExperimentEvent) of each experiment hook
 
     def on_expr_evaluated(self, event):
         EventLog.events.append(event.expression)
+        EventLog.ids.append(event.experiment_id)
+
+    def on_experiment_start(self, event):
+        EventLog.experiments.append(("start", event))
 
     def on_experiment_end(self, event, results):
+        EventLog.experiments.append(("end", event))
         EventLog.ended.append(results.stop_reason)
         EventLog.references.append(results.checkpoint)
 
@@ -374,3 +387,54 @@ class SteppedApproach(Approach):
 
     def tell(self, evaluator, state, candidates, results):
         self.told.append((list(candidates), list(results)))
+
+
+# --- Experiment grids ------------------------------------------------------------------------
+
+
+def make_dataset(name="ds1", benchmark="unit_test", version="1.0.0", max_evaluations=-1):
+    """A small, network-free sample-source dataset (no arrays embedded in config)."""
+    return Dataset.from_samplers(
+        ground_truth=["X_0", "*", "X_0"],
+        samplers=[UniformSampling(0.5, 5.0)],
+        n_samples=64,
+        seed=1,
+        dataset_name=name,
+        benchmark=benchmark,
+        version=version,
+        max_evaluations=max_evaluations,
+    )
+
+
+def make_grid(results_dir, **kwargs):
+    """A one-dataset, one-approach ExperimentGrid of two seeds (7, 8) with ``top_k=5``."""
+    defaults = dict(
+        datasets=[make_dataset()],
+        approaches=[ProGED()],
+        num_experiments=2,
+        results_dir=results_dir,
+        initial_seed=7,
+        top_k=5,
+    )
+    defaults.update(kwargs)
+    return ExperimentGrid(**defaults)
+
+
+def isolate_cache(monkeypatch, tmp_path):
+    """Point the data cache at a throwaway dir so materialise tests don't touch the real one."""
+    root = tmp_path / "cache"
+    monkeypatch.setattr(data_cache, "data_root", lambda: root / "data")
+    return root
+
+
+@contextlib.contextmanager
+def held_lock(path):
+    """Hold the job lock at ``path`` as another process would (flock locks are per open file)."""
+    with open(path, "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def command_seeds(path):
+    """The ``--seed`` argument of each command line in the commands file ``path``."""
+    return [line.split("--seed ")[1] for line in path.read_text().splitlines() if not line.startswith("#")]

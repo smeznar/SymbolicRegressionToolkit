@@ -1,11 +1,11 @@
-"""Tests for ExperimentGrid serialization (to_dict / from_dict) and the
-results_dir anchoring fix in load()."""
+"""Tests for SRToolkit.experiments.experiment_grid."""
 
 import contextlib
+import dataclasses
 import fcntl
 import json
 import os
-import shutil
+import re
 import signal
 import sqlite3
 import subprocess
@@ -15,327 +15,28 @@ import warnings
 import numpy as np
 import pytest
 from strategies import (
+    SCRIPTED_CALLS,
     EventLog,
     ScriptedApproach,
     SignalAfter,
     SteppedApproach,
-    result_answers,
+    command_seeds,
+    held_lock,
+    isolate_cache,
+    make_dataset,
+    make_grid,
+    result_dict,
 )
 
+import SRToolkit
 from SRToolkit.approaches import Approach, ProGED
-from SRToolkit.dataset import Dataset, data_cache
+from SRToolkit.dataset import Benchmark, Dataset, data_cache
 from SRToolkit.dataset.sampling import UniformSampling
+from SRToolkit.evaluation.callbacks import ExperimentEvent
 from SRToolkit.evaluation.results import Results
 from SRToolkit.experiments import ExperimentGrid, ExperimentInfo, ExperimentJob
+from SRToolkit.utils import SymbolLibrary
 from SRToolkit.utils.expression_constraints import MaxConstants, MaxTokens, MaxTreeDepth
-
-
-def _make_dataset(name="ds1", benchmark="unit_test", version="1.0.0", max_evaluations=-1):
-    """A small, network-free sample-source dataset (no arrays embedded in config)."""
-    return Dataset.from_samplers(
-        ground_truth=["X_0", "*", "X_0"],
-        samplers=[UniformSampling(0.5, 5.0)],
-        n_samples=64,
-        seed=1,
-        dataset_name=name,
-        benchmark=benchmark,
-        version=version,
-        max_evaluations=max_evaluations,
-    )
-
-
-def _named_approach(name):
-    return ProGED(name=name)
-
-
-def _make_grid(results_dir, **kwargs):
-    defaults = dict(
-        datasets=[_make_dataset()],
-        approaches=[ProGED()],
-        num_experiments=2,
-        results_dir=results_dir,
-        initial_seed=7,
-        top_k=5,
-    )
-    defaults.update(kwargs)
-    return ExperimentGrid(**defaults)
-
-
-# --------------------------------------------------------------------------- #
-# to_dict
-# --------------------------------------------------------------------------- #
-def test_to_dict_shape(tmp_path):
-    grid = _make_grid(str(tmp_path / "run"))
-    d = grid.to_dict()
-
-    assert d["format_version"] == 2
-    assert d["type"] == "ExperimentGrid"
-    assert "srtk_version" in d
-    assert d["num_experiments"] == 2
-    assert d["initial_seed"] == 7
-    assert d["top_k"] == 5
-    assert list(d["datasets"]) == ["ds1"]
-    assert d["approaches"][0]["approach_class"].endswith(".ProGED")
-    assert d["callbacks"] is None
-
-
-def test_to_dict_is_json_safe_and_carries_no_results_dir(tmp_path):
-    grid = _make_grid(str(tmp_path / "run"))
-    d = grid.to_dict()
-    # Round-trips through JSON unchanged.
-    assert json.loads(json.dumps(d)) == d
-    # The recipe is location-independent: no results_dir baked in.
-    assert "results_dir" not in d
-    assert "adapted_states" not in d
-
-
-# --------------------------------------------------------------------------- #
-# from_dict
-# --------------------------------------------------------------------------- #
-def test_from_dict_roundtrip_in_memory(tmp_path):
-    grid = _make_grid(str(tmp_path / "run"))
-    rebuilt = ExperimentGrid.from_dict(grid.to_dict(), results_dir=str(tmp_path / "run"))
-
-    assert rebuilt.num_experiments == grid.num_experiments
-    assert rebuilt.initial_seed == grid.initial_seed
-    assert rebuilt.top_k == grid.top_k
-    assert list(rebuilt.datasets) == list(grid.datasets)
-    assert rebuilt.approach_configs == grid.approach_configs
-
-
-def test_from_dict_requires_results_dir_for_dict():
-    grid = _make_grid("/tmp/whatever")
-    with pytest.raises(ValueError, match="results_dir is required"):
-        ExperimentGrid.from_dict(grid.to_dict())
-
-
-def test_from_dict_anchors_results_dir_to_file_location(tmp_path):
-    grid = _make_grid(str(tmp_path / "orig"))
-    grid_json = tmp_path / "orig" / "grid_recipe.json"
-    grid_json.parent.mkdir(parents=True)
-    grid_json.write_text(json.dumps(grid.to_dict()))
-
-    # Move the file elsewhere, then load from the NEW location.
-    moved_dir = tmp_path / "moved"
-    moved_dir.mkdir()
-    moved_json = moved_dir / "grid_recipe.json"
-    shutil.move(str(grid_json), str(moved_json))
-
-    rebuilt = ExperimentGrid.from_dict(str(moved_json))
-    assert rebuilt.results_dir == str(moved_dir)
-
-
-@pytest.mark.parametrize(
-    "given, expected",
-    [
-        (None, lambda tmp: {"ProGED": {"ds1": "/from/file.pt"}}),
-        ({"ProGED": {"ds1": "/given.pt"}}, lambda tmp: {"ProGED": {"ds1": "/given.pt"}}),
-        ({"ProGED": {"ds1": "rel/given.pt"}}, lambda tmp: {"ProGED": {"ds1": str(tmp / "rel" / "given.pt")}}),
-    ],
-    ids=["read_from_file", "explicit_argument_wins", "relative_made_absolute"],
-)
-def test_from_dict_path_restores_adapted_states(tmp_path, monkeypatch, given, expected):
-    monkeypatch.chdir(tmp_path)
-    grid_json = tmp_path / "run" / "grid.json"
-    grid_json.parent.mkdir()
-    cfg = _make_grid(str(tmp_path / "run")).to_dict()
-    cfg["adapted_states"] = {"ProGED": {"ds1": "/from/file.pt"}}
-    grid_json.write_text(json.dumps(cfg))
-
-    loaded = ExperimentGrid.from_dict(str(grid_json), adapted_states=given)
-
-    assert loaded._adapted_states == expected(tmp_path)
-
-
-def test_from_dict_explicit_results_dir_overrides_file_anchor(tmp_path):
-    grid = _make_grid(str(tmp_path / "orig"))
-    grid_json = tmp_path / "grid.json"
-    grid_json.write_text(json.dumps(grid.to_dict()))
-
-    rebuilt = ExperimentGrid.from_dict(str(grid_json), results_dir=str(tmp_path / "elsewhere"))
-    assert rebuilt.results_dir == str(tmp_path / "elsewhere")
-
-
-def test_from_dict_rejects_zip_path():
-    with pytest.raises(ValueError, match="share.load"):
-        ExperimentGrid.from_dict("run.zip")
-
-
-def test_from_dict_rejects_wrong_type(tmp_path):
-    with pytest.raises(ValueError, match="not an ExperimentGrid recipe"):
-        ExperimentGrid.from_dict({"type": "SomethingElse", "format_version": 2}, results_dir=str(tmp_path))
-
-
-def test_from_dict_rejects_unsupported_format_version(tmp_path):
-    with pytest.raises(ValueError, match="Unsupported format_version"):
-        ExperimentGrid.from_dict({"type": "ExperimentGrid", "format_version": 1}, results_dir=str(tmp_path))
-
-
-def test_from_dict_warns_on_missing_class(tmp_path):
-    grid = _make_grid(str(tmp_path / "run"))
-    d = grid.to_dict()
-    d["approaches"][0]["approach_class"] = "nonexistent_module.NotAClass"
-
-    with pytest.warns(UserWarning, match="could not be imported"):
-        ExperimentGrid.from_dict(d, results_dir=str(tmp_path / "run"))
-
-
-def test_from_dict_no_warning_when_all_importable(tmp_path, recwarn):
-    grid = _make_grid(str(tmp_path / "run"))
-    ExperimentGrid.from_dict(grid.to_dict(), results_dir=str(tmp_path / "run"))
-    assert not [w for w in recwarn.list if "could not be imported" in str(w.message)]
-
-
-# --------------------------------------------------------------------------- #
-# create_jobs after from_dict (results land under the anchored dir)
-# --------------------------------------------------------------------------- #
-def test_jobs_after_from_dict_write_under_anchored_dir(tmp_path):
-    grid = _make_grid(str(tmp_path / "orig"))
-    grid_json = tmp_path / "run" / "grid.json"
-    grid_json.parent.mkdir(parents=True)
-    grid_json.write_text(json.dumps(grid.to_dict()))
-
-    rebuilt = ExperimentGrid.from_dict(str(grid_json))
-    jobs = rebuilt.create_jobs(skip_completed=False)
-    assert jobs, "expected at least one job"
-    for job in jobs:
-        assert job.result_path.startswith(str(tmp_path / "run"))
-
-
-# --------------------------------------------------------------------------- #
-# add_approach / add_dataset
-# --------------------------------------------------------------------------- #
-def test_add_approach_appends(tmp_path):
-    grid = _make_grid(str(tmp_path / "run"))
-    assert [c["name"] for c in grid.approach_configs] == ["ProGED"]
-    grid.add_approach(_named_approach("ProGED_B"))
-    assert [c["name"] for c in grid.approach_configs] == ["ProGED", "ProGED_B"]
-
-
-def test_add_approach_records_adaptation_scope(tmp_path):
-    grid = _make_grid(str(tmp_path / "run"))
-    grid.add_approach(_named_approach("ProGED_B"))
-    assert grid.approach_configs[-1]["adaptation_scope"] == "experiment"
-
-
-def test_add_approach_rejects_duplicate_name(tmp_path):
-    grid = _make_grid(str(tmp_path / "run"))
-    with pytest.raises(ValueError, match="Duplicate approach name 'ProGED'"):
-        grid.add_approach(ProGED())
-
-
-def test_add_dataset_appends(tmp_path):
-    grid = _make_grid(str(tmp_path / "run"))
-    grid.add_dataset(_make_dataset(name="ds2"))
-    assert list(grid.datasets) == ["ds1", "ds2"]
-
-
-def test_add_dataset_rejects_duplicate_name(tmp_path):
-    grid = _make_grid(str(tmp_path / "run"))
-    with pytest.raises(ValueError, match="Duplicate dataset name 'ds1'"):
-        grid.add_dataset(_make_dataset(name="ds1"))
-
-
-def test_add_dataset_rejects_wrong_type(tmp_path):
-    grid = _make_grid(str(tmp_path / "run"))
-    with pytest.raises(ValueError, match="must be a Dataset or Benchmark"):
-        grid.add_dataset("not a dataset")
-
-
-def test_extend_loaded_grid(tmp_path):
-    """add_* work on a grid reconstructed via from_dict."""
-    grid = _make_grid(str(tmp_path / "run"))
-    rebuilt = ExperimentGrid.from_dict(grid.to_dict(), results_dir=str(tmp_path / "run"))
-    rebuilt.add_dataset(_make_dataset(name="ds2"))
-    rebuilt.add_approach(_named_approach("ProGED_B"))
-    assert list(rebuilt.datasets) == ["ds1", "ds2"]
-    assert [c["name"] for c in rebuilt.approach_configs] == ["ProGED", "ProGED_B"]
-
-
-def test_constructor_still_rejects_duplicate_dataset(tmp_path):
-    """The duplicate-name guard survives the refactor through add_dataset."""
-    with pytest.raises(ValueError, match="Duplicate dataset name 'ds1'"):
-        _make_grid(str(tmp_path / "run"), datasets=[_make_dataset("ds1"), _make_dataset("ds1")])
-
-
-# --------------------------------------------------------------------------- #
-# build_job
-# --------------------------------------------------------------------------- #
-def test_build_job_matches_create_jobs(tmp_path):
-    grid = _make_grid(str(tmp_path / "run"))
-    job = grid.build_job("ds1", "ProGED", grid.initial_seed)
-    assert job.dataset_name == "ds1"
-    assert job.approach_name == "ProGED"
-    assert job.seed == grid.initial_seed
-    assert job.result_path == os.path.join(str(tmp_path / "run"), "ds1", "ProGED", "exp_7.json")
-
-
-def test_build_job_unknown_approach_raises(tmp_path):
-    grid = _make_grid(str(tmp_path / "run"))
-    with pytest.raises(ValueError, match="No approach named 'Nope'"):
-        grid.build_job("ds1", "Nope", 0)
-
-
-def test_build_job_unknown_dataset_raises(tmp_path):
-    grid = _make_grid(str(tmp_path / "run"))
-    with pytest.raises(KeyError, match="No dataset named 'nope'"):
-        grid.build_job("nope", "ProGED", 0)
-
-
-# --------------------------------------------------------------------------- #
-# checkpoint() — single grid.json
-# --------------------------------------------------------------------------- #
-def test_checkpoint_writes_single_grid_json(tmp_path):
-    run = tmp_path / "run"
-    grid = _make_grid(str(run))
-    grid.checkpoint()
-
-    assert (run / "grid.json").exists()
-    # No scattered spec directories any more.
-    assert not (run / "_datasets").exists()
-    assert not (run / "_approaches").exists()
-    assert not (run / "_callbacks.json").exists()
-
-    d = json.loads((run / "grid.json").read_text())
-    assert d["format_version"] == 2
-    assert d["type"] == "ExperimentGrid"
-
-
-def test_checkpoint_round_trips_through_from_dict(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    run = tmp_path / "new" / "run"
-    grid = _make_grid(str(run), adapted_states={"ProGED": {"ds1": "states/ds1.pt"}})
-    grid.checkpoint()
-    grid.add_approach(_named_approach("Second"))
-    grid.checkpoint()  # overwrites the first grid.json
-
-    loaded = ExperimentGrid.from_dict(str(run / "grid.json"))
-
-    assert loaded.to_dict() == grid.to_dict()
-    assert loaded._adapted_states == {"ProGED": {"ds1": str(tmp_path / "states" / "ds1.pt")}}
-
-
-# --------------------------------------------------------------------------- #
-# save_commands — grid-driven command lines
-# --------------------------------------------------------------------------- #
-def test_save_commands_grid_driven(tmp_path):
-    run = tmp_path / "run"
-    grid = _make_grid(str(run), num_experiments=2)
-    cmd_file = tmp_path / "commands.sh"
-    grid.save_commands(str(cmd_file), python_executable="python3", skip_completed=False)
-
-    text = cmd_file.read_text()
-    grid_json = os.path.join(str(run), "grid.json")
-    # One line per (dataset, approach, seed); all reference the single grid.json.
-    job_lines = [ln for ln in text.splitlines() if "run_job" in ln]
-    assert len(job_lines) == 2  # 1 dataset × 1 approach × 2 seeds
-    for ln in job_lines:
-        assert grid_json in ln
-        assert "--dataset" in ln and "--approach" in ln and "--seed" in ln
-    # No scattered per-job files written.
-    assert not (run / "_datasets").exists()
-    # No once-scope approaches → no prepare file.
-    assert not (tmp_path / "prepare_commands.sh").exists()
 
 
 class _OnceProGED(ProGED):
@@ -346,241 +47,6 @@ class _OnceProGED(ProGED):
         return "once"
 
 
-def _isolate_cache(monkeypatch, tmp_path):
-    """Point the data cache at a throwaway dir so materialise tests don't touch the real one."""
-    root = tmp_path / "cache"
-    monkeypatch.setattr(data_cache, "data_root", lambda: root / "data")
-    return root
-
-
-# --------------------------------------------------------------------------- #
-# save_commands — data materialisation + prepare file
-# --------------------------------------------------------------------------- #
-def test_save_commands_materializes_data(tmp_path, monkeypatch):
-    _isolate_cache(monkeypatch, tmp_path)
-    grid = _make_grid(str(tmp_path / "run"))
-    assert not data_cache.dataset_path("unit_test", "1.0.0", "ds1").exists()
-
-    grid.save_commands(str(tmp_path / "commands.sh"))
-    # Data was resolved into the (isolated) cache by save_commands itself.
-    assert data_cache.dataset_path("unit_test", "1.0.0", "ds1").exists()
-
-
-def test_save_commands_skip_materialize(tmp_path, monkeypatch):
-    _isolate_cache(monkeypatch, tmp_path)
-    grid = _make_grid(str(tmp_path / "run"))
-    grid.save_commands(str(tmp_path / "commands.sh"), materialize_data=False)
-    assert not data_cache.dataset_path("unit_test", "1.0.0", "ds1").exists()
-
-
-def test_save_commands_writes_prepare_for_once_scope(tmp_path, monkeypatch):
-    _isolate_cache(monkeypatch, tmp_path)
-    state = tmp_path / "state.pt"  # absent → adaptation needed
-    ap = _OnceProGED(name="OnceAp")
-    grid = _make_grid(
-        str(tmp_path / "run"),
-        approaches=[ap],
-        adapted_states={"OnceAp": {"ds1": str(state)}},
-    )
-    cmd_file = tmp_path / "commands.sh"
-    prepare_path = grid.save_commands(str(cmd_file), python_executable="python3", skip_completed=False)
-
-    assert prepare_path == str(tmp_path / "prepare_commands.sh")
-    prepare_text = open(prepare_path).read()
-    adapt_lines = [ln for ln in prepare_text.splitlines() if " adapt " in ln]
-    assert len(adapt_lines) == 1
-    assert "--dataset ds1" in adapt_lines[0] and "--approach OnceAp" in adapt_lines[0]
-    # The experiments file points the user at the prepare file first.
-    assert "prepare_commands.sh" in cmd_file.read_text()
-
-
-def test_save_commands_no_prepare_when_state_exists(tmp_path, monkeypatch):
-    _isolate_cache(monkeypatch, tmp_path)
-    state = tmp_path / "state.pt"
-    state.write_text("x")  # present → no adaptation needed
-    ap = _OnceProGED(name="OnceAp")
-    grid = _make_grid(str(tmp_path / "run"), approaches=[ap], adapted_states={"OnceAp": {"ds1": str(state)}})
-    prepare_path = grid.save_commands(str(tmp_path / "commands.sh"))
-    assert prepare_path is None
-    assert not (tmp_path / "prepare_commands.sh").exists()
-
-
-def test_shared_state_path_deduped_with_warning(tmp_path):
-    """Two datasets sharing one state_path → a single adapt pair, plus an info warning."""
-    state = tmp_path / "shared.pt"  # absent → adaptation needed
-    ap = _OnceProGED(name="OnceAp")
-    grid = _make_grid(
-        str(tmp_path / "run"),
-        datasets=[_make_dataset("ds1"), _make_dataset("ds2")],
-        approaches=[ap],
-        adapted_states={"OnceAp": {"ds1": str(state), "ds2": str(state)}},
-    )
-
-    with pytest.warns(UserWarning, match="share an adapted-state path"):
-        pairs = grid._pairs_needing_adaptation()
-
-    # Only the first-listed dataset is returned; ds2 reuses the same state.
-    assert pairs == [("OnceAp", "ds1")]
-
-
-def test_distinct_state_paths_no_warning(tmp_path):
-    """Distinct paths per dataset → both pairs returned, no warning."""
-    ap = _OnceProGED(name="OnceAp")
-    grid = _make_grid(
-        str(tmp_path / "run"),
-        datasets=[_make_dataset("ds1"), _make_dataset("ds2")],
-        approaches=[ap],
-        adapted_states={"OnceAp": {"ds1": str(tmp_path / "a.pt"), "ds2": str(tmp_path / "b.pt")}},
-    )
-
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")  # any warning fails the test
-        pairs = grid._pairs_needing_adaptation()
-
-    assert sorted(pairs) == [("OnceAp", "ds1"), ("OnceAp", "ds2")]
-
-
-# --------------------------------------------------------------------------- #
-# adapt_one — no-op branches and validation
-# --------------------------------------------------------------------------- #
-def test_adapt_one_noop_for_experiment_scope(tmp_path, monkeypatch):
-    _isolate_cache(monkeypatch, tmp_path)
-    grid = _make_grid(str(tmp_path / "run"))  # ProGED → "experiment" scope
-    grid.adapt_one("ProGED", "ds1")  # returns before reconstructing/adapting; no error
-
-
-def test_adapt_one_noop_without_state_path(tmp_path):
-    ap = _OnceProGED(name="OnceAp")
-    grid = _make_grid(str(tmp_path / "run"), approaches=[ap])  # no adapted_states entry
-    grid.adapt_one("OnceAp", "ds1")  # state_path is None → no-op
-
-
-def test_adapt_one_unknown_approach_raises(tmp_path):
-    grid = _make_grid(str(tmp_path / "run"))
-    with pytest.raises(ValueError, match="No approach named 'Nope'"):
-        grid.adapt_one("Nope", "ds1")
-
-
-def test_adapt_one_force_readapts_and_passes_task(tmp_path, monkeypatch):
-    """Without force an existing state is left alone; with force adapt gets the dataset's task."""
-    _isolate_cache(monkeypatch, tmp_path)
-    state = tmp_path / "state"
-    state.write_text("OLD")
-    ds = _task_dataset()
-    grid = _make_grid(
-        str(tmp_path / "run"),
-        datasets=[ds],
-        approaches=[_GridRecorder("once")],
-        adapted_states={"recorder": {"ds1": str(state)}},
-    )
-
-    grid.adapt_one("recorder", "ds1")
-    assert state.read_text() == "OLD"
-
-    grid.adapt_one("recorder", "ds1", force=True)
-    record = json.loads(state.read_text())
-    assert record["X_shape"] == list(ds.X.shape)
-    assert record["X_sum"] == pytest.approx(float(ds.X.sum()))
-    assert record["background_knowledge"] == json.loads(json.dumps(ds.background_knowledge.to_dict()))
-    assert record["required"] == [c.to_dict() for c in _TASK_REQUIRED]
-    assert record["checked"] == [True, True, True]
-
-
-def test_cli_adapt_force_requires_single_pair():
-    """--force without --dataset/--approach is rejected before the grid is loaded."""
-    import argparse
-
-    from SRToolkit.experiments.__main__ import _cmd_adapt
-
-    args = argparse.Namespace(grid="ignored.json", dataset=None, approach=None, force=True)
-    with pytest.raises(SystemExit, match="force requires"):
-        _cmd_adapt(args)
-
-
-# --------------------------------------------------------------------------- #
-# End-to-end: CLI run_job reconstructs the job from grid.json alone
-# --------------------------------------------------------------------------- #
-def test_cli_run_job_end_to_end(tmp_path):
-    import subprocess
-    import sys
-
-    run = tmp_path / "run"
-    grid = _make_grid(str(run), datasets=[_make_dataset(max_evaluations=200)])
-    grid.checkpoint()
-    grid_json = run / "grid.json"
-
-    result = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "SRToolkit.experiments",
-            "run_job",
-            "--grid",
-            str(grid_json),
-            "--dataset",
-            "ds1",
-            "--approach",
-            "ProGED",
-            "--seed",
-            "7",
-        ],
-        capture_output=True,
-        text=True,
-    )
-    assert result.returncode == 0, result.stderr
-    assert (run / "ds1" / "ProGED" / "exp_7.json").exists()
-
-
-def test_cli_adapt_requires_both_dataset_and_approach(tmp_path):
-    import subprocess
-    import sys
-
-    run = tmp_path / "run"
-    _make_grid(str(run)).checkpoint()
-    result = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "SRToolkit.experiments",
-            "adapt",
-            "--grid",
-            str(run / "grid.json"),
-            "--dataset",
-            "ds1",
-        ],  # --approach omitted
-        capture_output=True,
-        text=True,
-    )
-    assert result.returncode != 0
-    assert "must be given together" in (result.stderr + result.stdout)
-
-
-def test_cli_progress(tmp_path):
-    import subprocess
-    import sys
-
-    run = tmp_path / "run"
-    grid = _make_grid(str(run), num_experiments=2)
-    grid.checkpoint()
-    # Fabricate one completed result so the table shows 1/2.
-    res = run / "ds1" / "ProGED" / "exp_7.json"
-    res.parent.mkdir(parents=True)
-    res.write_text("{}")
-
-    result = subprocess.run(
-        [sys.executable, "-m", "SRToolkit.experiments", "progress", "--grid", str(run / "grid.json")],
-        capture_output=True,
-        text=True,
-    )
-    assert result.returncode == 0, result.stderr
-    lines = result.stdout.splitlines()
-    assert (lines[0].split(), lines[2].split()) == (["Dataset", "ProGED"], ["ds1", "1/2"])
-    assert lines[3:] == []  # nothing running, interrupted or crashed: no summary
-
-
-# --------------------------------------------------------------------------- #
-# What adapt receives (stage D)
-# --------------------------------------------------------------------------- #
 _TASK_REQUIRED = [MaxConstants(8), MaxTokens(20), MaxTreeDepth(5)]
 
 
@@ -644,239 +110,23 @@ class _GridRecorder(Approach):
         self.loaded_from.append(path)
 
 
-@pytest.mark.parametrize("scope", ["experiment", "once"])
-def test_job_run_passes_task_to_adapt(tmp_path, monkeypatch, scope):
-    _isolate_cache(monkeypatch, tmp_path)
-    ds = _task_dataset()
-    approach = _GridRecorder(scope)
-    ExperimentJob(ds, approach, ExperimentInfo(seed=0, result_path=str(tmp_path / "r.json"))).run()
-    [(X, bk, required, checked)] = approach.adapt_args
-    assert X.tolist() == ds.X.tolist()
-    assert bk is ds.background_knowledge
-    assert [c.to_dict() for c in required] == [c.to_dict() for c in _TASK_REQUIRED]
-    assert checked == [True, True, True]
-    assert len(required) == len(ds.required_constraints)
-    assert all(a is b for a, b in zip(required, ds.required_constraints))
-
-
-def _run_once_job(tmp_path, seed, state_path):
-    approach = _GridRecorder("once")
-    info = ExperimentInfo(seed=seed, result_path=str(tmp_path / f"r{seed}.json"), adapted_state_path=state_path)
-    ExperimentJob(_task_dataset(), approach, info).run()
-    return approach
-
-
-@pytest.mark.parametrize(
-    "with_path, expected",
-    [(False, (1, 1, 0)), (True, (1, 0, 1))],
-    ids=["without-path-adapts-every-job", "with-path-loads-saved-state"],
-)
-def test_job_run_once_reuses_state_only_with_path(tmp_path, monkeypatch, with_path, expected):
-    _isolate_cache(monkeypatch, tmp_path)
-    # caller wiring: "once" goes through adapt_or_load with the job's state path (pinned in test_sr_dataset)
-    state = tmp_path / "state"
-    path = str(state) if with_path else None
-    first = _run_once_job(tmp_path, 0, path)
-    second = _run_once_job(tmp_path, 1, path)
-    assert (first.events.count("adapt"), second.events.count("adapt"), len(second.loaded_from)) == expected
-    assert second.loaded_from == [path] * expected[2]
-    assert state.exists() is with_path
-
-
-# --------------------------------------------------------------------------- #
-# Checkpoints of jobs (stage 2b)
-# --------------------------------------------------------------------------- #
-def _journal_mode(path):
-    with sqlite3.connect(path) as con:
-        return con.execute("PRAGMA journal_mode").fetchone()[0]
+def _journal_modes(directory):
+    """The journal mode of each checkpoint file in ``directory`` ("delete" once compacted)."""
+    modes = {}
+    for name in sorted(os.listdir(directory)):
+        if name.endswith(".sqlite"):
+            with sqlite3.connect(directory / name) as con:
+                modes[name] = con.execute("PRAGMA journal_mode").fetchone()[0]
+    return modes
 
 
 def _job(tmp_path, approach, dataset=None, keep_checkpoint=False, name="r.json", callbacks=None, **info_kwargs):
     info = ExperimentInfo(seed=7, result_path=str(tmp_path / name), keep_checkpoint=keep_checkpoint, **info_kwargs)
-    return ExperimentJob(dataset or _make_dataset(), approach, info, callbacks=callbacks)
+    return ExperimentJob(dataset or make_dataset(), approach, info, callbacks=callbacks)
 
 
 def _result(path):
     return {**Results.load(str(path))[0].to_dict(), "wall_time": None, "limits": None}
-
-
-@pytest.mark.parametrize(
-    "d, expected",
-    [
-        (
-            ExperimentInfo(
-                seed=1, result_path="/r.json", keep_checkpoint=True, snapshot_interval=None, keep_all_models=False
-            ).to_dict(),
-            (True, None, False),
-        ),
-        (
-            {"seed": 1, "result_path": "/r.json", "top_k": 20, "adapted_state_path": None},
-            (False, 300.0, True),
-        ),  # an older dict
-    ],
-    ids=["round-trip", "without-keys"],
-)
-def test_experiment_info_checkpoint_settings_round_trip(d, expected):
-    info = ExperimentInfo.from_dict(d)
-    keys = ("keep_checkpoint", "snapshot_interval", "keep_all_models")
-    assert (info.keep_checkpoint, info.snapshot_interval, info.keep_all_models) == expected
-    assert tuple(info.to_dict()[k] for k in keys) == expected
-    assert ExperimentInfo.from_dict(info.to_dict()) == info
-
-
-def test_job_passes_snapshot_interval(tmp_path):
-    approach = SteppedApproach(stop_after_asks=1)
-    _job(tmp_path, approach, snapshot_interval=60.0).run()
-    assert approach.evaluator.snapshot_interval == 60.0
-
-
-@pytest.mark.parametrize("as_dir, expected", [(False, "r.sqlite"), (True, "exp_7.sqlite")], ids=["file", "directory"])
-def test_checkpoint_path_naming(tmp_path, monkeypatch, as_dir, expected):
-    _isolate_cache(monkeypatch, tmp_path)
-    info = ExperimentInfo(seed=7, result_path=str(tmp_path) if as_dir else str(tmp_path / "r.json"))
-    job = ExperimentJob(_make_dataset(), ScriptedApproach(), info)
-    assert os.fspath(job.checkpoint_path) == str(tmp_path / expected)
-
-
-class TestJobCheckpoints:
-    @pytest.mark.parametrize(
-        "keep, files, journal",
-        [(False, ["r.json"], None), (True, ["r.json", "r.sqlite"], "delete")],
-        ids=["delete", "keep"],
-    )
-    def test_finished_job_deletes_or_compacts_checkpoint(self, tmp_path, monkeypatch, keep, files, journal):
-        _isolate_cache(monkeypatch, tmp_path / "cache")
-        job = _job(tmp_path / "out", ScriptedApproach(), keep_checkpoint=keep)
-        os.makedirs(tmp_path / "out")
-        job.run()
-        assert sorted(os.listdir(tmp_path / "out")) == files  # compacted: no -wal or -shm
-        checkpoint = tmp_path / "out" / "r.sqlite"
-        assert (_journal_mode(checkpoint) if checkpoint.exists() else None) == journal
-
-    def test_failed_result_save_keeps_checkpoint(self, tmp_path, monkeypatch):
-        _isolate_cache(monkeypatch, tmp_path / "cache")
-
-        def disk_full(*args, **kwargs):
-            raise OSError("No space left on device")
-
-        job = _job(tmp_path, ScriptedApproach())
-        monkeypatch.setattr(os, "replace", disk_full)  # the last step of an atomic save
-        monkeypatch.setattr(os, "rename", disk_full)
-        with pytest.raises(OSError, match="No space"):
-            job.run()
-        assert (job.is_complete, (tmp_path / "r.sqlite").exists()) == (False, True)
-
-    def test_interrupted_job_keeps_checkpoint_and_raises(self, tmp_path, monkeypatch):
-        _isolate_cache(monkeypatch, tmp_path / "cache")
-        EventLog.ended.clear()
-        EventLog.references.clear()
-        job = _job(tmp_path, ScriptedApproach(kill_seed=7), callbacks=EventLog())
-        with pytest.raises(KeyboardInterrupt):
-            job.run()
-        assert EventLog.ended == ["interrupted"]
-        assert [r["path"] for r in EventLog.references] == [str(tmp_path / "r.sqlite")]  # the file remains
-        assert not job.is_complete  # no result
-        assert (tmp_path / "r.lock").exists()  # deleted only once a result is saved
-        assert not (tmp_path / "r.sqlite-wal").exists()  # closed
-        saved = Results.from_checkpoint(tmp_path / "r.sqlite")[0]
-        assert (saved.trace, saved.stop_reason) == ([0, 1, 0], "interrupted")
-
-    def test_resume_of_interrupted_job_equals_uninterrupted_job(self, tmp_path, monkeypatch):
-        _isolate_cache(monkeypatch, tmp_path / "cache")
-        with pytest.raises(KeyboardInterrupt):  # in the second step: 4 calls and a snapshot are saved
-            _job(tmp_path, SteppedApproach(stop_after_asks=3), callbacks=SignalAfter(3)).run()
-        EventLog.events.clear()
-        _job(tmp_path, SteppedApproach(stop_after_asks=3), callbacks=EventLog()).run()
-        assert len(EventLog.events) == 2  # continued from the snapshot
-        _job(tmp_path, SteppedApproach(stop_after_asks=3), name="straight.json").run()
-        assert _result(tmp_path / "r.json") == _result(tmp_path / "straight.json")
-        assert not (tmp_path / "r.sqlite").exists()
-
-    def test_resume_of_search_only_job_restarts_with_warning(self, tmp_path, monkeypatch):
-        # S4: an approach that cannot continue from a snapshot cannot resume; its job starts afresh.
-        _isolate_cache(monkeypatch, tmp_path / "cache")
-        with pytest.raises(KeyboardInterrupt):
-            _job(tmp_path, ScriptedApproach(kill_seed=7)).run()
-        with pytest.warns(UserWarning, match="snapshot"):
-            _job(tmp_path, ScriptedApproach()).run()
-        _job(tmp_path, ScriptedApproach(), name="straight.json").run()
-        assert _result(tmp_path / "r.json") == _result(tmp_path / "straight.json")
-        assert not (tmp_path / "r.sqlite").exists()
-
-    def test_job_search_exception_keeps_checkpoint(self, tmp_path, monkeypatch):
-        _isolate_cache(monkeypatch, tmp_path / "cache")
-        job = _job(tmp_path, ScriptedApproach(raise_seed=7))
-        with pytest.raises(RuntimeError, match="boom"):
-            job.run()
-        assert (job.is_complete, (tmp_path / "r.sqlite").exists(), (tmp_path / "r.lock").exists()) == (
-            False,
-            True,
-            True,
-        )
-
-    def test_job_resume_with_other_settings_raises(self, tmp_path, monkeypatch):
-        _isolate_cache(monkeypatch, tmp_path / "cache")
-        with pytest.raises(KeyboardInterrupt):
-            _job(tmp_path, SteppedApproach(), callbacks=SignalAfter(3)).run()
-        other = Dataset.from_samplers(
-            ground_truth=["X_0", "+", "X_0"],
-            samplers=[UniformSampling(0.5, 5.0)],
-            n_samples=64,
-            seed=1,
-            dataset_name="ds1",
-            benchmark="unit_test",
-            version="1.0.0",
-        )
-        with pytest.raises(ValueError, match=r"\by\b"):
-            _job(tmp_path, SteppedApproach(), dataset=other).run()
-
-    @pytest.mark.parametrize("keep_all_models", [True, False], ids=["full", "compact"])
-    def test_finished_checkpoint_without_result_gives_the_result(self, tmp_path, monkeypatch, keep_all_models):
-        # E.g. killed while saving its result: the result comes from the checkpoint and nothing runs,
-        # also for an approach that cannot continue from a snapshot. The checkpoint is then deleted,
-        # so the result has no reference, as one from an uninterrupted job.
-        _isolate_cache(monkeypatch, tmp_path / "cache")
-        _job(tmp_path, ScriptedApproach(), keep_checkpoint=True).run()
-        os.remove(tmp_path / "r.json")
-        approach = ScriptedApproach()
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            _job(tmp_path, approach, keep_all_models=keep_all_models).run()
-        assert not [w for w in caught if "snapshot" in str(w.message)]  # not restarted
-        _job(tmp_path, ScriptedApproach(), name="straight.json", keep_all_models=keep_all_models).run()
-        assert (approach.seeds, _result(tmp_path / "r.json")) == ([], _result(tmp_path / "straight.json"))
-        saved = Results.load(str(tmp_path / "r.json"))[0]
-        assert ((saved.summary is None), saved.checkpoint) == (keep_all_models, None)
-        assert not (tmp_path / "r.sqlite").exists()
-
-
-@pytest.mark.parametrize("sig", [signal.SIGINT, signal.SIGTERM], ids=["sigint", "sigterm"])
-def test_cli_run_job_interrupted_exits_130(tmp_path, monkeypatch, capsys, sig):
-    from SRToolkit.experiments.__main__ import main
-
-    _isolate_cache(monkeypatch, tmp_path / "cache")
-    run = tmp_path / "run"
-    grid = _make_grid(str(run), approaches=[ScriptedApproach(kill_seed=7, sig=int(sig))], num_experiments=1)
-    grid.checkpoint()
-    argv = ["srtk", "run_job", "--grid", str(run / "grid.json"), "--dataset", "ds1", "--approach", "scripted"]
-    monkeypatch.setattr(sys, "argv", argv + ["--seed", "7"])
-    with pytest.raises(SystemExit) as exit_info:
-        main()
-    checkpoint = run / "ds1" / "scripted" / "exp_7.sqlite"
-    assert exit_info.value.code == 130
-    assert str(checkpoint) in capsys.readouterr().out
-    assert checkpoint.exists()
-
-
-# --------------------------------------------------------------------------- #
-# Job lock and status (stage 5)
-# --------------------------------------------------------------------------- #
-@contextlib.contextmanager
-def _held_lock(path):
-    """Hold the job lock at ``path`` as another process would (flock locks are per open file)."""
-    with open(path, "a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        yield
 
 
 def _lock_taken(path):
@@ -968,9 +218,240 @@ def _before_lock(monkeypatch, action):
     monkeypatch.setattr(fcntl, "flock", flock)
 
 
-class TestJobStatus:
-    # Reason: clause (one row per status; a result wins over a held lock; an unreadable checkpoint
-    # is "crashed"). Implied: reading the status creates no lock file.
+def _grid_with_statuses(tmp_path, monkeypatch):
+    """A grid of seeds 7-11: 7 done, 8 crashed, 9 running (lock held by the caller), 10 interrupted,
+    11 not started."""
+    isolate_cache(monkeypatch, tmp_path / "cache")
+    run = tmp_path / "run"
+    grid = make_grid(str(run), approaches=[ScriptedApproach(raise_seed=8, kill_seed=10)], num_experiments=5)
+    grid.build_job("ds1", "scripted", 7).run()
+    with pytest.raises(RuntimeError, match="boom"):
+        grid.build_job("ds1", "scripted", 8).run()
+    with pytest.raises(KeyboardInterrupt):
+        grid.build_job("ds1", "scripted", 10).run()
+    return grid, run / "ds1" / "scripted" / "exp_9.lock"
+
+
+def _clear_log():
+    for log in (EventLog.events, EventLog.ended, EventLog.references, EventLog.ids, EventLog.experiments):
+        log.clear()
+
+
+def _sized_dataset(name, n_samples):
+    return Dataset.from_samplers(
+        ground_truth=["X_0", "*", "X_0"],
+        samplers=[UniformSampling(0.5, 5.0)],
+        n_samples=n_samples,
+        seed=1,
+        dataset_name=name,
+        benchmark="unit_test",
+        version="1.0.0",
+    )
+
+
+def _array_dataset():
+    """A dataset built from arrays: it has no data_source."""
+    X = np.linspace(1.0, 2.0, 8).reshape(-1, 1)
+    return Dataset(
+        X, SymbolLibrary.default_symbols(1), y=X[:, 0] ** 2, dataset_name="arr", benchmark="unit_test", version="1.0.0"
+    )
+
+
+def _in_form(obj, form, path):
+    """``obj`` itself, its ``to_dict()``, or the path of a JSON file holding it."""
+    if form == "object":
+        return obj
+    if form == "dict":
+        return obj.to_dict()
+    path.write_text(json.dumps(obj.to_dict()))
+    return str(path)
+
+
+def _tree(directory):
+    return sorted(os.path.relpath(p, directory) for p in directory.rglob("*"))
+
+
+def _bytes(directory, *names):
+    return {name: (directory / name).read_bytes() for name in names}
+
+
+def _state_content(path):
+    """``"OLD"`` for a placeholder state, else the X shape the recorder adapted on."""
+    text = path.read_text()
+    return text if text == "OLD" else json.loads(text)["X_shape"]
+
+
+class _CrashingStepped(SteppedApproach):
+    """A step approach whose every ask raises, as a resumed search that crashes."""
+
+    def ask(self, evaluator, state):
+        raise RuntimeError("boom")
+
+
+class _OnceStepped(SteppedApproach):
+    """A "once"-scoped step approach logging adapt/save/load; ``evaluator`` is the one its last ask got."""
+
+    def __init__(self):
+        super().__init__()
+        self.events = []
+
+    @property
+    def adaptation_scope(self):
+        return "once"
+
+    def adapt(self, X, background_knowledge, required_constraints):
+        self.events.append("adapt")
+
+    def save_adapted_state(self, path):
+        self.events.append("save")
+        with open(path, "w") as fh:
+            fh.write("{}")
+
+    def load_adapted_state(self, path):
+        self.events.append("load")
+
+    def ask(self, evaluator, state):
+        self.evaluator = evaluator
+        return super().ask(evaluator, state)
+
+
+def _resumed_then_crashed(tmp_path):
+    with pytest.raises(KeyboardInterrupt):
+        _job(tmp_path, SteppedApproach(), callbacks=SignalAfter(3)).run()
+    with pytest.raises(RuntimeError, match="boom"):
+        _job(tmp_path, _CrashingStepped()).run()
+
+
+def _budget_job(tmp_path, approach=None, budget=5, keep_checkpoint=True, callbacks=None, name="r.json", **info):
+    return _job(
+        tmp_path,
+        approach or SteppedApproach(),
+        dataset=make_dataset(max_evaluations=budget),
+        keep_checkpoint=keep_checkpoint,
+        callbacks=callbacks,
+        name=name,
+        **{"snapshot_interval": 1e-9, **info},
+    )
+
+
+def _other_data_dataset():
+    """``make_dataset`` with ground truth ``X_0 + X_0``: other data for the same names."""
+    return Dataset.from_samplers(
+        ground_truth=["X_0", "+", "X_0"],
+        samplers=[UniformSampling(0.5, 5.0)],
+        n_samples=64,
+        seed=1,
+        dataset_name="ds1",
+        benchmark="unit_test",
+        version="1.0.0",
+    )
+
+
+def _recorder_grid(tmp_path, states, scope="once", datasets=None):
+    return make_grid(
+        str(tmp_path / "run"),
+        datasets=datasets or [make_dataset()],
+        approaches=[_GridRecorder(scope)],
+        adapted_states=None if states is None else {"recorder": states},
+    )
+
+
+def _done_grid(tmp_path, monkeypatch):
+    grid = make_grid(
+        str(tmp_path / "run"), approaches=[ScriptedApproach(), SteppedApproach(stop_after_asks=1)], num_experiments=1
+    )
+    grid.build_job("ds1", "scripted", 7).run()
+    grid.build_job("ds1", "stepped", 7).run()
+    return grid, None
+
+
+def _triples(grid):
+    return [(job.approach_name, job.dataset_name, job.seed) for job in grid.create_jobs(skip_completed=False)]
+
+
+def _no_fcntl(monkeypatch):
+    monkeypatch.setattr("SRToolkit.experiments.experiment_grid.fcntl", None)
+
+
+def _flock_fails(monkeypatch):
+    def unsupported(*args):
+        raise OSError(38, "Function not implemented")
+
+    monkeypatch.setattr(fcntl, "flock", unsupported)
+
+
+class TestExperimentInfo:
+    @pytest.mark.parametrize(
+        "given, expected",
+        [
+            (
+                lambda: json.loads(
+                    json.dumps(ExperimentInfo(3, "/r/x.json", 4, "/s.pkl", True, None, False).to_dict())
+                ),
+                ExperimentInfo(3, "/r/x.json", 4, "/s.pkl", True, None, False),
+            ),
+            (
+                lambda: {"seed": 3, "result_path": "/r/x.json"},
+                ExperimentInfo(3, "/r/x.json", 20, None, False, 300.0, True),
+            ),
+        ],
+        ids=["json-round-trip", "missing-defaults"],
+    )
+    def test_info_from_dict(self, given, expected):
+        """from_dict rebuilds a JSON-safe to_dict; missing keys get defaults. (clause)"""
+        assert ExperimentInfo.from_dict(given()) == expected
+
+
+class TestExperimentJob:
+    @pytest.mark.parametrize("form", ["object", "dict", "json-path"])
+    def test_job_accepts_object_dict_or_json_path(self, tmp_path, form):
+        """Dataset, approach and info may be objects, dicts or JSON paths. (clause)"""
+        info = ExperimentInfo(seed=7, result_path=str(tmp_path / "r.json"), top_k=3)
+        job = ExperimentJob(
+            _in_form(make_dataset(), form, tmp_path / "d.json"),
+            _in_form(ScriptedApproach(), form, tmp_path / "a.json"),
+            _in_form(info, form, tmp_path / "i.json"),
+        )
+        assert (job.dataset_name, job.approach_name, job.seed, job.info) == ("ds1", "scripted", 7, info)
+        job.run()
+        assert job.status == "done"
+
+    @pytest.mark.parametrize(
+        "given, result, checkpoint",
+        [
+            ("d/r.json", "d/r.json", "d/r.sqlite"),
+            ("d", "d/exp_7.json", "d/exp_7.sqlite"),
+            pytest.param("new" + os.sep, "new/exp_7.json", "new/exp_7.sqlite"),
+        ],
+        ids=["json-file", "existing-dir", "new-dir-with-separator"],
+    )
+    def test_job_result_and_checkpoint_paths(self, tmp_path, given, result, checkpoint):
+        """A .json path or a directory gives the result and checkpoint. (clause)"""
+        (tmp_path / "d").mkdir()
+        job = ExperimentJob(make_dataset(), ScriptedApproach(), ExperimentInfo(7, str(tmp_path) + os.sep + given))
+        assert (os.fspath(job.result_path), os.fspath(job.checkpoint_path)) == (
+            str(tmp_path / result),
+            str(tmp_path / checkpoint),
+        )
+
+    @pytest.mark.parametrize("given", ["r.txt", "missing"], ids=["txt-extension", "missing-dir-no-separator"])
+    def test_job_invalid_result_path_raises(self, tmp_path, given):
+        """A result_path neither .json nor a directory raises. (clause)"""
+        with pytest.raises(ValueError, match="result_path"):
+            ExperimentJob(make_dataset(), ScriptedApproach(), ExperimentInfo(7, str(tmp_path / given)))
+
+    @pytest.mark.parametrize(
+        "callbacks",
+        [lambda probe: EventLog(), lambda probe: EventLog().to_dict(), lambda probe: [EventLog().to_dict(), probe]],
+        ids=["instance", "dict", "mixed-list"],
+    )
+    def test_job_callbacks_in_any_form_get_fresh_instances(self, tmp_path, callbacks):
+        """Callbacks in any form run, each run on fresh instances. (clause)"""
+        _clear_log()
+        probe = SignalAfter(1000)  # counts the events it sees, never signals
+        _job(tmp_path, ScriptedApproach(), callbacks=callbacks(probe)).run()
+        assert (len(EventLog.events), probe.count) == (len(SCRIPTED_CALLS), 0)
+
     @pytest.mark.parametrize(
         "setup, locked, expected",
         [
@@ -980,56 +461,55 @@ class TestJobStatus:
             (_finished, True, "done"),
             (_interrupted, False, "interrupted"),
             (_raised, False, "crashed"),
-            (_finished_unsaved, False, "crashed"),
             (_garbage, False, "crashed"),
+            (_resumed_then_crashed, False, "crashed"),
+            (_finished_unsaved, False, "crashed"),
             (_bad_header, False, "crashed"),
         ],
         ids=[
-            "not-started",
+            "no-files",
             "done",
-            "running",
-            "done-locked",
+            "locked",
+            "done-and-locked",
             "interrupted",
-            "raised",
+            "search-raised",
+            "garbage-checkpoint",
+            "resumed-then-crashed",
             "finished-unsaved",
-            "garbage",
             "bad-header",
         ],
     )
-    def test_status_from_files(self, tmp_path, monkeypatch, setup, locked, expected):
-        _isolate_cache(monkeypatch, tmp_path / "cache")
+    def test_status_from_files(self, tmp_path, setup, locked, expected):
+        """Status is the first state that applies; it creates no lock file. (clause)"""
         setup(tmp_path)
         job = _job(tmp_path, ScriptedApproach())
-        with _held_lock(tmp_path / "r.lock") if locked else contextlib.nullcontext():
+        with held_lock(tmp_path / "r.lock") if locked else contextlib.nullcontext():
             lock_file = (tmp_path / "r.lock").exists()
             assert job.status == expected
             assert (tmp_path / "r.lock").exists() is lock_file
 
-    # Reason: clause (another process holds the lock -> RuntimeError before anything is changed;
-    # rerun deletes only after taking the lock).
-    def test_locked_job_raises_and_touches_nothing(self, tmp_path, monkeypatch):
-        _isolate_cache(monkeypatch, tmp_path / "cache")
-        _finished(tmp_path)
-        before = {name: (tmp_path / name).read_bytes() for name in ("r.json", "r.sqlite")}
-        approach = ScriptedApproach()
-        with _held_lock(tmp_path / "r.lock"):
-            with pytest.raises(RuntimeError, match="another process"):
-                _job(tmp_path, approach).run(rerun=True)
-        assert approach.seeds == []
-        assert {name: (tmp_path / name).read_bytes() for name in ("r.json", "r.sqlite")} == before
-        assert _files(tmp_path) == ["r.json", "r.lock", "r.sqlite"]
+    def test_status_read_changes_no_file(self, tmp_path):
+        """Reading the status of an unfinished job changes no file. (implied)"""
+        _interrupted(tmp_path)
+        before = _bytes(tmp_path, "r.lock", "r.sqlite")
+        assert _job(tmp_path, ScriptedApproach()).status == "interrupted"
+        assert (_files(tmp_path), _bytes(tmp_path, "r.lock", "r.sqlite")) == (["r.lock", "r.sqlite"], before)
 
-    # Reason: clause (the lock is held while the job runs, adaptation included).
-    def test_lock_is_held_during_adaptation_and_search(self, tmp_path, monkeypatch):
-        _isolate_cache(monkeypatch, tmp_path / "cache")
-        approach = _LockProbe(tmp_path / "r.lock")
-        _job(tmp_path, approach).run()
-        assert approach.locked == [("adapt", True), ("search", True)]
+    @pytest.mark.parametrize("break_locking", [_no_fcntl, _flock_fails], ids=["no-fcntl", "flock-fails"])
+    def test_status_without_locking_is_never_running(self, tmp_path, monkeypatch, break_locking):
+        """Where files cannot be locked, a running job is not "running". (clause)"""
+        break_locking(monkeypatch)
+        approach = _StatusProbe()
+        job = _job(tmp_path, approach)
+        approach.job = job
+        with pytest.warns(UserWarning, match="lock"):
+            job.run()
+        assert approach.seen in ("not started", "crashed")
+        assert _files(tmp_path) == ["r.json"]  # and no lock file is left
 
-    # Reason: implied (the OS frees the lock of a process that dies, so its job shows as crashed
-    # and runs again).
     def test_lock_of_a_killed_process_is_free(self, tmp_path, monkeypatch):
-        _isolate_cache(monkeypatch, tmp_path / "cache")
+        """A job whose lock holder was killed is "crashed" and runs again. (implied)"""
+        isolate_cache(monkeypatch, tmp_path / "cache")
         _raised(tmp_path)
         holder = subprocess.Popen(
             [
@@ -1050,72 +530,13 @@ class TestJobStatus:
             holder.wait()
         job = _job(tmp_path, ScriptedApproach())
         assert job.status == "crashed"
-        with pytest.warns(UserWarning, match="snapshot"):  # S4: it cannot resume, so it restarts
+        with pytest.warns(UserWarning, match="snapshot"):  # it cannot resume, so it restarts
             job.run()
         assert job.status == "done"
 
-    # Reason: clause (where files cannot be locked, status cannot see a running job, and run warns
-    # and runs unlocked).
-    @pytest.mark.parametrize("no_lock", ["no-fcntl", "flock-fails"])
-    def test_without_locking_warns_and_runs(self, tmp_path, monkeypatch, no_lock):
-        import SRToolkit.experiments.experiment_grid as eg
-
-        _isolate_cache(monkeypatch, tmp_path / "cache")
-        job = _job(tmp_path, ScriptedApproach())
-        with _held_lock(tmp_path / "r.lock"):
-            if no_lock == "no-fcntl":
-                monkeypatch.setattr(eg, "fcntl", None)
-            else:
-
-                def unsupported(*args):
-                    raise OSError(38, "Function not implemented")
-
-                monkeypatch.setattr(fcntl, "flock", unsupported)
-            assert job.status == "not started"  # a running job is not seen
-        with pytest.warns(UserWarning, match="cannot be locked"):
-            job.run()
-        assert _files(tmp_path) == ["r.json"]
-
-    # Reason: clause (a done job does nothing, even while its lock is held; rerun deletes the
-    # result and checkpoint and runs it again; the lock file is deleted once the result is saved).
-    def test_done_job_runs_again_only_with_rerun(self, tmp_path, monkeypatch):
-        _isolate_cache(monkeypatch, tmp_path / "cache")
-        _job(tmp_path, ScriptedApproach(), keep_checkpoint=True).run()  # a finished checkpoint is not reused
-        assert _files(tmp_path) == ["r.json", "r.sqlite"]
-        approach = ScriptedApproach()
-        with _held_lock(tmp_path / "r.lock"):
-            _job(tmp_path, approach).run()
-        assert approach.seeds == []
-        _job(tmp_path, approach, keep_checkpoint=True).run(rerun=True)
-        assert approach.seeds == [7]
-        assert _files(tmp_path) == ["r.json", "r.sqlite"]
-
-    # Reason: clause (rerun runs afresh: an unfinished checkpoint is not resumed).
-    def test_rerun_discards_an_unfinished_checkpoint(self, tmp_path, monkeypatch):
-        _isolate_cache(monkeypatch, tmp_path / "cache")
-        with pytest.raises(KeyboardInterrupt):
-            _job(tmp_path, SteppedApproach(stop_after_asks=3), callbacks=SignalAfter(3)).run()
-        EventLog.events.clear()
-        _job(tmp_path, SteppedApproach(stop_after_asks=3), callbacks=EventLog()).run(rerun=True)
-        rerun_events = list(EventLog.events)
-        EventLog.events.clear()
-        _job(tmp_path, SteppedApproach(stop_after_asks=3), name="straight.json", callbacks=EventLog()).run()
-        assert rerun_events == EventLog.events  # from the start; a resume evaluates only the last 2
-        assert _result(tmp_path / "r.json") == _result(tmp_path / "straight.json")
-
-    # Regression (code review): a rerun whose setup fails keeps the old result.
-    def test_rerun_with_failing_setup_keeps_the_result(self, tmp_path, monkeypatch):
-        _isolate_cache(monkeypatch, tmp_path / "cache")
-        _finished(tmp_path)
-        before = {name: (tmp_path / name).read_bytes() for name in ("r.json", "r.sqlite")}
-        with pytest.raises(RuntimeError, match="setup failed"):
-            _job(tmp_path, _FailingSetup()).run(rerun=True)
-        assert {name: (tmp_path / name).read_bytes() for name in ("r.json", "r.sqlite")} == before
-
-    # Regression (code review): status inside the running process neither opens nor locks the lock
-    # file (on NFS that would release the run's lock).
-    def test_status_during_the_run(self, tmp_path, monkeypatch):
-        _isolate_cache(monkeypatch, tmp_path / "cache")
+    def test_status_during_the_run_does_not_lock(self, tmp_path, monkeypatch):
+        """Status inside the running process never flocks the lock file. (regression)"""
+        # On NFS, locking the run's own lock file again would release the run's lock.
         approach = _StatusProbe()
         job = _job(tmp_path, approach)
         approach.job = job
@@ -1125,322 +546,823 @@ class TestJobStatus:
         job.run()
         assert (approach.seen, calls) == ("running", [fcntl.LOCK_EX | fcntl.LOCK_NB])
 
-    # Regression (code review): another process finishes the job between run() opening the lock
-    # file and locking it. Without rerun the job is done and nothing runs; with rerun the lock file
-    # was replaced, so run() raises and changes nothing. No lock file is left behind.
-    @pytest.mark.parametrize("deleted, rerun", [(True, False), (False, False), (True, True)])
-    def test_job_finished_while_taking_the_lock(self, tmp_path, monkeypatch, deleted, rerun):
-        _isolate_cache(monkeypatch, tmp_path / "cache")
-        _finished(tmp_path)
-        if not rerun:
-            os.replace(tmp_path / "r.json", tmp_path / "done.json")
 
-        def finish():
-            if not rerun:
-                os.replace(tmp_path / "done.json", tmp_path / "r.json")
-            if deleted:
-                os.remove(tmp_path / "r.lock")
+class TestJobRun:
+    @pytest.mark.parametrize("top_k, keep_all_models", [(20, True), (2, False)], ids=["all-models", "compact-top_k-2"])
+    def test_run_saves_same_result_as_evaluate_approach(self, tmp_path, top_k, keep_all_models):
+        """run saves what Dataset.evaluate_approach returns. (clause)"""
+        job = _job(tmp_path, ScriptedApproach(), top_k=top_k, keep_all_models=keep_all_models)
+        job.run()
+        expected = make_dataset().evaluate_approach(
+            ScriptedApproach(), initial_seed=7, top_k=top_k, keep_all_models=keep_all_models, verbose=False
+        )
+        assert _result(tmp_path / "r.json") == result_dict(expected[0])
+        assert (_files(tmp_path), job.status) == (["r.json"], "done")
+
+    def test_run_events_describe_the_job(self, tmp_path):
+        """Events carry the job's names, limits, seed and experiment id. (clause)"""
+        _clear_log()
+        _job(tmp_path, ScriptedApproach(), callbacks=EventLog()).run()
+        experiment = ExperimentEvent("ds1", "scripted", -1, 1e-7, 7)  # no budget; RMSE's default threshold
+        assert EventLog.experiments == [("start", experiment), ("end", experiment)]
+        assert set(EventLog.ids) == {"ds1_scripted_7"}
+
+    @pytest.mark.parametrize(
+        "scope, with_path, expected",
+        [
+            ("never", False, (0, 0, 0, False)),
+            ("experiment", False, (1, 1, 0, False)),
+            ("once", False, (1, 1, 0, False)),
+            ("once", True, (1, 0, 1, True)),
+        ],
+        ids=["never", "experiment", "once-no-path", "once-with-path"],
+    )
+    def test_run_adapts_as_scope_says(self, tmp_path, scope, with_path, expected):
+        """Jobs adapt per adaptation_scope; "once" reuses a state path. (clause)"""
+        state = tmp_path / "state.json"
+        path = str(state) if with_path else None
+        first, second = _GridRecorder(scope), _GridRecorder(scope)
+        _job(tmp_path, first, name="r0.json", adapted_state_path=path).run()
+        _job(tmp_path, second, name="r1.json", adapted_state_path=path).run()
+        got = (first.events.count("adapt"), second.events.count("adapt"), len(second.loaded_from), state.exists())
+        assert got == expected
+
+    def test_run_adapts_on_the_dataset_task(self, tmp_path):
+        """An "experiment" job adapts on the dataset's X, knowledge, constraints. (clause)"""
+        ds = _task_dataset()
+        approach = _GridRecorder("experiment")
+        ExperimentJob(ds, approach, ExperimentInfo(seed=0, result_path=str(tmp_path / "r.json"))).run()
+        [(X, bk, required, checked)] = approach.adapt_args
+        assert X.tolist() == ds.X.tolist()
+        assert bk is ds.background_knowledge
+        assert [c.to_dict() for c in required] == [c.to_dict() for c in _TASK_REQUIRED]
+        assert checked == [True, True, True]
+        assert all(a is b for a, b in zip(required, ds.required_constraints))
+
+    def test_lock_is_held_during_adaptation_and_search(self, tmp_path):
+        """The job's lock is held while it adapts and searches. (clause)"""
+        approach = _LockProbe(tmp_path / "r.lock")
+        _job(tmp_path, approach).run()
+        assert approach.locked == [("adapt", True), ("search", True)]
+
+    def test_run_done_job_does_nothing(self, tmp_path):
+        """Running a done job again does nothing, even while it is locked. (clause)"""
+        _finished(tmp_path)
+        before = _bytes(tmp_path, "r.json", "r.sqlite")
+        approach = ScriptedApproach()
+        with held_lock(tmp_path / "r.lock"):
+            _job(tmp_path, approach).run()
+        assert (approach.seeds, _bytes(tmp_path, "r.json", "r.sqlite")) == ([], before)
+
+    @pytest.mark.parametrize("interrupt", [False, True], ids=["done", "interrupted"])
+    def test_rerun_runs_afresh(self, tmp_path, interrupt):
+        """rerun runs a done or unfinished job from the start. (clause)"""
+        first = _job(tmp_path, SteppedApproach(stop_after_asks=3), callbacks=SignalAfter(3) if interrupt else None)
+        with pytest.raises(KeyboardInterrupt) if interrupt else contextlib.nullcontext():
+            first.run()
+        _clear_log()
+        _job(tmp_path, SteppedApproach(stop_after_asks=3), callbacks=EventLog()).run(rerun=True)
+        rerun_events = list(EventLog.events)
+        _clear_log()
+        _job(tmp_path, SteppedApproach(stop_after_asks=3), name="fresh.json", callbacks=EventLog()).run()
+        assert rerun_events == EventLog.events
+        assert _result(tmp_path / "r.json") == _result(tmp_path / "fresh.json")
+
+    def test_resume_after_interrupt_equals_uninterrupted_run(self, tmp_path):
+        """An interrupted job reports its end and resumes on the next run. (clause)"""
+        _clear_log()
+        with pytest.raises(KeyboardInterrupt):
+            _job(tmp_path, SteppedApproach(stop_after_asks=3), callbacks=[SignalAfter(3), EventLog()]).run()
+        assert EventLog.ended == ["interrupted"]
+        assert [r["path"] for r in EventLog.references] == [str(tmp_path / "r.sqlite")]
+        _clear_log()
+        _job(tmp_path, SteppedApproach(stop_after_asks=3), callbacks=EventLog()).run()
+        assert 0 < len(EventLog.events) < 6  # continued, not restarted: 3 asks of 2 = 6 calls in all
+        _job(tmp_path, SteppedApproach(stop_after_asks=3), name="fresh.json").run()
+        assert _result(tmp_path / "r.json") == _result(tmp_path / "fresh.json")
+
+    def test_unresumable_job_restarts_with_warning(self, tmp_path):
+        """A search-only job restarts afresh with a UserWarning. (clause)"""
+        _interrupted(tmp_path)
+        with pytest.warns(UserWarning):
+            _job(tmp_path, ScriptedApproach()).run()
+        _job(tmp_path, ScriptedApproach(), name="fresh.json").run()
+        assert _result(tmp_path / "r.json") == _result(tmp_path / "fresh.json")
+
+    @pytest.mark.parametrize(
+        "approach, error, ended",
+        [
+            (lambda: ScriptedApproach(kill_seed=7), KeyboardInterrupt, ["interrupted"]),
+            (lambda: ScriptedApproach(kill_seed=7, sig=int(signal.SIGTERM)), KeyboardInterrupt, ["interrupted"]),
+            (lambda: ScriptedApproach(raise_seed=7), RuntimeError, []),
+        ],
+        ids=["sigint", "sigterm", "search-raises"],
+    )
+    def test_unfinished_run_keeps_checkpoint_and_lock_file(self, tmp_path, approach, error, ended):
+        """A stopped run keeps checkpoint and lock file, saves no result. (clause)"""
+        # Decided: on_experiment_end is not called when the search raises; the lock file stays.
+        _clear_log()
+        with pytest.raises(error):
+            _job(tmp_path, approach(), callbacks=EventLog()).run()
+        assert EventLog.ended == ended
+        assert [(tmp_path / n).exists() for n in ("r.json", "r.sqlite", "r.lock")] == [False, True, True]
+
+    @pytest.mark.parametrize(
+        "info, keep, reference, files, modes",
+        [
+            ({}, True, "r.sqlite", ["r.json", "r.sqlite"], {"r.sqlite": "delete"}),
+            ({"keep_all_models": False, "top_k": 1}, True, "r.sqlite", ["r.json", "r.sqlite"], {"r.sqlite": "delete"}),
+            ({}, False, None, ["r.json"], {}),
+        ],
+        ids=["keep", "keep-compact", "discard"],
+    )
+    def test_kept_checkpoint_is_referenced_by_result(self, tmp_path, info, keep, reference, files, modes):
+        """keep_checkpoint keeps one compacted file the result refers to. (clause)"""
+        _job(tmp_path, ScriptedApproach(), keep_checkpoint=keep, **info).run()
+        saved = Results.load(str(tmp_path / "r.json"))[0]
+        assert (saved.checkpoint and saved.checkpoint["path"]) == (reference and str(tmp_path / reference))
+        assert (_files(tmp_path), _journal_modes(tmp_path)) == (files, modes)  # compacted: no -wal or -shm
+
+    @pytest.mark.parametrize(
+        "approach, info, locked, error, match, calls",
+        [
+            (ScriptedApproach, {}, True, RuntimeError, "process", "seeds"),
+            (ScriptedApproach, {"keep_all_models": False, "top_k": 0}, False, ValueError, "top_k", "seeds"),
+            (_FailingSetup, {}, False, RuntimeError, "setup failed", "events"),  # detail: adapts before it deletes
+        ],
+        ids=["locked", "compact-top_k-0", "failing-setup"],
+    )
+    def test_failed_rerun_changes_no_file(self, tmp_path, approach, info, locked, error, match, calls):
+        """A rerun that fails changes no file and searches nothing. (clause)"""
+        _finished(tmp_path)
+        before = _bytes(tmp_path, "r.json", "r.sqlite")
+        approach = approach()
+        with held_lock(tmp_path / "r.lock") if locked else contextlib.nullcontext():
+            with pytest.raises(error, match=match):
+                _job(tmp_path, approach, **info).run(rerun=True)
+        assert (getattr(approach, calls), _bytes(tmp_path, "r.json", "r.sqlite")) == ([], before)
+
+    @pytest.mark.parametrize(
+        "other",
+        [
+            lambda tmp_path: _job(tmp_path, SteppedApproach(), dataset=make_dataset(max_evaluations=50)),
+            lambda tmp_path: ExperimentJob(
+                make_dataset(),
+                SteppedApproach(stop_after_asks=5),
+                ExperimentInfo(seed=8, result_path=str(tmp_path / "r.json")),
+            ),  # stops by itself: the dataset sets no budget
+            lambda tmp_path: _job(tmp_path, SteppedApproach(), dataset=_other_data_dataset()),
+        ],
+        ids=["other-limits", "other-seed", "other-data"],
+    )
+    def test_run_checkpoint_of_other_settings_raises(self, tmp_path, other):
+        """Resuming a checkpoint of other limits, seed or data raises. (clause)"""
+        with pytest.raises(KeyboardInterrupt):
+            _job(tmp_path, SteppedApproach(), callbacks=SignalAfter(3)).run()
+        before = _bytes(tmp_path, "r.sqlite")
+        with pytest.raises(ValueError, match="checkpoint"):
+            other(tmp_path).run()
+        assert _bytes(tmp_path, "r.sqlite") == before
+
+    @pytest.mark.parametrize("keep_all_models", [True, False], ids=["full", "compact"])
+    def test_finished_checkpoint_gives_result_without_running(self, tmp_path, keep_all_models):
+        """A finished checkpoint without result gives it, running nothing. (detail)"""
+        _finished_unsaved(tmp_path)
+        approach = ScriptedApproach()
+        _job(tmp_path, approach, keep_all_models=keep_all_models).run()
+        _job(tmp_path, ScriptedApproach(), name="fresh.json", keep_all_models=keep_all_models).run()
+        assert (approach.seeds, _result(tmp_path / "r.json")) == ([], _result(tmp_path / "fresh.json"))
+        saved = Results.load(str(tmp_path / "r.json"))[0]
+        assert (saved.checkpoint, (tmp_path / "r.sqlite").exists()) == (None, False)  # deleted, as when uninterrupted
+
+    @pytest.mark.parametrize(
+        "removed, rerun",
+        [(["r.lock"], False), ([], False), (["r.lock"], True)],
+        ids=["plain", "plain-lock-file-kept", "rerun"],
+    )
+    def test_job_finished_while_taking_the_lock(self, tmp_path, monkeypatch, removed, rerun):
+        """Finished by another process meanwhile: run skips, rerun raises. (detail)"""
+        _finished(tmp_path)
+        os.replace(tmp_path / "r.json", tmp_path / "done.json")
+        os.replace(tmp_path / "r.sqlite", tmp_path / "done.sqlite")
+
+        def finish():  # as the other process saving its result: result back, lock file deleted
+            os.replace(tmp_path / "done.json", tmp_path / "r.json")
+            os.replace(tmp_path / "done.sqlite", tmp_path / "r.sqlite")
+            for name in removed:
+                os.remove(tmp_path / name)
 
         _before_lock(monkeypatch, finish)
         approach = ScriptedApproach()
-        if rerun:
-            with pytest.raises(RuntimeError, match="just finished"):
-                _job(tmp_path, approach).run(rerun=True)
-        else:
-            _job(tmp_path, approach).run()
-        assert approach.seeds == []
-        assert _files(tmp_path) == ["r.json", "r.sqlite"]
+        with pytest.raises(RuntimeError, match="finished") if rerun else contextlib.nullcontext():
+            _job(tmp_path, approach).run(rerun=rerun)
+        assert (approach.seeds, _files(tmp_path)) == ([], ["r.json", "r.sqlite"])
+
+    def test_failed_result_save_keeps_checkpoint(self, tmp_path, monkeypatch):
+        """An error while saving the result keeps the checkpoint. (implied)"""
+
+        def disk_full(*args, **kwargs):
+            raise OSError("No space left on device")
+
+        job = _job(tmp_path, ScriptedApproach())
+        monkeypatch.setattr(os, "replace", disk_full)  # the last step of an atomic save
+        monkeypatch.setattr(os, "rename", disk_full)
+        with pytest.raises(OSError, match="No space"):
+            job.run()
+        assert (job.status != "done", (tmp_path / "r.sqlite").exists()) == (True, True)
 
 
-def _grid_with_statuses(tmp_path, monkeypatch):
-    """A grid of seeds 7-11: 7 done, 8 crashed, 9 running (lock held by the caller), 10 interrupted,
-    11 not started."""
-    _isolate_cache(monkeypatch, tmp_path / "cache")
-    run = tmp_path / "run"
-    grid = _make_grid(str(run), approaches=[ScriptedApproach(raise_seed=8, kill_seed=10)], num_experiments=5)
-    grid.build_job("ds1", "scripted", 7).run()
-    with pytest.raises(RuntimeError, match="boom"):
-        grid.build_job("ds1", "scripted", 8).run()
-    with pytest.raises(KeyboardInterrupt):
-        grid.build_job("ds1", "scripted", 10).run()
-    return grid, run / "ds1" / "scripted" / "exp_9.lock"
-
-
-def _command_seeds(path):
-    return [line.split("--seed ")[1] for line in path.read_text().splitlines() if not line.startswith("#")]
-
-
-# Reason: clause (skip_completed skips done and running jobs, keeps interrupted and crashed ones;
-# save_commands(skip_completed=False) adds --rerun to done jobs only).
-def test_grid_job_selection_skips_done_and_running(tmp_path, monkeypatch):
-    grid, lock = _grid_with_statuses(tmp_path, monkeypatch)
-    commands = tmp_path / "commands.sh"
-    with _held_lock(lock):
-        assert [job.seed for job in grid.create_jobs()] == [8, 10, 11]
-        assert [job.seed for job in grid.create_jobs(skip_completed=False)] == [7, 8, 9, 10, 11]
-        grid.save_commands(str(commands), materialize_data=False)
-        assert _command_seeds(commands) == ["8", "10", "11"]
-        grid_json = tmp_path / "run" / "grid.json"
-        assert (
-            f"python -m SRToolkit.experiments run_job --grid {grid_json} --dataset ds1 --approach scripted --seed 8"
-            in (commands.read_text().splitlines())
-        )
-        grid.save_commands(str(commands), materialize_data=False, skip_completed=False)
-        assert _command_seeds(commands) == ["7 --rerun", "8", "9", "10", "11"]
-
-
-# Regression (code review): a job that finishes while the commands are written gets no --rerun
-# line when done jobs are skipped.
-def test_save_commands_skipping_done_jobs_never_reruns(tmp_path, monkeypatch):
-    _isolate_cache(monkeypatch, tmp_path / "cache")
-    grid = _make_grid(str(tmp_path / "run"), num_experiments=1)
-    reads = iter(["not started", "done"])  # finished between the two reads
-    monkeypatch.setattr(ExperimentJob, "status", property(lambda job: next(reads, "done")))
-    commands = tmp_path / "commands.sh"
-    grid.save_commands(str(commands), materialize_data=False)
-    assert _command_seeds(commands) == ["7"]
-
-
-# Reason: clause (progress: done/total table, counts of running, interrupted and crashed jobs,
-# and the interrupted and crashed ones in dataset, approach, seed order).
-def test_progress_lists_unfinished_jobs(tmp_path, monkeypatch, capsys):
-    grid, lock = _grid_with_statuses(tmp_path, monkeypatch)
-    with _held_lock(lock):
-        grid.progress()
-    out = capsys.readouterr().out.splitlines()
-    assert (out[0].split(), set(out[1]), out[2].split()) == (["Dataset", "scripted"], {"-"}, ["ds1", "1/5"])
-    assert out[2].endswith("1/5")  # counts are right-aligned, as in the example
-    assert out[3:5] == ["", "running 1, interrupted 1, crashed 1"]
-    assert [line.split() for line in out[5:]] == [
-        ["crashed", "ds1", "/", "scripted", "/", "seed", "8"],
-        ["interrupted", "ds1", "/", "scripted", "/", "seed", "10"],
-    ]
-
-
-def _cli(monkeypatch, *argv):
-    """Run the CLI with ``argv`` in-process and return its exit code."""
-    from SRToolkit.experiments.__main__ import main
-
-    monkeypatch.setattr(sys, "argv", ["srtk", *argv])
-    try:
-        main()
-    except SystemExit as exit_info:
-        return exit_info.code or 0
-    return 0
-
-
-def _cli_run_job(monkeypatch, run, *extra):
-    """Run ``run_job`` for seed 7 of the grid at ``run`` in-process and return its exit code."""
-    grid = ["--grid", str(run / "grid.json"), "--dataset", "ds1", "--approach", "scripted", "--seed", "7"]
-    return _cli(monkeypatch, "run_job", *grid, *extra)
-
-
-def _cli_grid(tmp_path, monkeypatch, result):
-    """A checkpointed one-job grid; ``result`` (if not None) is written as the job's result."""
-    _isolate_cache(monkeypatch, tmp_path / "cache")
-    run = tmp_path / "run"
-    _make_grid(str(run), approaches=[ScriptedApproach()], num_experiments=1).checkpoint()
-    (run / "ds1" / "scripted").mkdir(parents=True)
-    if result is not None:
-        (run / "ds1" / "scripted" / "exp_7.json").write_text(result)
-    return run
-
-
-# Reason: clause (run_job: a job running elsewhere prints one line and exits 1; a done job, even
-# with its lock held, prints "Already done" and exits 0; both on stdout, leaving the result as is).
-@pytest.mark.parametrize(
-    "result, locked, code, message",
-    [(None, True, 1, "another process"), ("{}", False, 0, "Already done"), ("{}", True, 0, "Already done")],
-    ids=["running", "done", "done-locked"],
-)
-def test_cli_run_job_running_or_done(tmp_path, monkeypatch, capsys, result, locked, code, message):
-    run = _cli_grid(tmp_path, monkeypatch, result)
-    job_dir = run / "ds1" / "scripted"
-    with _held_lock(job_dir / "exp_7.lock") if locked else contextlib.nullcontext():
-        assert _cli_run_job(monkeypatch, run) == code
-    out, err = capsys.readouterr()
-    assert (len(out.splitlines()), message in out, err) == (1, True, "")
-    assert sorted(set(os.listdir(job_dir)) - {"exp_7.lock"}) == (["exp_7.json"] if result else [])
-    assert result is None or (job_dir / "exp_7.json").read_text() == result
-
-
-# Reason: clause (run_job --rerun runs a done job again).
-def test_cli_run_job_rerun(tmp_path, monkeypatch, capsys):
-    run = _cli_grid(tmp_path, monkeypatch, "{}")  # a placeholder result: the job counts as done
-    assert _cli_run_job(monkeypatch, run, "--rerun") == 0
-    assert "Already done" not in capsys.readouterr().out
-    assert len(Results.load(str(run / "ds1" / "scripted" / "exp_7.json"))) == 1
-
-
-# Reason: clause (commands skips done jobs; --all lists them with --rerun; --python sets the executable).
-@pytest.mark.parametrize("flags, seeds", [([], []), (["--all"], ["7 --rerun"])], ids=["default", "all"])
-def test_cli_commands_all_reruns_done_jobs(tmp_path, monkeypatch, flags, seeds):
-    run = _cli_grid(tmp_path, monkeypatch, "{}")
-    commands = tmp_path / "commands.sh"
-    argv = ["commands", "--grid", str(run / "grid.json"), "--out", str(commands), "--python", "py3", *flags]
-    assert _cli(monkeypatch, *argv) == 0
-    assert _command_seeds(commands) == seeds
-    assert all(line.startswith("py3 -m ") for line in commands.read_text().splitlines()[1:])
-
-
-# --------------------------------------------------------------------------- #
-# keep_all_models
-# --------------------------------------------------------------------------- #
-class TestKeepAllModels:
-    # Reason: clause (a job with keep_all_models=False saves the top_k models and a summary, which
-    # answer like a full job; with keep_checkpoint the result refers to the compacted file).
-    def test_job_saves_compact_result_with_checkpoint_reference(self, tmp_path, monkeypatch):
-        _isolate_cache(monkeypatch, tmp_path / "cache")
-        # top_k=1: the smallest allowed; the job evaluates 5 distinct models.
-        _job(tmp_path, ScriptedApproach(), keep_checkpoint=True, keep_all_models=False, top_k=1).run()
-        _job(tmp_path, ScriptedApproach(), name="full.json").run()
-        saved = Results.load(str(tmp_path / "r.json"))[0]
-        full = Results.load(str(tmp_path / "full.json"))[0]
-        assert saved.summary is not None
-        assert saved.all_models == full.top_models(1)
-        np.testing.assert_equal(result_answers(saved, 1), result_answers(full, 1))
-        assert saved.checkpoint["path"] == str(tmp_path / "r.sqlite")
-        store = saved.open_checkpoint()
-        try:
-            assert list(store.trace) == full.trace
-        finally:
-            store.close()
-
-    # Reason: clause (ExperimentJob.run Raises: keep_all_models False and top_k <= 0, before
-    # anything runs).
-    def test_job_compact_top_k_not_positive_raises_first(self, tmp_path, monkeypatch):
-        _isolate_cache(monkeypatch, tmp_path / "cache")
-        approach = ScriptedApproach()
-        with pytest.raises(ValueError, match="top_k"):
-            _job(tmp_path, approach, keep_all_models=False, top_k=0).run()
-        assert approach.seeds == []
-        assert ((tmp_path / "r.json").exists(), (tmp_path / "r.sqlite").exists()) == (False, False)
-
-    # Reason: clause (the ValueError comes before anything is changed: rerun keeps the old result).
-    def test_rerun_with_compact_top_k_not_positive_keeps_the_result(self, tmp_path, monkeypatch):
-        _isolate_cache(monkeypatch, tmp_path / "cache")
-        _job(tmp_path, ScriptedApproach(), keep_checkpoint=True).run()
-        before = {name: (tmp_path / name).read_bytes() for name in ("r.json", "r.sqlite")}
-        with pytest.raises(ValueError, match="top_k"):
-            _job(tmp_path, ScriptedApproach(), keep_all_models=False, top_k=0).run(rerun=True)
-        assert {name: (tmp_path / name).read_bytes() for name in ("r.json", "r.sqlite")} == before
-
-    # Reason: clause (ExperimentGrid passes keep_all_models, keep_checkpoint and snapshot_interval to
-    # its jobs and saves them in to_dict; a recipe without one loads its default).
+class TestJobExtend:
     @pytest.mark.parametrize(
-        "flag, default, other",
-        [
-            ("keep_all_models", True, False),
-            ("keep_checkpoint", False, True),
-            ("snapshot_interval", 300.0, None),
-            ("snapshot_interval", 300.0, 0.5),  # any positive value is allowed
-        ],
+        "interrupt, info",
+        [(False, {}), (True, {}), (False, {"keep_all_models": False, "top_k": 2})],
+        ids=["done-kept", "interrupted", "done-compact"],
     )
-    def test_grid_job_flag_round_trip(self, tmp_path, flag, default, other):
-        run = str(tmp_path / "run")
-
-        def job_flag(grid):
-            return getattr(grid.build_job("ds1", "ProGED", 7).info, flag)
-
-        assert job_flag(_make_grid(run)) == default
-        grid = _make_grid(run, top_k=1, **{flag: other})  # top_k=1: the smallest allowed when compact
-        assert job_flag(grid) == other
-        d = grid.to_dict()
-        assert d[flag] == other
-        assert job_flag(ExperimentGrid.from_dict(d, results_dir=run)) == other
-        del d[flag]  # a recipe written before the flag existed
-        assert job_flag(ExperimentGrid.from_dict(d, results_dir=run)) == default
-
-    # Reason: clause (ExperimentGrid and from_dict Raise: keep_all_models False and top_k <= 0).
-    @pytest.mark.parametrize("top_k", [0, -1])
-    def test_grid_compact_top_k_not_positive_raises(self, tmp_path, top_k):
-        run = str(tmp_path / "run")
-        with pytest.raises(ValueError, match="top_k"):
-            _make_grid(run, keep_all_models=False, top_k=top_k)
-        d = _make_grid(run, keep_all_models=False, top_k=1).to_dict() | {"top_k": top_k}
-        with pytest.raises(ValueError, match="top_k"):
-            ExperimentGrid.from_dict(d, results_dir=run)
-
-    # Reason: clause (ExperimentGrid and from_dict Raise: snapshot_interval not positive and not None).
-    @pytest.mark.parametrize("interval", [0, -1.0])
-    def test_grid_snapshot_interval_not_positive_raises(self, tmp_path, interval):
-        run = str(tmp_path / "run")
-        with pytest.raises(ValueError, match="snapshot_interval"):
-            _make_grid(run, snapshot_interval=interval)
-        d = _make_grid(run).to_dict() | {"snapshot_interval": interval}
-        with pytest.raises(ValueError, match="snapshot_interval"):
-            ExperimentGrid.from_dict(d, results_dir=run)
-
-
-# --------------------------------------------------------------------------- #
-# Extending jobs (stage 6)
-# --------------------------------------------------------------------------- #
-def _extension_grid(tmp_path, monkeypatch, name="run", budget=5, keep_checkpoint=True):
-    _isolate_cache(monkeypatch, tmp_path / "cache")
-    return _make_grid(
-        str(tmp_path / name),
-        datasets=[_make_dataset(max_evaluations=budget)],
-        approaches=[SteppedApproach()],
-        num_experiments=1,
-        keep_checkpoint=keep_checkpoint,
-        snapshot_interval=1e-9,
-    )
-
-
-class TestExtendJobs:
-    # Reason: clause (extend() continues a done job with the given limits, replaces its result, keeps the
-    # checkpoint compacted and releases the lock).
-    def test_done_job_extends_to_the_given_limits(self, tmp_path, monkeypatch):
-        grid = _extension_grid(tmp_path, monkeypatch)
-        job = grid.build_job("ds1", "stepped", 7)
-        job.run()  # 5 calls: the budget cuts the third step
+    def test_extend_continues_run_to_new_budget(self, tmp_path, interrupt, info):
+        """extend continues to new limits without the job's callbacks. (clause)"""
+        callbacks = [EventLog(), SignalAfter(3)] if interrupt else [EventLog()]
+        job = _budget_job(tmp_path, callbacks=callbacks, **info)
+        with pytest.raises(KeyboardInterrupt) if interrupt else contextlib.nullcontext():
+            job.run()
+        _clear_log()
         job.extend(max_evaluations=10, success_threshold=5e-8)  # below RMSE's default 1e-7, met by no candidate
-        straight = _extension_grid(tmp_path, monkeypatch, name="straight", budget=10, keep_checkpoint=False)
-        straight.build_job("ds1", "stepped", 7).run()
-        extended = Results.load(job.result_path)[0]
-        assert {**_result(job.result_path), "checkpoint": None, "success_threshold": None} == {
-            **_result(straight.build_job("ds1", "stepped", 7).result_path),
+        assert EventLog.events == []
+        assert (_files(tmp_path), _journal_modes(tmp_path)) == (["r.json", "r.sqlite"], {"r.sqlite": "delete"})
+        _budget_job(tmp_path, budget=10, keep_checkpoint=False, name="fresh.json", **info).run()
+        extended = Results.load(str(tmp_path / "r.json"))[0]
+        assert (extended.limits[-1]["max_evaluations"], extended.limits[-1]["success_threshold"]) == (10, 5e-8)
+        assert {**_result(tmp_path / "r.json"), "checkpoint": None, "success_threshold": None} == {
+            **_result(tmp_path / "fresh.json"),
             "success_threshold": None,
         }
-        assert [(s["max_evaluations"], s["success_threshold"]) for s in extended.limits] == [(5, 1e-7), (10, 5e-8)]
-        assert (_journal_mode(job.checkpoint_path), os.path.exists(job._lock_path)) == ("delete", False)
-        assert job.status == "done"
+        again = SteppedApproach()
+        _budget_job(tmp_path, approach=again).run()
+        assert (job.status, again.started) == ("done", False)
 
-    # Reason: clause (errors: a job without a checkpoint, never started or done without keep_checkpoint,
-    # raises ValueError; a job whose lock another process holds raises RuntimeError; the result stays).
+    def test_interrupted_extension_keeps_done_result(self, tmp_path):
+        """A done job keeps its result until its extension finishes. (clause)"""
+        job = _budget_job(tmp_path)
+        job.run()
+        before = _bytes(tmp_path, "r.json")
+        with pytest.raises(KeyboardInterrupt):
+            job.extend(max_evaluations=10, callbacks=SignalAfter(1))
+        assert (_bytes(tmp_path, "r.json"), job.status, (tmp_path / "r.sqlite").exists()) == (before, "done", True)
+
+    def test_extend_uses_adapted_state_and_snapshot_interval(self, tmp_path):
+        """run and extend use the saved "once" state and the interval. (clause)"""
+        approach = _OnceStepped()
+        state = str(tmp_path / "state.json")
+        job = _budget_job(tmp_path, approach=approach, adapted_state_path=state, snapshot_interval=60.0)
+        job.run()
+        run_interval = approach.evaluator.snapshot_interval
+        approach.events.clear()
+        job.extend(max_evaluations=10)
+        assert (run_interval, approach.events, approach.evaluator.snapshot_interval) == (60.0, ["load"], 60.0)
+
     @pytest.mark.parametrize(
         "run_first, keep, locked, error, match",
         [
-            (False, False, False, ValueError, "never started"),
-            (True, False, False, ValueError, "rerun"),
-            (True, True, True, RuntimeError, "another process"),
+            (False, True, False, ValueError, "never started"),
+            (True, False, False, ValueError, "checkpoint"),
+            (True, True, True, RuntimeError, "process"),
         ],
-        ids=["new", "done", "locked"],
+        ids=["never-started", "done-not-kept", "locked"],
     )
-    def test_job_that_cannot_be_extended(self, tmp_path, monkeypatch, run_first, keep, locked, error, match):
-        grid = _extension_grid(tmp_path, monkeypatch, keep_checkpoint=keep)
-        job = grid.build_job("ds1", "stepped", 7)
+    def test_extend_without_checkpoint_or_while_locked_raises(self, tmp_path, run_first, keep, locked, error, match):
+        """No checkpoint raises ValueError, a locked job RuntimeError. (clause)"""
+        job = _budget_job(tmp_path, keep_checkpoint=keep)
         if run_first:
             job.run()
-        before = job.is_complete and open(job.result_path).read()
-        with _held_lock(job._lock_path) if locked else contextlib.nullcontext():
+        with held_lock(tmp_path / "r.lock") if locked else contextlib.nullcontext():
             with pytest.raises(error, match=match):
                 job.extend(max_evaluations=10)
-        assert (job.is_complete and open(job.result_path).read()) == before
 
-    # Reason: clause (an interrupt raises KeyboardInterrupt and keeps the checkpoint; a done job keeps its
-    # old result and status "done" until an extend finishes, which continues with the new limits).
-    def test_interrupted_extension_keeps_the_done_result(self, tmp_path, monkeypatch):
-        grid = _extension_grid(tmp_path, monkeypatch)
-        job = grid.build_job("ds1", "stepped", 7)
-        job.run()
-        before = open(job.result_path).read()
-        with pytest.raises(KeyboardInterrupt), pytest.warns(UserWarning, match="interrupted"):
-            job.extend(max_evaluations=10, callbacks=SignalAfter(1))
-        assert (open(job.result_path).read(), job.status, os.path.exists(job.checkpoint_path)) == (before, "done", True)
-        job.extend()  # None keeps the new budget
-        straight = _extension_grid(tmp_path, monkeypatch, name="straight", budget=10, keep_checkpoint=False)
-        straight.build_job("ds1", "stepped", 7).run()
-        assert {**_result(job.result_path), "checkpoint": None} == _result(
-            straight.build_job("ds1", "stepped", 7).result_path
+
+class TestGridSetup:
+    @pytest.mark.parametrize(
+        "datasets, approaches, pairs",
+        [
+            (lambda: make_dataset(), lambda: ScriptedApproach(), [("scripted", "ds1")]),
+            (
+                lambda: [make_dataset("ds1"), make_dataset("ds2")],
+                lambda: ScriptedApproach(),
+                [("scripted", "ds1"), ("scripted", "ds2")],
+            ),
+            (
+                lambda: Benchmark("bench", datasets=[make_dataset("ds1"), make_dataset("ds2")]),
+                lambda: ScriptedApproach(),
+                [("scripted", "bench_1"), ("scripted", "bench_2")],  # Benchmark names them <name>_<i>
+            ),
+            (
+                lambda: [
+                    Benchmark("bench", datasets=[make_dataset("ds1"), make_dataset("ds2")]),
+                    make_dataset("ds3"),
+                ],
+                lambda: ScriptedApproach(),
+                [("scripted", "bench_1"), ("scripted", "bench_2"), ("scripted", "ds3")],
+            ),
+            (
+                lambda: make_dataset(),
+                lambda: [ScriptedApproach(), SteppedApproach()],
+                [("scripted", "ds1"), ("stepped", "ds1")],
+            ),
+        ],
+        ids=["dataset", "list", "benchmark-of-2", "mixed-list", "approach-list"],
+    )
+    def test_grid_accepts_single_list_or_benchmark(self, tmp_path, capsys, datasets, approaches, pairs):
+        """Datasets/benchmarks and approaches may be single or lists. (clause)"""
+        given = datasets(), approaches()
+        capsys.readouterr()
+        grid = ExperimentGrid(*given, 2, str(tmp_path / "run"), initial_seed=7)
+        assert capsys.readouterr().out == ""  # adding a benchmark lists nothing
+        jobs = grid.create_jobs()
+        assert (sorted({(j.approach_name, j.dataset_name) for j in jobs}), len(jobs)) == (pairs, 2 * len(pairs))
+
+    def test_grid_defaults(self, tmp_path):
+        """Seeds start at 0; jobs get the documented default settings. (clause)"""
+        grid = ExperimentGrid(make_dataset(), ScriptedApproach(), 2, str(tmp_path / "run"))
+        jobs = grid.create_jobs()
+        assert [job.seed for job in jobs] == [0, 1]
+        assert dataclasses.replace(jobs[0].info, result_path=None) == ExperimentInfo(
+            0, None, 20, None, False, 300.0, True
         )
+
+    @pytest.mark.parametrize(
+        "get, expected",
+        [
+            pytest.param(
+                lambda job: os.fspath(job.result_path),
+                "runs/ds1/OnceAp/exp_7.json",
+                id="results_dir",
+            ),
+            pytest.param(lambda job: job.info.adapted_state_path, "s.pkl", id="adapted_states"),
+        ],
+    )
+    def test_grid_relative_paths_are_made_absolute(self, tmp_path, monkeypatch, get, expected):
+        """Relative results_dir and state paths are made absolute. (clause)"""
+        (tmp_path / "elsewhere").mkdir()
+        monkeypatch.chdir(tmp_path)
+        grid = ExperimentGrid(
+            make_dataset(), _OnceProGED(name="OnceAp"), 1, "runs", initial_seed=7,
+            adapted_states={"OnceAp": {"ds1": "s.pkl"}},
+        )  # fmt: skip
+        monkeypatch.chdir(tmp_path / "elsewhere")
+        assert get(grid.build_job("ds1", "OnceAp", 7)) == str(tmp_path / expected)
+
+    @pytest.mark.parametrize(
+        "kwargs, error, match",
+        [
+            pytest.param(lambda: dict(keep_all_models=False, top_k=0), ValueError, "top_k", id="compact-top_k-0"),
+            pytest.param(lambda: dict(snapshot_interval=0), ValueError, "snapshot_interval", id="snapshot-0"),
+            pytest.param(lambda: dict(snapshot_interval=-1.0), ValueError, "snapshot_interval", id="snapshot-neg"),
+            pytest.param(lambda: dict(datasets=[make_dataset(), make_dataset()]), ValueError, "ds1", id="dup-dataset"),
+            pytest.param(
+                lambda: dict(approaches=[ScriptedApproach(), ScriptedApproach()]), ValueError, "scripted",
+                id="dup-approach",
+            ),
+            pytest.param(
+                lambda: dict(datasets=[make_dataset(), "ds2"]), TypeError, "(?i)dataset", id="wrong-type",
+            ),
+            pytest.param(
+                lambda: dict(num_experiments=0), ValueError, "num_experiments", id="num_experiments-0",
+            ),
+        ],
+    )  # fmt: skip
+    def test_grid_invalid_arguments_raise(self, tmp_path, kwargs, error, match):
+        """Invalid grid arguments raise, naming the problem. (clause)"""
+        with pytest.raises(error, match=match):
+            make_grid(str(tmp_path / "run"), **{"approaches": [ScriptedApproach()], **kwargs()})
+
+    @pytest.mark.parametrize(
+        "add, expected",
+        [
+            (
+                lambda grid: grid.add_approach(SteppedApproach()),
+                [("scripted", "ds1", 7), ("scripted", "ds1", 8), ("stepped", "ds1", 7), ("stepped", "ds1", 8)],
+            ),
+            (
+                lambda grid: grid.add_dataset(make_dataset("ds2")),
+                [("scripted", "ds1", 7), ("scripted", "ds1", 8), ("scripted", "ds2", 7), ("scripted", "ds2", 8)],
+            ),
+            (
+                lambda grid: grid.add_dataset(Benchmark("bench", datasets=[make_dataset("ds2"), make_dataset("ds3")])),
+                [
+                    ("scripted", "ds1", 7), ("scripted", "ds1", 8), ("scripted", "bench_1", 7),
+                    ("scripted", "bench_1", 8), ("scripted", "bench_2", 7), ("scripted", "bench_2", 8),
+                ],
+            ),
+        ],
+        ids=["approach", "dataset", "benchmark"],
+    )  # fmt: skip
+    def test_add_extends_a_loaded_grid(self, tmp_path, add, expected):
+        """add_approach / add_dataset extend a loaded grid. (clause)"""
+        run = str(tmp_path / "run")
+        grid = ExperimentGrid.from_dict(make_grid(run, approaches=[ScriptedApproach()]).to_dict(), results_dir=run)
+        add(grid)
+        assert _triples(grid) == expected
+
+    @pytest.mark.parametrize(
+        "add, error, match",
+        [
+            pytest.param(lambda grid: grid.add_approach(ScriptedApproach()), ValueError, "scripted", id="dup-approach"),
+            pytest.param(
+                lambda grid: grid.add_approach(_GridRecorder("sometimes")), ValueError, "adaptation_scope",
+                id="bad-scope",
+            ),
+            pytest.param(lambda grid: grid.add_dataset(make_dataset()), ValueError, "ds1", id="dup-dataset"),
+            pytest.param(
+                lambda grid: grid.add_dataset([make_dataset("ds2")]), TypeError, "(?i)dataset", id="wrong-type",
+            ),
+        ],
+    )  # fmt: skip
+    def test_add_invalid_raises(self, tmp_path, add, error, match):
+        """Duplicate names, a bad scope or a wrong type raise. (clause)"""
+        grid = make_grid(str(tmp_path / "run"), approaches=[ScriptedApproach()])
+        with pytest.raises(error, match=match):
+            add(grid)
+
+    @pytest.mark.parametrize(
+        "fill, cached",
+        [
+            (lambda grid, tmp_path: grid.materialize_data(), True),
+            (lambda grid, tmp_path: grid.save_commands(str(tmp_path / "cmds.txt")), True),
+            (lambda grid, tmp_path: grid.save_commands(str(tmp_path / "cmds.txt"), materialize_data=False), False),
+        ],
+        ids=["materialize_data", "save_commands", "save_commands-disabled"],
+    )
+    def test_data_is_cached_unless_disabled(self, tmp_path, monkeypatch, fill, cached):
+        """materialize_data and save_commands cache the data, unless disabled. (clause)"""
+        isolate_cache(monkeypatch, tmp_path)
+        grid = make_grid(str(tmp_path / "run"), approaches=[ScriptedApproach()])
+        assert not data_cache.dataset_path("unit_test", "1.0.0", "ds1").exists()
+        fill(grid, tmp_path)
+        assert data_cache.dataset_path("unit_test", "1.0.0", "ds1").exists() is cached
+
+    def test_materialize_data_without_source_or_cache_raises(self, tmp_path, monkeypatch):
+        """A dataset with no data_source and no cached data raises. (clause)"""
+        isolate_cache(monkeypatch, tmp_path)
+        grid = make_grid(str(tmp_path / "run"), datasets=[_array_dataset()], approaches=[ScriptedApproach()])
+        data_cache.remove("unit_test")
+        with pytest.raises(FileNotFoundError, match="arr"):
+            grid.materialize_data()
+
+
+class TestGridAdapt:
+    @pytest.mark.parametrize(
+        "existing, force, expected",
+        [(False, False, [64, 1]), (True, False, "OLD"), (True, True, [64, 1])],
+        ids=["missing", "exists", "exists-force"],
+    )
+    def test_adapt_one_adapts_and_saves_state(self, tmp_path, existing, force, expected):
+        """adapt_one saves a missing state, overwrites only with force. (clause)"""
+        state = tmp_path / "s.json"
+        if existing:
+            state.write_text("OLD")
+        grid = _recorder_grid(tmp_path, {"ds1": str(state)})
+        if force:
+            grid.adapt_one("recorder", "ds1", force=True)
+        else:
+            grid.adapt_one("recorder", "ds1")  # force=False is the default
+        assert _state_content(state) == expected
+
+    @pytest.mark.parametrize(
+        "scope, listed", [("experiment", True), ("once", False)], ids=["experiment-scope", "no-state-path"]
+    )
+    def test_adapt_one_does_nothing_for_unlisted_or_non_once(self, tmp_path, scope, listed):
+        """A non-"once" approach or a pair without state path is a no-op. (clause)"""
+        grid = _recorder_grid(tmp_path, {"ds1": str(tmp_path / "s.json")} if listed else None, scope=scope)
+        before = _tree(tmp_path)
+        grid.adapt_one("recorder", "ds1")
+        assert _tree(tmp_path) == before
+
+    @pytest.mark.parametrize(
+        "states, approach, dataset",
+        [
+            pytest.param(None, "Nope", "ds1", id="unknown-approach"),
+            pytest.param({"ds1": "a.json", "zz": "b.json"}, "recorder", "zz", id="unknown-dataset-listed"),
+            pytest.param(None, "recorder", "zz", id="unknown-dataset"),
+        ],
+    )
+    def test_adapt_one_unknown_name_raises(self, tmp_path, monkeypatch, states, approach, dataset):
+        """An unknown approach or dataset name raises KeyError. (clause)"""
+        monkeypatch.chdir(tmp_path)
+        grid = _recorder_grid(tmp_path, states)
+        with pytest.raises(KeyError, match="Nope|zz"):
+            grid.adapt_one(approach, dataset)
+
+    def test_adapt_if_missing_adapts_only_missing_pairs(self, tmp_path):
+        """adapt_if_missing adapts only pairs whose state is missing. (clause)"""
+        a, b = tmp_path / "a.json", tmp_path / "b.json"
+        a.write_text("OLD")
+        datasets = [make_dataset("ds1"), make_dataset("ds2")]
+        grid = _recorder_grid(tmp_path, {"ds1": str(a), "ds2": str(b)}, datasets=datasets)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")  # distinct state paths warn nothing
+            grid.adapt_if_missing()
+        assert (_state_content(a), _state_content(b)) == ("OLD", [64, 1])
+
+    def test_shared_state_path_adapts_once_with_warning(self, tmp_path):
+        """A shared state path adapts on the first dataset and warns. (clause)"""
+        state, own = tmp_path / "s.json", tmp_path / "own.json"
+        datasets = [_sized_dataset("ds1", 64), _sized_dataset("ds2", 32), _sized_dataset("ds3", 16)]
+        states = {"ds1": str(state), "ds2": str(state), "ds3": str(own)}
+        grid = _recorder_grid(tmp_path, states, datasets=datasets)
+        with pytest.warns(UserWarning, match="ds2"):
+            grid.adapt_if_missing()
+        assert (_state_content(state), _state_content(own)) == ([64, 1], [16, 1])  # later pairs still adapt
+
+
+class TestGridJobs:
+    @pytest.mark.parametrize(
+        "callbacks, n_logs",
+        [(lambda: EventLog(), 1), (lambda: [EventLog(), EventLog()], 2)],
+        ids=["one-callback", "callback-list"],
+    )
+    def test_build_job_paths_and_settings(self, tmp_path, callbacks, n_logs):
+        """build_job places the result and passes the grid settings. (clause)"""
+        grid = make_grid(
+            str(tmp_path / "run"), approaches=[ScriptedApproach()], top_k=5, keep_checkpoint=True,
+            snapshot_interval=60.0, keep_all_models=False, callbacks=callbacks(),
+        )  # fmt: skip
+        job = grid.build_job("ds1", "scripted", 8)
+        assert os.fspath(job.result_path) == str(tmp_path / "run" / "ds1" / "scripted" / "exp_8.json")
+        assert dataclasses.replace(job.info, result_path=None) == ExperimentInfo(8, None, 5, None, True, 60.0, False)
+        _clear_log()
+        job.run()
+        assert len(EventLog.events) == n_logs * len(SCRIPTED_CALLS)  # every callback sees every call
+
+    @pytest.mark.parametrize(
+        "dataset, approach",
+        [
+            pytest.param("zz", "scripted", id="dataset"),
+            pytest.param("ds1", "zz", id="approach"),
+        ],
+    )
+    def test_build_job_unknown_name_raises(self, tmp_path, dataset, approach):
+        """An unknown dataset or approach name raises KeyError. (clause)"""
+        grid = make_grid(str(tmp_path / "run"), approaches=[ScriptedApproach()])
+        with pytest.raises(KeyError, match="zz"):
+            grid.build_job(dataset, approach, 7)
+
+    @pytest.mark.parametrize("seed", [6, 9], ids=["below", "above"])
+    def test_build_job_seed_outside_grid_raises(self, tmp_path, seed):
+        """A seed outside initial_seed .. +num_experiments-1 raises. (clause)"""
+        grid = make_grid(str(tmp_path / "run"), approaches=[ScriptedApproach()])
+        with pytest.raises(ValueError, match="seed"):
+            grid.build_job("ds1", "scripted", seed)
+
+    def test_create_jobs_covers_cross_product_in_order(self, tmp_path):
+        """create_jobs lists every triple: approach, dataset, seed order. (clause)"""
+        grid = make_grid(
+            str(tmp_path / "run"),
+            datasets=[make_dataset("ds1"), make_dataset("ds2")],
+            approaches=[ScriptedApproach(), SteppedApproach()],
+        )
+        assert [(j.approach_name, j.dataset_name, j.seed) for j in grid.create_jobs()] == [
+            ("scripted", "ds1", 7), ("scripted", "ds1", 8), ("scripted", "ds2", 7), ("scripted", "ds2", 8),
+            ("stepped", "ds1", 7), ("stepped", "ds1", 8), ("stepped", "ds2", 7), ("stepped", "ds2", 8),
+        ]  # fmt: skip
+
+    @pytest.mark.parametrize("skip, seeds", [(True, [8, 10, 11]), (False, [7, 8, 9, 10, 11])], ids=["skip", "all"])
+    def test_create_jobs_skips_done_and_running(self, tmp_path, monkeypatch, skip, seeds):
+        """skip_completed leaves out done and running jobs only. (clause)"""
+        grid, lock = _grid_with_statuses(tmp_path, monkeypatch)  # 7 done, 8 crashed, 9 running, 10 interrupted
+        with held_lock(lock):
+            jobs = grid.create_jobs() if skip else grid.create_jobs(skip_completed=False)
+        assert [job.seed for job in jobs] == seeds
+
+
+class TestGridCommands:
+    @pytest.mark.parametrize(
+        "done, skip, seeds",
+        [((7,), True, ["8"]), ((7,), False, ["7 --rerun", "8"]), ((7, 8), True, [])],
+        ids=["skip-done", "all-reruns-done", "every-job-skipped"],
+    )
+    def test_save_commands_writes_one_line_per_job(self, tmp_path, done, skip, seeds):
+        """One run_job line per job, --rerun on done ones if not skipped. (clause)"""
+        run = tmp_path / "run"
+        grid = make_grid(str(run), approaches=[ScriptedApproach()])
+        for seed in done:
+            grid.build_job("ds1", "scripted", seed).run()
+        commands = tmp_path / "cmds.txt"
+        kwargs = {} if skip else {"skip_completed": False}  # skipping is the default
+        returned = grid.save_commands(str(commands), python_executable="py", materialize_data=False, **kwargs)
+        prefix = (
+            f"py -m SRToolkit.experiments run_job --grid {run / 'grid.json'} --dataset ds1 --approach scripted --seed "
+        )
+        lines = [line for line in commands.read_text().splitlines() if line and not line.startswith("#")]
+        assert (returned, lines) == (None, [prefix + s for s in seeds])
+        assert _triples(ExperimentGrid.from_dict(str(run / "grid.json"))) == _triples(grid)
+
+    def test_save_commands_writes_prepare_file(self, tmp_path):
+        """Only missing "once" states go to prepare_<name> as adapt lines. (clause)"""
+        run = tmp_path / "run"
+        (tmp_path / "s1.json").write_text("OLD")
+        grid = make_grid(
+            str(run), datasets=[make_dataset("ds1"), make_dataset("ds2")],
+            approaches=[ScriptedApproach(), _GridRecorder("once")],
+            adapted_states={"recorder": {"ds1": str(tmp_path / "s1.json"), "ds2": str(tmp_path / "s2.json")}},
+        )  # fmt: skip
+        prepare = grid.save_commands(str(tmp_path / "new" / "cmds.txt"), materialize_data=False)
+        lines = [line for line in open(prepare).read().splitlines() if line and not line.startswith("#")]
+        assert (prepare, lines) == (
+            str(tmp_path / "new" / "prepare_cmds.txt"),
+            [f"python -m SRToolkit.experiments adapt --grid {run / 'grid.json'} --dataset ds2 --approach recorder"],
+        )
+
+    @pytest.mark.parametrize(
+        "scope, state_exists, listed",
+        [("once", True, True), ("experiment", False, True), ("once", False, False)],
+        ids=["state-exists", "no-once-approach", "no-state-path"],
+    )
+    def test_save_commands_without_pending_adaptation_has_no_prepare(self, tmp_path, scope, state_exists, listed):
+        """No state to create: no prepare file, returns None. (clause)"""
+        state = tmp_path / "s.json"
+        if state_exists:
+            state.write_text("OLD")
+        grid = _recorder_grid(tmp_path, {"ds1": str(state)} if listed else None, scope=scope)
+        assert grid.save_commands(str(tmp_path / "cmds.txt"), materialize_data=False) is None
+        assert not (tmp_path / "prepare_cmds.txt").exists()
+
+    @pytest.mark.parametrize(
+        "setup, expected",
+        [
+            (
+                _grid_with_statuses,
+                [
+                    ["Dataset", "scripted"], ["ds1", "1/5"], [], ["running", "1,", "interrupted", "1,", "crashed", "1"],
+                    ["crashed", "ds1", "/", "scripted", "/", "seed", "8"],
+                    ["interrupted", "ds1", "/", "scripted", "/", "seed", "10"],
+                ],
+            ),
+            (_done_grid, [["Dataset", "scripted", "stepped"], ["ds1", "1/1", "1/1"]]),
+        ],
+        ids=["mixed", "all-done"],
+    )  # fmt: skip
+    def test_progress_prints_table_and_unfinished_jobs(self, tmp_path, monkeypatch, capsys, setup, expected):
+        """progress prints an aligned done/total table, then unfinished jobs. (clause)"""
+        grid, lock = setup(tmp_path, monkeypatch)
+        with held_lock(lock) if lock else contextlib.nullcontext():
+            capsys.readouterr()
+            grid.progress()
+        out = capsys.readouterr().out.splitlines()
+        assert set(out[1]) == {"-"}
+        assert out[2].endswith(expected[1][-1])  # counts are right-aligned
+        assert len({len(line) for line in out[:3]}) == 1  # header, rule and the one dataset row line up
+        assert [line.split() for line in [out[0], *out[2:]]] == expected
+
+    @pytest.mark.parametrize("done", [(7, 9), ()], ids=["two-of-three-done", "none-done"])
+    def test_load_results_merges_done_experiments(self, tmp_path, done):
+        """load_results merges the done results; empty if none. (clause)"""
+        grid = make_grid(str(tmp_path / "run"), approaches=[ScriptedApproach()], num_experiments=3)
+        for seed in done:
+            grid.build_job("ds1", "scripted", seed).run()
+        expected = [result_dict(Results.load(grid.build_job("ds1", "scripted", s).result_path)[0]) for s in done]
+        assert [result_dict(r) for r in grid.load_results("ds1", "scripted")] == expected
+
+    @pytest.mark.parametrize("dataset, approach", [("zz", "scripted"), ("ds1", "zz")], ids=["dataset", "approach"])
+    def test_load_results_unknown_name_raises(self, tmp_path, dataset, approach):
+        """An unknown dataset or approach name raises KeyError. (clause)"""
+        grid = make_grid(str(tmp_path / "run"), approaches=[ScriptedApproach()])
+        with pytest.raises(KeyError, match="zz"):
+            grid.load_results(dataset, approach)
+
+    def test_save_commands_skipping_done_jobs_never_reruns(self, tmp_path, monkeypatch):
+        """A job finished while writing gets no --rerun line when skipping. (regression)"""
+        grid = make_grid(str(tmp_path / "run"), num_experiments=1)
+        reads = iter(["not started", "done"])  # finished between the two reads
+        monkeypatch.setattr(ExperimentJob, "status", property(lambda job: next(reads, "done")))
+        commands = tmp_path / "commands.sh"
+        grid.save_commands(str(commands), materialize_data=False)
+        assert command_seeds(commands) == ["7"]
+
+
+class TestGridRecipe:
+    def test_recipe_round_trip_rebuilds_same_jobs(self, tmp_path):
+        """The JSON recipe has no local paths and rebuilds the same jobs. (clause)"""
+        run, states = str(tmp_path / "run"), {"OnceAp": {"ds1": str(tmp_path / "s.json")}}
+        grid = make_grid(
+            run, approaches=[ScriptedApproach(), _OnceProGED(name="OnceAp")], adapted_states=states,
+            callbacks=EventLog(), top_k=1, keep_all_models=False, keep_checkpoint=True, snapshot_interval=0.5,
+        )  # fmt: skip
+        text = json.dumps(grid.to_dict())
+        assert str(tmp_path) not in text
+        rebuilt = ExperimentGrid.from_dict(json.loads(text), results_dir=run, adapted_states=states)
+        assert [j.info for j in rebuilt.create_jobs()] == [j.info for j in grid.create_jobs()]
+        _clear_log()
+        rebuilt.build_job("ds1", "scripted", 7).run()
+        assert len(EventLog.events) == len(SCRIPTED_CALLS)  # the callbacks travel with the recipe
+
+    def test_save_writes_grid_json_for_from_dict(self, tmp_path):
+        """save writes results_dir/grid.json, replacing it. (clause)"""
+        run = tmp_path / "run"
+        grid = make_grid(
+            str(run), approaches=[_OnceProGED(name="OnceAp")], adapted_states={"OnceAp": {"ds1": str(tmp_path / "s")}}
+        )
+        grid.save()
+        grid.add_approach(ScriptedApproach())
+        grid.save()
+        loaded = ExperimentGrid.from_dict(str(run / "grid.json"))
+        assert [j.info for j in loaded.create_jobs()] == [j.info for j in grid.create_jobs()]
+
+    def test_from_dict_path_defaults_and_overrides(self, tmp_path, monkeypatch):
+        """A grid.json gives results_dir and states unless they are given. (clause)"""
+        monkeypatch.chdir(tmp_path)
+        run = tmp_path / "run"
+        grid = make_grid(
+            str(run), approaches=[_OnceProGED(name="OnceAp")], adapted_states={"OnceAp": {"ds1": str(tmp_path / "s")}}
+        )
+        grid.save_commands(str(tmp_path / "cmds.txt"), materialize_data=False)
+        default = ExperimentGrid.from_dict(str(run / "grid.json")).build_job("ds1", "OnceAp", 7)
+        given = ExperimentGrid.from_dict(
+            str(run / "grid.json"),
+            results_dir="other",  # relative paths are made absolute
+            adapted_states={"OnceAp": {"ds1": "t"}},
+        ).build_job("ds1", "OnceAp", 7)
+        assert (os.fspath(default.result_path), default.info.adapted_state_path) == (
+            str(run / "ds1" / "OnceAp" / "exp_7.json"),
+            str(tmp_path / "s"),
+        )
+        assert (os.fspath(given.result_path), given.info.adapted_state_path) == (
+            str(tmp_path / "other" / "ds1" / "OnceAp" / "exp_7.json"),
+            str(tmp_path / "t"),
+        )
+
+    @pytest.mark.parametrize(
+        "config, with_dir, match",
+        [
+            pytest.param(lambda d: d, False, "results_dir", id="dict-without-results_dir"),
+            pytest.param(lambda d: "run.zip", False, "share.load", id="zip-path"),
+            pytest.param(lambda d: d | {"type": "Other"}, True, "ExperimentGrid", id="not-a-recipe"),
+            pytest.param(lambda d: d | {"format_version": 999}, True, "format_version", id="bad-format_version"),
+            pytest.param(lambda d: d | {"keep_all_models": False, "top_k": 0}, True, "top_k", id="compact-top_k-0"),
+            pytest.param(lambda d: d | {"snapshot_interval": 0}, True, "snapshot_interval", id="snapshot-0"),
+            pytest.param(
+                lambda d: d | {"num_experiments": 0}, True, "num_experiments", id="num_experiments-0",
+            ),
+            pytest.param(  # regression: a bare KeyError('top_k')
+                lambda d: {k: v for k, v in d.items() if k != "top_k"}, True, "'top_k'", id="missing-key",
+            ),
+        ],
+    )  # fmt: skip
+    def test_from_dict_invalid_raises(self, tmp_path, config, with_dir, match):
+        """Invalid configs raise ValueError naming the problem. (clause)"""
+        run = str(tmp_path / "run")
+        d = make_grid(run, approaches=[ScriptedApproach()]).to_dict()
+        with pytest.raises(ValueError, match=match):
+            ExperimentGrid.from_dict(config(d), results_dir=run if with_dir else None)
+
+    def test_from_dict_old_recipe_defaults(self, tmp_path):
+        """A recipe without the newer flags loads their defaults. (detail)"""
+        # Decided: missing keep_all_models / keep_checkpoint / snapshot_interval mean True / False / 300.0.
+        run = str(tmp_path / "run")
+        grid = make_grid(run, approaches=[ScriptedApproach()], top_k=1, keep_all_models=False,
+                          keep_checkpoint=True, snapshot_interval=None)  # fmt: skip
+        new_keys = ("keep_all_models", "keep_checkpoint", "snapshot_interval")
+        old = {k: v for k, v in grid.to_dict().items() if k not in new_keys}
+        info = ExperimentGrid.from_dict(old, results_dir=run).build_job("ds1", "scripted", 7).info
+        assert (info.keep_all_models, info.keep_checkpoint, info.snapshot_interval) == (True, False, 300.0)
+
+    @pytest.mark.parametrize(
+        "change, match",
+        [
+            (
+                lambda d, mp: d["approaches"][0].update(approach_class="nonexistent_module.NotAClass"),
+                "nonexistent_module",
+            ),
+            (lambda d, mp: mp.setattr(SRToolkit, "__version__", "0.0.1"), SRToolkit.__version__),
+            (lambda d, mp: d["approaches"][0].update(_bundle="missing-bundle"), "Could not bind"),
+        ],
+        ids=["unimportable-class", "newer-srtk_version", "unresolvable-bundle"],
+    )
+    def test_from_dict_warns_but_loads(self, tmp_path, monkeypatch, change, match):
+        """An unimportable class, bundle or newer version warns; grid loads. (detail)"""
+        # Decided: a recipe written by a newer SRToolkit loads with a warning.
+        run = str(tmp_path / "run")
+        d = make_grid(run, approaches=[ScriptedApproach()]).to_dict()
+        change(d, monkeypatch)  # newer-srtk_version: the recipe's version is now above the installed one
+        with pytest.warns(UserWarning, match=re.escape(match)):
+            grid = ExperimentGrid.from_dict(d, results_dir=run)
+        assert len(grid.create_jobs()) == 2
+
+    def test_from_dict_builtin_alias_not_warned(self, tmp_path):
+        """A dotless *_class alias is not reported as unimportable. (implied)"""
+        run = str(tmp_path / "run")
+        d = make_grid(run, approaches=[ScriptedApproach()]).to_dict()
+        d["datasets"]["ds1"]["dataset_metadata"] = {"ranking_class": "rmse"}
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            grid = ExperimentGrid.from_dict(d, results_dir=run)
+        assert len(grid.create_jobs()) == 2
+
+    def test_from_dict_warning_lists_each_missing_class_once(self, tmp_path):
+        """One warning lists every unimportable class, each once. (detail)"""
+        # Decided: duplicates are listed once; dotless built-in aliases are never listed.
+        run = str(tmp_path / "run")
+        d = make_grid(run, approaches=[ScriptedApproach(), ScriptedApproach(name="s2")]).to_dict()
+        d["approaches"][0]["approach_class"] = "missing_mod.A"
+        d["approaches"][1]["approach_class"] = "missing_mod.A"
+        d["approaches"][1]["extra"] = {"ranking_class": "rmse", "sampler_class": "missing_mod.B"}
+        with pytest.warns(UserWarning, match="could not be imported") as record:
+            ExperimentGrid.from_dict(d, results_dir=run)
+        assert re.findall(r"^  - (\S+)$", str(record[0].message), re.M) == ["missing_mod.A", "missing_mod.B"]

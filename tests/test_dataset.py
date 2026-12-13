@@ -840,11 +840,11 @@ class TestEvaluateApproach:
                    checkpoint_dir=tmp_path, callbacks=SignalAfter(3, seed=1))  # fmt: skip
         args = {"initial_seed": 0, **kwargs}
         dataset = _ck(scale=3.0) if args.pop("dataset", None) else _ck()
-        before = sorted(tmp_path.rglob("*.sqlite"))
+        before = sorted(tmp_path.rglob("*"))
         with pytest.raises(error, match=match):
             dataset.evaluate_approach(SteppedApproach(stop_after_asks=3), 3, verbose=False, checkpoint_dir=tmp_path,
                                       **args)  # fmt: skip
-        assert sorted(tmp_path.rglob("*.sqlite")) == before  # no experiment started
+        assert sorted(tmp_path.rglob("*")) == before  # no experiment started, no file left
 
     @pytest.mark.parametrize("n", [0, -1], ids=["zero", "negative"])
     def test_num_experiments_below_one_raises(self, n):

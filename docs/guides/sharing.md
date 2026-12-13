@@ -428,7 +428,7 @@ its `data_source`), and the run metadata. It serialises three ways:
   grid = ExperimentGrid.from_dict(config, results_dir="my_results")
   ```
 
-- **Local persistence:** [`checkpoint()`][SRToolkit.experiments.experiment_grid.ExperimentGrid.checkpoint]
+- **Local persistence:** [`save()`][SRToolkit.experiments.experiment_grid.ExperimentGrid.save]
   writes the recipe plus your local `adapted_states` paths to `results_dir/grid.json`, and
   `from_dict("…/grid.json")` resumes it, with `results_dir` set to wherever the file now lives.
   This is for your own run, not for handing to someone else.
