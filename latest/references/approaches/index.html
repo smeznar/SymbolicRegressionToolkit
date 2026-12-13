@@ -2619,7 +2619,9 @@ discovery by Brence et al.</p>
           <div class="doc-md-description">
             <p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;EDHiE&lt;/span&gt;" href="EDHiE/#SRToolkit.approaches.EDHiE.EDHiE">EDHiE</a> — equation discovery with hierarchical
 variational autoencoders by Mežnar et al. Requires PyTorch and pymoo, which are imported
-only when <code>EDHiE</code> is first accessed, so <code>import SRToolkit</code> stays light.</p>
+only when <code>EDHiE</code> is first accessed, so <code>import SRToolkit</code> stays light. Without them,
+<code>EDHiE</code> still imports but raises an <code>ImportError</code> naming the <code>approaches</code> extra when
+instantiated.</p>
           </div>
         </li>
     </ul>
