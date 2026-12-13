@@ -2872,7 +2872,7 @@ phases, no scheduler-specific dependencies needed:</p>
 <tbody>
 <tr>
 <td>Resume your own run in place</td>
-<td><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;checkpoint&lt;/span&gt;" href="../../references/experiments/experiment_grid/#SRToolkit.experiments.experiment_grid.ExperimentGrid.checkpoint">checkpoint</a> / <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;from_dict&lt;/span&gt;
+<td><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;save&lt;/span&gt;" href="../../references/experiments/experiment_grid/#SRToolkit.experiments.experiment_grid.ExperimentGrid.save">save</a> / <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;from_dict&lt;/span&gt;
 
 
   &lt;span class=&quot;doc doc-labels&quot;&gt;
@@ -2897,10 +2897,10 @@ phases, no scheduler-specific dependencies needed:</p>
 </tr>
 </tbody>
 </table>
-<p><code>checkpoint()</code> writes a single file and <code>from_dict</code> reads it back, with <code>results_dir</code> set to
+<p><code>save()</code> writes a single file and <code>from_dict</code> reads it back, with <code>results_dir</code> set to
 wherever the file currently lives, so a run directory can be moved or mounted elsewhere and
 still resumes correctly:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="n">grid</span><span class="o">.</span><span class="n">checkpoint</span><span class="p">()</span>                             <span class="c1"># → results/feynman_run/grid.json</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="n">grid</span><span class="o">.</span><span class="n">save</span><span class="p">()</span>                                   <span class="c1"># → results/feynman_run/grid.json</span>
 <a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a><span class="n">grid</span> <span class="o">=</span> <span class="n">ExperimentGrid</span><span class="o">.</span><span class="n">from_dict</span><span class="p">(</span><span class="s2">"results/feynman_run/grid.json"</span><span class="p">)</span>
 </code></pre></div>
 <p>To share the <em>setup</em> without your machine-local paths or results, pass the
