@@ -1,6 +1,27 @@
-"""EDHiE approach — equation discovery with hierarchical variational autoencoders by Mežnar et al.
+"""EDHiE: equation discovery with hierarchical variational autoencoders (Mežnar et al.).
 
-Requires the optional ``approaches`` extra (PyTorch and pymoo). Install with::
+[EDHiE][SRToolkit.approaches.EDHiE.EDHiE] works in two stages. In
+[adapt][SRToolkit.approaches.EDHiE.EDHiE.adapt] it samples expressions from the task's grammar and
+trains a hierarchical variational autoencoder (HVAE) on them, which gives a continuous latent space
+where similar expressions lie close together. The search then runs a genetic algorithm over latent
+vectors and evaluates the expression each one decodes to. One step of the
+[step interface][SRToolkit.approaches.approach] is one generation, so the search runs until the
+evaluator stops it.
+
+Training dominates the cost. Save a trained HVAE with
+[save_adapted_state][SRToolkit.approaches.EDHiE.EDHiE.save_adapted_state] and pass the file as
+``weights_path`` to reuse it; it must have been trained on the symbol library of the tasks it is used
+for.
+
+Individuals whose expression was already evaluated, or breaks a required constraint, are skipped by
+default and cost no budget. A search that keeps decoding the same expressions can therefore end on
+the evaluator's ``max_consecutive_skips`` instead of on the budget.
+
+``training_seed`` makes training reproducible and the run's seed makes the search reproducible. A
+stopped run resumes only with the same HVAE, bit for bit: load it from a file, or train it again
+with the same ``training_seed`` on the same device and PyTorch version.
+
+Requires the optional ``approaches`` extra (PyTorch and pymoo)::
 
     pip install 'symbolic-regression-toolkit[approaches]'
 """
@@ -19,7 +40,8 @@ from SRToolkit.evaluation import Evaluator
 from SRToolkit.utils import Expression, Node, SymbolLibrary, generate_n_expressions, tokens_to_tree
 from SRToolkit.utils.expression_constraints import ExpressionConstraint
 
-from .approach import Approach, Candidate, check_dependencies
+from . import _INSTALL_HINT
+from .approach import Approach, Candidate
 
 if TYPE_CHECKING:
     # Imported for annotations only: SRToolkit.dataset imports the approaches.
@@ -27,6 +49,10 @@ if TYPE_CHECKING:
     from SRToolkit.utils.types import ModelResult
 
 try:
+    import numpy as np
+    import torch
+    import torch.nn as nn
+    import torch.nn.functional as F
     from pymoo.algorithms.soo.nonconvex.ga import GA
     from pymoo.core.crossover import Crossover
     from pymoo.core.mutation import Mutation
@@ -34,25 +60,11 @@ try:
     from pymoo.core.problem import Problem
     from pymoo.core.sampling import Sampling
     from pymoo.core.termination import NoTermination
-except ImportError:
-    raise ImportError(
-        "EDHiE requires pymoo. Install dependencies either manually or with "
-        "the command: pip install 'symbolic-regression-toolkit[approaches]'"
-    )
-
-try:
-    import numpy as np
-    import torch
-    import torch.nn as nn
-    import torch.nn.functional as F
     from torch.nn import CrossEntropyLoss
     from torch.optim import Adam
     from torch.utils.data import Dataset, Sampler
-except ImportError:
-    raise ImportError(
-        "EDHiE requires PyTorch. Install dependencies either manually or with "
-        "the command: pip install 'symbolic-regression-toolkit[approaches]'"
-    )
+except ImportError as error:
+    raise ImportError(f"EDHiE {_INSTALL_HINT}") from error
 
 
 @dataclass
@@ -64,6 +76,67 @@ class _GASearch:
 
 
 class EDHiE(Approach):
+    """Genetic search in the latent space of an HVAE trained on expressions from the task's grammar.
+
+    [adapt][SRToolkit.approaches.EDHiE.EDHiE.adapt] trains the HVAE for each task, unless one is
+    loaded from ``weights_path``. Each step of the [step interface][SRToolkit.approaches.approach] is
+    one GA generation, and a stopped run can be resumed with the same HVAE (see the
+    [module overview][SRToolkit.approaches.EDHiE]).
+
+    Args:
+        latent_size: Dimension of the HVAE latent space. Ignored with ``weights_path``: the file
+            fixes the architecture, also for a later ``adapt``.
+        num_expressions: Number of training expressions; at least ``batch_size``.
+        max_expression_length: Longest expression, in tokens, both for training and for decoding in
+            the search (also with ``weights_path``); a longer decoded tree is proposed as ``None``.
+        only_unique_expressions: Train on distinct expressions while the grammar yields new ones
+            (see [training_expressions][SRToolkit.approaches.EDHiE.EDHiE.training_expressions]).
+            ``False`` keeps repeats, so likely expressions weigh more.
+        epochs: Number of HVAE training epochs.
+        batch_size: HVAE training batch size.
+        max_beta: Largest KL weight of the annealing schedule (regularisation strength).
+        population_size: GA population size.
+        weights_path: File written by [save_adapted_state][SRToolkit.approaches.EDHiE.EDHiE.save_adapted_state];
+            the HVAE is loaded from it here and used for every task instead of training. It must
+            have been trained on the tasks' symbol library.
+        verbose: Show training progress and sample reconstructions (the search prints nothing).
+        max_training_skips: Limit on consecutive rejected or repeated samples while sampling the
+            training expressions; the search's limit is ``evaluator.max_consecutive_skips``.
+        skip_evaluated: Skip expressions evaluated before (see [ask][SRToolkit.approaches.EDHiE.EDHiE.ask]).
+            ``False`` evaluates them again, as cache hits that use the budget.
+        skip_rejected: Skip expressions that fail a pre-check of a required constraint. ``False``
+            evaluates them, so they use the budget and appear in the results as ``"rejected"``.
+        training_seed: Seed for ``adapt``, or ``None`` for unseeded.
+        name: Name of the approach (see [Approach][SRToolkit.approaches.approach.Approach]).
+
+    Attributes:
+        model: The HVAE the search decodes with: trained by ``adapt`` or loaded from a file;
+            ``None`` until then.
+
+    Raises:
+        ValueError: If ``latent_size``, ``population_size``, ``batch_size``, ``epochs`` or
+            ``max_expression_length`` is not positive, ``num_expressions`` is below ``batch_size``,
+            or ``max_training_skips`` is below 1.
+        FileNotFoundError: If ``weights_path`` does not exist.
+
+    See Also:
+        - [ProGED][SRToolkit.approaches.ProGED.ProGED]: the other built-in approach; it samples the
+          grammar directly instead of searching a learned latent space.
+        - [BackgroundKnowledge.sampling_grammar][SRToolkit.dataset.background_knowledge.BackgroundKnowledge.sampling_grammar]:
+          the grammar the training expressions come from.
+
+    Examples:
+        A small configuration for trying EDHiE out; the defaults suit real runs, and the
+        [quickstart](../../guides/quickstart.md) shows a full experiment.
+
+        >>> model = EDHiE(latent_size=8, num_expressions=200, epochs=1, verbose=False)
+        >>> model.adaptation_scope
+        'once'
+
+    References:
+        [Mežnar et al. (2023)][cite-edhie]
+    """
+
     def __init__(
         self,
         latent_size: int = 32,
@@ -82,57 +155,23 @@ class EDHiE(Approach):
         training_seed: int | None = None,
         name: str = "EDHiE",
     ) -> None:
-        r"""EDHiE: equation discovery with hierarchical variational autoencoders by Mežnar et al.
-
-        [adapt][SRToolkit.approaches.EDHiE.EDHiE.adapt] trains a hierarchical VAE (HVAE) on random
-        expressions for the task; the search runs a genetic algorithm in its latent space. In the
-        [step interface][SRToolkit.approaches.approach], one step is one generation and is never
-        empty, so the search runs until the evaluator stops it.
-
-        A stopped run resumes only with the same HVAE, bit for bit: load it from a file
-        (``weights_path`` or a saved adapted state), or train it again with the same
-        ``training_seed`` on the same device and PyTorch version. Other settings are not checked.
-
-        Args:
-            latent_size: Dimension of the HVAE latent space.
-            num_expressions: Number of training expressions.
-            max_expression_length: Longest training expression, in tokens.
-            only_unique_expressions: Train on distinct expressions while the grammar yields new ones
-                (see [training_expressions][SRToolkit.approaches.EDHiE.EDHiE.training_expressions]).
-                ``False`` keeps repeats, so likely expressions weigh more.
-            epochs: Number of HVAE training epochs.
-            batch_size: HVAE training batch size.
-            max_beta: Largest KL weight of the annealing schedule (regularisation strength).
-            population_size: GA population size. A resumed run keeps the snapshot's.
-            weights_path: File written by [save_adapted_state][SRToolkit.approaches.EDHiE.EDHiE.save_adapted_state];
-                the HVAE is loaded from it here and used for every task.
-            verbose: Print the training loss and reconstructions while training (the search prints nothing).
-            max_training_skips: Limit for sampling the training expressions (see
-                ``training_expressions``). It does not limit the search; the setting
-                ``evaluator.max_consecutive_skips`` does.
-            skip_evaluated: Skip expressions evaluated before (see [ask][SRToolkit.approaches.EDHiE.EDHiE.ask]).
-                ``False`` evaluates them again, as cache hits that use the budget.
-            skip_rejected: Skip expressions that break a required constraint. ``False`` evaluates
-                them, so they use the budget and appear in the results as ``"rejected"``.
-            training_seed: Seed for ``adapt``, or ``None`` for unseeded.
-            name: Name of the approach (see [Approach][SRToolkit.approaches.approach.Approach]).
-
-        Raises:
-            ValueError: If ``max_training_skips`` is below 1.
-            FileNotFoundError: If ``weights_path`` does not exist.
-
-        Examples:
-            >>> model = EDHiE(latent_size=24, num_expressions=100, epochs=1, verbose=False)
-            >>> model.name
-            'EDHiE'
-
-        References:
-            [Mežnar et al. (2023)][cite-edhie]
-        """
         super().__init__(name)
-        if max_training_skips < 1:
-            raise ValueError(f"[EDHiE] max_training_skips must be at least 1, got {max_training_skips}.")
-        check_dependencies(["torch", "pymoo"])
+        sizes = {
+            "latent_size": latent_size,
+            "max_expression_length": max_expression_length,
+            "epochs": epochs,
+            "batch_size": batch_size,
+            "population_size": population_size,
+            "max_training_skips": max_training_skips,
+        }
+        for arg, value in sizes.items():
+            if value < 1:
+                raise ValueError(f"[EDHiE] {arg} must be at least 1, got {value}.")
+        if num_expressions < batch_size:
+            raise ValueError(
+                f"[EDHiE] num_expressions ({num_expressions}) must be at least batch_size ({batch_size}): "
+                "training runs on full batches only."
+            )
         self.latent_size = latent_size
         self.num_expressions = num_expressions
         self.max_expression_length = max_expression_length
@@ -148,18 +187,14 @@ class EDHiE(Approach):
         self.skip_rejected = skip_rejected
         self.training_seed = training_seed
 
-        self.model: HVAE | None = None
+        self.model: _HVAE | None = None
         self._pretrained = weights_path is not None
         if weights_path is not None:
             self.load_adapted_state(weights_path)
 
     @property
     def adaptation_scope(self) -> Literal["never", "once", "experiment"]:
-        """When the framework trains the HVAE: ``"never"`` if ``weights_path`` was given, else ``"once"``.
-
-        Returns:
-            ``"once"`` or ``"never"``.
-        """
+        """``"never"`` if ``weights_path`` was given, else ``"once"`` (train the HVAE for each task)."""
         return "never" if self._pretrained else "once"
 
     def adapt(
@@ -170,17 +205,19 @@ class EDHiE(Approach):
     ) -> None:
         """Train a new HVAE on the task's training expressions, replacing any earlier one.
 
-        The expressions come from [training_expressions][SRToolkit.approaches.EDHiE.EDHiE.training_expressions].
-        With ``training_seed`` set, sampling and training are reproducible and the global random
-        states are restored afterwards.
+        With ``training_seed`` set, training is reproducible and the global random states are
+        restored afterwards.
 
         Args:
             X: Not used.
-            background_knowledge: Supplies the training expressions.
-            required_constraints: Every training expression passes them.
+            background_knowledge: Supplies the training expressions (see
+                [training_expressions][SRToolkit.approaches.EDHiE.EDHiE.training_expressions]).
+            required_constraints: Constraints whose pre-checks every training expression passes.
 
         Raises:
-            ValueError: If no valid training expressions can be sampled.
+            ValueError: If ``max_training_skips`` sampled expressions in a row break a required
+                constraint, or the grammar cannot produce expressions of at most
+                ``max_expression_length`` tokens.
         """
         # Seed this training only: the global states are restored afterwards, so later unseeded
         # searches stay random.
@@ -193,15 +230,16 @@ class EDHiE(Approach):
         try:
             symbol_library = background_knowledge.symbol_library
             expressions = self.training_expressions(background_knowledge, required_constraints)
-            expr_trees: list[Node | None] = [tokens_to_tree(expr, symbol_library) for expr in expressions]
-            self.model = HVAE(len(symbol_library), self.latent_size, symbol_library)
-            train_hvae(
+            expr_trees = [tokens_to_tree(expr, symbol_library) for expr in expressions]
+            self.model = _HVAE(len(symbol_library), self.latent_size, symbol_library)
+            _train_hvae(
                 self.model,
-                TreeDataset(expr_trees),
+                _TreeDataset(expr_trees),
                 symbol_library,
                 epochs=self.epochs,
                 batch_size=self.batch_size,
                 max_beta=self.max_beta,
+                max_nodes=self.max_expression_length,
                 verbose=self.verbose,
             )
         finally:
@@ -219,19 +257,21 @@ class EDHiE(Approach):
 
         Samples from [sampling_grammar][SRToolkit.dataset.background_knowledge.BackgroundKnowledge.sampling_grammar]
         and keeps those of at most ``max_expression_length`` tokens that pass the pre-checks of
-        ``required_constraints``. With
-        ``only_unique_expressions``, they are distinct until ``max_training_skips`` valid samples in a
-        row are repeats; then repeats fill the rest, with a warning.
+        ``required_constraints``. With ``only_unique_expressions``, they are distinct until
+        ``max_training_skips`` kept samples in a row are repeats; then repeats fill the rest, with a
+        warning. Not seeded: use ``adapt`` with ``training_seed`` for a reproducible set.
 
         Args:
             background_knowledge: Supplies the grammar.
-            required_constraints: Set-up constraints every expression must pass.
+            required_constraints: Constraints every expression must pass.
 
         Returns:
             ``num_expressions`` token lists.
 
         Raises:
-            ValueError: If ``max_training_skips`` samples in a row break a required constraint.
+            ValueError: If ``max_training_skips`` samples in a row break a required constraint
+                (too long samples are dropped and do not count), or if the grammar cannot produce
+                expressions of at most ``max_expression_length`` tokens.
         """
         grammar = background_knowledge.sampling_grammar()
         symbol_library = background_knowledge.symbol_library
@@ -243,13 +283,19 @@ class EDHiE(Approach):
         rejected = repeats = 0  # consecutive samples of each kind
         while len(expressions) < self.num_expressions:
             # unique=False: uniqueness is checked below, across batches and after the constraint filter.
-            batch = generate_n_expressions(
-                grammar,
-                max(self.num_expressions - len(expressions), 64),
-                unique=False,
-                max_expression_length=self.max_expression_length,
-                verbose=False,
-            )
+            try:
+                batch = generate_n_expressions(
+                    grammar,
+                    max(self.num_expressions - len(expressions), 64),
+                    unique=False,
+                    max_expression_length=self.max_expression_length,
+                    verbose=False,
+                )
+            except RuntimeError as error:  # every derivation in a row was too long
+                raise ValueError(
+                    f"[EDHiE] The grammar cannot produce expressions of at most max_expression_length="
+                    f"{self.max_expression_length} tokens."
+                ) from error
             for expr in batch:
                 # The HVAE's vocabulary has only the library's symbols, so labelled constants become bare.
                 expr = [constant if (s := symbol_library.get(t)) is not None and s.type == "const" else t for t in expr]
@@ -262,7 +308,7 @@ class EDHiE(Approach):
                         )
                     continue
                 rejected = 0
-                key = "".join(expr)
+                key = tuple(expr)
                 if not allow_repeats and key in seen:
                     repeats += 1
                     if repeats >= self.max_training_skips:
@@ -283,7 +329,7 @@ class EDHiE(Approach):
         """Save the HVAE (architecture, symbol library and weights) to ``path``.
 
         Args:
-            path: File to write, e.g. ``path/model.pt``.
+            path: File to write, e.g. ``model.pt``.
 
         Raises:
             RuntimeError: If there is no HVAE (no ``adapt`` and no ``weights_path``).
@@ -304,12 +350,18 @@ class EDHiE(Approach):
     def load_adapted_state(self, path: str) -> None:
         """Load the HVAE from ``path``, replacing any current one.
 
+        The file fixes the architecture, including the latent size, which a later ``adapt`` also
+        uses; ``latent_size`` is ignored.
+
         Args:
             path: File written by [save_adapted_state][SRToolkit.approaches.EDHiE.EDHiE.save_adapted_state].
+
+        Raises:
+            FileNotFoundError: If ``path`` does not exist.
         """
-        checkpoint = torch.load(path, weights_only=False)
+        checkpoint = torch.load(path, weights_only=True)
         symbol_library = SymbolLibrary.from_dict(checkpoint["symbol_library"])
-        self.model = HVAE(
+        self.model = _HVAE(
             input_size=len(symbol_library),
             output_size=checkpoint["latent_size"],
             symbol_library=symbol_library,
@@ -317,14 +369,14 @@ class EDHiE(Approach):
             max_height=checkpoint["max_height"],
         )
         self.model.load_state_dict(checkpoint["state_dict"])
+        self.latent_size = checkpoint["latent_size"]
 
     def start(self, evaluator: Evaluator, seed: int | None = None) -> _GASearch:
         """Seed the random states and start a new search.
 
-        See [start][SRToolkit.approaches.approach.Approach.start]. With ``seed`` set, it seeds the global
-        random states (Python, NumPy, PyTorch; not restored) and the GA's own generator, so the same
-        seed, HVAE, approach and evaluator settings give the same run; with ``None``, the GA's
-        generator draws fresh entropy.
+        See [start][SRToolkit.approaches.approach.Approach.start]. With ``seed`` set, it seeds the
+        global random states (Python, NumPy, PyTorch; not restored) and the GA's own generator, so
+        the same seed, HVAE and settings give the same run.
 
         Args:
             evaluator: The evaluator of the run.
@@ -335,9 +387,16 @@ class EDHiE(Approach):
 
         Raises:
             RuntimeError: If there is no HVAE (no ``adapt`` and no ``weights_path``).
+            ValueError: If the HVAE's symbol library differs from the evaluator's (same symbols,
+                in the same order, are required).
         """
         if self.model is None:
             raise RuntimeError("EDHiE needs an HVAE: call adapt() or pass weights_path before start().")
+        if self.model.decoder.symbol2index != evaluator.symbol_library.symbols2index():
+            raise ValueError(
+                "EDHiE: the HVAE was trained on a different symbol library than the evaluator's (the same "
+                "symbols in the same order are required)."
+            )
         if seed is not None:
             np.random.seed(seed)
             torch.manual_seed(seed)
@@ -350,11 +409,12 @@ class EDHiE(Approach):
         See [ask][SRToolkit.approaches.approach.Approach.ask]. Each individual is proposed as the first of
         these that applies:
 
-        1. ``None`` if it does not decode;
-        2. a skip ``"evaluated"`` if ``skip_evaluated`` is set and its stored form (see
-           [stored_tokens][SRToolkit.evaluation.evaluator.Evaluator.stored_tokens]) is that of
-           an expression evaluated before or proposed for evaluation earlier in this generation;
-        3. a skip ``"rejected"`` if ``skip_rejected`` is set and it breaks a required constraint;
+        1. ``None`` if it decodes to no tree or to more than ``max_expression_length`` tokens;
+        2. a skip ``"evaluated"`` if ``skip_evaluated`` is set and its expression was evaluated before
+           or proposed for evaluation earlier in this generation (compared by
+           [stored_tokens][SRToolkit.evaluation.evaluator.Evaluator.stored_tokens]);
+        3. a skip ``"rejected"`` if ``skip_rejected`` is set and it fails a pre-check of a required
+           constraint;
         4. its expression, to be evaluated.
 
         Args:
@@ -368,11 +428,11 @@ class EDHiE(Approach):
         state.pending = state.ga.ask()
         X = state.pending.get("X")
         device = next(self.model.parameters()).device
-        trees = self.model.decode(torch.tensor(X, device=device, dtype=torch.float32))
+        trees = self.model.decode(torch.tensor(X, device=device, dtype=torch.float32), self.max_expression_length)
         candidates: list[Candidate | list[str] | Expression | None] = []
         evaluated: set[tuple[str, ...]] = set()  # stored forms of the expressions proposed for evaluation
         for tree in trees:
-            if tree is None:  # Shouldn't happen but just to be safe
+            if tree is None:  # longer than max_expression_length
                 candidates.append(None)
                 continue
             # One Expression per individual, so the lookups below and the evaluation parse it once.
@@ -398,7 +458,7 @@ class EDHiE(Approach):
 
         See [tell][SRToolkit.approaches.approach.Approach.tell]. Individual *i* gets the error of
         ``results[i]`` (lower is better), or ``inf`` if that is ``None``, its error is ``nan``, or
-        the step stopped before it.
+        ``results`` has no entry *i*.
 
         Args:
             evaluator: The evaluator of the run.
@@ -424,8 +484,7 @@ class EDHiE(Approach):
             state: The search state.
 
         Returns:
-            The search state without the HVAE; only a fingerprint of the HVAE is saved, and
-            ``load_search_state`` checks it.
+            The search state without the HVAE; only its fingerprint, which ``load_search_state`` checks.
         """
         assert self.model is not None  # checked by start and load_search_state
         # The GA itself does not pickle (tournament selection holds a local function); mating is
@@ -442,12 +501,12 @@ class EDHiE(Approach):
             data: The serialised state.
 
         Returns:
-            The search state, with the dumped GA settings.
+            The search state.
 
         Raises:
             RuntimeError: If there is no HVAE (no ``adapt`` and no ``weights_path``).
-            ValueError: If the HVAE differs from the one the state was saved with (state dicts
-                compared bit for bit).
+            ValueError: If the HVAE differs from the one the state was saved with (weights compared
+                bit for bit).
         """
         if self.model is None:
             raise RuntimeError("EDHiE needs an HVAE to restore a search state: call adapt() or pass weights_path.")
@@ -473,35 +532,17 @@ class EDHiE(Approach):
             eliminate_duplicates=False,
             seed=seed,
         )
-        ga.setup(_LatentSpace(self.model, self.latent_size), termination=NoTermination())
+        ga.setup(_LatentSpace(self.model, self.latent_size, self.max_expression_length), termination=NoTermination())
         return ga
 
 
-class BatchedNode:
-    """Batched binary tree node for vectorised HVAE forward/backward passes.
-
-    Mirrors the recursive structure of [Node][SRToolkit.utils.expression_tree.Node] but stores a
-    batch of trees simultaneously. Each position in ``symbols`` corresponds to one tree in the
-    batch; empty strings ``""`` mark padding (absent subtrees). ``left`` and ``right`` are
-    themselves ``BatchedNode`` instances (or ``None``) representing the batched subtrees.
-
-    After all trees have been added via [add_tree][SRToolkit.approaches.EDHiE.BatchedNode.add_tree],
-    call [create_target][SRToolkit.approaches.EDHiE.BatchedNode.create_target] to build the
-    one-hot target tensors and masks required by the HVAE loss.
-
-    We recommend using [SRToolkit.approaches.EDHiE.create_batch] to create batched trees.
-    """
+class _BatchedNode:
+    """Batch of expression trees stored level by level; ``""`` marks an absent node."""
 
     def __init__(self, symbol2index: dict[str, int], size: int = 0, trees: list[Node | None] | None = None):
-        """Args:
-        symbol2index: Mapping from symbol strings to vocabulary indices.
-        size: Number of padding slots to pre-allocate (filled with ``""``).
-        trees: Optional list of [Node][SRToolkit.utils.expression_tree.Node] trees to add
-            immediately via [add_tree][SRToolkit.approaches.EDHiE.BatchedNode.add_tree].
-        """
         self.symbols: list[str] = ["" for _ in range(size)]  # For when a new leaf node is added
-        self.left: BatchedNode | None = None
-        self.right: BatchedNode | None = None
+        self.left: _BatchedNode | None = None
+        self.right: _BatchedNode | None = None
         self.symbol2index: dict[str, int] = symbol2index
         self.mask: torch.Tensor | None = None
         self.target: torch.Tensor | None = None
@@ -513,19 +554,7 @@ class BatchedNode:
                 self.add_tree(tree)
 
     def add_tree(self, tree: Node | None = None) -> None:
-        """Append one tree (or a padding slot) to the batch.
-
-        If ``tree`` is ``None``, an empty padding entry (``""``) is appended at every level.
-        Otherwise the tree's symbol is appended and its subtrees are recursively merged into
-        ``self.left`` / ``self.right``, creating new ``BatchedNode`` children as needed.
-
-        Args:
-            tree: A [Node][SRToolkit.utils.expression_tree.Node] to add, or ``None`` to append
-                a padding slot.
-
-        Returns:
-            None
-        """
+        """Append one tree, or an empty slot if ``tree`` is ``None``."""
         # Add an empty subtree to the batch. This is used to pad the batch so that it
         # has the same number of symbols in each node.
         if tree is None:
@@ -541,37 +570,29 @@ class BatchedNode:
             self.symbols.append(tree.symbol)
 
             # Add the left subtree
-            if isinstance(self.left, BatchedNode) and isinstance(tree.left, Node):
+            if isinstance(self.left, _BatchedNode) and isinstance(tree.left, Node):
                 self.left.add_tree(tree.left)
             # Add the empty subtree to the right batched node
-            elif isinstance(self.left, BatchedNode):
+            elif isinstance(self.left, _BatchedNode):
                 self.left.add_tree()
             # Add new batched nodes to the left
             elif isinstance(tree.left, Node):
-                self.left = BatchedNode(self.symbol2index, size=len(self.symbols) - 1)
+                self.left = _BatchedNode(self.symbol2index, size=len(self.symbols) - 1)
                 self.left.add_tree(tree.left)
 
             # Add the right subtree
-            if isinstance(self.right, BatchedNode) and isinstance(tree.right, Node):
+            if isinstance(self.right, _BatchedNode) and isinstance(tree.right, Node):
                 self.right.add_tree(tree.right)
             # Add the empty subtree to the right batched node
-            elif isinstance(self.right, BatchedNode):
+            elif isinstance(self.right, _BatchedNode):
                 self.right.add_tree()
             # Add the new batched node to the right
             elif isinstance(tree.right, Node):
-                self.right = BatchedNode(self.symbol2index, size=len(self.symbols) - 1)
+                self.right = _BatchedNode(self.symbol2index, size=len(self.symbols) - 1)
                 self.right.add_tree(tree.right)
 
     def create_target(self) -> None:
-        """Build one-hot target tensors, integer target indices, and binary masks for the entire subtree.
-
-        Populates ``self.target`` (one-hot, shape ``(batch, vocab)``), ``self.target_indices``
-        (integer class indices, shape ``(batch,)``, ``-1`` for padding), and ``self.mask``
-        (``1.0`` for real symbols, ``0.0`` for padding). Recurses into ``left`` and ``right``.
-
-        Returns:
-            None
-        """
+        """Build the one-hot targets, target indices (``-1`` for empty) and masks, recursively."""
         target = torch.zeros((len(self.symbols), len(self.symbol2index)))
         mask = torch.ones(len(self.symbols))
         target_indices = torch.full((len(self.symbols),), -1, dtype=torch.long)
@@ -593,90 +614,61 @@ class BatchedNode:
             self.right.create_target()
 
     def to_expr_list(self) -> list[Node | None]:
-        """Extract one [Node][SRToolkit.utils.expression_tree.Node] tree per batch element.
-
-        Returns:
-            A list of [Node][SRToolkit.utils.expression_tree.Node] trees (or ``None`` for padding
-            slots), one per position in the batch.
-        """
+        """Return one tree per batch slot (``None`` for empty slots)."""
         return [self.get_expr_at_idx(i) for i in range(len(self.symbols))]
 
     def get_expr_at_idx(self, idx: int) -> Node | None:
-        """Reconstruct the expression tree for a single batch element.
-
-        Args:
-            idx: Batch index to retrieve.
-
-        Returns:
-            A [Node][SRToolkit.utils.expression_tree.Node] tree, or ``None`` if the slot is padding.
-        """
+        """Return the tree in batch slot ``idx``, or ``None`` if it is empty."""
         symbol = self.symbols[idx]
         if symbol == "":
             return None
 
-        left = self.left.get_expr_at_idx(idx) if isinstance(self.left, BatchedNode) else None
-        right = self.right.get_expr_at_idx(idx) if isinstance(self.right, BatchedNode) else None
+        left = self.left.get_expr_at_idx(idx) if isinstance(self.left, _BatchedNode) else None
+        right = self.right.get_expr_at_idx(idx) if isinstance(self.right, _BatchedNode) else None
 
         return Node(symbol, left=left, right=right)
 
     def get_prediction(self) -> torch.Tensor:
-        """Collect decoder logit predictions from all nodes in infix order.
-
-        Returns:
-            Stacked logit tensor of shape ``(batch, vocab, n_nodes)``.
-        """
+        """Return the decoder logits of all nodes in infix order, shape ``(batch, vocab, n_nodes)``."""
         predictions = self.get_prediction_rec()
         return torch.stack(predictions, dim=2)
 
     def get_prediction_rec(self) -> list[torch.Tensor]:
-        if self.prediction is None:
-            return []
-
+        """Return the logits of this subtree's nodes in infix order."""
+        assert self.prediction is not None  # set on every node by _Decoder.forward
         reps = []
-        if isinstance(self.left, BatchedNode):
+        if isinstance(self.left, _BatchedNode):
             reps += self.left.get_prediction_rec()
 
         reps.append(self.prediction)
 
-        if isinstance(self.right, BatchedNode):
+        if isinstance(self.right, _BatchedNode):
             reps += self.right.get_prediction_rec()
 
         return reps
 
     def get_target(self) -> torch.Tensor:
-        """Collect one-hot target indices from all nodes in infix order.
-
-        Returns:
-            Stacked target tensor of shape ``(batch, n_nodes)`` with ``-1`` for padding.
-        """
+        """Return the target indices of all nodes in infix order, shape ``(batch, n_nodes)``."""
         targets = self.get_target_rec()
         return torch.stack(targets, dim=1)
 
     def get_target_rec(self) -> list[torch.Tensor]:
-        if self.target_indices is None:
-            raise RuntimeError(
-                "BatchedNode.create_target() must be called before get_target_rec(). We recommend using SRToolkit.approaches.EDHiE.create_batch tp create batched trees."
-            )
-
+        """Return the target indices of this subtree's nodes in infix order."""
+        assert self.target_indices is not None  # set by _create_batch
         reps = []
-        if isinstance(self.left, BatchedNode):
+        if isinstance(self.left, _BatchedNode):
             reps += self.left.get_target_rec()
 
         reps.append(self.target_indices)
 
-        if isinstance(self.right, BatchedNode):
+        if isinstance(self.right, _BatchedNode):
             reps += self.right.get_target_rec()
 
         return reps
 
 
-class HVAE(nn.Module):
-    """Hierarchical Variational Autoencoder (HVAE) for expression trees.
-
-    Combines a tree-recursive [Encoder][SRToolkit.approaches.EDHiE.Encoder] with a
-    tree-recursive [Decoder][SRToolkit.approaches.EDHiE.Decoder] to learn a continuous
-    latent representation of symbolic expressions.
-    """
+class _HVAE(nn.Module):
+    """Hierarchical variational autoencoder mapping expression trees to latent vectors and back."""
 
     def __init__(
         self,
@@ -686,168 +678,88 @@ class HVAE(nn.Module):
         hidden_size: int | None = None,
         max_height: int = 20,
     ):
-        """Args:
-        input_size: Vocabulary size (number of symbols in the symbol library).
-        output_size: Dimensionality of the latent space.
-        symbol_library: [SymbolLibrary][SRToolkit.utils.symbol_library.SymbolLibrary] used by
-            the decoder to constrain leaf/non-leaf symbol selection.
-        hidden_size: Hidden state size for the GRU cells. Defaults to ``output_size``.
-        max_height: Maximum tree depth the decoder will generate before forcing leaf symbols.
-        """
         super().__init__()
 
         if hidden_size is None:
             hidden_size = output_size
 
-        self.encoder = Encoder(input_size, hidden_size, output_size)
-        self.decoder = Decoder(output_size, hidden_size, input_size, symbol_library, max_height)
+        self.encoder = _Encoder(input_size, hidden_size, output_size)
+        self.decoder = _Decoder(output_size, hidden_size, input_size, symbol_library, max_height)
 
-    def forward(self, tree: BatchedNode) -> tuple[torch.Tensor, torch.Tensor, BatchedNode]:
-        """Run the full VAE forward pass: encode, sample latent vector, decode.
-
-        Args:
-            tree: Batched expression trees (training mode — teacher-forced decoding).
-
-        Returns:
-            A 3-tuple ``(mu, logvar, reconstructed_tree)`` where ``mu`` and ``logvar`` are the
-            approximate posterior parameters and ``reconstructed_tree`` is the decoder output.
-        """
+    def forward(self, tree: _BatchedNode) -> tuple[torch.Tensor, torch.Tensor, _BatchedNode]:
+        """Encode, sample a latent vector and decode with teacher forcing; return ``(mu, logvar, tree)``."""
         mu, logvar = self.encoder(tree)
         z = self.sample(mu, logvar)
         out = self.decoder(z, tree)
         return mu, logvar, out
 
     def sample(self, mu: torch.Tensor, logvar: torch.Tensor) -> torch.Tensor:
-        """Draw a latent sample using the reparameterisation trick.
-
-        Args:
-            mu: Mean of the approximate posterior, shape ``(batch, latent_size)``.
-            logvar: Log-variance of the approximate posterior, same shape.
-
-        Returns:
-            Sampled latent vector ``z = mu + eps * exp(logvar / 2)``.
-        """
+        """Draw a latent sample with the reparameterisation trick."""
         eps = torch.randn_like(mu)
         std = torch.exp(logvar / 2.0)
         return mu + eps * std
 
-    def encode(self, tree: BatchedNode) -> tuple[torch.Tensor, torch.Tensor]:
-        """Encode a batch of trees to posterior parameters without sampling.
-
-        Args:
-            tree: Batched expression trees.
-
-        Returns:
-            A 2-tuple ``(mu, logvar)`` — the approximate posterior mean and log-variance.
-        """
+    def encode(self, tree: _BatchedNode) -> tuple[torch.Tensor, torch.Tensor]:
+        """Return the posterior mean and log-variance of a batch of trees."""
         mu, logvar = self.encoder(tree)
         return mu, logvar
 
-    def decode(self, z: torch.Tensor) -> list[Node | None]:
-        """Decode a batch of latent vectors to expression trees (inference mode).
-
-        Args:
-            z: Latent vectors of shape ``(batch, latent_size)``.
-
-        Returns:
-            A list of [Node][SRToolkit.utils.expression_tree.Node] trees (or ``None`` for failed
-            decodes), one per row of ``z``.
-        """
-        return self.decoder.decode(z)
+    def decode(self, z: torch.Tensor, max_nodes: int) -> list[Node | None]:
+        """Decode latent vectors of shape ``(batch, latent_size)`` to one tree per row (``None`` over ``max_nodes``)."""
+        return self.decoder.decode(z, max_nodes)
 
 
-class Encoder(nn.Module):
-    """Tree-recursive GRU encoder that maps a [BatchedNode][SRToolkit.approaches.EDHiE.BatchedNode]
-    tree to approximate posterior parameters ``(mu, logvar)``.
-
-    Uses a [GRU221][SRToolkit.approaches.EDHiE.GRU221] cell to combine left/right child hidden
-    states bottom-up, then projects to ``mu`` and ``logvar`` via linear layers.
-    """
+class _Encoder(nn.Module):
+    """Tree-recursive GRU encoder from a batch of trees to posterior ``(mu, logvar)``."""
 
     def __init__(self, input_size: int, hidden_size: int, output_size: int):
-        """Args:
-        input_size: Vocabulary size (one-hot input dimension).
-        hidden_size: Hidden state dimensionality of the GRU.
-        output_size: Dimensionality of the latent space (``mu`` and ``logvar`` output size).
-        """
         super().__init__()
         self.hidden_size = hidden_size
-        self.gru = GRU221(input_size=input_size, hidden_size=hidden_size)
+        self.gru = _GRU221(input_size=input_size, hidden_size=hidden_size)
         self.mu = nn.Linear(in_features=hidden_size, out_features=output_size)
         self.logvar = nn.Linear(in_features=hidden_size, out_features=output_size)
 
         torch.nn.init.xavier_uniform_(self.mu.weight)
         torch.nn.init.xavier_uniform_(self.logvar.weight)
 
-    def forward(self, tree: BatchedNode) -> tuple[torch.Tensor, torch.Tensor]:
-        """Encode a batched tree to posterior parameters.
-
-        Args:
-            tree: Batched expression tree with targets and masks populated.
-
-        Returns:
-            A 2-tuple ``(mu, logvar)`` of shape ``(batch, latent_size)`` each.
-        """
-        if tree.target is None or tree.mask is None:
-            raise RuntimeError(
-                "[Encoder.forward] BatchedNode.create_target() must be called before encoding. We recommend using SRToolkit.approaches.EDHiE.create_batch() to create batched trees."
-            )
+    def forward(self, tree: _BatchedNode) -> tuple[torch.Tensor, torch.Tensor]:
+        """Return the posterior ``(mu, logvar)``, each of shape ``(batch, latent_size)``."""
         tree_encoding = self.recursive_forward(tree)
         mu = self.mu(tree_encoding)
         logvar = self.logvar(tree_encoding)
         return mu, logvar
 
-    def recursive_forward(self, tree: BatchedNode) -> torch.Tensor:
-        """Recursively encode a subtree bottom-up using the GRU cell.
-
-        Args:
-            tree: Current subtree node (batched).
-
-        Returns:
-            Hidden state tensor of shape ``(batch, hidden_size)`` for this subtree root.
-        """
-        if isinstance(tree.left, BatchedNode):
+    def recursive_forward(self, tree: _BatchedNode) -> torch.Tensor:
+        """Encode a subtree bottom-up and return its hidden state."""
+        if isinstance(tree.left, _BatchedNode):
             h_left = self.recursive_forward(tree.left)
         else:
-            # Type checking suppressed because if tree.target exists is checked in forward() and target is added recursively.
+            # target and mask are set on every node by _create_batch.
             h_left = torch.zeros(len(tree.symbols), self.hidden_size, device=tree.target.device)  # type: ignore[union-attr]
 
-        if isinstance(tree.right, BatchedNode):
+        if isinstance(tree.right, _BatchedNode):
             h_right = self.recursive_forward(tree.right)
         else:
-            # Type checking suppressed because if tree.target exists is checked in forward() and target is added recursively.
             h_right = torch.zeros(len(tree.symbols), self.hidden_size, device=tree.target.device)  # type: ignore[union-attr]
 
         hidden = self.gru(tree.target, h_left, h_right)
-        # Type checking suppressed because if tree.mask exists is checked in forward() and mask is added recursively.
         hidden = hidden.mul(tree.mask[:, None])  # type: ignore[index]
         return hidden
 
 
-class Decoder(nn.Module):
-    """Tree-recursive GRU decoder that maps a latent vector to an expression tree.
-
-    Uses a [GRU122][SRToolkit.approaches.EDHiE.GRU122] cell to split each parent hidden state
-    top-down into left and right child hidden states, then predicts the symbol at each node.
-    """
+class _Decoder(nn.Module):
+    """Tree-recursive GRU decoder from latent vectors to expression trees."""
 
     leaf_symbols_mask: torch.Tensor
 
     def __init__(
         self, input_size: int, hidden_size: int, output_size: int, symbol_library: SymbolLibrary, max_height: int = 20
     ):
-        """Args:
-        input_size: Latent space dimensionality (decoder input).
-        hidden_size: Hidden state dimensionality of the GRU.
-        output_size: Vocabulary size (logit output dimension).
-        symbol_library: Used to identify leaf symbols and enforce the ``max_height`` constraint.
-        max_height: Maximum tree depth; beyond this depth only leaf symbols are sampled.
-        """
         super().__init__()
         self.hidden_size = hidden_size
         self.z2h = nn.Linear(input_size, hidden_size)
         self.h2o = nn.Linear(hidden_size, output_size)
-        self.gru = GRU122(input_size=output_size, hidden_size=hidden_size)
+        self.gru = _GRU122(input_size=output_size, hidden_size=hidden_size)
 
         self.max_height = max_height
         self.symbol_library = symbol_library
@@ -862,86 +774,55 @@ class Decoder(nn.Module):
         torch.nn.init.xavier_uniform_(self.z2h.weight)
         torch.nn.init.xavier_uniform_(self.h2o.weight)
 
-    def forward(self, z: torch.Tensor, tree: BatchedNode) -> BatchedNode:
-        """Teacher-forced decoding pass used during training.
-
-        Stores logit predictions in each node of ``tree`` (in-place) using the ground-truth
-        tree structure to guide recursion.
-
-        Args:
-            z: Latent vectors of shape ``(batch, latent_size)``.
-            tree: Ground-truth batched tree; predictions are written into each node's
-                ``prediction`` attribute.
-
-        Returns:
-            The same ``tree`` object with ``prediction`` populated at every node.
-        """
+    def forward(self, z: torch.Tensor, tree: _BatchedNode) -> _BatchedNode:
+        """Write teacher-forced logits into each node of ``tree`` and return it (training)."""
         hidden = self.z2h(z)
         self.recursive_forward(hidden, tree)
         return tree
 
-    def recursive_forward(self, hidden: torch.Tensor, tree: BatchedNode) -> None:  # type: ignore[override]
-        """Recursively write predictions into a subtree (teacher-forced, training only).
-
-        Args:
-            hidden: Current node hidden state, shape ``(batch, hidden_size)``.
-            tree: Current subtree node; ``prediction`` is set in-place.
-
-        Returns:
-            None
-        """
+    def recursive_forward(self, hidden: torch.Tensor, tree: _BatchedNode) -> None:  # type: ignore[override]
+        """Write teacher-forced logits into a subtree."""
         prediction = self.h2o(hidden)
         tree.prediction = prediction
         symbol_probs = F.softmax(prediction, dim=1)
-        continue_left = isinstance(tree.left, BatchedNode)
-        continue_right = isinstance(tree.right, BatchedNode)
-        if continue_left or continue_right:
+        # Only operators have a right child, and every node with children has a left one.
+        if tree.left is not None:
             left, right = self.gru(symbol_probs, hidden)
-            if continue_left:
-                self.recursive_forward(left, tree.left)  # type: ignore[arg-type]
-            if continue_right:
-                self.recursive_forward(right, tree.right)  # type: ignore[arg-type]
+            self.recursive_forward(left, tree.left)
+            if tree.right is not None:
+                self.recursive_forward(right, tree.right)
 
-    def decode(self, z: torch.Tensor) -> list[Node | None]:
-        """Autoregressively decode latent vectors to expression trees (inference mode).
-
-        Args:
-            z: Latent vectors of shape ``(batch, latent_size)``.
-
-        Returns:
-            A list of [Node][SRToolkit.utils.expression_tree.Node] trees, one per row of ``z``.
-        """
+    def decode(self, z: torch.Tensor, max_nodes: int) -> list[Node | None]:
+        """Decode latent vectors greedily to one tree per row; ``None`` for trees over ``max_nodes`` nodes."""
         with torch.no_grad():
             mask = torch.ones(z.size(0)).bool()
-            hidden = self.z2h(z)
-            batch = self.recursive_decode(hidden, mask)
-            return batch.to_expr_list()
+            nodes = torch.zeros(z.size(0), dtype=torch.long)  # nodes decoded so far, per row
+            batch = self.recursive_decode(self.z2h(z), mask, nodes, max_nodes)
+            trees = batch.to_expr_list()
+            return [None if n > max_nodes else tree for tree, n in zip(trees, nodes.tolist())]
 
-    def recursive_decode(self, hidden: torch.Tensor, mask: torch.Tensor, height: int = 0) -> BatchedNode:
-        """Recursively decode hidden states into a batched subtree (inference mode).
+    def recursive_decode(
+        self, hidden: torch.Tensor, mask: torch.Tensor, nodes: torch.Tensor, max_nodes: int, height: int = 0
+    ) -> _BatchedNode:
+        """Decode hidden states into a batched subtree, forcing leaves at ``max_height``.
 
-        Args:
-            hidden: Current node hidden state, shape ``(batch, hidden_size)``.
-            mask: Boolean mask; ``True`` for active (non-padding) batch elements.
-            height: Current tree depth (used to enforce ``max_height``).
-
-        Returns:
-            A [BatchedNode][SRToolkit.approaches.EDHiE.BatchedNode] representing this subtree.
+        Counts the nodes of each row in ``nodes`` and stops expanding a row once it has more than
+        ``max_nodes``, so an untrained decoder cannot build huge trees.
         """
         prediction = F.softmax(self.h2o(hidden), dim=1)
-        # Sample symbol in a given node
         symbols, left_mask, right_mask = self.sample_symbol(prediction, mask, height)
-        has_left = torch.any(left_mask)
-        has_right = torch.any(right_mask)
-        if has_left or has_right:
+        nodes += mask
+        left_mask &= nodes <= max_nodes
+        right_mask &= nodes <= max_nodes
+        # Only operators have a right child, and every node with children has a left one.
+        l_tree = r_tree = None
+        if torch.any(left_mask):
             left, right = self.gru(prediction, hidden)
-            l_tree = self.recursive_decode(left, left_mask, height + 1) if has_left else None
-            r_tree = self.recursive_decode(right, right_mask, height + 1) if has_right else None
-        else:
-            l_tree = None
-            r_tree = None
+            l_tree = self.recursive_decode(left, left_mask, nodes, max_nodes, height + 1)
+            if torch.any(right_mask):
+                r_tree = self.recursive_decode(right, right_mask, nodes, max_nodes, height + 1)
 
-        node = BatchedNode(self.symbol2index)
+        node = _BatchedNode(self.symbol2index)
         node.symbols = symbols
         node.left = l_tree
         node.right = r_tree
@@ -950,18 +831,7 @@ class Decoder(nn.Module):
     def sample_symbol(
         self, prediction: torch.Tensor, mask: torch.Tensor, height: int
     ) -> tuple[list[str], torch.Tensor, torch.Tensor]:
-        """Greedily select one symbol per batch element and compute child masks.
-
-        Args:
-            prediction: Softmax probabilities over the vocabulary, shape ``(batch, vocab)``.
-            mask: Boolean mask for active batch elements.
-            height: Current tree depth; at ``max_height`` only leaf symbols are eligible.
-
-        Returns:
-            A 3-tuple ``(symbols, left_mask, right_mask)`` where ``symbols`` is a list of
-            selected symbol strings (``""`` for masked positions), and the masks indicate which
-            batch elements should recurse into the left/right child.
-        """
+        """Pick the most likely symbol per active slot; return the symbols and the child masks."""
         symbols = []
         left_mask = mask.clone()
         right_mask = mask.clone()
@@ -984,19 +854,10 @@ class Decoder(nn.Module):
         return symbols, left_mask, right_mask
 
 
-class GRU221(nn.Module):
-    """Two-input, one-output GRU cell used by the [Encoder][SRToolkit.approaches.EDHiE.Encoder].
-
-    Combines an input vector with two hidden states (left child and right child) into a
-    single parent hidden state. The two child states are concatenated before being passed
-    through the standard GRU gating equations.
-    """
+class _GRU221(nn.Module):
+    """GRU cell combining a node's input with its two children's hidden states (encoder)."""
 
     def __init__(self, input_size: int, hidden_size: int):
-        """Args:
-        input_size: Dimensionality of the input vector (vocabulary one-hot size).
-        hidden_size: Dimensionality of each child hidden state and the output hidden state.
-        """
         super().__init__()
         self.hidden_size = hidden_size
         self.wir = nn.Linear(in_features=input_size, out_features=hidden_size)
@@ -1013,16 +874,7 @@ class GRU221(nn.Module):
         torch.nn.init.xavier_uniform_(self.whn.weight)
 
     def forward(self, x: torch.Tensor, h1: torch.Tensor, h2: torch.Tensor) -> torch.Tensor:
-        """Compute parent hidden state from input and two child hidden states.
-
-        Args:
-            x: Input (symbol embedding / one-hot), shape ``(batch, input_size)``.
-            h1: Left child hidden state, shape ``(batch, hidden_size)``.
-            h2: Right child hidden state, shape ``(batch, hidden_size)``.
-
-        Returns:
-            Parent hidden state of shape ``(batch, hidden_size)``.
-        """
+        """Return the parent hidden state."""
         h = torch.cat([h1, h2], dim=1)
         r = torch.sigmoid(self.wir(x) + self.whr(h))
         z = torch.sigmoid(self.wiz(x) + self.whz(h))
@@ -1030,19 +882,10 @@ class GRU221(nn.Module):
         return (1 - z) * n + (z / 2) * h1 + (z / 2) * h2
 
 
-class GRU122(nn.Module):
-    """One-input, two-output GRU cell used by the [Decoder][SRToolkit.approaches.EDHiE.Decoder].
-
-    Splits a parent hidden state into two child hidden states (left and right) driven by
-    an input vector. The output is split evenly along the hidden dimension.
-    """
+class _GRU122(nn.Module):
+    """GRU cell splitting a parent hidden state into two child hidden states (decoder)."""
 
     def __init__(self, input_size: int, hidden_size: int):
-        """Args:
-        input_size: Dimensionality of the input vector (symbol probability distribution).
-        hidden_size: Dimensionality of each output child hidden state (output is
-            ``2 * hidden_size`` before splitting).
-        """
         super().__init__()
         self.hidden_size = hidden_size
         self.wir = nn.Linear(in_features=input_size, out_features=2 * hidden_size)
@@ -1059,16 +902,7 @@ class GRU122(nn.Module):
         torch.nn.init.xavier_uniform_(self.whn.weight)
 
     def forward(self, x: torch.Tensor, h: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-        """Compute two child hidden states from input and parent hidden state.
-
-        Args:
-            x: Input vector (symbol probabilities), shape ``(batch, input_size)``.
-            h: Parent hidden state, shape ``(batch, hidden_size)``.
-
-        Returns:
-            A 2-tuple ``(h_left, h_right)`` of child hidden states, each of shape
-            ``(batch, hidden_size)``.
-        """
+        """Return the left and right child hidden states."""
         r = torch.sigmoid(self.wir(x) + self.whr(h))
         z = torch.sigmoid(self.wiz(x) + self.whz(h))
         n = torch.tanh(self.win(x) + r * self.whn(h))
@@ -1078,34 +912,17 @@ class GRU122(nn.Module):
         return h_left, h_right
 
 
-def create_batch(trees: list[Node | None], symbol2index: dict[str, int]) -> BatchedNode:
-    """Pack a list of expression trees into a single [BatchedNode][SRToolkit.approaches.EDHiE.BatchedNode]
-    with targets and masks populated.
-
-    Args:
-        trees: List of [Node][SRToolkit.utils.expression_tree.Node] trees to batch.
-        symbol2index: Mapping from symbol strings to vocabulary indices.
-
-    Returns:
-        A [BatchedNode][SRToolkit.approaches.EDHiE.BatchedNode] ready for the HVAE forward pass.
-    """
-    t = BatchedNode(symbol2index, trees=trees)
+def _create_batch(trees: list[Node | None], symbol2index: dict[str, int]) -> _BatchedNode:
+    """Pack trees into a batch with targets and masks, ready for the HVAE."""
+    t = _BatchedNode(symbol2index, trees=trees)
     t.create_target()
     return t
 
 
-class TreeBatchSampler(Sampler[list[int]]):
-    """PyTorch sampler that yields randomly permuted mini-batches of tree indices.
-
-    Each call to ``__iter__`` produces a fresh permutation. Batches are contiguous slices
-    of the permutation; the last incomplete batch is dropped.
-    """
+class _TreeBatchSampler(Sampler[list[int]]):
+    """Sampler yielding shuffled mini-batches of indices; the last incomplete batch is dropped."""
 
     def __init__(self, batch_size: int, num_eq: int):
-        """Args:
-        batch_size: Number of trees per mini-batch.
-        num_eq: Total number of trees in the dataset.
-        """
         self.batch_size = batch_size
         self.num_eq = num_eq
 
@@ -1118,14 +935,11 @@ class TreeBatchSampler(Sampler[list[int]]):
         return self.num_eq // self.batch_size
 
 
-class TreeDataset(Dataset):
+class _TreeDataset(Dataset):
     """Minimal PyTorch ``Dataset`` wrapping a list of expression trees."""
 
-    def __init__(self, trees: list[Node | None]):
-        """Args:
-        trees: List of [Node][SRToolkit.utils.expression_tree.Node] expression trees.
-        """
-        self.trees: list[Node] = [t for t in trees if isinstance(t, Node)]
+    def __init__(self, trees: list[Node]):
+        self.trees = trees
 
     def __getitem__(self, idx: int) -> Node:
         return self.trees[idx]
@@ -1134,72 +948,36 @@ class TreeDataset(Dataset):
         return len(self.trees)
 
 
-def annealing_schedule(it: int, total_iters: int, supremum: float = 0.04) -> float:
-    """Linear KL annealing schedule mapping iteration count to a ``[0, supremum]`` coefficient.
-
-    Args:
-        it: Current iteration index.
-        total_iters: Total number of training iterations.
-        supremum: Maximum value returned at ``it == total_iters``.
-
-    Returns:
-        Annealing coefficient ``supremum * (it / total_iters)``.
-    """
+def _annealing_schedule(it: int, total_iters: int, supremum: float = 0.04) -> float:
+    """Return the KL weight at iteration ``it``, rising linearly from 0 to ``supremum``."""
     x = it / total_iters
     return x * supremum
 
 
-def hvae_loss(
-    outputs: "BatchedNode",
+def _hvae_loss(
+    outputs: "_BatchedNode",
     mu: torch.Tensor,
     logvar: torch.Tensor,
     lmbda: float,
     criterion: nn.Module,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    """Compute the HVAE ELBO loss: reconstruction (cross-entropy) + KL divergence.
-
-    Args:
-        outputs: Decoded [BatchedNode][SRToolkit.approaches.EDHiE.BatchedNode] produced by the HVAE forward pass.
-        mu: Mean of the approximate posterior, shape ``(batch, latent_size)``.
-        logvar: Log-variance of the approximate posterior, same shape as ``mu``.
-        lmbda: KL annealing coefficient that scales the KL term.
-        criterion: Reconstruction loss callable (typically ``CrossEntropyLoss``).
-
-    Returns:
-        A 3-tuple ``(total_loss, bce, kld)`` where ``total_loss = bce + lmbda * kld``.
-    """
+    """Return ``(loss, reconstruction, kl)`` with ``loss = reconstruction + lmbda * kl``."""
     BCE = criterion(outputs.get_prediction(), outputs.get_target())
     KLD = (-0.5 * torch.sum(1 + logvar - mu.pow(2) - logvar.exp())) / mu.size(0)
     return BCE + lmbda * KLD, BCE, KLD
 
 
-def train_hvae(
-    model: HVAE,
-    trainset: TreeDataset,
+def _train_hvae(
+    model: _HVAE,
+    trainset: _TreeDataset,
     symbol_library: SymbolLibrary,
     epochs: int = 20,
     batch_size: int = 32,
     max_beta: float = 0.04,
+    max_nodes: int = 30,
     verbose: bool = True,
 ) -> None:
-    """Train an [HVAE][SRToolkit.approaches.EDHiE.HVAE] on a dataset of expression trees.
-
-    Uses the Adam optimiser and cross-entropy reconstruction loss with KL annealing controlled
-    by [annealing_schedule][SRToolkit.approaches.EDHiE.annealing_schedule]. If ``verbose=True``,
-    prints one decoded reconstruction sample per epoch at the midpoint batch.
-
-    Args:
-        model: The [HVAE][SRToolkit.approaches.EDHiE.HVAE] to train (modified in-place).
-        trainset: [TreeDataset][SRToolkit.approaches.EDHiE.TreeDataset] of expression trees.
-        symbol_library: Symbol library defining the vocabulary.
-        epochs: Number of training epochs.
-        batch_size: Mini-batch size.
-        max_beta: Maximum KL annealing coefficient.
-        verbose: If ``True``, prints loss statistics and a sample reconstruction per epoch.
-
-    Returns:
-        None
-    """
+    """Train ``model`` in place with Adam and KL annealing; ``verbose`` shows progress and reconstructions."""
     symbol2index = symbol_library.symbols2index()
     optimizer = Adam(model.parameters())
     criterion = CrossEntropyLoss(ignore_index=-1, reduction="mean")
@@ -1207,21 +985,26 @@ def train_hvae(
     iter_counter = 0
     total_iters = epochs * (len(trainset) // batch_size)
     midpoint = len(trainset) // (2 * batch_size)
-    sampler = TreeBatchSampler(batch_size, len(trainset))
+    sampler = _TreeBatchSampler(batch_size, len(trainset))
 
     for epoch in range(epochs):
         bce, kl, loss_sum, num_iters = 0.0, 0.0, 0.0, 0.0
 
-        with tqdm(total=len(trainset), desc=f"Training HVAE - Epoch: {epoch + 1}/{epochs}", unit="chunks") as prog_bar:
+        with tqdm(
+            total=len(sampler) * batch_size,
+            desc=f"Training HVAE - Epoch: {epoch + 1}/{epochs}",
+            unit="chunks",
+            disable=not verbose,
+        ) as prog_bar:
             for i, tree_ids in enumerate(sampler):
-                lmbda = annealing_schedule(iter_counter, total_iters, max_beta)
+                lmbda = _annealing_schedule(iter_counter, total_iters, max_beta)
                 iter_counter += 1
 
-                batch = create_batch([trainset[j] for j in tree_ids], symbol2index)
+                batch = _create_batch([trainset[j] for j in tree_ids], symbol2index)
 
                 optimizer.zero_grad()
                 mu, logvar, outputs = model(batch)
-                loss, bcel, kll = hvae_loss(outputs, mu, logvar, lmbda, criterion)
+                loss, bcel, kll = _hvae_loss(outputs, mu, logvar, lmbda, criterion)
                 loss.backward()
                 optimizer.step()
 
@@ -1230,20 +1013,20 @@ def train_hvae(
                 kl += kll.detach().item()
                 loss_sum += loss.detach().item()
                 prog_bar.set_postfix(
-                    **{"run:": "HVAE", "loss": loss_sum / num_iters, "BCE": bce / num_iters, "KLD": kl / num_iters}
+                    **{"run:": "_HVAE", "loss": loss_sum / num_iters, "BCE": bce / num_iters, "KLD": kl / num_iters}
                 )
                 prog_bar.update(batch_size)
 
                 if verbose and i == midpoint:
-                    original_trees = batch.to_expr_list()
-                    decoded_trees = model.decode(mu.detach())
+                    original = batch.get_expr_at_idx(0)
+                    decoded = model.decode(mu[:1].detach(), max_nodes)[0]
                     print()
-                    if original_trees[0] is not None and decoded_trees[0] is not None:
-                        print(f"O: {''.join(original_trees[0].to_list(symbol_library=symbol_library))}")
-                        print(f"P: {''.join(decoded_trees[0].to_list(symbol_library=symbol_library))}")
+                    if original is not None and decoded is not None:
+                        print(f"O: {''.join(original.to_list(symbol_library=symbol_library))}")
+                        print(f"P: {''.join(decoded.to_list(symbol_library=symbol_library))}")
 
 
-def _digest(model: HVAE) -> str:
+def _digest(model: _HVAE) -> str:
     """Return the sha256 hex digest of the model's state dict (names and weights, read on the CPU)."""
     digest = hashlib.sha256()
     for name, tensor in model.state_dict().items():
@@ -1253,73 +1036,49 @@ def _digest(model: HVAE) -> str:
 
 
 class _LatentSpace(Problem):
-    """pymoo ``Problem`` for the HVAE latent space.
+    """pymoo problem on the HVAE latent space; EDHiE scores individuals itself in ``ask``/``tell``."""
 
-    EDHiE scores the individuals itself (``ask`` / ``tell``), so the problem only carries the model
-    and the symbol indices for [_RandomMutation][SRToolkit.approaches.EDHiE._RandomMutation].
-    """
-
-    def __init__(self, model: HVAE, dim: int):
-        """Set up the problem on a trained HVAE.
-
-        Args:
-            model: Trained [HVAE][SRToolkit.approaches.EDHiE.HVAE].
-            dim: Dimensionality of the latent space (number of decision variables for pymoo).
-        """
+    def __init__(self, model: _HVAE, dim: int, max_nodes: int):
         self.model = model
+        self.max_nodes = max_nodes
         self.symbol2index = model.decoder.symbol_library.symbols2index()
         super().__init__(n_var=dim, n_obj=1)
 
 
 class _TorchNormalSampling(Sampling):
-    """pymoo ``Sampling`` that initialises the GA population by drawing samples from a
-    standard normal distribution in latent space.
-    """
+    """Initial population drawn from the standard normal distribution."""
 
     def _do(self, problem: _LatentSpace, n_samples: int, **kwargs) -> np.ndarray:
-        """Args:
-            problem: The [_LatentSpace][SRToolkit.approaches.EDHiE._LatentSpace].
-            n_samples: Number of individuals to generate.
-
-        Returns:
-            Array of shape ``(n_samples, n_var)`` sampled from ``N(0, 1)`` in latent space.
-        """
         return np.random.standard_normal((n_samples, problem.n_var))
 
 
 class _LICrossover(Crossover):
-    """Linear interpolation (LI) crossover operator for latent vectors.
-
-    Combines two parent vectors as a random convex combination:
-    ``child = w * parent1 + (1 - w) * parent2`` with per-dimension weights ``w ~ U(0, 1)``.
-    """
+    """Crossover: a random per-dimension convex combination of two parents."""
 
     def __init__(self):
-        """Initialises a 2-parent → 1-child crossover operator."""
         super().__init__(2, 1)
 
     def _do(self, problem, X, **kwargs):
-        weights = np.random.random(X.shape[2])  # per-variable weights, shape (n_vars,)
-        return (X[0, :] * weights[None, :] + X[1, :] * (1 - weights[None, :]))[None, :, :]
+        weights = np.random.random(X.shape[1:])  # per mating and variable, shape (n_matings, n_vars)
+        return (X[0] * weights + X[1] * (1 - weights))[None]
 
 
 class _RandomMutation(Mutation):
-    """Latent-space mutation that re-encodes individuals and perturbs them proportionally to
-    the posterior variance learned by the HVAE encoder.
+    """Mutation: shrink each individual by a random factor and add noise scaled by the posterior spread.
 
-    Each individual is decoded to an expression tree, re-encoded to obtain the posterior
-    log-variance, and then perturbed with Gaussian noise scaled by the standard deviation.
+    The noise's standard deviation interpolates, by the same factor, between 1 and the HVAE's
+    posterior standard deviation of the individual's re-encoded expression.
     """
 
     def __init__(self):
-        """Initialises the mutation operator."""
         super().__init__()
 
     def _do(self, problem: _LatentSpace, X, **kwargs):
         device = next(problem.model.parameters()).device
-        trees = problem.model.decode(torch.tensor(X, device=device, dtype=torch.float32))
-        batch = create_batch(trees, problem.symbol2index)
+        trees = problem.model.decode(torch.tensor(X, device=device, dtype=torch.float32), problem.max_nodes)
+        batch = _create_batch(trees, problem.symbol2index)
         var = problem.model.encode(batch)[1].detach().cpu().numpy()
+        var[[tree is None for tree in trees]] = 0.0  # no expression to re-encode: noise std 1
         mutation_scale = np.random.random((X.shape[0], 1))
         std = np.multiply(mutation_scale, (np.exp(var / 2.0) - 1)) + 1
         return np.random.normal(mutation_scale * X, std).astype(np.float32)

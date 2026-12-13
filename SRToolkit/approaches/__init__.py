@@ -7,7 +7,9 @@ Modules:
         discovery by Brence et al.
     EDHiE: [EDHiE][SRToolkit.approaches.EDHiE.EDHiE] — equation discovery with hierarchical
         variational autoencoders by Mežnar et al. Requires PyTorch and pymoo, which are imported
-        only when ``EDHiE`` is first accessed, so ``import SRToolkit`` stays light.
+        only when ``EDHiE`` is first accessed, so ``import SRToolkit`` stays light. Without them,
+        ``EDHiE`` still imports but raises an ``ImportError`` naming the ``approaches`` extra when
+        instantiated.
 """
 
 import importlib as _importlib
@@ -41,11 +43,11 @@ def __getattr__(name: str) -> Any:
     """Import ``EDHiE`` on first access (PEP 562).
 
     Returns:
-        The requested class, or a placeholder that raises ``ImportError`` on instantiation if
-        PyTorch or pymoo is not installed.
+        The class, or a placeholder raising ``ImportError`` when instantiated if PyTorch or pymoo
+        is missing.
 
     Raises:
-        AttributeError: If ``name`` is not a lazily imported attribute of this package.
+        AttributeError: If ``name`` is not ``EDHiE``.
     """
     if name not in _LAZY_EDHIE:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

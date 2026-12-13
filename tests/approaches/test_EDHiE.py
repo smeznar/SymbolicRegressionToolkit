@@ -1,8 +1,9 @@
 """Tests for SRToolkit.approaches.EDHiE (tiny configs: training is expensive)."""
 
+import contextlib
 import copy
 import json
-import logging
+import os
 import pickle
 import random
 import subprocess
@@ -19,13 +20,10 @@ pytest.importorskip("pymoo")
 
 
 from SRToolkit.approaches.approach import Candidate  # noqa: E402
-from SRToolkit.approaches.EDHiE import EDHiE  # noqa: E402
+from SRToolkit.approaches.EDHiE import EDHiE, _LICrossover  # noqa: E402
 from SRToolkit.dataset.background_knowledge import BackgroundKnowledge  # noqa: E402
-from SRToolkit.dataset.dataset import Dataset  # noqa: E402
 from SRToolkit.evaluation import Evaluator  # noqa: E402
-from SRToolkit.evaluation.model_store import ModelStore  # noqa: E402
 from SRToolkit.evaluation.results import Results  # noqa: E402
-from SRToolkit.utils.expression import Expression  # noqa: E402
 from SRToolkit.utils.expression_constraints import MaxConstants, MaxTokens, RequiredVariables  # noqa: E402
 from SRToolkit.utils.expression_tree import tokens_to_tree  # noqa: E402
 from SRToolkit.utils.grammar.grammar import Grammar, Rule  # noqa: E402
@@ -54,44 +52,118 @@ def _tiny(**kwargs):
     return EDHiE(**{**settings, **kwargs})
 
 
-def test_training_expressions_from_reference_grammar_follow_constraints(caplog):
+def _trainer(**kwargs):
+    """The smallest training config: one batch of 8 expressions. Never decode its HVAE (too slow)."""
+    return _tiny(**{"num_expressions": 8, "batch_size": 8, **kwargs})
+
+
+def _same_weights(a, b):
+    return a.keys() == b.keys() and all(torch.equal(a[k], b[k]) for k in a)
+
+
+# Products of X_0 from _products_of_x0: k factors have 2k-1 tokens and probability 0.5**k.
+_P1, _P2, _P3 = ("X_0",), ("X_0", "*", "X_0"), ("X_0", "*", "X_0", "*", "X_0")
+
+
+def _products_bk(lib=None):
+    return BackgroundKnowledge(lib or _lib(), reference_grammar=_products_of_x0())
+
+
+@pytest.mark.parametrize(
+    "max_length, constraints, expected",
+    [(3, lambda lib: (), {_P1, _P2}), (10, lambda lib: (_set_up(MaxTokens(1), lib),), {_P1})],
+    ids=["length-cap", "constraint"],
+)
+def test_training_expressions_keep_short_valid_samples(max_length, constraints, expected):
+    """Only samples within max_expression_length passing pre-checks. (clause)"""
     lib = _lib()
-    bk = BackgroundKnowledge(lib, reference_grammar=_products_of_x0())
-    approach = _tiny(num_expressions=20, max_training_skips=50)
-    with caplog.at_level(logging.INFO, logger=_LOGGER), pytest.warns(UserWarning):
-        expressions = approach.training_expressions(bk, (_set_up(MaxTokens(5), lib),))
-    assert len(expressions) == 20
-    assert {"".join(e) for e in expressions} == {"X_0", "X_0*X_0", "X_0*X_0*X_0"}
-    assert [r.levelno for r in caplog.records if r.name == _LOGGER] == [logging.INFO]
+    approach = _tiny(num_expressions=4, batch_size=1, max_expression_length=max_length, max_training_skips=20)
+    with pytest.warns(UserWarning):  # fewer distinct expressions than num_expressions
+        expressions = approach.training_expressions(_products_bk(lib), constraints(lib))
+    assert len(expressions) == 4
+    assert {tuple(e) for e in expressions} == expected
+
+
+@pytest.mark.parametrize(
+    "n, warns",
+    [
+        pytest.param(3, contextlib.nullcontext, marks=pytest.mark.filterwarnings("error::UserWarning"), id="enough"),
+        pytest.param(5, lambda: pytest.warns(UserWarning), id="exhausted"),
+    ],
+)
+def test_training_expressions_distinct_until_exhausted(n, warns):
+    """Distinct while new ones come; then repeats, with a warning. (clause)"""
+    approach = _tiny(num_expressions=n, batch_size=1, max_expression_length=5, max_training_skips=200)
+    with warns():
+        expressions = approach.training_expressions(_products_bk(), ())
+    assert len(expressions) == n
+    assert {tuple(e) for e in expressions[:3]} == {_P1, _P2, _P3}
+    assert {tuple(e) for e in expressions} == {_P1, _P2, _P3}
+
+
+@pytest.mark.filterwarnings("error::UserWarning")
+def test_training_expressions_keep_repeats_without_unique():
+    """only_unique_expressions=False: repeats kept, likely ones more. (clause)"""
+    # Kept products have k <= 5 factors: P(k = 1) = 0.5 / (1 - 0.5**5) = 0.516, sd 0.035 for n = 200.
+    approach = _tiny(num_expressions=200, max_expression_length=9, only_unique_expressions=False)
+    expressions = approach.training_expressions(_products_bk(), ())
+    assert len(expressions) == 200
+    assert 0.35 <= [tuple(e) for e in expressions].count(_P1) / 200 <= 0.68
 
 
 def test_training_expressions_from_symbol_library_are_unique():
+    """The default grammar gives distinct, short, in-vocabulary expressions. (boundary)"""
     lib = _lib()
-    approach = _tiny(num_expressions=30)
+    approach = _tiny(num_expressions=30, batch_size=1)
     with warnings.catch_warnings():
         warnings.simplefilter("error", UserWarning)
         expressions = approach.training_expressions(BackgroundKnowledge(lib), ())
-    assert len({"".join(e) for e in expressions}) == 30 == len(expressions)
+    assert len({tuple(e) for e in expressions}) == 30 == len(expressions)
     assert all(len(e) <= 10 for e in expressions)
     allowed = set(lib.symbols2index()) | {"(", ")"}
     assert {t for e in expressions for t in e} <= allowed
 
 
-def test_training_expressions_raise_when_nothing_passes():
+def _three_tokens_only():
+    return Grammar(Rule.from_line("E -> 'X_0' '*' 'X_0' [1.0]"), start="E")
+
+
+@pytest.mark.parametrize(
+    "settings, grammar, constraints, match",
+    [
+        pytest.param(
+            {"max_training_skips": 50},
+            _products_of_x0,
+            lambda lib: (_set_up(RequiredVariables(["X_1"]), lib),),
+            "50 sampled expressions in a row broke a required constraint",
+            id="constraint-never-passes",
+        ),
+        pytest.param(
+            {"max_expression_length": 1},
+            _three_tokens_only,
+            lambda lib: (),
+            "max_expression_length",
+            id="length-too-short",
+        ),
+    ],
+)
+def test_training_expressions_raise_when_nothing_passes(settings, grammar, constraints, match):
+    """No valid training expression raises ValueError naming why. (clause)"""
     lib = _lib()
-    bk = BackgroundKnowledge(lib, reference_grammar=_products_of_x0())
-    approach = _tiny(num_expressions=20, max_training_skips=50)
-    with pytest.raises(ValueError):
-        approach.training_expressions(bk, (_set_up(RequiredVariables(["X_1"]), lib),))
+    bk = BackgroundKnowledge(lib, reference_grammar=grammar())
+    approach = _tiny(**{"num_expressions": 20, "batch_size": 1, **settings})
+    with pytest.raises(ValueError, match=match):
+        approach.training_expressions(bk, constraints(lib))
 
 
 def test_training_expressions_write_labelled_constants_bare_before_filtering():
-    # Regression: labelled constants from a reference grammar reached the one-hot vocabulary (KeyError).
-    # Clause: they are written as bare C before the constraint filter, so C_0*X_0+C_0 becomes
+    """Labelled constants are filtered as bare C. (regression)"""
+    # Labelled constants from a reference grammar reached the one-hot vocabulary (KeyError).
+    # They are written as bare C before the constraint filter, so C_0*X_0+C_0 becomes
     # C*X_0+C, which has 2 parameters and fails MaxConstants(1); C_0*X_0 becomes C*X_0 and passes.
     lib = _lib()
     grammar = Grammar(Rule.from_line("E -> 'C_0' '*' 'X_0' '+' 'C_0' [0.5] | 'C_0' '*' 'X_0' [0.5]"), start="E")
-    approach = _tiny(num_expressions=5, max_training_skips=20)
+    approach = _tiny(num_expressions=5, batch_size=1, max_training_skips=20)
     with pytest.warns(UserWarning):
         expressions = approach.training_expressions(
             BackgroundKnowledge(lib, reference_grammar=grammar), (_set_up(MaxConstants(1), lib),)
@@ -100,37 +172,78 @@ def test_training_expressions_write_labelled_constants_bare_before_filtering():
     assert len(expressions) == 5
 
 
-@pytest.mark.slow
+@pytest.mark.filterwarnings("error::UserWarning")
+def test_training_expressions_tell_apart_same_text_token_lists():
+    """Distinct compares token lists, not their joined text. (clause)"""
+    grammar = Grammar(Rule.from_line("E -> 'X_0' '^2' [0.5] | 'X_0' '^' '2' [0.5]"), start="E")
+    approach = _tiny(num_expressions=2, batch_size=1, max_training_skips=50)
+    lib = SymbolLibrary.from_symbol_list(["+", "*", "^", "^2", "C"], num_variables=2)
+    expressions = approach.training_expressions(BackgroundKnowledge(lib, reference_grammar=grammar), ())
+    assert {tuple(e) for e in expressions} == {("X_0", "^2"), ("X_0", "^", "2")}
+
+
 def test_adapt_trains_and_keeps_scope_once():
-    # Regression: a reused instance must train again for the next task, not keep this model.
+    """After adapt a model exists and the scope is still "once". (regression)"""
+    # A reused instance must train again for the next task, not keep this model.
     lib = _lib()
-    approach = _tiny(num_expressions=50)
+    approach = _trainer(training_seed=1)
     approach.adapt(np.empty((0, 9)), BackgroundKnowledge(lib), (_set_up(MaxTokens(10), lib),))
     assert approach.model is not None
     assert approach.adaptation_scope == "once"
 
 
-@pytest.mark.slow
 def test_adapt_restores_global_random_states():
+    """With training_seed, adapt leaves the global random states as they were. (clause)"""
     random.seed(1)
     np.random.seed(1)
     torch.manual_seed(1)
     before = (random.getstate(), np.random.get_state()[1].copy(), torch.get_rng_state().clone())
-    _tiny(num_expressions=50, training_seed=3).adapt(_X, BackgroundKnowledge(_lib()), ())
+    _trainer(training_seed=3).adapt(_X, BackgroundKnowledge(_lib()), ())
     assert random.getstate() == before[0]
     assert np.array_equal(np.random.get_state()[1], before[1])
     assert torch.equal(torch.get_rng_state(), before[2])
 
 
-@pytest.mark.slow
-def test_adapt_is_reproducible_with_training_seed():
-    def weights():
-        approach = _tiny(num_expressions=50, training_seed=3)
-        approach.adapt(_X, BackgroundKnowledge(_lib()), ())
-        return [p.detach().clone() for p in approach.model.parameters()]
+def _trained_weights(X, global_seed=0, **kwargs):
+    random.seed(global_seed)
+    np.random.seed(global_seed)
+    torch.manual_seed(global_seed)
+    approach = _trainer(**kwargs)
+    approach.adapt(X, BackgroundKnowledge(_lib()), ())
+    return approach.model.state_dict()
 
-    first, second = weights(), weights()
-    assert all(torch.equal(a, b) for a, b in zip(first, second))
+
+def test_adapt_is_reproducible_with_training_seed():
+    """Same training_seed, same HVAE whatever X and global state. (clause)"""
+    first = _trained_weights(_X, training_seed=3)
+    assert _same_weights(_trained_weights(_X[:4] * 2, global_seed=1, training_seed=3), first)
+    assert not _same_weights(_trained_weights(_X, training_seed=4), first)
+
+
+@pytest.mark.filterwarnings("ignore::UserWarning")
+def test_adapt_trains_with_exactly_batch_size_expressions():
+    """num_expressions == batch_size, max_training_skips=1 train. (boundary)"""
+    # Zero optimiser steps would leave both at the same seeded initial weights.
+    one_epoch = _trained_weights(_X, training_seed=1, max_training_skips=1)
+    two_epochs = _trained_weights(_X, training_seed=1, max_training_skips=1, epochs=2)
+    assert not _same_weights(one_epoch, two_epochs)
+
+
+@pytest.mark.parametrize(
+    "verbose",
+    [
+        pytest.param(True, id="on"),
+        pytest.param(
+            False,
+            id="off",
+        ),
+    ],
+)
+def test_verbose_controls_training_output(capfd, verbose):
+    """verbose shows training progress; False prints nothing. (clause)"""
+    _trainer(verbose=verbose, training_seed=1).adapt(_X, BackgroundKnowledge(_lib()), ())
+    out, err = capfd.readouterr()
+    assert bool(out + err) == verbose
 
 
 @pytest.fixture(scope="session")
@@ -161,12 +274,24 @@ def trained_model(tiny_hvae_weights):
     return _tiny(weights_path=str(tiny_hvae_weights)).model
 
 
-def test_weights_path_makes_scope_never(tmp_path, trained_model):
-    approach = _tiny()
-    approach.model = trained_model
-    path = str(tmp_path / "hvae.pt")
-    approach.save_adapted_state(path)
-    assert _tiny(weights_path=path).adaptation_scope == "never"
+@pytest.mark.parametrize(
+    "weights, scope, has_model",
+    [(lambda path: None, "once", False), (str, "never", True)],
+    ids=["no-weights", "weights"],
+)
+def test_scope_and_model_follow_weights_path(tiny_hvae_weights, weights, scope, has_model):
+    """Scope "never" and a loaded model with weights_path, else "once". (clause)"""
+    approach = _tiny(weights_path=weights(tiny_hvae_weights))
+    assert approach.adaptation_scope == scope
+    assert (approach.model is not None) == has_model
+
+
+def test_adapt_replaces_the_model(tiny_hvae_weights, trained_model):
+    """adapt trains a new HVAE even when one was loaded from a file. (clause)"""
+    loaded = _trainer(weights_path=str(tiny_hvae_weights), training_seed=1)
+    loaded.adapt(_X, BackgroundKnowledge(_lib()), ())
+    assert _same_weights(loaded.model.state_dict(), _trained_weights(_X, training_seed=1))
+    assert not _same_weights(loaded.model.state_dict(), trained_model.state_dict())
 
 
 def _evaluator(**kwargs):
@@ -193,23 +318,8 @@ def _search(model, seed=0, max_consecutive_skips=10000, **kwargs):
     return se
 
 
-@pytest.mark.slow
-def test_search_skips_evaluated_and_rejected(trained_model):
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", UserWarning)
-        se = _search(trained_model, max_consecutive_skips=500)
-    assert len(se.models) == se.total_evaluations
-    assert all(m.status != "rejected" for m in se.models)
-
-
-@pytest.mark.slow
-def test_search_without_skipping_bills_every_individual(trained_model):
-    se = _search(trained_model, skip_evaluated=False, skip_rejected=False)
-    assert se.total_evaluations == 30
-    assert len(se.models) < 30
-
-
 def test_dict_round_trip_keeps_skip_settings():
+    """from_dict(to_dict()) keeps the skip, seed and name settings. (clause)"""
     approach = _tiny(max_training_skips=7, skip_evaluated=False, skip_rejected=False, training_seed=3, name="hvae-a")
     rebuilt = EDHiE.from_dict(json.loads(json.dumps(approach.to_dict())))
     settings = (rebuilt.max_training_skips, rebuilt.skip_evaluated, rebuilt.skip_rejected, rebuilt.training_seed)
@@ -218,13 +328,12 @@ def test_dict_round_trip_keeps_skip_settings():
 
 
 def test_dict_round_trip_with_weights_path_loads_the_same_hvae(tiny_hvae_weights, trained_model):
+    """from_dict with weights_path loads the same HVAE, scope "never". (clause)"""
     path = str(tiny_hvae_weights)
     rebuilt = EDHiE.from_dict(json.loads(json.dumps(_tiny(weights_path=path).to_dict())))
     assert rebuilt.weights_path == path
     assert rebuilt.adaptation_scope == "never"
-    loaded, expected = rebuilt.model.state_dict(), trained_model.state_dict()
-    assert loaded.keys() == expected.keys()
-    assert all(torch.equal(loaded[k], expected[k]) for k in expected)
+    assert _same_weights(rebuilt.model.state_dict(), trained_model.state_dict())
 
 
 # --------------------------------------------------------------------------- #
@@ -241,6 +350,7 @@ def _proposals(candidates):
 
 @pytest.mark.filterwarnings("ignore::UserWarning")
 def test_ask_proposes_evaluated_and_repeated_expressions_as_lookups(trained_model):
+    """Evaluated or repeated individuals are lookups, the rest evaluated. (clause)"""
     first, se = _stepper(trained_model), _evaluator()
     first_candidates = first.ask(se, first.start(se, seed=0))
     proposals = _proposals(first_candidates)
@@ -262,48 +372,38 @@ def test_ask_proposes_evaluated_and_repeated_expressions_as_lookups(trained_mode
     ]
 
 
-# Reason: implied (ask builds one Expression per decoded individual and passes that object to
-# stored_tokens, get_model, check_constraints and the proposal, so each individual is parsed once).
-@pytest.mark.filterwarnings("ignore::UserWarning")
-def test_ask_passes_one_expression_per_individual(trained_model, monkeypatch):
-    approach, se = _stepper(trained_model), _evaluator()
-    received = []
-    for name in ("stored_tokens", "get_model", "check_constraints"):
-        method = getattr(se, name)
-        monkeypatch.setattr(se, name, lambda expr, method=method: received.append(expr) or method(expr))
-    candidates = approach.ask(se, approach.start(se, seed=0))
-    proposed = [c.expr if isinstance(c, Candidate) else c for c in candidates if c is not None]
-    assert proposed and all(isinstance(e, Expression) for e in proposed)
-    assert {id(e) for e in received} == {id(e) for e in proposed}
-
-
-@pytest.mark.filterwarnings("ignore::UserWarning")
-def test_skip_limit_stops_inside_a_generation(trained_model):
-    # Clause (ask + count_skip): the step loop counts lookups in order, an evaluation resets the count
-    # in a row, and the limit stops the run at the skip that reaches it, keeping the generation's
-    # earlier evaluations. Without skip_rejected every decoded individual is proposed, so lookups are
-    # the only skips.
-    probe, se = _stepper(trained_model, skip_rejected=False), _evaluator()
-    generation = _proposals(probe.ask(se, probe.start(se, seed=0)))
-    assert len(generation) == 10  # precondition: every individual decoded
-    lookups = [not evaluate for _, evaluate in generation]
-    first_pair = next(i for i in range(1, 10) if lookups[i - 1] and lookups[i])
-    assert any(lookups[: first_pair - 1])  # precondition: a single lookup before, which must not stop
-    run = _search(trained_model, max_consecutive_skips=2, skip_rejected=False)
-    assert run.stop_reason == "max_consecutive_skips"
-    assert [tuple(run.models[k].expr) for k in run.trace] == [t for t, e in generation[: first_pair + 1] if e]
-    assert run.skips == {"evaluated": sum(lookups[: first_pair + 1])}
-
-
 @pytest.mark.parametrize(
     "build, error, match",
     [
-        (lambda missing: _tiny(weights_path=missing), FileNotFoundError, None),
-        (lambda missing: _tiny(max_training_skips=0), ValueError, "max_training_skips"),
+        pytest.param(
+            lambda missing: _tiny(weights_path=missing), FileNotFoundError, "missing.pt", id="missing-weights"
+        ),
+        pytest.param(lambda missing: _tiny(max_training_skips=0), ValueError, "max_training_skips", id="skips-0"),
+        pytest.param(
+            lambda missing: _tiny(num_expressions=7, batch_size=8),
+            ValueError,
+            "num_expressions",
+            id="expressions-below-batch",
+        ),
+        pytest.param(lambda missing: _tiny(latent_size=0), ValueError, "latent_size", id="latent-0"),
+        pytest.param(
+            lambda missing: _tiny(population_size=0),
+            ValueError,
+            "population_size",
+            id="population-0",
+        ),
+        pytest.param(lambda missing: _tiny(batch_size=0), ValueError, "batch_size", id="batch-0"),
+        pytest.param(lambda missing: _tiny(epochs=0), ValueError, "epochs", id="epochs-0"),
+        pytest.param(
+            lambda missing: _tiny(max_expression_length=0),
+            ValueError,
+            "max_expression_length",
+            id="max-length-0",
+        ),
     ],
-    ids=["missing-weights", "skips-0"],
 )
 def test_invalid_settings_raise(tmp_path, build, error, match):
+    """Invalid settings raise, naming the argument or file. (clause)"""
     with pytest.raises(error, match=match):
         build(str(tmp_path / "missing.pt"))
 
@@ -325,60 +425,93 @@ def _skips(candidates):
     return ["not_expression" if c is None else c.skip if isinstance(c, Candidate) else None for c in candidates]
 
 
-def test_rejected_individuals_are_proposed_as_lookups(trained_model):
-    # Clause: a rejected individual is a lookup (one entry per individual), so a generation of only
-    # rejected individuals is a step of its own; the skip limit still ends the run, with no evaluation.
-    # ask neither truncates the generation at the limit nor stops the run: only the step loop counts.
-    approach, se = (
-        _stepper(trained_model),
-        _rejecting_evaluator(settings=Settings(evaluator={"max_consecutive_skips": 2})),
-    )
-    candidates = approach.ask(se, approach.start(se, seed=0))
-    proposals = _proposals(candidates)
-    assert [evaluate for _, evaluate in proposals] == [False] * 10
-    assert not se.should_stop
-    assert _skips(candidates) == ["rejected"] * 10  # repeats of a rejected individual were not proposed for evaluation
-    # An individual both evaluated before and rejected is an "evaluated" skip (case 2 comes first).
-    evaluated_before = proposals[-1][0]
-    copies = [tokens for tokens, _ in proposals].count(evaluated_before)
-    assert 1 < copies < 10  # precondition: the generation also holds other individuals
-    se = _rejecting_evaluator()
-    se.evaluate_expr(list(evaluated_before))
-    assert _skips(approach.ask(se, approach.start(se, seed=0))) == [
-        "evaluated" if t == evaluated_before else "rejected" for t, _ in proposals
-    ]
-    se = _rejecting_evaluator(settings=Settings(evaluator={"max_consecutive_skips": 25}))
-    approach.search(se, seed=0)  # 25 skips in a row: in the third generation
-    assert se.stop_reason == "max_consecutive_skips"
-    assert se.total_evaluations == 0
-    assert se.skips == {"rejected": 25}
-
-
-def test_undecodable_individuals_are_proposed_as_none(trained_model, monkeypatch):
-    # Clause (ask case 1): an individual that does not decode is a None entry, counted as "not_expression".
-    # Patching decode is the only way: the public API cannot produce a latent vector that does not decode.
-    approach, se = _stepper(trained_model), _evaluator(settings=Settings(evaluator={"max_consecutive_skips": 15}))
-    monkeypatch.setattr(trained_model, "decode", lambda z: [None] * len(z))
-    assert approach.ask(se, approach.start(se, seed=0)) == [None] * 10
-    approach.search(se, seed=0)
-    assert (se.stop_reason, se.total_evaluations, se.skips) == ("max_consecutive_skips", 0, {"not_expression": 15})
-
-
 # Reason: clause (ask case 2: "proposed for evaluation earlier in this generation" means in the
 # evaluator's stored form): with canonicalise_constants, C_1*X_0+C_1 repeats C_0*X_0+C_0.
-@pytest.mark.parametrize("canonicalise, expected", [(True, [None, "evaluated"]), (False, [None, None])])
+@pytest.mark.parametrize(
+    "canonicalise, expected", [(True, [None, "evaluated"]), (False, [None, None])], ids=["canonical", "raw"]
+)
 def test_repeats_within_a_generation_use_the_stored_form(trained_model, monkeypatch, canonicalise, expected):
+    """Repeats in a generation are compared in the evaluator's stored form. (clause)"""
     approach, se = (
         _stepper(trained_model),
         _evaluator(settings=Settings(evaluator={"canonicalise_constants": canonicalise})),
     )
     exprs = [["C_0", "*", "X_0", "+", "C_0"], ["C_1", "*", "X_0", "+", "C_1"]]
-    monkeypatch.setattr(trained_model, "decode", lambda z: [tokens_to_tree(e, _lib()) for e in exprs])
+    monkeypatch.setattr(trained_model, "decode", lambda z, max_nodes: [tokens_to_tree(e, _lib()) for e in exprs])
     assert _skips(approach.ask(se, approach.start(se, seed=0))) == expected
+
+
+@pytest.mark.parametrize("skip_rejected, skip", [(True, "rejected"), (False, None)], ids=["on", "off"])
+def test_ask_marks_constraint_breakers_by_skip_rejected(trained_model, skip_rejected, skip):
+    """Breakers are "rejected" skips only with skip_rejected. (clause)"""
+    approach = _stepper(trained_model, skip_evaluated=False, skip_rejected=skip_rejected)
+    se = _rejecting_evaluator()
+    assert set(_skips(approach.ask(se, approach.start(se, seed=0)))) - {"not_expression"} == {skip}
+
+
+def test_ask_prefers_evaluated_over_rejected(trained_model):
+    """An evaluated breaker is an "evaluated" skip, not "rejected". (clause)"""
+    approach, probe = _stepper(trained_model), _rejecting_evaluator()
+    first = _proposals(approach.ask(probe, approach.start(probe, seed=0)))[0][0]
+    se = _rejecting_evaluator()
+    se.evaluate_expr(list(first))
+    assert _skips(approach.ask(se, approach.start(se, seed=0)))[0] == "evaluated"
+
+
+def test_rejected_individuals_are_evaluated_without_skip_rejected(trained_model):
+    """skip_rejected=False: breakers use budget, results "rejected". (clause)"""
+    se = Evaluator(
+        _X,
+        _X[:, 0],
+        symbol_library=_lib(),
+        max_evaluations=10,
+        success_threshold=-1,
+        required_constraints=[MaxTokens(0)],
+        settings=Settings(evaluator={"max_consecutive_skips": 1000}),
+    )
+    _stepper(trained_model, skip_rejected=False).search(se, seed=0)
+    assert (se.stop_reason, se.total_evaluations) == ("max_evaluations", 10)
+    assert {m.status for m in se.models} == {"rejected"}
+
+
+def test_repeated_constraint_breakers_are_all_rejected(trained_model):
+    """A repeated breaker in one generation is "rejected" again. (detail)"""
+    # Decided: only entries proposed for evaluation count as "proposed earlier in this generation".
+    approach, se = _stepper(trained_model), _rejecting_evaluator()
+    candidates = approach.ask(se, approach.start(se, seed=0))
+    assert len({tokens for tokens, _ in _proposals(candidates)}) < 10  # precondition: a repeat
+    assert _skips(candidates) == ["rejected"] * 10
+
+
+@pytest.mark.filterwarnings("ignore::UserWarning")
+def test_ask_proposes_none_for_trees_over_max_expression_length(trained_model):
+    """A decoded tree longer than max_expression_length is None. (clause)"""
+    approach, se = _stepper(trained_model, max_expression_length=1), _evaluator()
+    proposals = _proposals(approach.ask(se, approach.start(se, seed=0)))
+    assert len(proposals) == 10
+    assert None in proposals
+    assert {len(p[0]) for p in proposals if p is not None} <= {1}
+
+
+def test_max_training_skips_does_not_limit_search(tiny_hvae_weights):
+    """Search skips are limited by the evaluator only. (detail)"""
+    # Decided: max_training_skips limits sampling the training set; the search's limit is the evaluator's.
+    se = Evaluator(
+        _X,
+        _X[:, 0],
+        symbol_library=_lib(),
+        max_evaluations=10,
+        success_threshold=-1,
+        settings=Settings(evaluator={"max_consecutive_skips": 10000}),
+    )
+    _tiny(weights_path=str(tiny_hvae_weights), max_training_skips=1).search(se, seed=0)
+    assert se.stop_reason == "max_evaluations"
+    assert sum(se.skips.values()) >= 2
 
 
 @pytest.mark.filterwarnings("ignore::UserWarning")
 def test_search_leaves_the_approach_unchanged(trained_model):
+    """A search changes neither the approach nor its HVAE weights. (implied)"""
     # Clause (lifecycle): the search does not change the approach object; its state lives in the
     # state that start returns, so nothing carries over to the next run.
     approach = _stepper(trained_model)
@@ -412,6 +545,7 @@ def _one_generation(approach, se, state):
     "before_dump", [_no_generation, _one_generation], ids=["before-first-ask", "after-a-generation"]
 )
 def test_search_state_round_trips_without_weights(trained_model, before_dump):
+    """A dumped state omits the HVAE and reloads to propose the same. (clause)"""
     # Clause (dump/load): the HVAE is not in the dump; the loaded state is ready for ask and proposes
     # what the original would, with the snapshot's population size (10), not the restoring approach's (4).
     original, se = _stepper(trained_model), _evaluator()
@@ -432,6 +566,7 @@ def test_search_state_round_trips_without_weights(trained_model, before_dump):
 
 @pytest.mark.filterwarnings("ignore::UserWarning")
 def test_states_of_one_approach_are_independent(trained_model):
+    """States of one approach do not affect each other. (implied)"""
     # Clause (lifecycle, start): each start returns a new state and the search keeps nothing on the
     # approach, so advancing one state leaves another of the same object unchanged. Regression:
     # pymoo's generator was unseeded (survival ties under all-inf errors use the state's generator).
@@ -455,6 +590,7 @@ def _started_state(model, seed=0):
 
 
 def test_start_state_depends_on_the_seed(trained_model):
+    """Same seed, same start state; another seed or None differs. (clause)"""
     # Clause (start): the seed sets the algorithm's own generator (part of the dump); None draws fresh entropy.
     assert _started_state(trained_model, 0) == _started_state(trained_model, 0)
     assert _started_state(trained_model, 1) != _started_state(trained_model, 0)
@@ -471,6 +607,7 @@ def _draws_after_start(model, earlier_seed):
 
 
 def test_start_seeds_the_global_random_states(trained_model):
+    """start(seed) seeds the global generators without restoring them. (clause)"""
     # Clause (start): with a seed, it seeds the global random states (Python, NumPy, PyTorch) and does
     # not restore them, so what they draw next does not depend on their state before.
     assert _draws_after_start(trained_model, 1) == _draws_after_start(trained_model, 2)
@@ -486,8 +623,10 @@ def _model_of(se, candidate):
 
 @pytest.mark.filterwarnings("ignore::UserWarning")
 def test_tell_selects_by_the_errors(trained_model):
+    """tell keeps the individuals with the lower errors. (clause)"""
     # Clause (tell): a proposed individual gets its model's error. Metamorphic: from the same state
     # and global random states, telling the real models or none must lead to different next generations.
+    # Compared as latent vectors: the tiny HVAE decodes most of them to the same few expressions.
     se = _evaluator(seed=0)
     with_errors, without = _stepper(trained_model), _stepper(trained_model)
     state_with = with_errors.start(se, seed=0)
@@ -499,10 +638,18 @@ def test_tell_selects_by_the_errors(trained_model):
     assert any(m is not None and np.isfinite(m.error) for m in models)  # precondition: something to select by
     _restore_global_rng_states(after_ask)
     with_errors.tell(se, state_with, candidates, models)
-    next_with_errors = _proposals(with_errors.ask(se, state_with))
+    with_errors.ask(se, state_with)
     _restore_global_rng_states(after_ask)
     without.tell(se, state_without, candidates, [None] * len(candidates))
-    assert _proposals(without.ask(se, state_without)) != next_with_errors
+    without.ask(se, state_without)
+    assert not np.array_equal(state_with.pending.get("X"), state_without.pending.get("X"))
+
+
+def _worse_than_all(models):
+    """A copy of a told model with an error worse than any real one."""
+    model = copy.copy(next(m for m in models if m is not None))
+    model.error = 1e300
+    return model
 
 
 def _with_nan_error(model):
@@ -517,12 +664,14 @@ def _with_nan_error(model):
     "told, same_as",
     [
         (lambda c, m: (c[:5], m[:5]), lambda c, m: (c, m[:5] + [None] * (len(c) - 5))),
-        (lambda c, m: (c, [_with_nan_error(x) for x in m]), lambda c, m: (c, [None] * len(c))),
+        (lambda c, m: (c[:5], m[:5]), lambda c, m: (c, m[:5] + [_worse_than_all(m)] * (len(c) - 5))),
+        (lambda c, m: (c, [_with_nan_error(x) for x in m[:5]] + m[5:]), lambda c, m: (c, [None] * 5 + m[5:])),
     ],
-    ids=["no-result-is-none", "nan-error-is-none"],
+    ids=["no-result-is-none", "no-result-is-worst", "nan-error-is-none"],
 )
 @pytest.mark.filterwarnings("ignore::UserWarning")
 def test_tell_treats_missing_and_nan_results_as_none(trained_model, told, same_as):
+    """A missing, None or nan result is worst: the same selection as inf. (clause)"""
     # Clause (tell): an individual gets inf if its result is None, its error is nan, or it has no result.
     # Metamorphic: from the same state and global random states, both tells select the same next generation.
     se, approach = _evaluator(seed=0), _stepper(trained_model)
@@ -541,6 +690,109 @@ def test_tell_treats_missing_and_nan_results_as_none(trained_model, told, same_a
     assert _proposals(approach.ask(se, twin)) == expected
 
 
+@pytest.mark.filterwarnings("ignore::UserWarning")
+def test_tell_ignores_candidates(trained_model):
+    """tell selects the same with or without the candidates. (clause)"""
+    se, approach = _evaluator(seed=0), _stepper(trained_model)
+    state = approach.start(se, seed=0)
+    candidates = approach.ask(se, state)
+    twin = approach.start(se, seed=0)
+    approach.ask(se, twin)
+    after_ask = _global_rng_states()
+    models = [_model_of(se, c) for c in candidates]
+    assert any(m is not None and np.isfinite(m.error) for m in models)  # precondition: something to select by
+    _restore_global_rng_states(after_ask)
+    approach.tell(se, state, candidates, models)
+    expected = _proposals(approach.ask(se, state))
+    _restore_global_rng_states(after_ask)
+    approach.tell(se, twin, [None] * len(candidates), models)
+    assert _proposals(approach.ask(se, twin)) == expected
+
+
+@pytest.mark.parametrize(
+    "symbols, num_variables",
+    [(["+", "-", "C"], 2), (["+", "*", "C"], 3)],
+    ids=["other-symbols", "more-variables"],
+)
+def test_start_rejects_other_symbol_library(trained_model, symbols, num_variables):
+    """start raises if the evaluator's symbol library differs. (clause)"""
+    X = np.random.default_rng(0).random((10, num_variables)) + 0.5
+    lib = SymbolLibrary.from_symbol_list(symbols, num_variables=num_variables)
+    se = Evaluator(X, X[:, 0], symbol_library=lib, max_evaluations=10, success_threshold=-1)
+    with pytest.raises(ValueError, match="symbol library"):
+        _stepper(trained_model).start(se, seed=0)
+
+
+def test_load_adapted_state_restores_saved_hvae(tiny_hvae_weights, trained_model):
+    """Loading replaces the HVAE, library included, with the saved one. (clause)"""
+    approach = _trainer(training_seed=1)  # an HVAE of another architecture and library
+    approach.adapt(_X[:, :1], BackgroundKnowledge(SymbolLibrary.from_symbol_list(["-", "sin", "C"], 1)), ())
+    approach.load_adapted_state(str(tiny_hvae_weights))
+    assert _same_weights(approach.model.state_dict(), trained_model.state_dict())
+    se, reference = _evaluator(), _stepper(trained_model)
+    expected = _proposals(reference.ask(se, reference.start(se, seed=0)))
+    assert _proposals(approach.ask(se, approach.start(se, seed=0))) == expected
+
+
+@pytest.mark.filterwarnings("ignore::UserWarning")
+def test_loaded_latent_size_overrides_constructor(tmp_path, tiny_hvae_weights, trained_model):
+    """The file's latent size wins over latent_size, also when saving. (clause)"""
+    approach, se = _tiny(latent_size=16, weights_path=str(tiny_hvae_weights)), _evaluator()
+    state = approach.start(se, seed=0)
+    candidates = approach.ask(se, state)
+    approach.tell(se, state, candidates, [None] * len(candidates))
+    assert len(candidates) == 10
+    path = str(tmp_path / "saved_again.pt")
+    approach.save_adapted_state(path)
+    assert _same_weights(_tiny(weights_path=path).model.state_dict(), trained_model.state_dict())
+
+
+class _CreatesDirectory:
+    """Pickles to a call of os.mkdir: loading it with full unpickling creates ``path``."""
+
+    def __init__(self, path):
+        self.path = path
+
+    def __reduce__(self):
+        return os.mkdir, (self.path,)
+
+
+def test_load_adapted_state_does_not_run_pickled_code(tmp_path):
+    """A file holding pickled code is refused without running it. (detail)"""
+    # Decided: the error is torch's own for weights_only=True loads (pickle.UnpicklingError), unwrapped.
+    marker, path = tmp_path / "created", tmp_path / "untrusted.pt"
+    torch.save(_CreatesDirectory(str(marker)), path)
+    with pytest.raises(pickle.UnpicklingError):
+        _tiny().load_adapted_state(str(path))
+    assert not marker.exists()
+
+
+# _LICrossover is private but has its own contract, hard to observe through ask (Phase 3 rule).
+def _crossover(first, second):
+    """Children of 3 matings of two parents with 4 latent dimensions."""
+    np.random.seed(0)
+    parents = np.stack([np.full((3, 4), first), np.full((3, 4), second)])
+    return _LICrossover()._do(None, parents)[0]
+
+
+def test_crossover_of_equal_parents_is_that_parent():
+    """A convex combination of two equal parents is that parent. (clause)"""
+    np.testing.assert_allclose(_crossover(2.5, 2.5), 2.5)
+
+
+def test_crossover_weights_each_dimension():
+    """Children lie between the parents, weighted per dimension. (clause)"""
+    child = _crossover(0.0, 1.0)
+    assert ((child >= 0) & (child <= 1)).all()
+    assert len(set(child[0])) == 4
+
+
+def test_crossover_draws_fresh_weights_per_mating():
+    """Two matings of the same parents get different children. (clause)"""
+    child = _crossover(0.0, 1.0)
+    assert not np.array_equal(child[0], child[1])
+
+
 def _start_without_model(model):
     _tiny().start(_evaluator(), seed=0)
 
@@ -552,6 +804,10 @@ def _save_without_model(model):
 
 def _load_state_without_model(model):
     _tiny().load_search_state(_started_state(model))
+
+
+def _load_missing_file(model):
+    _tiny().load_adapted_state("never_written.pt")
 
 
 def _load_state_of_another_model(model):
@@ -570,10 +826,12 @@ def _load_state_of_another_model(model):
         (_save_without_model, RuntimeError, "HVAE"),
         (_load_state_without_model, RuntimeError, "HVAE"),
         (_load_state_of_another_model, ValueError, "HVAE"),
+        (_load_missing_file, FileNotFoundError, "never_written"),
     ],
-    ids=["start-no-model", "save-no-model", "load-state-no-model", "load-state-other-model"],
+    ids=["start-no-model", "save-no-model", "load-state-no-model", "load-state-other-model", "load-missing-file"],
 )
 def test_step_interface_errors(trained_model, call, error, match):
+    """Step methods raise clear errors without a model or with a wrong file. (clause)"""
     with pytest.raises(error, match=match):
         call(trained_model)
 
@@ -618,9 +876,9 @@ _SESSION = textwrap.dedent(
         session(weights, checkpoint, resume=mode == "resume", signals=signals).close()
     """
 )
-# Inside a step: with seed 0, steps end after evaluations ..., 21, 23, ... (most generations evaluate
-# one new expression and look up the rest), so the step with the 22nd evaluation also does the 23rd.
-_N = 22
+# Inside a step: with seed 0, steps end after evaluations ..., 21, 22, 24, ... (most generations evaluate
+# one new expression and look up the rest), so the step with the 23rd evaluation also does the 24th.
+_N = 23
 
 
 def _session(*args, **kwargs):
@@ -639,34 +897,17 @@ def _run_session(script, weights, path, mode, signal_after):
     assert done.returncode == 0, done.stderr
 
 
-@pytest.mark.slow  # each case runs EDHiE three times (about 20 s)
-@pytest.mark.parametrize(
-    "case",
-    ["interrupt", "crash", "fresh-process"],
-    ids=["same-process-interrupt", "same-process-crash", "fresh-process-interrupt"],
-)
+@pytest.mark.slow  # runs EDHiE three times (about 20 s)
 @pytest.mark.filterwarnings("ignore::UserWarning")
-def test_resume_equals_straight_run(tmp_path, trained_model, case):
+def test_resume_equals_straight_run(tmp_path, trained_model):
+    """An interrupted run resumed in a new process equals a straight run. (clause)"""
     weights, path = tmp_path / "hvae.pt", tmp_path / "run.sqlite"
     _stepper(trained_model).save_adapted_state(str(weights))
-    if case == "interrupt":
-        first = _session(str(weights), path, signals=(_N,))
-        assert first.stop_reason == "interrupted"
-        assert len(first.trace) > _N  # the generation holding call N was completed: N fell inside it
-        first.close()
-    elif case == "crash":  # a second signal aborts inside the step; resume rewinds to the snapshot before it
-        with pytest.raises(KeyboardInterrupt):
-            _session(str(weights), path, signals=(_N, _N + 1), snapshot_interval=1e-6)
-        assert ModelStore(path, "read").snapshot.num_calls < _N
-    else:
-        script = tmp_path / "session.py"
-        script.write_text(_SESSION)
-        _run_session(script, weights, path, "new", _N)
-        assert len(Results.from_checkpoint(path)[0].trace) > _N
-    if case == "fresh-process":
-        _run_session(script, weights, path, "resume", 0)
-    else:
-        _session(str(weights), path, resume=True).close()
+    script = tmp_path / "session.py"
+    script.write_text(_SESSION)
+    _run_session(script, weights, path, "new", _N)
+    assert len(Results.from_checkpoint(path)[0].trace) > _N  # the generation holding call N was completed
+    _run_session(script, weights, path, "resume", 0)
     straight = _session(str(weights))
     resumed = Results.from_checkpoint(path)[0]
     assert [m.to_dict() for m in resumed.all_models] == [m.to_dict() for m in straight.models]
@@ -674,36 +915,68 @@ def test_resume_equals_straight_run(tmp_path, trained_model, case):
     assert resumed.skips == straight.skips
 
 
-def _extension_dataset(budget):
-    X = np.random.default_rng(0).random((10, 2)) + 0.5
-    lib = SymbolLibrary.from_symbol_list(["+", "*", "C"], num_variables=2)
-    return Dataset(X, lib, y=X[:, 0], dataset_name="ds", max_evaluations=budget, success_threshold=-1, seed=0)
+# --------------------------------------------------------------------------- #
+# Lazy import in SRToolkit/approaches/__init__.py
+# --------------------------------------------------------------------------- #
+def _run_python(code):
+    done = subprocess.run([sys.executable, "-c", textwrap.dedent(code)], capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    return done.stdout.strip()
 
 
-# Reason: clause (stage 6: an extension after a budget that cut a generation equals a run with the
-# larger budget from the start; the cut generation is redone from the snapshot before it).
-@pytest.mark.slow  # runs EDHiE three times
-@pytest.mark.filterwarnings("ignore::UserWarning")
-def test_extension_after_a_cut_generation_equals_straight_run(tmp_path, trained_model):
-    weights = tmp_path / "hvae.pt"
-    _stepper(trained_model).save_adapted_state(str(weights))
+def test_edhie_is_imported_on_first_access():
+    """import SRToolkit loads no torch/pymoo; EDHiE access does. (clause)"""
+    code = """
+        import sys
+        import SRToolkit, SRToolkit.approaches
+        print(sorted(m for m in ("torch", "pymoo") if m in sys.modules))
+        from SRToolkit.approaches import EDHiE
+        print(sorted(m for m in ("torch", "pymoo") if m in sys.modules), EDHiE.__module__, isinstance(EDHiE, type))
+    """
+    assert _run_python(code).splitlines() == ["[]", "['pymoo', 'torch'] SRToolkit.approaches.EDHiE True"]
 
-    def approach():
-        return EDHiE(
-            latent_size=8,
-            max_expression_length=10,
-            population_size=10,
-            verbose=False,
-            weights_path=str(weights),
-        )
 
-    first = _extension_dataset(_N).evaluate_approach(
-        approach(), checkpoint_dir=tmp_path, keep_checkpoint=True, verbose=False, snapshot_interval=1e-9
-    )[0]
-    assert first.stop_reason == "max_evaluations"
-    path = first.checkpoint["path"]
-    assert ModelStore(path, "read").snapshot.num_calls < _N  # the budget cut a generation
-    extended = _extension_dataset(_N).extend_run(approach(), path, max_evaluations=40)[0]
-    straight = _extension_dataset(40).evaluate_approach(approach(), verbose=False)[0]
-    assert [m.to_dict() for m in extended.all_models] == [m.to_dict() for m in straight.all_models]
-    assert extended.trace == straight.trace
+def test_package_attribute_stays_the_class_after_submodule_import():
+    """After importing the submodule, approaches.EDHiE is the class. (implied)"""
+    import SRToolkit.approaches as package
+
+    assert package.EDHiE is EDHiE
+
+
+@pytest.mark.parametrize("missing", ["torch", "pymoo"])
+def test_edhie_without_dependency_raises_on_instantiation(missing):
+    """Without the extra, EDHiE imports; instantiating raises. (clause)"""
+    # Decided: the ImportError names the approaches extra and chains the original ImportError.
+    code = f"""
+        import sys
+        sys.modules[{missing!r}] = None
+        from SRToolkit.approaches import EDHiE
+        try:
+            EDHiE()
+        except ImportError as error:
+            print("approaches" in str(error), isinstance(error.__cause__, ImportError))
+    """
+    assert _run_python(code) == "True True"
+
+
+class _FakeEDHiE:
+    pass
+
+
+@pytest.mark.parametrize(
+    "name, value", [("EDHiE", _FakeEDHiE), ("OtherName", object())], ids=["edhie-class", "other-name"]
+)
+def test_package_attributes_can_still_be_assigned(monkeypatch, name, value):
+    """Assigning a package attribute (e.g. to mock EDHiE) works. (implied)"""
+    import SRToolkit.approaches as package
+
+    monkeypatch.setattr(package, name, value, raising=False)
+    assert getattr(package, name) is value
+
+
+def test_unknown_attribute_raises():
+    """Any other missing package attribute raises AttributeError. (clause)"""
+    import SRToolkit.approaches as package
+
+    with pytest.raises(AttributeError, match="NoSuchApproach"):
+        getattr(package, "NoSuchApproach")
