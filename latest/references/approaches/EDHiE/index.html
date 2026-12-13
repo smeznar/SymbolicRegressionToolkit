@@ -3304,7 +3304,7 @@ them, so they use the budget and appear in the results as <code>"rejected"</code
 <a id="SRToolkit.approaches.EDHiE.EDHiE--source--__codelineno-0-132" name="SRToolkit.approaches.EDHiE.EDHiE--source--__codelineno-0-132"></a>    <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="n">name</span><span class="p">)</span>
 <a id="SRToolkit.approaches.EDHiE.EDHiE--source--__codelineno-0-133" name="SRToolkit.approaches.EDHiE.EDHiE--source--__codelineno-0-133"></a>    <span class="k">if</span> <span class="n">max_training_skips</span> <span class="o">&lt;</span> <span class="mi">1</span><span class="p">:</span>
 <a id="SRToolkit.approaches.EDHiE.EDHiE--source--__codelineno-0-134" name="SRToolkit.approaches.EDHiE.EDHiE--source--__codelineno-0-134"></a>        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"[EDHiE] max_training_skips must be at least 1, got </span><span class="si">{</span><span class="n">max_training_skips</span><span class="si">}</span><span class="s2">."</span><span class="p">)</span>
-<a id="SRToolkit.approaches.EDHiE.EDHiE--source--__codelineno-0-135" name="SRToolkit.approaches.EDHiE.EDHiE--source--__codelineno-0-135"></a>    <span class="n">check_dependencies</span><span class="p">([</span><span class="s2">"pytorch"</span><span class="p">,</span> <span class="s2">"pymoo"</span><span class="p">])</span>
+<a id="SRToolkit.approaches.EDHiE.EDHiE--source--__codelineno-0-135" name="SRToolkit.approaches.EDHiE.EDHiE--source--__codelineno-0-135"></a>    <span class="n">check_dependencies</span><span class="p">([</span><span class="s2">"torch"</span><span class="p">,</span> <span class="s2">"pymoo"</span><span class="p">])</span>
 <a id="SRToolkit.approaches.EDHiE.EDHiE--source--__codelineno-0-136" name="SRToolkit.approaches.EDHiE.EDHiE--source--__codelineno-0-136"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">latent_size</span> <span class="o">=</span> <span class="n">latent_size</span>
 <a id="SRToolkit.approaches.EDHiE.EDHiE--source--__codelineno-0-137" name="SRToolkit.approaches.EDHiE.EDHiE--source--__codelineno-0-137"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">num_expressions</span> <span class="o">=</span> <span class="n">num_expressions</span>
 <a id="SRToolkit.approaches.EDHiE.EDHiE--source--__codelineno-0-138" name="SRToolkit.approaches.EDHiE.EDHiE--source--__codelineno-0-138"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">max_expression_length</span> <span class="o">=</span> <span class="n">max_expression_length</span>
@@ -3350,7 +3350,7 @@ them, so they use the budget and appear in the results as <code>"rejected"</code
   </span>
 
 </h3>
-<div class="doc-signature highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="n">adaptation_scope</span><span class="p">:</span> <span class="nb">str</span>
+<div class="doc-signature highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="n">adaptation_scope</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s1">'never'</span><span class="p">,</span> <span class="s1">'once'</span><span class="p">,</span> <span class="s1">'experiment'</span><span class="p">]</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -3361,7 +3361,7 @@ them, so they use the budget and appear in the results as <code>"rejected"</code
 <p><span class="doc-section-title">Returns:</span></p>
     <ul>
         <li class="doc-section-item field-body">
-              <code><span title="str">str</span></code>
+              <code><span title="typing.Literal">Literal</span>[&#39;never&#39;, &#39;once&#39;, &#39;experiment&#39;]</code>
           –
           <div class="doc-md-description">
             <p><code>"once"</code> or <code>"never"</code>.</p>
