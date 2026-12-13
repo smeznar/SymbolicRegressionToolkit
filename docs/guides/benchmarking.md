@@ -11,7 +11,7 @@ SRToolkit ships with three benchmark collections. Data is downloaded or generate
 ```python
 from SRToolkit.dataset import Feynman, Nguyen, SRSD_Feynman
 
-bm = Feynman()       # 100 physics equations, downloads ~10 MB on first use
+bm = Feynman()       # 100 physics equations, downloads ~35 MB on first use
 bm = Nguyen()        # 10 polynomial / trig expressions
 bm = SRSD_Feynman()  # 120 physics equations with per-variable sampling
 ```

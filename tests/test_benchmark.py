@@ -7,7 +7,7 @@ import warnings
 import numpy as np
 import pytest
 
-from SRToolkit.dataset import Feynman, data_cache
+from SRToolkit.dataset import data_cache
 from SRToolkit.dataset.background_knowledge import VariableInfo
 from SRToolkit.dataset.benchmark import Benchmark
 from SRToolkit.dataset.data_source import FallbackSource, SampleSource, UrlSource
@@ -27,7 +27,6 @@ from SRToolkit.utils.units import Unit
 
 _GT = ["X_0", "+", "X_1"]
 _X = np.random.default_rng(0).random((5, 2))
-_NINE_CONSTANTS = ["C", "*", "X_0", "+", "C", "+", "C", "+", "C", "+", "C", "+", "C", "+", "C", "+", "C", "+", "C"]
 
 
 @pytest.fixture(autouse=True)
@@ -82,51 +81,9 @@ def _lib_sq():
     return lib
 
 
-# Nguyen's libraries have no free-constant symbol, so the MaxConstants limit cannot show there.
-@pytest.mark.parametrize("benchmark, name", [(Feynman, "I.12.1"), (Feynman, "I.16.6")], ids=["I.12.1", "I.16.6"])
-def test_builtin_scores_unchanged(benchmark, name):
-    """Built-in entries score as recorded (item 35: moves with Feynman). (regression)"""
-    bm = benchmark(n_samples=100, force_generate=True)
-    assert bm.datasets[name]["format_version"] == 5
-    ds = bm.create_dataset(name)
-    ev = ds.create_evaluator()
-    reference = Evaluator(ds.X, ds.y, symbol_library=ds.symbol_library, ground_truth=ds.ground_truth, seed=0)
-
-    ev.evaluate_expr(_NINE_CONSTANTS)
-    assert (ev.models[-1].status, ev.models[-1].status_detail) == ("rejected", "MaxConstants: 9 constants, limit 8")
-    ev.evaluate_expr(["X_0", "+"])
-    assert ev.models[-1].status == "invalid"
-    assert ev.evaluate_expr(["C", "*", "X_0"]).error == pytest.approx(reference.evaluate_expr(["C", "*", "X_0"]).error)
-    # Last: reaching the success threshold stops the evaluator.
-    assert ev.evaluate_expr(ds.ground_truth).error < 1e-9
-    assert ev.models[-1].status == "ok"
-
-
-def test_builtin_benchmarks_use_fallback_source():
-    """Built-ins carry a FallbackSource (download, then sample); force_generate pins sampling. (clause)"""
-    src = Feynman().datasets["I.16.6"]["data_source"]
-    assert src["source_class"].endswith("FallbackSource")
-    assert [s["source_class"].split(".")[-1] for s in src["sources"]] == ["UrlSource", "SampleSource"]
-    assert Feynman(force_generate=True).datasets["I.16.6"]["data_source"]["source_class"].endswith("SampleSource")
-
-
 # ── original_equation: stored only when given, derived when built or listed ────
 
 _NAMES = dict(variables={"X_0": VariableInfo("x")}, target=VariableInfo("z"))
-
-
-def test_srsd_bonus_6_squares_epsilon():
-    """SRSD bonus_6 squares epsilon (item 35: moves with SRSD). (regression)"""
-    # Regression: the ground truth had epsilon where the formula has epsilon**2.
-    from SRToolkit.dataset import SRSD_Feynman
-    from SRToolkit.utils.expression_compiler import compile_expr
-
-    entry = SRSD_Feynman().datasets["SRSD Bonus 6"]
-    library = SymbolLibrary.from_dict(entry["background_knowledge"]["symbol_library"])
-    eps, e_n, ang, m, z1, z2, q = 2.0, 3.0, 0.5, 1.5, 2.0, 3.0, 0.7
-    X = np.array([[eps, e_n, ang, m, z1, z2, q]])
-    expected = np.sqrt(1 + 2 * eps**2 * e_n * ang**2 / (m * (z1 * z2 * q**2) ** 2))
-    assert compile_expr(entry["ground_truth"], library)(X, None)[0] == pytest.approx(expected)
 
 
 # ══ Spec tests (black-box, from the docstrings) ══════════════════════════════════════════════════

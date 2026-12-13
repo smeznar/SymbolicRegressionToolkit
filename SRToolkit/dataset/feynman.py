@@ -1,4 +1,4 @@
-"""Feynman symbolic regression benchmark."""
+"""Feynman symbolic regression benchmark: 100 physics equations from AI Feynman."""
 
 from SRToolkit.utils.symbol_library import SymbolLibrary
 
@@ -9,27 +9,39 @@ from .sampling import UniformSampling
 
 
 class Feynman(Benchmark):
-    """The Feynman symbolic regression benchmark.
+    """The Feynman symbolic regression benchmark: 100 physics equations with 1 to 9 variables.
 
-    Contains 100 physics equations with up to 9 variables. Data is downloaded on first use from
-    the SymbolicRegressionToolkit repository (10,000 samples per dataset instead of the original
-    1,000,000 from the paper). If the download fails, data is generated from the stored per-variable
-    samplers using ``n_samples`` points and the given ``seed``.
+    Each dataset's data (10,000 rows; the paper used 1,000,000) is downloaded from the SRToolkit
+    repository the first time it is built; if the download fails, it is sampled from the dataset's
+    samplers.
+    Data is built once per dataset and cached; to apply changed arguments to it, call
+    [Dataset.refresh][SRToolkit.dataset.dataset.Dataset.refresh], or pass ``n_samples`` and ``seed``
+    to [create_dataset][SRToolkit.dataset.benchmark.Benchmark.create_dataset] for a fresh, uncached
+    draw.
 
-    References:
-        [Udrescu & Tegmark (2020)][cite-feynman]
+    Args:
+        n_samples: Rows to sample per dataset when the data is sampled rather than downloaded.
+            Defaults to ``10000``, the size of the downloaded data.
+        seed: Seed of the sampled data and default seed of each dataset's evaluators and
+            experiments. Defaults to ``42``.
+        force_generate: If ``True``, sample the data instead of downloading it. Defaults to
+            ``False``.
+
+    See Also:
+        - [Benchmark][SRToolkit.dataset.benchmark.Benchmark]: listing and building the datasets.
+        - [SRSD_Feynman][SRToolkit.dataset.srsd_feynman.SRSD_Feynman]: the Feynman equations
+          with realistic sampling ranges.
+        - [Nguyen][SRToolkit.dataset.nguyen.Nguyen]: a small benchmark without free constants.
+        - [Dataset.refresh][SRToolkit.dataset.dataset.Dataset.refresh]: regenerate cached data
+          after changing the arguments.
 
     Examples:
         >>> benchmark = Feynman()
         >>> len(benchmark.list_datasets(verbose=False))
         100
 
-    Args:
-        n_samples: Number of samples to generate per dataset when ``force_generate=True``
-            (sampler-based data generation). Defaults to ``10000``.
-        seed: Random seed used for sampler-based data generation. Defaults to ``42``.
-        force_generate: If ``True``, generate fresh data from the stored samplers instead of
-            downloading the pre-generated data. Defaults to ``False``.
+    References:
+        [Udrescu & Tegmark (2020)][cite-feynman]
     """
 
     __data_version__ = "1.0.0"
@@ -40,7 +52,7 @@ class Feynman(Benchmark):
         seed: int | None = 42,
         force_generate: bool = False,
     ):
-        super().__init__("feynman", version="1.0.0")
+        super().__init__("feynman", version=self.__data_version__)
         self._n_samples = n_samples
         self._seed = seed
         self._force_generate = force_generate
@@ -62,16 +74,14 @@ class Feynman(Benchmark):
   number={16},
   pages={eaay2631},
   year={2020},
-  publisher={American Association for the Advancement of Science}
+  publisher={American Association for the Advancement of Science},
+  doi={10.1126/sciadv.aay2631}
 }
 """,
         }
 
-        # Each dataset's data_source prefers the canonical archive (so every machine
-        # benchmarks on identical inputs) and falls back to regenerating from that dataset's
-        # samplers if the download is unavailable. The chain is serialised in the config, so
-        # the preference travels to grid recipes, exports, and cold workers. With
-        # force_generate it is sampling-only — the canonical archive is never consulted.
+        # Download the canonical archive so every machine uses identical data; sample from the
+        # samplers if it is unavailable. force_generate: sample only.
         if self._force_generate:
             data_source = SampleSource(n_samples=self._n_samples, seed=seed)
         else:

@@ -9,15 +9,6 @@ Equivalent through the public API: `add_dataset` stores ground-truth constant sp
 (`Dataset` sorts them by label itself) and a misspelled `data_source` key in the entry (`Dataset.from_dict`
 reads a missing one as None). The private entry dict is not tested.
 
-## Item 35: tests of other modules (internal)
-
-These tests build the built-in benchmarks and move to their own modules in item 35. They are listed here
-so that every test in the file is referenced.
-
-- Feynman entries (format 5) score and constrain as recorded. → `builtin_scores_unchanged`
-- Built-in benchmarks carry a FallbackSource; force_generate pins sampling. → `builtin_benchmarks_use_fallback_source`
-- SRSD bonus 6 squares epsilon (regression, SRSD catalogue). → `srsd_bonus_6_squares_epsilon`
-
 ## Benchmark
 
 **Behaviour**

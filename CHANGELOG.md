@@ -265,6 +265,7 @@
 - `Benchmark.create_dataset` raises `ValueError` naming `n_samples` when it is less than 1, and its error for data missing from the cache points to `share.save` / `share.load`.
 - `Benchmark.add_dataset` no longer warns when `ground_truth` is not given, and an automatic name skips names already in use (an explicit `"BM_2"` made the next unnamed entry clash).
 - `Benchmark(datasets=...)` raises `ValueError` for a tuple that is not `(name, Dataset)`; a longer tuple was accepted and an empty one raised `IndexError`. `Benchmark` and `Benchmark.from_dict` copy the given `metadata` instead of sharing the caller's dict.
+- `SRSD_Feynman(seed=...)` takes effect: it seeds the data sampled when the download fails or with `force_generate=True`, and is each dataset's default seed for evaluators and experiments, as for `Feynman` and `Nguyen` (it was ignored: that data was drawn without a seed and no default seed was set). SRSD data version 1.0.3; the downloaded data is unchanged, it is only downloaded once more into the new version's cache folder.
 - `Benchmark.from_dict` raises `ValueError` for a dict without `benchmark_name` (it raised `KeyError`), and takes the number of variables of an entry saved from a Dataset from its symbol library (it used the number of samplers, so such entries listed as "Amount of variables unknown").
 - `Benchmark.list_datasets(verbose=True)` prints no trailing spaces after an entry without an equation.
 

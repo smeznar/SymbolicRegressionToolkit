@@ -1,4 +1,4 @@
-"""SRSD Feynman symbolic regression benchmark."""
+"""SRSD Feynman symbolic regression benchmark: Feynman equations with realistic sampling ranges."""
 
 from SRToolkit.utils.symbol_library import SymbolLibrary
 
@@ -30,33 +30,48 @@ _SYMBOL_LIST = [
 
 
 class SRSD_Feynman(Benchmark):
-    """The SRSD Feynman symbolic regression benchmark.
+    """The SRSD Feynman symbolic regression benchmark: 120 physics equations with 1 to 8 variables.
 
-    Contains 120 physics equations from the Feynman Symbolic Regression Dataset with
-    per-variable sampling strategies (log-uniform, linear, or integer with sign constraints).
-    Data is generated on first instantiation and cached as .npz files for subsequent use.
+    The 100 Feynman equations and 20 bonus equations, re-designed by Matsubara et al. with
+    realistic sampling ranges per variable (log-uniform, uniform, or integer, with sign
+    constraints).
+
+    Each dataset's data (10,000 rows) is downloaded from the SRToolkit repository the first time it
+    is built; if the download fails, it is sampled from the dataset's samplers.
+    Data is built once per dataset and cached; to apply changed arguments to it, call
+    [Dataset.refresh][SRToolkit.dataset.dataset.Dataset.refresh], or pass ``n_samples`` and ``seed``
+    to [create_dataset][SRToolkit.dataset.benchmark.Benchmark.create_dataset] for a fresh, uncached
+    draw.
+
+    Args:
+        n_samples: Rows to sample per dataset when the data is sampled rather than downloaded.
+            Defaults to ``10000``, the size of the downloaded data.
+        seed: Seed of the sampled data and default seed of each dataset's evaluators and
+            experiments. Defaults to ``42``.
+        force_generate: If ``True``, sample the data instead of downloading it. Defaults to
+            ``False``.
 
     Warning:
         Every dataset uses ``success_threshold=1e-7`` on the absolute RMSE, while the scale of ``y``
         ranges from below 1e-30 to above 1e30. On about a quarter of the datasets the best constant
         already scores below the threshold, and on those with the largest targets (e.g.
         ``SRSD II.6.15a``, ``SRSD III.19.51``) rounding alone can push the ground truth above it.
-        Read success rates on this benchmark with care until a relative criterion is added. These
-        problem will be adressed in the next release.
+        Read success rates on this benchmark with care.
 
-    References:
-        [Matsubara et al. (2024)][cite-srsd-feynman]
+    See Also:
+        - [Benchmark][SRToolkit.dataset.benchmark.Benchmark]: listing and building the datasets.
+        - [Feynman][SRToolkit.dataset.feynman.Feynman]: the original 100 Feynman equations.
+        - [Nguyen][SRToolkit.dataset.nguyen.Nguyen]: a small benchmark without free constants.
+        - [Dataset.refresh][SRToolkit.dataset.dataset.Dataset.refresh]: regenerate cached data
+          after changing the arguments.
 
     Examples:
         >>> benchmark = SRSD_Feynman()
         >>> len(benchmark.list_datasets(verbose=False))
         120
 
-    Args:
-        n_samples: Number of samples to generate per dataset when ``force_generate=True``.
-        seed: Random seed used for data generation.
-        force_generate: If ``True``, generate fresh data from the stored samplers instead of
-            downloading the pre-generated data. Defaults to ``False``.
+    References:
+        [Matsubara et al. (2024)][cite-srsd-feynman]
     """
 
     GRAVITATIONAL_CONSTANT = 6.67430e-11
@@ -70,7 +85,7 @@ class SRSD_Feynman(Benchmark):
     ELECTRON_MASS = 9.10938356e-31
     FINE_STRUCTURE_CONSTANT = 7.2973525693e-3
 
-    __data_version__ = "1.0.2"
+    __data_version__ = "1.0.3"
 
     def __init__(
         self,
@@ -86,15 +101,11 @@ class SRSD_Feynman(Benchmark):
 
     def _populate(self):
         # fmt: off
-        seed = None
+        seed = self._seed
         url = "https://raw.githubusercontent.com/smeznar/SymbolicRegressionToolkit/master/data/srsd.zip"
 
-        # Each dataset's data_source prefers the canonical archive (so every machine
-        # benchmarks on identical inputs) and falls back to regenerating from that dataset's
-        # samplers if the download is unavailable. The chain is serialised in the config, so
-        # the preference travels to grid recipes, exports, and cold workers. SRSD sampling is
-        # seedless (seed=None), so the canonical download matters most here. With
-        # force_generate it is sampling-only — the canonical archive is never consulted.
+        # Download the canonical archive so every machine uses identical data; sample from the
+        # samplers if it is unavailable. force_generate: sample only.
         if self._force_generate:
             data_source = SampleSource(n_samples=self._n_samples, seed=seed)
         else:
@@ -104,18 +115,16 @@ class SRSD_Feynman(Benchmark):
 
         self.metadata = {
             "description": "SRSD Feynman benchmark containing 120 physics equations with per-variable "
-            "sampling strategies (log-uniform, linear, or integer with optional sign constraints).",
+            "sampling strategies (log-uniform, uniform, or integer with optional sign constraints).",
             "citation": """@article{matsubara2024rethinking,
-      title={Rethinking Symbolic Regression Datasets and Benchmarks for Scientific Discovery},
-      author={Matsubara, Yoshitomo and Chiba, Naoya and Igarashi, Ryo and Ushiku, Yoshitaka},
-      journal={Journal of Data-centric Machine Learning Research},
-      year={2024},
-      url={https://openreview.net/forum?id=qrUdrXsiXX}
-    }
+  title={Rethinking Symbolic Regression Datasets and Benchmarks for Scientific Discovery},
+  author={Matsubara, Yoshitomo and Chiba, Naoya and Igarashi, Ryo and Ushiku, Yoshitaka},
+  journal={Journal of Data-centric Machine Learning Research},
+  year={2024},
+  url={https://openreview.net/forum?id=qrUdrXsiXX}
+}
 """,
         }
-
-
 
         sl_1v = SymbolLibrary.from_symbol_list(_SYMBOL_LIST, 1)
         sl_2v = SymbolLibrary.from_symbol_list(_SYMBOL_LIST, 2)

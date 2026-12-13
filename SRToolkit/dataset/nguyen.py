@@ -1,4 +1,4 @@
-"""Nguyen symbolic regression benchmark."""
+"""Nguyen symbolic regression benchmark: 10 expressions without free constants."""
 
 from SRToolkit.utils.symbol_library import SymbolLibrary
 
@@ -8,27 +8,39 @@ from .sampling import UniformSampling
 
 
 class Nguyen(Benchmark):
-    """The Nguyen symbolic regression benchmark.
+    """The Nguyen symbolic regression benchmark: 10 expressions with 1 or 2 variables.
 
-    Contains 10 expressions without constant parameters (first 4 are polynomials, first 8 use
-    one variable, last 2 use two variables). The benchmark ships with pre-generated data. If the
-    download fails, data is generated from the stored per-variable samplers using ``n_samples``
-    points and the given ``seed``.
+    None of the expressions has free constants; the first 4 are polynomials, the first 8 use one
+    variable and the last 2 use two.
 
-    References:
-        [Uy et al. (2011)][cite-nguyen]
+    Each dataset's data (10,000 rows) is downloaded from the SRToolkit repository the first time it
+    is built; if the download fails, it is sampled from the dataset's samplers.
+    Data is built once per dataset and cached; to apply changed arguments to it, call
+    [Dataset.refresh][SRToolkit.dataset.dataset.Dataset.refresh], or pass ``n_samples`` and ``seed``
+    to [create_dataset][SRToolkit.dataset.benchmark.Benchmark.create_dataset] for a fresh, uncached
+    draw.
+
+    Args:
+        n_samples: Rows to sample per dataset when the data is sampled rather than downloaded.
+            Defaults to ``10000``, the size of the downloaded data.
+        seed: Seed of the sampled data and default seed of each dataset's evaluators and
+            experiments. Defaults to ``42``.
+        force_generate: If ``True``, sample the data instead of downloading it. Defaults to
+            ``False``.
+
+    See Also:
+        - [Benchmark][SRToolkit.dataset.benchmark.Benchmark]: listing and building the datasets.
+        - [Feynman][SRToolkit.dataset.feynman.Feynman]: the original 100 Feynman equations.
+        - [Dataset.refresh][SRToolkit.dataset.dataset.Dataset.refresh]: regenerate cached data
+          after changing the arguments.
 
     Examples:
         >>> benchmark = Nguyen()
         >>> len(benchmark.list_datasets(verbose=False))
         10
 
-    Args:
-        n_samples: Number of samples to generate per dataset when ``force_generate=True``
-            (sampler-based data generation). Defaults to ``10000``.
-        seed: Random seed used for sampler-based data generation. Defaults to ``42``.
-        force_generate: If ``True``, generate fresh data from the stored samplers instead of
-            downloading the pre-generated data. Defaults to ``False``.
+    References:
+        [Uy et al. (2011)][cite-nguyen]
     """
 
     __data_version__ = "1.0.0"
@@ -39,7 +51,7 @@ class Nguyen(Benchmark):
         seed: int | None = 42,
         force_generate: bool = False,
     ):
-        super().__init__("Nguyen", version="1.0.0")
+        super().__init__("Nguyen", version=self.__data_version__)
         self._n_samples = n_samples
         self._seed = seed
         self._force_generate = force_generate
@@ -49,19 +61,14 @@ class Nguyen(Benchmark):
         # fmt: off
         seed = self._seed
         url = "https://raw.githubusercontent.com/smeznar/SymbolicRegressionToolkit/master/data/nguyen.zip"
-        # Each dataset's data_source prefers the canonical archive (so every machine
-        # benchmarks on identical inputs) and falls back to regenerating from that dataset's
-        # samplers if the download is unavailable. The chain is serialised in the config, so
-        # the preference travels to grid recipes, exports, and cold workers. With
-        # force_generate it is sampling-only — the canonical archive is never consulted.
+        # Download the canonical archive so every machine uses identical data; sample from the
+        # samplers if it is unavailable. force_generate: sample only.
         if self._force_generate:
             data_source = SampleSource(n_samples=self._n_samples, seed=seed)
         else:
             data_source = FallbackSource(
                 [UrlSource(url), SampleSource(n_samples=self._n_samples, seed=seed)]
             )
-        # we create a SymbolLibrary with 1 and with 2 variables
-        # Each library contains +, -, *, /, sin, cos, exp, log, sqrt, ^2, ^3 and no free constant
         symbols = ["+", "-", "*", "/", "sin", "cos", "exp", "log", "sqrt", "^2", "^3"]
         sl_1v = SymbolLibrary.from_symbol_list(symbols, 1, const_symbol=None)
         sl_2v = SymbolLibrary.from_symbol_list(symbols, 2, const_symbol=None)
@@ -69,8 +76,8 @@ class Nguyen(Benchmark):
         self.metadata = {
             "description": "Symbolic regression benchmark with 10 expressions that don't contain constant "
             "parameters. First 4 are polynomials of different degrees. First eight expressions "
-            "contain 1 variable, last two expressions contain two variables. This benchmark "
-            "doesn't contain the original data, only expressions",
+            "contain 1 variable, last two expressions contain two variables. Inputs are sampled on "
+            "wider ranges and with more points than in the original paper.",
             "citation": """@article{Uy2011,
     author={Uy, Nguyen Quang and Hoai, Nguyen Xuan and O'Neill, Michael and McKay, R. I. and Galv{\'a}n-L{\'o}pez, Edgar},
     title={Semantically-based crossover in genetic programming: application to real-valued symbolic regression},
@@ -81,6 +88,7 @@ class Nguyen(Benchmark):
     volume={12},
     number={2},
     pages={91-119},
+    doi={10.1007/s10710-010-9121-2},
 }""",
         }
 

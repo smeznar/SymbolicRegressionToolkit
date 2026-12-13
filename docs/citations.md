@@ -104,7 +104,7 @@ To cite a specific version of the software, use:
 
 ??? quote "Matsubara et al. (2024) — Rethinking Symbolic Regression Datasets and Benchmarks for Scientific Discovery"
     Matsubara, Y., Chiba, N., Igarashi, R. & Ushiku, Y. (2024). *Journal of Data-centric Machine Learning Research*.
-    [:material-link-variant: https://openreview.net/forum?id=qrUdrXsiXX](https://arxiv.org/abs/2206.10540)
+    [:material-link-variant: https://openreview.net/forum?id=qrUdrXsiXX](https://openreview.net/forum?id=qrUdrXsiXX)
 
     ```bibtex
     @article{matsubara2024rethinking,
