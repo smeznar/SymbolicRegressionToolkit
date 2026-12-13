@@ -445,8 +445,14 @@ class TestSaveData:
 
         out = share.save(bm, tmp_path / "bm.zip")
 
-        assert _data_members(out) == {_member("b", "eq1")}
+        # Each entry is stored under its own key (Benchmark.add_dataset_instance renames the copy).
+        assert _data_members(out) == {_member("b", "k1"), _member("b", "k2")}
 
+    @pytest.mark.xfail(
+        strict=True,
+        reason="add_dataset_instance now renames entries to their key, so this clash no longer occurs; "
+        "revisit in the share review (item 38)",
+    )
     def test_same_dataset_key_with_different_data_raises(self, tmp_path):
         bm = Benchmark("b", version="1.0.0")
         bm.add_dataset_instance("k1", _array_ds())

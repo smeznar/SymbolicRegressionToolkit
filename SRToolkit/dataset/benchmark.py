@@ -1,8 +1,30 @@
-"""Benchmark collection for symbolic regression datasets."""
+"""Named, versioned collections of symbolic regression datasets.
+
+A [Benchmark][SRToolkit.dataset.benchmark.Benchmark] holds dataset entries by name. Most entries
+are configurations that [create_dataset][SRToolkit.dataset.benchmark.Benchmark.create_dataset]
+builds into a [Dataset][SRToolkit.dataset.dataset.Dataset] on demand, so a benchmark of hundreds
+of tasks is cheap to construct and list. There are three ways to add an entry:
+
+- [add_dataset][SRToolkit.dataset.benchmark.Benchmark.add_dataset]: from arrays or a
+  [DataSource][SRToolkit.dataset.data_source.DataSource]; its arguments mirror those of `Dataset`.
+- [add_from_samplers][SRToolkit.dataset.benchmark.Benchmark.add_from_samplers]: a synthetic task
+  given by a ground truth and one sampler per variable; the data is generated when first built.
+- [add_dataset_instance][SRToolkit.dataset.benchmark.Benchmark.add_dataset_instance]: an already
+  built `Dataset`.
+
+Data lives in the [data cache][SRToolkit.dataset.data_cache], keyed by benchmark name, version and
+dataset name. [to_dict][SRToolkit.dataset.benchmark.Benchmark.to_dict] and
+[from_dict][SRToolkit.dataset.benchmark.Benchmark.from_dict] save and load the configuration only
+(dataset entries of the older formats 2-4 are read);
+[share.save][SRToolkit.share.save] and [share.load][SRToolkit.share.load] bundle it with the data.
+
+The built-in benchmarks [Feynman][SRToolkit.dataset.feynman.Feynman],
+[Nguyen][SRToolkit.dataset.nguyen.Nguyen] and [SRSD_Feynman][SRToolkit.dataset.srsd_feynman.SRSD_Feynman]
+are subclasses.
+"""
 
 import copy
 import json
-import warnings
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any, cast
@@ -37,52 +59,78 @@ def _save_arrays_to_cache(benchmark: str, version: str, name: str, X: np.ndarray
 
 
 def _count_variables(symbol_library: SymbolLibrary) -> int:
-    """Number of variable-type symbols in ``symbol_library``, or ``-1`` if there are none."""
-    num_vars = sum(1 for sym in symbol_library.symbols.values() if sym.type == "var")
-    return num_vars if num_vars > 0 else -1
+    """Number of variable-type symbols in ``symbol_library``."""
+    return sum(1 for sym in symbol_library.symbols.values() if sym.type == "var")
 
 
 class Benchmark:
+    """A named, versioned collection of symbolic regression tasks.
+
+    Add tasks with [add_dataset][SRToolkit.dataset.benchmark.Benchmark.add_dataset],
+    [add_from_samplers][SRToolkit.dataset.benchmark.Benchmark.add_from_samplers] or
+    [add_dataset_instance][SRToolkit.dataset.benchmark.Benchmark.add_dataset_instance], then list
+    them with [list_datasets][SRToolkit.dataset.benchmark.Benchmark.list_datasets] and build one
+    with [create_dataset][SRToolkit.dataset.benchmark.Benchmark.create_dataset].
+
+    Args:
+        benchmark_name: Name of the benchmark; with ``version`` it keys the cached data.
+        datasets: Datasets to add, each a [Dataset][SRToolkit.dataset.dataset.Dataset] (named
+            ``"<benchmark_name>_<i>"``, ``i`` its position in the list counting from 1) or a
+            ``(name, Dataset)`` tuple.
+        metadata: Benchmark-level metadata (e.g. citation, description).
+        version: Version string of the benchmark.
+
+    Attributes:
+        benchmark_name: Name of the benchmark.
+        version: Version string of the benchmark.
+        metadata: Benchmark-level metadata.
+        datasets: The entries by name. Read them through ``list_datasets`` and ``create_dataset``.
+
+    Raises:
+        ValueError: If an element of ``datasets`` is neither a ``Dataset`` nor a
+            ``(name, Dataset)`` tuple, or two of them have the same name.
+
+    See Also:
+        - [Feynman][SRToolkit.dataset.feynman.Feynman],
+          [Nguyen][SRToolkit.dataset.nguyen.Nguyen],
+          [SRSD_Feynman][SRToolkit.dataset.srsd_feynman.SRSD_Feynman]: built-in benchmarks.
+        - [ExperimentGrid][SRToolkit.experiments.experiment_grid.ExperimentGrid]: run approaches
+          on every dataset of a benchmark.
+        - [share.save][SRToolkit.share.save]: save a benchmark together with its data.
+
+    Examples:
+        >>> from SRToolkit.dataset.sampling import UniformSampling
+        >>> bm = Benchmark("BM")
+        >>> bm.add_from_samplers(["X_0", "+", "X_1"], [UniformSampling(0, 5), UniformSampling(0, 5)],
+        ...     dataset_name="add", n_samples=100, seed=0)
+        >>> bm.list_datasets()
+        add: 2 variables, Expression: y = X_0+X_1
+        ['add']
+        >>> bm.create_dataset("add").X.shape  # doctest: +SKIP
+        (100, 2)
+    """
+
     def __init__(
         self,
         benchmark_name: str,
         datasets: list[Dataset | tuple[str, Dataset]] | None = None,
         metadata: dict[str, Any] | None = None,
         version: str = "1.0.0",
-        base_dir: str | None = None,
     ):
-        """A named, persistent collection of symbolic regression datasets.
-
-        Examples:
-            >>> from SRToolkit.dataset import Feynman
-            >>> benchmark = Feynman() # Feynman is a specific instance of Benchmark with additional functionality
-            >>> len(benchmark.list_datasets(verbose=False))
-            100
-
-        Args:
-            benchmark_name: Name of this benchmark.
-            datasets: Initial datasets to add. Each element can be an
-                [Dataset][SRToolkit.dataset.dataset.Dataset] instance (auto-named as
-                ``"<benchmark_name>_<index>"``) or a ``(name, Dataset)`` tuple.
-            metadata: Optional dictionary of benchmark-level metadata (e.g. citation, description).
-            version: Version string for this benchmark. Defaults to ``"1.0.0"``.
-            base_dir: Directory where dataset files are stored or will be written.
-                Optional — if omitted, the data cache is used exclusively.
-
-        Raises:
-            ValueError: If any element of ``datasets`` is not an
-                [Dataset][SRToolkit.dataset.dataset.Dataset] or a valid ``(name, Dataset)`` tuple.
-        """
         self.benchmark_name = benchmark_name
-        self.base_dir = base_dir
         self.version = version
         self.datasets: dict[str, dict[str, Any]] = {}
-        self.metadata = {} if metadata is None else metadata
+        self.metadata = {} if metadata is None else copy.deepcopy(metadata)
         if datasets is not None:
             for i, dataset in enumerate(datasets):
                 if isinstance(dataset, Dataset):
                     self.add_dataset_instance(benchmark_name + "_" + str(i + 1), dataset)
-                elif isinstance(dataset, tuple) and isinstance(dataset[0], str) and isinstance(dataset[1], Dataset):
+                elif (
+                    isinstance(dataset, tuple)
+                    and len(dataset) == 2
+                    and isinstance(dataset[0], str)
+                    and isinstance(dataset[1], Dataset)
+                ):
                     self.add_dataset_instance(dataset[0], dataset[1])
                 else:
                     raise ValueError(
@@ -91,30 +139,35 @@ class Benchmark:
                     )
 
     def add_dataset_instance(self, dataset_name: str, dataset: Dataset):
-        """Adds an instance of the Dataset class to the benchmark.
+        """Add an already built Dataset to the benchmark.
 
-        Examples:
-            >>> from SRToolkit.dataset import Feynman
-            >>> benchmark = Feynman() # Feynman is a specific instance of Benchmark with additional functionality
-            >>> dataset = benchmark.create_dataset('I.16.6')
-            >>> isinstance(dataset, Dataset)
-            True
-            >>> bm = Benchmark("BM")
-            >>> bm.add_dataset_instance("I.16.6", dataset)
+        A copy is stored, with its benchmark name, version and dataset name set to this
+        benchmark's name, version and ``dataset_name``; ``dataset`` itself is not changed.
 
         Args:
-             dataset_name: The name of the dataset.
-             dataset: An instance of the Dataset class.
+            dataset_name: Name of the entry.
+            dataset: The dataset to add.
 
         Raises:
-            Exception: If the dataset name already exists in the benchmark.
+            ValueError: If ``dataset_name`` already exists in the benchmark.
+
+        See Also:
+            - [add_dataset][SRToolkit.dataset.benchmark.Benchmark.add_dataset]: add a task without
+              building it.
+
+        Examples:
+            >>> from SRToolkit.dataset.sampling import UniformSampling
+            >>> ds = Dataset.from_samplers(["X_0", "*", "X_0"], [UniformSampling(0, 1)], n_samples=5, seed=0)
+            >>> bm = Benchmark("BM")
+            >>> bm.add_dataset_instance("square", ds)
+            >>> bm.list_datasets(verbose=False)
+            ['square']
         """
         if dataset_name in self.datasets:
             raise ValueError(f"Dataset {dataset_name} already exists in the benchmark.")
-        else:
-            self.datasets[dataset_name] = {}
-        self.datasets[dataset_name]["sr_dataset"] = dataset
-        self.datasets[dataset_name]["num_variables"] = dataset.X.shape[1]
+        stored = copy.deepcopy(dataset)
+        stored.benchmark, stored.version, stored.dataset_name = self.benchmark_name, self.version, dataset_name
+        self.datasets[dataset_name] = {"sr_dataset": stored, "num_variables": stored.X.shape[1]}
 
     def add_dataset(
         self,
@@ -146,106 +199,75 @@ class Benchmark:
     ):
         """Add a dataset to the benchmark without building it.
 
-        The entry is stored in format 5 (see
-        [Dataset.to_dict][SRToolkit.dataset.dataset.Dataset.to_dict]) and built by
-        [create_dataset][SRToolkit.dataset.benchmark.Benchmark.create_dataset]. The
-        arguments are validated as by ``Dataset`` before any cache file is written. Array data
-        given in ``dataset`` is written to the data cache. A ``UserWarning`` is issued when
-        ``ground_truth`` is ``None`` and the ranking does not need one (otherwise ``ValueError``).
+        The entry is built by
+        [create_dataset][SRToolkit.dataset.benchmark.Benchmark.create_dataset]. Array data given
+        in ``dataset`` is written to the data cache now, replacing any cached data under the same
+        benchmark name, version and dataset name. A ``data_source`` takes precedence over
+        ``dataset`` and is only used when the dataset is first built; then nothing is written now.
+        Nothing is written if this raises.
 
         Args:
-            symbol_library: The symbol library to use.
-            dataset: Direct data for the dataset: a bare 2-D ndarray ``X`` (if the ranking needs
-                targets, ``y`` is computed from ``ground_truth``; otherwise only ``X`` is stored),
-                or an ``(X, y)`` tuple, stored as given. A bare ``X`` with ``"bed"`` and no
-                ``ground_truth`` is accepted, but creating the evaluator then raises unless
-                ``settings.bed.bed_gt`` is set. Use ``None`` together with ``data_source`` to
-                have the cache layer materialise the data instead. When ``data_source`` is
-                provided this argument is ignored. To use data from a local file, load it
-                yourself (e.g. with ``numpy.load``) and pass the arrays here.
-            dataset_name: The name of the dataset. Auto-generated if ``None``.
+            symbol_library: The tokens expressions are built from; one variable per data column.
+            dataset: ``(X, y)``, or ``X`` alone with ``y`` computed from ``ground_truth`` when the
+                ranking needs targets; ``X`` has shape ``(n_samples, n_variables)``. Ignored when
+                ``data_source`` is given; one of the two is required.
+            dataset_name: Name of the entry. ``None``: ``"<benchmark_name>_<i>"``, ``i`` the first
+                unused index counting from the number of entries plus 1.
             ranking_function: ``"rmse"``, ``"bed"`` or an import path, as for
                 [Dataset][SRToolkit.dataset.dataset.Dataset].
-            max_evaluations: Maximum expressions to evaluate. Negative (default ``-1``) means no limit;
-                ``0`` is rejected.
-            ground_truth: Ground truth expression, as a token list or an
-                [Expression][SRToolkit.utils.expression.Expression] carrying the specs of its
-                labelled constants, as for ``Dataset``; read in ``symbol_library``. Saved as
-                tokens, its specs as ``ground_truth_constants``.
-            original_equation: Human-readable answer, as for
-                [Dataset][SRToolkit.dataset.dataset.Dataset]; ``None`` is stored as ``None``
-                and derived when the dataset is built (see
-                [Dataset.original_equation][SRToolkit.dataset.dataset.Dataset.original_equation]).
-            success_threshold: Error threshold for success. ``None`` means no threshold.
-            seed: Random seed.
-            dataset_metadata: Optional dataset-level metadata dict, merged over the benchmark's
-                metadata.
-            samplers: One sampler per variable, as a list in the library's variable order or a
-                mapping ``{token: sampler}``, as for ``Dataset``. They define the problem's
-                input distribution and power
-                [resample][SRToolkit.dataset.dataset.Dataset.resample]; a
-                [SampleSource][SRToolkit.dataset.data_source.SampleSource] draws from them, and a
-                ``"bed"`` ranking draws its evaluation points from them.
-            data_source: Optional [DataSource][SRToolkit.dataset.data_source.DataSource]
-                describing where the data comes from
-                ([UrlSource][SRToolkit.dataset.data_source.UrlSource] or
-                [SampleSource][SRToolkit.dataset.data_source.SampleSource]). When provided,
-                the ``dataset`` argument is ignored and the cache layer manages
-                materialisation.
-            variables: Information per variable, keyed by token, as for
-                [Dataset][SRToolkit.dataset.dataset.Dataset].
+            max_evaluations: Maximum expressions to evaluate; negative for no limit.
+            ground_truth: Ground-truth expression as a token list or an
+                [Expression][SRToolkit.utils.expression.Expression] with its specs, as for
+                ``Dataset``.
+            original_equation: Human-readable answer; ``None`` derives it from ``ground_truth``.
+            success_threshold: Error threshold for success; ``None`` for no threshold.
+            seed: Default seed of the dataset's evaluators, experiments and ranking, as for
+                ``Dataset``.
+            dataset_metadata: Dataset-level metadata, merged over the benchmark's metadata.
+            samplers: One [Sampler][SRToolkit.dataset.sampling.Sampler] per variable, as for
+                ``Dataset``; needed to resample and by a ``SampleSource`` or ``"bed"`` ranking.
+            data_source: Where the data comes from
+                ([UrlSource][SRToolkit.dataset.data_source.UrlSource],
+                [SampleSource][SRToolkit.dataset.data_source.SampleSource], ...).
+            variables: Information per variable, keyed by token, as for ``Dataset``.
             target: Information about the target, as for ``Dataset``.
             named_constants: Information per named constant, as for ``Dataset``.
             description: Free text about the task, as for ``Dataset``.
             constant_bounds: Range of the default spec, as for ``Dataset``.
             default_constant: The default spec of free constants, as for ``Dataset``.
             reference_grammar: A grammar an approach may start from, as for ``Dataset``.
-            max_constants: Free-constant limit, as for ``Dataset`` (``None``: 8).
-            max_expr_length: Token limit, as for ``Dataset`` (``None``: no limit).
-            required_constraints: Further required constraints, as for ``Dataset``.
+            max_constants: Limit on free constants, as for ``Dataset`` (negative: no limit;
+                ``None``: 8, unless ``required_constraints`` lists a ``MaxConstants``).
+            max_expr_length: Limit on tokens, as for ``Dataset`` (negative or ``None``: no limit).
+            required_constraints: Further constraints every expression must satisfy, as for
+                ``Dataset``.
             advisory_constraints: Hints about the search space, as for ``Dataset``.
             settings: Settings of the evaluator, ranking and parameter estimation, as for
                 ``Dataset``.
             ranking_resample: Resample the ranking's randomness each run, as for ``Dataset``.
 
         Raises:
-            ValueError: If any of the following holds:
-
-                - the dataset name already exists, or ``max_evaluations`` is ``0``;
-                - ``ranking_function`` is a bare name other than ``"rmse"`` and ``"bed"``;
-                - the background-knowledge, limit or constraint arguments are rejected as by
-                  [Dataset][SRToolkit.dataset.dataset.Dataset];
-                - both ``dataset`` and ``data_source`` are ``None`` (the dataset could never be
-                  loaded);
-                - ``dataset`` is a tuple that is not two numpy arrays, or the data has a different
-                  number of columns than the symbol library has variables;
-                - ``ground_truth`` is an ndarray, or a free spec of it has a ``value`` outside the
-                  bounds it takes from ``default_constant``;
-                - ``ground_truth`` is missing and the ranking needs a ground truth, or needs targets
-                  and ``y`` has to be generated (a bare ndarray ``dataset``, or a ``SampleSource``,
-                  also inside a ``FallbackSource``);
-                - ``y`` has to be generated and a free constant of ``ground_truth`` has no fixed
-                  value in its specs;
-                - ``ground_truth`` cannot be evaluated on a bare ndarray ``dataset`` (raised from
-                  the original error).
-            TypeError: As for ``Dataset``; ``dataset`` is neither an ndarray nor a tuple and there
-                is no ``data_source``; or an import-path ``ranking_function`` does not name a
-                [RankingFunction][SRToolkit.evaluation.ranking.RankingFunction].
+            ValueError: If ``dataset_name`` already exists; neither ``dataset`` nor
+                ``data_source`` is given; the data columns do not match the library's variables;
+                ``ground_truth`` is missing when ``y`` must be computed or a custom ranking
+                requires it;
+                ``y`` must be computed and a free constant of ``ground_truth`` has no fixed value;
+                or another argument is rejected as by ``Dataset`` (the message names it).
+            TypeError: If ``dataset`` is neither an array nor a tuple, or as for ``Dataset``.
             ImportError: If an import-path ``ranking_function`` cannot be imported.
             ExpressionParseError: If ``ground_truth`` does not parse.
 
-        Examples:
-            >>> import numpy as np
-            >>> from SRToolkit.utils import SymbolLibrary
-            >>> bm = Benchmark("BM")
-            >>> X = np.random.rand(10, 2)
-            >>> bm.add_dataset(SymbolLibrary.default_symbols(2), (X, X[:, 0] + X[:, 1]), dataset_name="test_ds",
-            ...     ground_truth=["X_0", "+", "X_1"], original_equation="y = x0 + x1")
-            >>> len(bm.list_datasets(verbose=False))
-            1
+        See Also:
+            - [add_from_samplers][SRToolkit.dataset.benchmark.Benchmark.add_from_samplers]: add a
+              synthetic task from samplers.
+            - [add_dataset_instance][SRToolkit.dataset.benchmark.Benchmark.add_dataset_instance]:
+              add an already built Dataset.
         """
         if dataset_name is None:
-            dataset_name = f"{self.benchmark_name}_{len(self.datasets) + 1}"
+            index = len(self.datasets) + 1
+            while f"{self.benchmark_name}_{index}" in self.datasets:
+                index += 1
+            dataset_name = f"{self.benchmark_name}_{index}"
 
         # Fail fast before any cache files are written, mirroring add_dataset_instance.
         if dataset_name in self.datasets:
@@ -347,10 +369,6 @@ class Benchmark:
                     f"[Benchmark.add_dataset] Ranking '{ranking.name}' needs targets, which are computed from the "
                     "ground truth for a bare ndarray dataset or a SampleSource; provide 'ground_truth'."
                 )
-            warnings.warn(
-                "[Benchmark.add_dataset] 'ground_truth' argument not provided. We recommend providing it "
-                "for more transparent evaluation."
-            )
 
         # Resolve the data source / write the arrays.
         if data_source is not None:
@@ -417,39 +435,33 @@ class Benchmark:
         settings: Settings | None = None,
         ranking_resample: bool = False,
     ) -> None:
-        """Add a dataset described by a ground-truth expression and per-variable samplers.
+        """Add a synthetic dataset given by a ground truth and one sampler per variable.
 
-        The benchmark-level counterpart to
-        [Dataset.from_samplers][SRToolkit.dataset.dataset.Dataset.from_samplers]: it
-        attaches a [SampleSource][SRToolkit.dataset.data_source.SampleSource], so the data is
-        generated lazily from the samplers (and, if the ranking needs targets, ``ground_truth``)
-        the first time the dataset is materialised via
-        [create_dataset][SRToolkit.dataset.benchmark.Benchmark.create_dataset]. Nothing is
-        written to the data cache here.
+        The data is drawn from the samplers (``y`` computed from ``ground_truth`` if the ranking
+        needs targets) when the dataset is first built by
+        [create_dataset][SRToolkit.dataset.benchmark.Benchmark.create_dataset], and cached then;
+        nothing is written here.
 
         Args:
             ground_truth: Ground-truth expression as a token list or an
-                [Expression][SRToolkit.utils.expression.Expression] with its specs; with
-                a ranking that needs targets (``"rmse"``), every free constant in it needs a fixed value in its
-                specs.
+                [Expression][SRToolkit.utils.expression.Expression] with its specs; with a ranking
+                that needs targets (``"rmse"``), every free constant needs a fixed value.
             samplers: One [Sampler][SRToolkit.dataset.sampling.Sampler] per variable, as a list
                 in the library's variable order or a mapping ``{token: sampler}``.
             symbol_library: Token vocabulary. ``None`` uses the library of an ``Expression`` ground
                 truth, and for a token list
                 [default_symbols][SRToolkit.utils.symbol_library.SymbolLibrary.default_symbols]
                 with one variable per sampler.
-            n_samples: Number of input rows to generate on materialisation. Defaults to ``10000``.
-            seed: Random seed stored on the
-                [SampleSource][SRToolkit.dataset.data_source.SampleSource].
-            ranking_function: As for
-                [add_dataset][SRToolkit.dataset.benchmark.Benchmark.add_dataset].
-            dataset_name: Name of the dataset. Auto-generated if ``None``.
-            original_equation: As for
-                [add_dataset][SRToolkit.dataset.benchmark.Benchmark.add_dataset].
-            success_threshold: Error threshold for success. ``None`` means no threshold.
-            max_evaluations: Maximum expressions to evaluate. Negative (default ``-1``) means no limit;
-                ``0`` is rejected.
-            dataset_metadata: Optional dataset-level metadata dict.
+            n_samples: Number of rows to generate.
+            seed: Seed of the data generation and default seed of the dataset, as for
+                ``add_dataset``. ``None`` gives unreproducible data (drawn on the first build;
+                later builds read the cache).
+            ranking_function: As for ``add_dataset``.
+            dataset_name: Name of the entry. ``None``: as for ``add_dataset``.
+            original_equation: Human-readable answer; ``None`` derives it from ``ground_truth``.
+            success_threshold: Error threshold for success; ``None`` for no threshold.
+            max_evaluations: Maximum expressions to evaluate; negative for no limit.
+            dataset_metadata: Dataset-level metadata, merged over the benchmark's metadata.
             variables: Information per variable, as for
                 [Dataset][SRToolkit.dataset.dataset.Dataset].
             target: Information about the target, as for ``Dataset``.
@@ -458,9 +470,11 @@ class Benchmark:
             constant_bounds: Range of the default spec, as for ``Dataset``.
             default_constant: The default spec of free constants, as for ``Dataset``.
             reference_grammar: A grammar an approach may start from, as for ``Dataset``.
-            max_constants: Free-constant limit, as for ``Dataset`` (``None``: 8).
-            max_expr_length: Token limit, as for ``Dataset`` (``None``: no limit).
-            required_constraints: Further required constraints, as for ``Dataset``.
+            max_constants: Limit on free constants, as for ``Dataset`` (negative: no limit;
+                ``None``: 8, unless ``required_constraints`` lists a ``MaxConstants``).
+            max_expr_length: Limit on tokens, as for ``Dataset`` (negative or ``None``: no limit).
+            required_constraints: Further constraints every expression must satisfy, as for
+                ``Dataset``.
             advisory_constraints: Hints about the search space, as for ``Dataset``.
             settings: Settings of the evaluator, ranking and parameter estimation, as for
                 ``Dataset``.
@@ -473,15 +487,20 @@ class Benchmark:
             ImportError: As for ``add_dataset``.
             ExpressionParseError: As for ``add_dataset``.
 
+        See Also:
+            - [Dataset.from_samplers][SRToolkit.dataset.dataset.Dataset.from_samplers]: the same
+              for a single dataset, built at once; gives the same ``X`` and ``y`` for the same
+              seed and arguments.
+            - [add_dataset][SRToolkit.dataset.benchmark.Benchmark.add_dataset]: add a task from
+              arrays or a data source.
+
         Examples:
             >>> from SRToolkit.dataset.sampling import UniformSampling
             >>> bm = Benchmark("BM")
-            >>> bm.add_from_samplers(["X_0", "+", "X_1"],
-            ...     [UniformSampling(0, 5), UniformSampling(0, 5)], dataset_name="add",
-            ...     n_samples=100, seed=0)
-            >>> ds = bm.create_dataset("add")
-            >>> ds.X.shape
-            (100, 2)
+            >>> bm.add_from_samplers(["X_0", "+", "X_1"], [UniformSampling(0, 5), UniformSampling(0, 5)],
+            ...     dataset_name="add", n_samples=100, seed=0)
+            >>> bm.list_datasets(verbose=False)
+            ['add']
         """
         if not samplers:
             raise ValueError(
@@ -528,55 +547,55 @@ class Benchmark:
         n_samples: int | None = None,
         seed: int | None = None,
     ) -> Dataset:
-        """Create the dataset stored under ``dataset_name``.
+        """Build the dataset stored under ``dataset_name``.
 
-        When ``n_samples`` is provided the returned dataset contains freshly sampled data
-        instead of the pre-generated data on disk. The dataset must have samplers defined
-        (see ``samplers`` argument of
-        [add_dataset][SRToolkit.dataset.benchmark.Benchmark.add_dataset]). Entries of formats
-        2–4 from older saved benchmarks are migrated as by
-        [Dataset.from_dict][SRToolkit.dataset.dataset.Dataset.from_dict].
+        Every call returns an independent [Dataset][SRToolkit.dataset.dataset.Dataset]. The first
+        build of an entry may download or generate its data, which is then kept in the data cache.
 
         Args:
-            dataset_name: The name of the dataset to create.
-            n_samples: If provided, generate a fresh dataset with this many samples using
-                the stored samplers instead of loading pre-generated data from disk.
-            seed: Random seed used when ``n_samples`` is provided. If ``None``, no seed is set.
+            dataset_name: Name of the entry.
+            n_samples: If given, the dataset holds this many rows freshly drawn from its samplers
+                instead of the stored data. The stored data is never changed, but the first resample
+                of an entry may download or generate it and keep it in the cache.
+            seed: Seed of the fresh draw with ``n_samples``; ``None`` gives different data each
+                time.
 
         Returns:
-            An [Dataset][SRToolkit.dataset.dataset.Dataset] instance containing the
-            data, ground truth expression, and metadata for the given dataset.
+            The dataset with its data, ground truth and metadata.
 
         Raises:
-            ValueError: If the dataset name is not found; ``n_samples`` is provided but the
-                dataset has no samplers defined; or ``Dataset.from_dict`` raises a ``ValueError``
-                for the entry (raised from it, with the dataset name).
-            TypeError: As for ``Dataset.from_dict``, unchanged.
-            ImportError: As for ``Dataset.from_dict``, unchanged.
-            FileNotFoundError: As for ``Dataset.from_dict``, unchanged.
+            ValueError: If ``dataset_name`` is not in the benchmark, ``n_samples`` is less than 1,
+                or ``n_samples`` is given and the dataset has no samplers.
+            FileNotFoundError: If the entry's data is not in the cache and it has no data source
+                (e.g. its JSON was copied without the data; save with ``share.save`` instead).
+            ImportError: If a class named in the saved configuration (e.g. a sampler) cannot be imported.
+            TypeError: As for [Dataset.from_dict][SRToolkit.dataset.dataset.Dataset.from_dict].
+
+        See Also:
+            - [list_datasets][SRToolkit.dataset.benchmark.Benchmark.list_datasets]: the names to
+              build.
+            - [Dataset.resample][SRToolkit.dataset.dataset.Dataset.resample]: new data for a built
+              dataset.
 
         Examples:
-            >>> from SRToolkit.dataset import Feynman
-            >>> benchmark = Feynman() # Feynman is a specific instance of Benchmark with additional functionality
-            >>> dataset = benchmark.create_dataset('I.16.6')
-            >>> dataset.X.shape
-            (10000, 3)
-            >>> dataset_small = benchmark.create_dataset('I.16.6', n_samples=500, seed=0)
-            >>> dataset_small.X.shape
-            (500, 3)
+            >>> from SRToolkit.dataset.sampling import UniformSampling
+            >>> bm = Benchmark("BM")
+            >>> bm.add_dataset_instance("add", Dataset.from_samplers(["X_0", "+", "X_1"],
+            ...     [UniformSampling(0, 5), UniformSampling(0, 5)], n_samples=100, seed=0))
+            >>> bm.create_dataset("add").X.shape
+            (100, 2)
         """
         if dataset_name not in self.datasets:
             raise ValueError(f"Dataset {dataset_name} not found")
 
         if n_samples is not None:
-            config = self.datasets[dataset_name]
-            if _config_samplers(config) is None:
+            if n_samples < 1:
+                raise ValueError(f"[Benchmark.create_dataset] n_samples must be at least 1, got {n_samples}.")
+            entry = self.datasets[dataset_name]
+            samplers = entry["sr_dataset"].samplers if "sr_dataset" in entry else _config_samplers(entry)
+            if samplers is None:
                 raise ValueError(f"[Benchmark.create_dataset] Cannot resample '{dataset_name}': no samplers defined.")
-            # _create_from_entry may return the benchmark's stored Dataset instance
-            # (for entries added via add_dataset_instance). Copy before mutating X/y so
-            # resampling never corrupts the stored dataset or aliases across callers.
-            dataset = copy.deepcopy(self._create_from_entry(config))
-            return dataset.resample_inplace(n_samples, seed=seed)
+            return self._create_from_entry(entry).resample_inplace(n_samples, seed=seed)
 
         # Loading canonical data: materialisation is driven entirely by each dataset's
         # ``data_source`` — the built-ins use a FallbackSource that downloads the canonical
@@ -584,11 +603,16 @@ class Benchmark:
         return self._create_from_entry(self.datasets[dataset_name])
 
     def _create_from_entry(self, entry: dict) -> Dataset:
-        """Internal helper: create a Dataset from an entry dict."""
+        """Create a Dataset from an entry dict."""
         if "sr_dataset" in entry:
-            return entry["sr_dataset"]
+            return copy.deepcopy(entry["sr_dataset"])
         try:
             return Dataset.from_dict(entry)
+        except FileNotFoundError as e:
+            raise FileNotFoundError(
+                f"[Benchmark.create_dataset] The data of '{entry.get('dataset_name')}' is not in the cache: {e} "
+                "To move a benchmark with its data, use SRToolkit.share.save and SRToolkit.share.load."
+            ) from e
         except ValueError as e:
             # Name the benchmark entry; other exception types pass through as Dataset.from_dict raises them.
             raise ValueError(
@@ -598,38 +622,37 @@ class Benchmark:
     def list_datasets(self, verbose: bool = True, num_variables: int = -1) -> list[str]:
         """Return the names of the datasets, optionally printing a line per dataset.
 
-        Nothing is built. With ``verbose``, each line gives the name, the number of variables and
-        the equation: the entry's ``original_equation``, or derived as for
-        [Dataset.original_equation][SRToolkit.dataset.dataset.Dataset.original_equation]
-        when not given (for an entry added with ``add_dataset_instance``, that dataset's
-        ``original_equation``). An entry without an equation shows only its name and number of
-        variables.
+        Nothing is built.
 
         Args:
-            verbose: If ``True``, print one line per dataset.
-            num_variables: If not ``-1``, only return datasets with this many input variables.
+            verbose: If ``True``, print one line per dataset with its name, number of variables
+                and equation.
+            num_variables: Only return datasets with this many input variables; negative for all.
 
         Returns:
             The dataset names, sorted by number of variables, then by name.
 
+        See Also:
+            - [create_dataset][SRToolkit.dataset.benchmark.Benchmark.create_dataset]: build a
+              dataset by name.
+
         Examples:
             >>> from SRToolkit.dataset import Feynman
-            >>> benchmark = Feynman() # Feynman is a specific instance of Benchmark with additional functionality
+            >>> benchmark = Feynman()
             >>> len(benchmark.list_datasets(num_variables=2, verbose=False))
             15
-            >>> datasets_with_8_vars = benchmark.list_datasets(num_variables=8, verbose=False)
-            >>> datasets_with_8_vars[0]
-            'II.36.38'
+            >>> benchmark.list_datasets(num_variables=8, verbose=False)
+            ['II.36.38']
         """
         datasets = [
             dataset_name
             for dataset_name in self.datasets
-            if num_variables < 0 or self.datasets[dataset_name].get("num_variables") == num_variables
+            if num_variables < 0 or self.datasets[dataset_name]["num_variables"] == num_variables
         ]
         datasets = sorted(
             datasets,
             key=lambda dataset_name: (
-                self.datasets[dataset_name].get("num_variables", -1),
+                self.datasets[dataset_name]["num_variables"],
                 dataset_name,
             ),
         )
@@ -641,13 +664,8 @@ class Benchmark:
             max_length_1 = 0
             max_length_2 = 0
             for d in datasets:
-                nv = self.datasets[d].get("num_variables", -1)
-                if nv == 1:
-                    variable_str = "1 variable"
-                elif nv is None or nv < 1:
-                    variable_str = "Amount of variables unknown"
-                else:
-                    variable_str = f"{nv} variables"
+                nv = self.datasets[d]["num_variables"]
+                variable_str = "1 variable" if nv == 1 else f"{nv} variables"
                 part1.append(d + ":")
                 part2.append(variable_str)
                 entry = self.datasets[d]
@@ -671,18 +689,22 @@ class Benchmark:
 
             for p1, p2, p3 in zip(part1, part2, part3):
                 line = f"{p1:<{max_length_1}} {p2:<{max_length_2}}"
-                print(line if p3 is None else f"{line}, Expression: {p3}")
+                print(line.rstrip() if p3 is None else f"{line}, Expression: {p3}")
         return datasets
 
     def to_dict(self) -> dict:
-        """Serialise the benchmark to a pure JSON-safe dictionary.
+        """Return the benchmark's configuration as a JSON-safe dictionary.
 
-        Dataset entries that have an ``sr_dataset`` key (added via
-        [add_dataset_instance][SRToolkit.dataset.benchmark.Benchmark.add_dataset_instance])
-        are serialised via ``Dataset.to_dict()``.
+        The data is not embedded: it stays in the data cache, and arrays of datasets added with
+        [add_dataset_instance][SRToolkit.dataset.benchmark.Benchmark.add_dataset_instance] are
+        written there, replacing any cached data under the same names.
 
         Returns:
-            A JSON-safe dict representing the full benchmark configuration.
+            The benchmark's name, version, metadata and dataset entries.
+
+        See Also:
+            - [from_dict][SRToolkit.dataset.benchmark.Benchmark.from_dict]: the inverse.
+            - [share.save][SRToolkit.share.save]: save the configuration together with the data.
         """
         datasets_out = {}
         for name, entry in self.datasets.items():
@@ -705,19 +727,20 @@ class Benchmark:
         """Reconstruct a Benchmark from a config dict or a saved JSON file.
 
         Load ``.zip`` archives with [share.load][SRToolkit.share.load].
-        Dataset entries of formats 2–4 in older files are accepted and migrated as by
-        [Dataset.from_dict][SRToolkit.dataset.dataset.Dataset.from_dict]. The entries are
-        copied, so ``d`` is not changed.
 
         Args:
             d: A dict produced by [to_dict][SRToolkit.dataset.benchmark.Benchmark.to_dict],
                 or a path to a JSON file.
 
         Returns:
-            An [Benchmark][SRToolkit.dataset.benchmark.Benchmark] instance.
+            A [Benchmark][SRToolkit.dataset.benchmark.Benchmark].
 
         Raises:
             ValueError: If ``d`` is a ``.zip`` path.
+
+        See Also:
+            - [to_dict][SRToolkit.dataset.benchmark.Benchmark.to_dict]: the dictionary read here.
+            - [share.load][SRToolkit.share.load]: load a benchmark saved with its data.
         """
         if isinstance(d, (str, Path)):
             if str(d).endswith(".zip"):
@@ -729,6 +752,8 @@ class Benchmark:
         else:
             dd = d
 
+        if "benchmark_name" not in dd:
+            raise ValueError("[Benchmark.from_dict] The dictionary has no 'benchmark_name'.")
         benchmark_name = dd["benchmark_name"]
         version = dd.get("version", "1.0.0")
         metadata = dd.get("metadata", {})
@@ -740,12 +765,9 @@ class Benchmark:
             # via create_dataset.
             entry = copy.deepcopy(entry)
             b.datasets[name] = entry
-            if "num_variables" not in entry:
-                # Try to infer
-                samplers = _config_samplers(entry)
-                if samplers is not None:
-                    entry["num_variables"] = len(samplers)
-                else:
-                    entry["num_variables"] = -1
+            if "num_variables" not in entry:  # entries saved from a Dataset (add_dataset_instance)
+                bk = entry.get("background_knowledge")
+                library = bk["symbol_library"] if isinstance(bk, dict) else entry["symbol_library"]
+                entry["num_variables"] = _count_variables(SymbolLibrary.from_dict(library))
 
         return b

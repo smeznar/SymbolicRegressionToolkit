@@ -260,6 +260,13 @@
 - `generate_n_expressions(unique=True)` compares token lists: `['1', '2']` and `['12']` are different expressions (they counted as duplicates).
 - `BackgroundKnowledge` (and so `Dataset`, `from_samplers` and `add_dataset`) raises a `TypeError` naming the argument for `samplers` or `constraints` of the wrong type, including a single sampler instead of a list and an element that is not a `Sampler` or `ExpressionConstraint` (some messages did not name the argument, others were Python's "object is not iterable"). A `set` of samplers raises `TypeError`: its order assigned the samplers to the variables at random.
 - `NoNesting` and `MaxSymbolCount` raise `ValueError` at setup (so when a dataset or evaluator is built) for a token that cannot occur in an expression over the symbol library, such as a typo like `"sinn"`; the constraint was accepted and never matched. Brackets, numbers and labelled constants are accepted.
+- **Breaking:** `Benchmark`'s unused `base_dir` argument and attribute are removed.
+- `Benchmark.add_dataset_instance` stores a copy of the Dataset with its benchmark name, version and dataset name set to the benchmark's name, version and key (the caller's Dataset is not changed), so `Benchmark.to_dict` works for a Dataset made without them. `Benchmark.create_dataset` returns a copy for such entries (it returned the stored Dataset, so changes leaked into the benchmark), and `n_samples` resamples them from the Dataset's own samplers (it raised "no samplers defined").
+- `Benchmark.create_dataset` raises `ValueError` naming `n_samples` when it is less than 1, and its error for data missing from the cache points to `share.save` / `share.load`.
+- `Benchmark.add_dataset` no longer warns when `ground_truth` is not given, and an automatic name skips names already in use (an explicit `"BM_2"` made the next unnamed entry clash).
+- `Benchmark(datasets=...)` raises `ValueError` for a tuple that is not `(name, Dataset)`; a longer tuple was accepted and an empty one raised `IndexError`. `Benchmark` and `Benchmark.from_dict` copy the given `metadata` instead of sharing the caller's dict.
+- `Benchmark.from_dict` raises `ValueError` for a dict without `benchmark_name` (it raised `KeyError`), and takes the number of variables of an entry saved from a Dataset from its symbol library (it used the number of samplers, so such entries listed as "Amount of variables unknown").
+- `Benchmark.list_datasets(verbose=True)` prints no trailing spaces after an entry without an equation.
 
 ### SymbolicRegressionToolkit-1.6.0 (2026-06-23)
 - New backends for expression evaluations (about 1.5x speedup for parameter estimation)
