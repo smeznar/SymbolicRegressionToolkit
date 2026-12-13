@@ -149,11 +149,9 @@ if snapshots and stepped and complete:  # when the loop ends normally, unless it
     se.save_snapshot(approach.dump_search_state(state))
 ```
 
-Snapshots fall between steps, where nothing is half done. None is taken after an exception; after
-a step that a stop cut short (its ``tell`` saw only part of its results), so that an
-[extended run][SRToolkit.dataset.dataset.Dataset.extend_run] redoes that step in full; or at
-the end of a session in which ``should_stop`` was already true (e.g. a finished run resumed),
-which keeps the snapshot it has.
+Snapshots fall between steps, where nothing is half done. None is taken after an exception or
+after a step that a stop cut short (its ``tell`` saw only part of its results), so that an
+[extended run][SRToolkit.dataset.dataset.Dataset.extend_run] redoes that step in full.
 [run][SRToolkit.approaches.approach.Approach.run] continues this loop from the evaluator's
 snapshot when resuming, with ``state = approach.load_search_state(snapshot.state)`` (followed by
 restoring the global random states) in place of ``start``, and calls ``search`` otherwise.
@@ -162,8 +160,9 @@ restoring the global random states) in place of ``start``, and calls ``search`` 
 
 A skip is an expression the approach discards without evaluating it. Skips are counted by reason
 (see [count_skip][SRToolkit.evaluation.evaluator.Evaluator.count_skip]), and the run stops
-after the setting ``evaluator.max_consecutive_skips`` of them in a row (an ``evaluate_expr`` call
-resets the count).
+after ``max_consecutive_skips`` of them in a row, a setting of
+[EvaluatorSettings][SRToolkit.utils.settings.EvaluatorSettings] (an ``evaluate_expr`` call resets
+the count).
 
 A step approach reports a skip through its proposals, and the loop above counts them in order:
 
@@ -171,17 +170,15 @@ A step approach reports a skip through its proposals, and the loop above counts 
   [Candidate][SRToolkit.approaches.approach.Candidate]): it is looked up instead of evaluated,
   so ``tell`` still gets its model if it was evaluated before;
 - ``None`` for something that is not an expression, counted as ``"not_expression"``.
-
-Calling ``count_skip`` from ``ask`` instead counts the skip before the step's candidates run, so it
-can stop the run before any of them is evaluated. Prefer proposing the expression as a skip.
 """
 
+import importlib.util
 import inspect
 import pickle
 from abc import ABC
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, TypeVar, cast
+from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast
 
 import numpy as np
 
@@ -198,31 +195,45 @@ if TYPE_CHECKING:
     from SRToolkit.utils.types import ModelResult
 
 
-def check_dependencies(packages: list[str]) -> None:
-    """Verify that optional heavy dependencies are installed, raising a descriptive error if not.
+def check_dependencies(modules: Sequence[str], extra: str = "approaches") -> None:
+    """Check that optional modules are installed, with a ``pip install`` hint if not.
+
+    Call it in the constructor of an approach that needs optional dependencies, so a missing
+    module fails before any experiment runs. The modules themselves are looked up, not imported.
 
     Args:
-        packages: Names of packages to check. Recognised values: ``"pytorch"``, ``"pymoo"``.
+        modules: Import names to check, e.g. ``["torch", "pymoo"]``.
+        extra: The package extra that installs them; the hint is
+            ``pip install 'symbolic-regression-toolkit[<extra>]'``.
 
     Raises:
-        ImportError: If any requested package cannot be imported.
+        ImportError: If any module is missing; the message lists every missing one.
     """
-    if "pytorch" in packages:
+    missing = []
+    for module in modules:
         try:
-            import torch  # noqa: F401
-        except ImportError:
-            raise ImportError(
-                "This approach requires PyTorch. Install dependencies either manually or with "
-                "the command: pip install 'symbolic-regression-toolkit[approaches]'"
-            )
-    if "pymoo" in packages:
-        try:
-            import pymoo  # noqa: F401
-        except ImportError:
-            raise ImportError(
-                "This approach requires pymoo. Install dependencies either manually or with "
-                "the command: pip install 'symbolic-regression-toolkit[approaches]'"
-            )
+            found = importlib.util.find_spec(module) is not None
+        except ModuleNotFoundError:  # a dotted name whose parent package is missing
+            found = False
+        if not found:
+            missing.append(module)
+    if missing:
+        raise ImportError(
+            f"Missing optional dependencies: {', '.join(missing)}. Install them manually or with: "
+            f"pip install 'symbolic-regression-toolkit[{extra}]'"
+        )
+
+
+_ADAPTATION_SCOPES = ("never", "once", "experiment")
+
+
+def _check_adaptation_scope(approach: "Approach") -> None:
+    """Raise ValueError if ``approach.adaptation_scope`` is not one of the three allowed values."""
+    if approach.adaptation_scope not in _ADAPTATION_SCOPES:
+        raise ValueError(
+            f"[{type(approach).__name__}] adaptation_scope is {approach.adaptation_scope!r}; "
+            f"it must be one of {', '.join(repr(v) for v in _ADAPTATION_SCOPES)}."
+        )
 
 
 _A = TypeVar("_A", bound="Approach")
@@ -245,12 +256,10 @@ class Candidate:
         expr: The expression, as a token list or an
             [Expression][SRToolkit.utils.expression.Expression] carrying the specs of its labelled
             constants.
-        skip: ``None`` (default) to evaluate it. A reason (e.g. ``"evaluated"`` or ``"rejected"``)
-            marks it as a skip: it is not evaluated but looked up in its stored form with its specs
-            (see [get_model][SRToolkit.evaluation.evaluator.Evaluator.get_model]), spending
-            no budget, and counted with
-            [count_skip][SRToolkit.evaluation.evaluator.Evaluator.count_skip]; ``tell`` gets
-            its stored model, or ``None`` if it was never evaluated.
+        skip: ``None`` (default) to evaluate it. A reason (e.g. ``"duplicate"`` or ``"rejected"``)
+            marks it as a skip: it is not evaluated and spends no budget; ``tell`` gets its
+            earlier model, or ``None`` if it was never evaluated. It is counted as a skip under
+            this reason (see [count_skip][SRToolkit.evaluation.evaluator.Evaluator.count_skip]).
 
     Raises:
         ValueError: If ``skip`` is neither ``None`` nor a non-empty ``str``.
@@ -266,48 +275,48 @@ class Candidate:
 
 
 class Approach(ABC):
+    """Base class of symbolic regression approaches.
+
+    Subclass it and implement either [search][SRToolkit.approaches.approach.Approach.search] or the
+    step interface ([start][SRToolkit.approaches.approach.Approach.start],
+    [ask][SRToolkit.approaches.approach.Approach.ask],
+    [tell][SRToolkit.approaches.approach.Approach.tell]); override
+    [adapt][SRToolkit.approaches.approach.Approach.adapt] for setup that depends on the task. Store
+    each constructor parameter unchanged on an attribute of the same name, so the approach can be
+    saved and rebuilt (see the [module docs][SRToolkit.approaches.approach]).
+
+    Args:
+        name: Name of the approach. It names the approach in results and progress tables and
+            its result folders in an [ExperimentGrid][SRToolkit.experiments.ExperimentGrid],
+            so the approaches of one grid need different names.
+
+    Attributes:
+        name: Name of the approach.
+    """
+
     def __init__(self, name: str) -> None:
-        """Abstract base class for all symbolic regression approaches.
-
-        Subclasses implement either [search][SRToolkit.approaches.approach.Approach.search]
-        or the step interface (see the [module docs][SRToolkit.approaches.approach]), and
-        optionally override
-        [adapt][SRToolkit.approaches.approach.Approach.adapt],
-        [save_adapted_state][SRToolkit.approaches.approach.Approach.save_adapted_state], and
-        [load_adapted_state][SRToolkit.approaches.approach.Approach.load_adapted_state]
-        according to their [adaptation_scope][SRToolkit.approaches.approach.Approach.adaptation_scope].
-
-        The hyperparameters are the subclass's constructor parameters, each stored unchanged on an
-        attribute of the same name (see [Hyperparameters and saving][SRToolkit.approaches.approach]
-        in the module docs).
-
-        Args:
-            name: Name of the approach. It names the approach in results and progress tables and
-                its result folders in an [ExperimentGrid][SRToolkit.experiments.ExperimentGrid],
-                so the approaches of one grid need different names.
-
-        Attributes:
-            name: Name of the approach.
-        """
         self.name = name
 
     def to_dict(self) -> dict:
         """Save the approach's hyperparameters to a JSON-safe dict.
 
-        Reads ``self.<param>`` for every named parameter of the subclass's constructor; an object
-        with a ``to_dict`` method (e.g. a [Grammar][SRToolkit.utils.grammar.Grammar], not a class)
-        is saved as its ``to_dict()``. See [Hyperparameters and saving][SRToolkit.approaches.approach] in the
-        module docs, also for overriding it.
+        An object with a ``to_dict`` method (e.g. a [Grammar][SRToolkit.utils.grammar.Grammar]) is
+        saved as its ``to_dict()``. See [Hyperparameters and saving][SRToolkit.approaches.approach]
+        in the module docs, also for overriding it.
 
         Returns:
             A dict accepted by ``json.dumps``, with the keys ``name``, ``approach_class`` (the
             class's import path, ``"<module>.<qualname>"``) and one per named constructor
-            parameter. Values are encoded as in [serialization][SRToolkit.utils.serialization].
+            parameter (``*args`` and ``**kwargs`` are not saved). Values are encoded as in
+            [serialization][SRToolkit.utils.serialization].
 
         Raises:
             AttributeError: If a constructor parameter has no attribute of the same name.
             TypeError: If a value cannot be saved (see
                 [serialization][SRToolkit.utils.serialization]); the message names it.
+
+        See Also:
+            - [from_dict][SRToolkit.approaches.approach.Approach.from_dict]: rebuild the approach.
         """
         cls = type(self)
         d: dict[str, Any] = {"name": self.name, "approach_class": f"{cls.__module__}.{cls.__qualname__}"}
@@ -319,38 +328,34 @@ class Approach(ABC):
                 )
             value = getattr(self, param)
             d[param] = value.to_dict() if hasattr(value, "to_dict") and not isinstance(value, type) else value
-        return to_json_safe(d, cls.__name__)
+        try:
+            return to_json_safe(d, cls.__name__)
+        except TypeError as e:
+            raise TypeError(f"{e} To save such values, override to_dict().") from e
 
     @property
-    def adaptation_scope(self) -> str:
+    def adaptation_scope(self) -> Literal["never", "once", "experiment"]:
         """When the framework calls [adapt][SRToolkit.approaches.approach.Approach.adapt].
 
         - ``"never"`` (default): never.
         - ``"experiment"``: before every ``search``.
         - ``"once"``: before the first experiment of each
           [evaluate_approach][SRToolkit.dataset.dataset.Dataset.evaluate_approach] call or grid
-          job, through [adapt_or_load][SRToolkit.dataset.dataset.Dataset.adapt_or_load] with
-          the state path (``adaptation_path`` or ``adapted_states``), if any.
+          job; the adapted state can be saved and reused (see
+          [adapt_or_load][SRToolkit.dataset.dataset.Dataset.adapt_or_load]).
 
         A loaded state is not checked against the dataset: an existing file is used as is. To adapt
         again after the dataset changed, delete the file or call
         [adapt_one][SRToolkit.experiments.experiment_grid.ExperimentGrid.adapt_one] with ``force=True``.
 
         Returns:
-            ``"never"``, ``"once"`` or ``"experiment"``.
+            ``"never"``, ``"once"`` or ``"experiment"``. Any other value makes
+            [evaluate_approach][SRToolkit.dataset.dataset.Dataset.evaluate_approach] raise
+            ``ValueError`` before any ``adapt``, and
+            [add_approach][SRToolkit.experiments.experiment_grid.ExperimentGrid.add_approach]
+            raise it when the approach is added.
         """
         return "never"
-
-    @property
-    def save_adapted_model(self) -> bool:
-        """Whether the adapted state should be saved after each adaptation.
-
-        The framework does not read it; an approach may use it in its own code.
-
-        Returns:
-            ``False`` by default.
-        """
-        return False
 
     def adapt(
         self,
@@ -363,8 +368,7 @@ class Approach(ABC):
         The framework calls it before ``search()``, as
         [adaptation_scope][SRToolkit.approaches.approach.Approach.adaptation_scope] says. Use
         what you need and ignore the rest. It must not fit or evaluate expressions on data (e.g.
-        through an evaluator kept from an earlier run); calling ``pre_check`` of a constraint is
-        allowed, since it only looks at the expression.
+        through an evaluator kept from an earlier run).
 
         The default does nothing. Override it when ``adaptation_scope`` is ``"once"`` or
         ``"experiment"``. With ``"experiment"``, a resumed run adapts again, so ``adapt`` should
@@ -378,38 +382,39 @@ class Approach(ABC):
                 [BackgroundKnowledge][SRToolkit.dataset.background_knowledge.BackgroundKnowledge]).
             required_constraints: The constraints the evaluator will enforce.
         """
-        pass
 
     def search(self, evaluator: Evaluator, seed: int | None = None) -> None:
         """Run the search of one experiment.
 
         The default runs the step interface: ``start``, then the step loop shown in the
         [module docs][SRToolkit.approaches.approach]. Approaches without the step interface
-        override it, keeping the search state in local variables (see the lifecycle in the module
-        docs). Score expressions with ``evaluate_expr``; the framework collects the results.
-        ``evaluate_expr`` returns the expression's
-        [ModelResult][SRToolkit.utils.types.ModelResult], with its error, fitted ``parameters``
-        and ``status``.
+        override it, keeping the search state in local variables. Score expressions with
+        ``evaluate_expr``, which returns their [ModelResult][SRToolkit.utils.types.ModelResult];
+        the framework collects the results.
 
-        Search while ``evaluator.should_stop`` is ``False``; it turns ``True`` when the success
-        threshold or the budget is reached, a callback stops the run, or the run is interrupted
-        (Ctrl-C or SIGTERM). To end the search early (e.g. the search space is exhausted), call
-        [evaluator.stop][SRToolkit.evaluation.evaluator.Evaluator.stop] with a reason, so
-        the results explain why; returning without it is recorded as ``"returned"``.
+        Search while ``evaluator.should_stop`` is ``False``; it turns ``True`` when the run must
+        end, e.g. the budget or the success threshold is reached. To end the search early (e.g. the
+        search space is exhausted), call ``evaluator.stop`` with a reason; returning without it is
+        recorded as ``"returned"``.
 
-        The symbol library is available in ``evaluator.symbol_library``. ``evaluator.describe()``
-        gives the task as text (e.g. for an LLM prompt) and ``evaluator.background_knowledge`` as
-        objects. Do not read ``evaluator.ground_truth``: it is the answer. Report expressions
-        discarded without evaluation as skips (see [Skips][SRToolkit.approaches.approach]).
+        The task is in ``evaluator.symbol_library``, ``evaluator.background_knowledge`` and, as
+        text, ``evaluator.describe()``. Do not read ``evaluator.ground_truth``: it is the answer.
+        Report expressions discarded without evaluation as skips (see
+        [Skips][SRToolkit.approaches.approach]).
 
         Args:
-            evaluator: Evaluator used to score expressions. All results are
-                stored inside this object.
-            seed: Optional random seed for reproducible expression generation.
+            evaluator: Evaluator used to score expressions.
+            seed: Random seed for a reproducible search, or ``None``.
 
         Raises:
             NotImplementedError: If the approach implements neither ``search`` nor ``ask``, or
                 implements ``ask`` without ``start``.
+
+        See Also:
+            - [evaluate_expr][SRToolkit.evaluation.evaluator.Evaluator.evaluate_expr]: score an
+              expression.
+            - [stop][SRToolkit.evaluation.evaluator.Evaluator.stop]: end the run early with a
+              reason.
         """
         if not self.supports_steps:
             raise NotImplementedError(
@@ -430,13 +435,11 @@ class Approach(ABC):
 
         If ``evaluator.resumed_from`` holds a
         [Snapshot][SRToolkit.evaluation.model_store.Snapshot], the search state is restored with
-        [load_search_state][SRToolkit.approaches.approach.Approach.load_search_state], then
-        the global random states, and the step loop continues; neither ``start`` nor ``search`` is
-        called, and errors of ``load_search_state`` propagate. Otherwise it calls [search][SRToolkit.approaches.approach.Approach.search]. If the
+        [load_search_state][SRToolkit.approaches.approach.Approach.load_search_state], then the
+        global random states, and the step loop continues; neither ``start`` nor ``search`` is
+        called. Otherwise it calls [search][SRToolkit.approaches.approach.Approach.search]. If the
         search returns while evaluation goes on, ``run`` stops it with the reason ``"returned"``,
         so the checkpoint records the run as finished.
-        [evaluate_approach][SRToolkit.dataset.dataset.Dataset.evaluate_approach] and
-        [ExperimentJob.run][SRToolkit.experiments.experiment_grid.ExperimentJob.run] call it.
 
         Args:
             evaluator: The evaluator, new or resumed.
@@ -445,6 +448,10 @@ class Approach(ABC):
         Raises:
             ValueError: If the evaluator holds a snapshot but the approach lacks the step
                 interface.
+
+        See Also:
+            - [evaluate_approach][SRToolkit.dataset.dataset.Dataset.evaluate_approach]: run an
+              approach over several seeds.
         """
         snapshot = evaluator.resumed_from
         if snapshot is None:
@@ -462,7 +469,8 @@ class Approach(ABC):
             evaluator.stop("returned")
 
     def _step_loop(self, se: Evaluator, state: Any) -> None:
-        # The loop of the step interface (shown in the module docstring), used by search and run.
+        # The loop of the step interface, used by search and run. Keep it in sync with the
+        # pseudocode in the module docstring.
         snapshots = se.checkpoint is not None
         if snapshots:
             self.dump_search_state(state)  # fails early if the state cannot be saved
@@ -509,11 +517,12 @@ class Approach(ABC):
             seed: The run's seed, or ``None`` for an unseeded run.
 
         Returns:
-            The search state, passed as the same object to every ``ask``, ``tell`` and
-            ``dump_search_state`` call of the session: any object they can change in place, or ``None`` if the search keeps nothing.
+            The search state: any object ``ask`` and ``tell`` can change in place, or ``None`` if
+            the search keeps nothing.
 
         Raises:
-            NotImplementedError: Unless overridden.
+            NotImplementedError: Unless overridden; the message names the approach class and the
+                method.
         """
         raise NotImplementedError(
             f"[{type(self).__name__}] implements ask but not start; start must seed the random "
@@ -527,30 +536,34 @@ class Approach(ABC):
         calls build on what ``tell`` stored in ``state``. It may change ``state`` (e.g. remember
         what it proposed) but not the approach object, and may use the unbilled ``get_model``,
         ``stored_tokens`` and ``check_constraints`` of ``evaluator``, but not ``evaluate_expr``.
-        An empty list ends the search, as if ``search`` had returned; to record why, call
-        ``evaluator.stop(reason)`` first. To discard an
-        expression without evaluating it, propose it with a ``skip`` reason (see
+        To discard an expression without evaluating it, propose it with a ``skip`` reason (see
         [Skips][SRToolkit.approaches.approach]).
 
         Args:
             evaluator: The evaluator of the run.
-            state: The search state from ``start`` or ``load_search_state``, the same object for
-                the whole session, as earlier ``ask`` and ``tell`` calls left it.
+            state: The search state from ``start`` or ``load_search_state``, as earlier ``ask`` and
+                ``tell`` calls left it.
 
         Returns:
-            The expressions, in the order they are to be evaluated: token lists or
+            The expressions, in the order they are to be evaluated: token lists,
             [Expression][SRToolkit.utils.expression.Expression]s (with specs), or
-            [Candidate][SRToolkit.approaches.approach.Candidate]s to mark a skip. If the approach
-            also passes an expression to ``get_model``, ``stored_tokens`` or
-            ``check_constraints``, pass the same ``Expression`` object here, so it is parsed once.
-            ``None`` marks a proposal that is not an expression (e.g. a latent vector that does not
-            decode): it is neither looked up nor evaluated, is counted as the skip
-            ``"not_expression"``, and ``tell`` gets ``None`` for it. An empty list ends the search.
+            [Candidate][SRToolkit.approaches.approach.Candidate]s to mark a skip. ``None`` marks a
+            proposal that is not an expression (e.g. a latent vector that does not decode): it is
+            counted as the skip ``"not_expression"`` and ``tell`` gets ``None`` for it. An empty
+            list ends the search, as if ``search`` had returned; to record why, call
+            ``evaluator.stop(reason)`` first.
 
         Raises:
-            NotImplementedError: Unless overridden.
+            NotImplementedError: Unless overridden; the message names the approach class and the
+                method.
+
+        See Also:
+            - [tell][SRToolkit.approaches.approach.Approach.tell]: receives the results.
+            - [Candidate][SRToolkit.approaches.approach.Candidate]: mark a skip.
         """
-        raise NotImplementedError
+        raise NotImplementedError(
+            f"[{type(self).__name__}] does not implement ask(); override it to use the step interface."
+        )
 
     def tell(
         self,
@@ -562,40 +575,44 @@ class Approach(ABC):
         """Update ``state`` from the results of a step's candidates (step interface).
 
         E.g. select the next population. It changes ``state`` in place but not the approach object
-        and, like ``ask``, does not call ``evaluate_expr``.
-
-        If evaluation stopped in the middle of a step, ``candidates`` holds only those evaluated
-        before it stopped, the first ones that ``ask`` returned; both lists may be empty. The
-        default does nothing.
+        and, like ``ask``, does not call ``evaluate_expr``. If evaluation stopped in the middle of
+        a step, ``candidates`` holds only the first ones ``ask`` returned, those handled before
+        it stopped. The default does nothing.
 
         Args:
             evaluator: The evaluator of the run.
             state: The search state passed to the step's ``ask``.
-            candidates: The evaluated candidates, in order, as ``ask`` returned them.
+            candidates: The handled candidates, in order, as ``ask`` returned them, skips and
+                ``None`` entries included.
             results: Their models, with the error, status, fitted constants, etc. A model's
                 ``expr`` is a token list, in its [stored form][SRToolkit.evaluation.evaluator].
                 ``None`` for a ``None`` entry and for a skip that was never evaluated.
+
+        See Also:
+            - [ask][SRToolkit.approaches.approach.Approach.ask]: proposes the candidates.
         """
-        pass
 
     def dump_search_state(self, state: Any) -> bytes:
         """Serialise the search state for a snapshot (step interface).
 
-        Called between steps when a snapshot is due, when the loop ends, and, with a checkpoint,
-        once before the first step of every session (new or resumed) with the result discarded, so a state that cannot be saved fails
-        before any budget is spent. It must not change ``state``: the run continues with it. The
-        default pickles it and raises whatever ``pickle`` raises if the state does not pickle;
-        override it then, or to leave out what ``load_search_state`` can rebuild. The state must
-        include the approach's own random generators and anything the search fine-tunes (e.g.
-        model weights). The global random states (Python, NumPy, PyTorch) are saved by the
-        framework; what adaptation set up lives in the approach object and is restored before
-        ``load_search_state``.
+        Called between steps when a snapshot is due and when the loop ends after a complete step
+        (not after a cut step or an exception). It is also called once
+        before the first step, with the result discarded, so a state that cannot be saved fails
+        before any budget is spent. It must not change ``state``. The default pickles it; override
+        it if the state does not pickle or to leave out what ``load_search_state`` can rebuild. The
+        state must include the approach's own random generators and anything the search fine-tunes
+        (e.g. model weights); the global random states and the adapted approach object are saved
+        and restored by the framework.
 
         Args:
             state: The search state.
 
         Returns:
             The serialised state.
+
+        See Also:
+            - [load_search_state][SRToolkit.approaches.approach.Approach.load_search_state]: the
+              inverse.
         """
         return pickle.dumps(state)
 
@@ -604,77 +621,94 @@ class Approach(ABC):
 
         Called in place of ``start`` when a run resumes, after adaptation and before the global
         random states are restored. The returned state must continue the search exactly as the
-        dumped one would have (see
-        [dump_search_state][SRToolkit.approaches.approach.Approach.dump_search_state]). The
-        default unpickles it.
+        dumped one would have. The default unpickles it.
 
         Args:
             data: The serialised state.
 
         Returns:
             The search state.
+
+        See Also:
+            - [dump_search_state][SRToolkit.approaches.approach.Approach.dump_search_state]: the
+              inverse.
         """
         return pickle.loads(data)
 
     def save_adapted_state(self, path: str) -> None:
-        """Save the adapted model/approach state to ``path``.
+        """Save the state that ``adapt`` set up to ``path``.
 
-        The approach is free to choose any serialization format (e.g. ``torch.save``,
-        ``numpy.save``, JSON, pickle), but must write to exactly ``path``: the framework restores
-        a state only when a file exists at ``path``.
-
-        Needed whenever [adapt_or_load][SRToolkit.dataset.dataset.Dataset.adapt_or_load] gets a
-        state path.
-
-        The default raises ``NotImplementedError``. Override when needed.
+        Needed when [adapt_or_load][SRToolkit.dataset.dataset.Dataset.adapt_or_load] gets a state
+        path. Any format works (e.g. ``torch.save``, ``numpy.save``, JSON, pickle), but write to
+        exactly ``path`` and do not let the format add an extension (as ``np.save`` and
+        ``torch.save`` can): the state is restored only if a file exists at ``path``.
 
         Args:
             path: File path to save the adapted state to.
+
+        Raises:
+            NotImplementedError: Unless overridden; the message names the approach class and the
+                method.
+
+        See Also:
+            - [load_adapted_state][SRToolkit.approaches.approach.Approach.load_adapted_state]: the
+              inverse.
+            - [adapt_or_load][SRToolkit.dataset.dataset.Dataset.adapt_or_load]: when it is called.
         """
-        raise NotImplementedError
+        raise NotImplementedError(
+            f"[{type(self).__name__}] does not implement save_adapted_state(); override it to save the adapted state."
+        )
 
     def load_adapted_state(self, path: str) -> None:
-        """Restore the previously saved adapted state from ``path``.
+        """Restore the state that ``save_adapted_state`` wrote to ``path``.
 
-        Needed whenever [adapt_or_load][SRToolkit.dataset.dataset.Dataset.adapt_or_load] gets a
-        state path.
-
-        The default raises ``NotImplementedError``. Override when needed.
+        Needed when [adapt_or_load][SRToolkit.dataset.dataset.Dataset.adapt_or_load] gets a state
+        path.
 
         Args:
-            path: File path previously passed to ``save_adapted_state()``.
+            path: File path previously passed to ``save_adapted_state``.
+
+        Raises:
+            NotImplementedError: Unless overridden; the message names the approach class and the
+                method.
+
+        See Also:
+            - [save_adapted_state][SRToolkit.approaches.approach.Approach.save_adapted_state]: the
+              inverse.
+            - [adapt_or_load][SRToolkit.dataset.dataset.Dataset.adapt_or_load]: when it is called.
         """
-        raise NotImplementedError
+        raise NotImplementedError(
+            f"[{type(self).__name__}] does not implement load_adapted_state(); override it to load the adapted state."
+        )
 
     @classmethod
     def from_dict(cls: type[_A], d: dict) -> _A:
         """Rebuild an approach from its [to_dict][SRToolkit.approaches.approach.Approach.to_dict] form.
 
-        Called on [Approach][SRToolkit.approaches.approach.Approach], it binds ``d`` to any
-        installed ``.srtk`` bundle, decodes its values and calls ``from_dict`` of the class named
-        by ``approach_class``. Called on a subclass, it takes decoded values, ignores
-        ``approach_class`` and calls the constructor with the keys of ``d`` that are its
-        parameters: missing keys take the constructor defaults and other keys are ignored, so
-        configs saved by older versions still load. The saved ``name`` is kept even if the
-        constructor takes none. See
-        [Hyperparameters and saving][SRToolkit.approaches.approach] in the module docs, also for
-        overriding it.
+        Call it as ``Approach.from_dict(d)``: it decodes the values, imports the class named by
+        ``approach_class`` (from an installed ``.srtk`` bundle if needed) and calls its constructor
+        with the saved values. Keys the constructor doesn't take are ignored and missing ones take
+        its defaults, so configs saved by older versions still load.
+
+        Calling it on a subclass is for overrides (see
+        [Hyperparameters and saving][SRToolkit.approaches.approach] in the module docs): it
+        expects already decoded values and builds that subclass, ignoring ``approach_class``.
 
         Args:
-            d: The dict; on [Approach][SRToolkit.approaches.approach.Approach] it needs an
-                ``approach_class`` key. Extra keys are allowed.
+            d: The dict, with an ``approach_class`` key.
 
         Returns:
             The approach.
 
         Raises:
-            KeyError: Only when called on [Approach][SRToolkit.approaches.approach.Approach]: if
-                ``d`` has no ``approach_class``.
-            ImportError: Only when called on [Approach][SRToolkit.approaches.approach.Approach]:
-                if ``approach_class`` cannot be imported (e.g. its ``.srtk`` bundle is not
-                installed, or ``d`` has no ``_bundle`` key and was never bound).
-            TypeError: If ``approach_class`` is not a subclass of Approach or is Approach itself,
-                or if ``d`` lacks a required constructor argument.
+            KeyError: If ``d`` has no ``approach_class``.
+            ImportError: If ``approach_class`` cannot be imported (e.g. its ``.srtk`` bundle is not
+                installed).
+            TypeError: If ``approach_class`` is not an Approach subclass, or ``d`` lacks a
+                required constructor argument.
+
+        See Also:
+            - [to_dict][SRToolkit.approaches.approach.Approach.to_dict]: the dict it reads.
 
         Examples:
             >>> from SRToolkit.approaches import ProGED

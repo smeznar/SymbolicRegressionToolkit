@@ -541,7 +541,7 @@ class Results:
             if extension == "":
                 target_file = os.path.join(path, "results.json")
             elif extension.lower() == ".json":
-                target_file = path
+                target_file = os.fspath(path)
             else:
                 raise ValueError(f"Invalid file extension '{extension}'. Results must be saved to a '.json' file.")
 
@@ -589,7 +589,7 @@ class Results:
         if os.path.isdir(path) or extension == "":
             results_path = os.path.join(path, "results.json")
         elif extension.lower() == ".json":
-            results_path = path
+            results_path = os.fspath(path)
         else:
             raise ValueError(f"Invalid file extension '{extension}'. Results can only be loaded from '.json' files.")
 

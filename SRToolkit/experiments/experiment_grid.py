@@ -41,7 +41,7 @@ try:
 except ImportError:  # e.g. Windows: jobs are not locked
     fcntl = None  # type: ignore[assignment]
 
-from SRToolkit.approaches.approach import Approach
+from SRToolkit.approaches.approach import Approach, _check_adaptation_scope
 from SRToolkit.bundle._relocate import _auto_bind, _class_refs, _import_class
 from SRToolkit.dataset.benchmark import Benchmark
 from SRToolkit.dataset.dataset import Dataset
@@ -709,6 +709,7 @@ class ExperimentGrid:
             ValueError: If an approach with the same ``name`` is already in the grid
                 (names map to result subdirectories, so duplicates would collide).
         """
+        _check_adaptation_scope(approach)
         cfg = approach.to_dict()
         cfg["adaptation_scope"] = approach.adaptation_scope
         name = cfg["name"]

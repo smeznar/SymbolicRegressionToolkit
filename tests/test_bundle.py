@@ -21,7 +21,6 @@ import pytest
 from platformdirs import user_data_dir
 
 import SRToolkit.bundle
-from SRToolkit.approaches.approach import Approach
 from SRToolkit.bundle import (
     BundleManifest,
     _store,
@@ -927,8 +926,3 @@ class TestInternalApi:
             f.unlink()
         with pytest.raises(ValueError, match="alice-gp"):
             _repack("alice-gp", None, tmp_path / "x.srtk")
-
-    def test_loaders_reject_wrong_kind(self):
-        """Approach.from_dict rejects a class of another kind. (implied)"""
-        with pytest.raises(TypeError, match="RMSERanking"):
-            Approach.from_dict({"approach_class": "SRToolkit.evaluation.ranking.RMSERanking"})

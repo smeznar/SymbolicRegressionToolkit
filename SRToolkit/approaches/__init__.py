@@ -15,10 +15,10 @@ import sys as _sys
 import types as _types
 from typing import Any
 
-from .approach import Approach, Candidate
+from .approach import Approach, Candidate, check_dependencies
 from .ProGED import ProGED
 
-__all__ = ["Approach", "Candidate", "ProGED", "EDHiE"]
+__all__ = ["Approach", "Candidate", "ProGED", "EDHiE", "check_dependencies"]
 
 _LAZY_EDHIE = ("EDHiE",)
 _INSTALL_HINT = (

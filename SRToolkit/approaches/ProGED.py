@@ -1,7 +1,7 @@
 """ProGED approach — probabilistic grammar-based equation discovery by Brence et al."""
 
 from collections.abc import Sequence
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 
@@ -93,7 +93,7 @@ class ProGED(Approach):
         self._sampling_grammar: Grammar | None = grammar
 
     @property
-    def adaptation_scope(self) -> str:
+    def adaptation_scope(self) -> Literal["never", "once", "experiment"]:
         """``"never"`` if a grammar was given to the constructor, else ``"experiment"``."""
         return "experiment" if self.grammar is None else "never"
 

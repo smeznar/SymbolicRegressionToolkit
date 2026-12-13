@@ -11,7 +11,7 @@ import random
 import warnings
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from tqdm import tqdm
 
@@ -132,7 +132,7 @@ class EDHiE(Approach):
         super().__init__(name)
         if max_training_skips < 1:
             raise ValueError(f"[EDHiE] max_training_skips must be at least 1, got {max_training_skips}.")
-        check_dependencies(["pytorch", "pymoo"])
+        check_dependencies(["torch", "pymoo"])
         self.latent_size = latent_size
         self.num_expressions = num_expressions
         self.max_expression_length = max_expression_length
@@ -154,7 +154,7 @@ class EDHiE(Approach):
             self.load_adapted_state(weights_path)
 
     @property
-    def adaptation_scope(self) -> str:
+    def adaptation_scope(self) -> Literal["never", "once", "experiment"]:
         """When the framework trains the HVAE: ``"never"`` if ``weights_path`` was given, else ``"once"``.
 
         Returns:

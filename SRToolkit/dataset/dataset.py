@@ -73,7 +73,7 @@ from typing import Any, cast
 
 import numpy as np
 
-from SRToolkit.approaches.approach import Approach
+from SRToolkit.approaches.approach import Approach, _check_adaptation_scope
 from SRToolkit.bundle._relocate import _auto_bind
 from SRToolkit.evaluation.callbacks import Callback, CallbackDispatcher, ExperimentEvent
 from SRToolkit.evaluation.evaluator import (
@@ -641,6 +641,7 @@ class Dataset:
                 settings).
             FileExistsError: If ``resume`` is ``False`` and an experiment's checkpoint exists.
         """
+        _check_adaptation_scope(approach)
         base_seed = self.seed if initial_seed is None else initial_seed
         if checkpoint_dir is not None and base_seed is None:
             raise ValueError(
@@ -851,6 +852,7 @@ class Dataset:
             >>> extended[0].evaluation_calls, extended[0].extended
             (10, True)
         """
+        _check_adaptation_scope(approach)
         if isinstance(max_evaluations, bool) or not isinstance(max_evaluations, (int, np.integer, type(None))):
             raise TypeError(
                 f"[Dataset.extend_run] max_evaluations must be an int or None, got {type(max_evaluations).__name__}."

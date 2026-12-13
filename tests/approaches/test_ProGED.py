@@ -3,15 +3,23 @@
 import copy
 import json
 import logging
+import signal
+import subprocess
+import sys
+import textwrap
 import warnings
+from pathlib import Path
 
 import numpy as np
 import pytest
+from strategies import send_signal
 
 from SRToolkit.approaches import Approach, ProGED
 from SRToolkit.dataset.background_knowledge import BackgroundKnowledge
 from SRToolkit.dataset.dataset import Dataset
 from SRToolkit.evaluation import Evaluator
+from SRToolkit.evaluation.model_store import ModelStore
+from SRToolkit.evaluation.results import Results
 from SRToolkit.utils import expression
 from SRToolkit.utils.expression_constraints import MaxTokens, MaxTreeDepth
 from SRToolkit.utils.expression_tree import tokens_to_tree
@@ -412,3 +420,131 @@ def test_ask_derivation_step_limit_is_1000(copies, depth, expr):
     approach = ProGED(_branches(copies, depth))
     (candidate,) = approach.ask(se, approach.start(se, seed=0))
     assert (candidate if candidate is None else list(candidate.expr.tokens)) == expr
+
+
+# Acceptance: 2N calls straight == N calls, interrupt, resume to 2N
+_SESSION = textwrap.dedent(
+    """
+    import sys
+
+    import numpy as np
+
+    sys.path.insert(0, sys.argv[1])
+    from strategies import SignalAfter
+
+    from SRToolkit.approaches import ProGED
+    from SRToolkit.dataset.background_knowledge import BackgroundKnowledge
+    from SRToolkit.evaluation.evaluator import Evaluator
+    from SRToolkit.utils.symbol_library import SymbolLibrary
+
+
+    def session(checkpoint=None, resume=False, signal_after=None):
+        X = np.random.default_rng(0).random((10, 2)) + 0.5
+        lib = SymbolLibrary.from_symbol_list(["+", "*", "C"], num_variables=2)
+        approach = ProGED()  # a fresh object each session
+        approach.adapt(X, BackgroundKnowledge(lib), ())
+        se = Evaluator(X, X[:, 0] + X[:, 1], symbol_library=lib, max_evaluations=40, seed=0,
+                          success_threshold=-1, checkpoint=checkpoint, resume=resume)
+        if signal_after is not None:
+            se.register_callbacks(SignalAfter(signal_after))
+        with se.stop_on_signals():
+            approach.run(se, seed=0)
+        return se
+
+
+    if __name__ == "__main__":
+        se = session(sys.argv[2], resume=sys.argv[3] == "resume", signal_after=int(sys.argv[4]) or None)
+        se.close()
+    """
+)
+
+
+def _session(checkpoint=None, resume=False, signal_after=None):
+    namespace = {"__name__": "session"}
+    exec(_SESSION, namespace)
+    return namespace["session"](checkpoint, resume, signal_after)
+
+
+def _run_session(script, path, mode, signal_after):
+    tests_dir = str(Path(__file__).resolve().parents[1])
+    done = subprocess.run(
+        [sys.executable, str(script), tests_dir, str(path), mode, str(signal_after)], capture_output=True, text=True
+    )
+    assert done.returncode == 0, done.stderr
+
+
+@pytest.mark.parametrize(
+    "fresh_process", [False, pytest.param(True, marks=pytest.mark.slow)], ids=["same-process", "fresh-process"]
+)
+def test_proged_resume_equals_straight_run(tmp_path, fresh_process):
+    """An interrupted then resumed ProGED run equals a straight run. (implied)"""
+    path = tmp_path / "run.sqlite"
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        if fresh_process:
+            script = tmp_path / "session.py"
+            script.write_text(_SESSION)
+            _run_session(script, path, "new", 20)
+            assert len(Results.from_checkpoint(path)[0].trace) == 20  # interrupted at N
+            _run_session(script, path, "resume", 0)
+        else:
+            first = _session(path, signal_after=20)
+            assert len(first.trace) == 20
+            first.close()
+            _session(path, resume=True).close()
+        straight = _session()
+    resumed = Results.from_checkpoint(path)[0]
+    assert [m.to_dict() for m in resumed.all_models] == [m.to_dict() for m in straight.models]
+    assert resumed.trace == list(straight.trace)
+    assert resumed.skips == straight.skips
+
+
+def _proged_session(path=None, resume=False, signal_on_skip=False):
+    # ProGED on a small grammar that repeats itself, so samples are skipped as already evaluated.
+    X = np.random.default_rng(0).random((10, 2)) + 0.5
+    lib = SymbolLibrary.from_symbol_list(["+", "*"], num_variables=2)
+    approach = ProGED()
+    approach.adapt(X, BackgroundKnowledge(lib), ())
+    se = Evaluator(
+        X,
+        X[:, 0] + X[:, 1],
+        symbol_library=lib,
+        max_evaluations=40,
+        seed=0,
+        success_threshold=-1,
+        checkpoint=path,
+        resume=resume,
+        # A small skip limit, so it decides where the run ends.
+        settings=Settings(evaluator={"max_consecutive_skips": 3}),
+    )
+    if signal_on_skip:  # interrupt in the step of the second skip in a row, one before the limit
+        get_model = se.get_model
+
+        def lookup(*args, **kwargs):
+            model = get_model(*args, **kwargs)
+            if model is not None and se._skips_in_a_row == 1 and not se._interrupted:
+                send_signal(signal.SIGINT)
+            return model
+
+        se.get_model = lookup
+    with se.stop_on_signals():
+        approach.run(se, seed=0)
+    return se
+
+
+def test_proged_interrupted_among_skips_resumes_as_straight_run(tmp_path):
+    """A ProGED run interrupted among skips resumes as a straight run. (implied)"""
+    path = tmp_path / "run.sqlite"
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        first = _proged_session(path, signal_on_skip=True)
+        assert first.stop_reason == "interrupted"
+        first.close()
+        assert ModelStore(path, "read").get_header("snapshot_skips")["in_a_row"] == 2  # one before the limit
+        _proged_session(path, resume=True).close()
+        straight = _proged_session()
+    assert straight.stop_reason == "max_consecutive_skips"
+    resumed = Results.from_checkpoint(path)[0]
+    assert [m.to_dict() for m in resumed.all_models] == [m.to_dict() for m in straight.models]
+    assert resumed.trace == list(straight.trace)
+    assert resumed.skips == straight.skips
