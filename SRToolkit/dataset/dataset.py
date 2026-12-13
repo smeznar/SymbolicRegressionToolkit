@@ -14,51 +14,38 @@ from a [DataSource][SRToolkit.dataset.data_source.DataSource]; the
 
 What the task tells the approach besides the data (symbol library, samplers, constant bounds and
 default spec of free constants, advisory constraints, reference grammar, descriptions) is given as
-separate arguments, from which the dataset builds one
+separate arguments and gathered into one
 [BackgroundKnowledge][SRToolkit.dataset.background_knowledge.BackgroundKnowledge], available as
-``dataset.background_knowledge``.
+``dataset.background_knowledge``. Advisory constraints only record violations.
 
 The objective is how expressions are scored: the ranking function, the success threshold, the
 evaluation budget and the ``required_constraints``. An expression that breaks a required constraint
-is rejected with error ``+inf``. The ``max_constants`` and ``max_expr_length`` arguments are turned
-into [MaxConstants][SRToolkit.utils.expression_constraints.MaxConstants] (8 by default) and
-[MaxTokens][SRToolkit.utils.expression_constraints.MaxTokens] at the front of
-``required_constraints``. A ``MaxConstants`` / ``MaxTokens`` already in the list takes the place
-of its limit (a different non-negative limit is a ``ValueError``), and a negative limit adds
-nothing. The other settings of the evaluator, the ranking and parameter estimation are one
-[Settings][SRToolkit.utils.settings.Settings]; the dataset's limits stay arguments.
+is rejected with error ``+inf``. The ``max_constants`` (8 by default) and ``max_expr_length`` (no
+limit by default) arguments are added to ``required_constraints`` as
+[MaxConstants][SRToolkit.utils.expression_constraints.MaxConstants] and
+[MaxTokens][SRToolkit.utils.expression_constraints.MaxTokens]. The other settings of the evaluator,
+the ranking and parameter estimation are one [Settings][SRToolkit.utils.settings.Settings].
 
-The advisory constraints of the background knowledge only record violations. The evaluator from
-[create_evaluator][SRToolkit.dataset.dataset.Dataset.create_evaluator] gets the background
-knowledge and the required constraints, and so does an approach's
-[adapt][SRToolkit.approaches.approach.Approach.adapt]. Both constraint lists are stored as
-copies set up on the symbol library, so their checks can run.
+## Running approaches
+
+[evaluate_approach][SRToolkit.dataset.dataset.Dataset.evaluate_approach] runs seeded experiments
+of an approach and returns their results, optionally with checkpoints to resume from;
+[extend_run][SRToolkit.dataset.dataset.Dataset.extend_run] continues a checkpointed run with new
+limits. For many datasets and approaches, use an
+[ExperimentGrid][SRToolkit.experiments.experiment_grid.ExperimentGrid].
 
 ## Text
 
-[describe][SRToolkit.dataset.dataset.Dataset.describe] renders only the background knowledge
-and the required constraints, so it can go into a prompt; an evaluator from ``create_evaluator``
-gives the same text with
-[Evaluator.describe][SRToolkit.evaluation.evaluator.Evaluator.describe], so an approach
-can read it during the search. ``str(dataset)`` adds the ranking and the answer,
-[original_equation][SRToolkit.dataset.dataset.Dataset.original_equation]: given, or derived
-from ``ground_truth`` with the variable and target names.
+[describe][SRToolkit.dataset.dataset.Dataset.describe] renders the background knowledge and the
+required constraints without the answer, for prompts; an approach gets the same text from
+[Evaluator.describe][SRToolkit.evaluation.evaluator.Evaluator.describe]. ``str(dataset)`` adds the
+ranking and the answer, [original_equation][SRToolkit.dataset.dataset.Dataset.original_equation].
 
 ## File format
 
-[to_dict][SRToolkit.dataset.dataset.Dataset.to_dict] writes format 5: the background
-knowledge under ``"background_knowledge"``, the required constraints under
-``"required_constraints"``, the settings under ``"settings"``
-([Settings.to_dict][SRToolkit.utils.settings.Settings.to_dict]), and the answer
-(``ground_truth`` as tokens, its specs as ``ground_truth_constants``) and ``ranking_resample`` at
-the top level.
-[from_dict][SRToolkit.dataset.dataset.Dataset.from_dict] also reads formats 2–4 of
-earlier releases, with the same objective; saving the result writes format 5. Their flat
-``"kwargs"`` are sorted: ``constant_bounds``, ``max_constants``, ``max_expr_length`` and
-``ranking_resample`` become the arguments of the same name, each built-in setting goes to its
-section (e.g. ``method`` becomes ``minimize.method``), and any other key is a ``ValueError``.
-A ``None`` value is the default, except ``ranking_seed: None``, which becomes
-``ranking_resample=True`` (the run's seed, as before).
+[to_dict][SRToolkit.dataset.dataset.Dataset.to_dict] writes format 5.
+[from_dict][SRToolkit.dataset.dataset.Dataset.from_dict] also reads formats 2–4 of earlier
+releases, with the same objective; saving the result writes format 5.
 """
 
 import copy
@@ -173,6 +160,15 @@ def _resolve_task(
     return bk, tuple(_set_up_copy(c, bk.symbol_library) for c in required), settings
 
 
+def _as_dispatcher(callbacks: Callback | CallbackDispatcher | list[Callback] | None) -> CallbackDispatcher | None:
+    """Return ``callbacks`` as a dispatcher (``None`` stays ``None``)."""
+    if isinstance(callbacks, Callback):
+        return CallbackDispatcher(callbacks=[callbacks])
+    if isinstance(callbacks, list):
+        return CallbackDispatcher(callbacks=callbacks)
+    return callbacks
+
+
 def _derive_equation(tokens: list[str], variables: Mapping[str, VariableInfo], target: VariableInfo | None) -> str:
     """Return ``"<target name> = "`` plus ``tokens`` joined, variable tokens replaced by their names.
 
@@ -192,23 +188,21 @@ def _derive_equation(tokens: list[str], variables: Mapping[str, VariableInfo], t
 class Dataset:
     """One symbolic regression task: data splits, objective and background knowledge.
 
-    How background knowledge is given and how ``max_constants`` / ``max_expr_length`` become
-    required constraints is explained in the [module docstring][SRToolkit.dataset.dataset].
+    See the [module docstring][SRToolkit.dataset.dataset] for how the pieces fit together. The
+    constructor arguments that are not part of the background knowledge are available as attributes
+    of the same name; Attributes lists the data and the derived ones.
 
     Args:
         X: Inputs of shape ``(n_samples, n_variables)`` that the search runs on.
         symbol_library: Tokens expressions may use.
         ranking_function: ``"rmse"``, ``"bed"`` (see [BEDRanking][SRToolkit.evaluation.ranking.BEDRanking])
             or the import path of a custom [RankingFunction][SRToolkit.evaluation.ranking.RankingFunction].
-        y: Targets of shape ``(n_samples,)``, or ``None``.
-        max_evaluations: Evaluation budget; negative means no limit. ``0`` is rejected.
+        y: Targets of shape ``(n_samples,)``, or ``None``. With ``"rmse"`` and a ``ground_truth``,
+            ``None`` lets the evaluator compute the targets from it (``y`` stays ``None``).
+        max_evaluations: Evaluation budget; negative means no limit.
         ground_truth: The answer, as infix tokens or an
             [Expression][SRToolkit.utils.expression.Expression] carrying the specs of its labelled
-            constants (see [Constant][SRToolkit.utils.free_constants.Constant]); constants without
-            a spec use ``default_constant``. Read in ``symbol_library`` (an ``Expression`` with
-            another library is rebuilt from its tokens); it must parse. ``y`` can be computed from
-            it only if all its constants are fixed; BED samples the others from their priors.
-            ``None`` for none.
+            constants; constants without a spec use ``default_constant``. ``None`` for none.
         original_equation: Human-readable answer, e.g. ``"F = m*a"``; ``None`` derives it (see
             [original_equation][SRToolkit.dataset.dataset.Dataset.original_equation]).
         success_threshold: Error below which an expression counts as a success; ``None`` for none.
@@ -230,79 +224,50 @@ class Dataset:
         target: Information about the target.
         named_constants: Information per named constant, keyed by ``"lit"`` token (e.g. ``"c"``).
         description: Free text about the task.
-        constant_bounds: ``(lower, upper)`` range of the default spec, as for
-            [BackgroundKnowledge][SRToolkit.dataset.background_knowledge.BackgroundKnowledge];
-            ``None``: ``(-5, 5)``.
+        constant_bounds: ``(lower, upper)`` range of the default spec; ``None``: ``(-5, 5)``.
         default_constant: The default spec of free constants, a
-            [Constant][SRToolkit.utils.free_constants.Constant] template, as for
-            ``BackgroundKnowledge``; ``None``:
+            [Constant][SRToolkit.utils.free_constants.Constant] template; ``None``:
             [uniform_default(constant_bounds)][SRToolkit.utils.free_constants.uniform_default].
         reference_grammar: A [Grammar][SRToolkit.utils.grammar.grammar.Grammar] an approach may
             start from.
-        max_constants: Limit on free constants, added as ``MaxConstants``. ``None``: 8, unless
-            ``required_constraints`` lists one. Negative: no limit.
-        max_expr_length: Limit on tokens, added as ``MaxTokens``. ``None`` or negative: no limit.
+        max_constants: Limit on free constants, added as ``MaxConstants`` unless
+            ``required_constraints`` lists one. Negative: no limit; ``None``: the default, 8.
+        max_expr_length: Limit on tokens, added as ``MaxTokens`` unless ``required_constraints``
+            lists one. Negative: no limit; ``None``: the default, no limit.
         required_constraints: Further constraints every expression must satisfy; ``None`` for none.
         advisory_constraints: Hints about the search space: violations are recorded, the score is
             not changed; ``None`` for none.
         settings: The [Settings][SRToolkit.utils.settings.Settings] of the evaluator, the ranking
-            and parameter estimation; ``None``: ``Settings()``. It may not change
-            ``evaluator.max_constants`` / ``evaluator.max_expr_length``; use the ``max_constants`` /
-            ``max_expr_length`` arguments.
-        ranking_resample: If ``True``, the ranking's randomness (BED points and behaviours, the
-            starting point of each fit) follows the evaluator's seed (the run seed) instead of the
-            dataset seed; a ``ranking_seed`` in ``settings`` still wins (see
+            and parameter estimation; ``None``: ``Settings()``.
+        ranking_resample: If ``True``, the ranking's randomness (BED points, the starting point of
+            each fit) follows each run's seed instead of the dataset seed (see
             [create_evaluator][SRToolkit.dataset.dataset.Dataset.create_evaluator]).
 
     Raises:
         ValueError: If ``X`` has a different number of columns than the symbol library has
-            variables; ``max_evaluations`` is ``0``; ``max_constants`` / ``max_expr_length`` is not an integer
-            or disagrees with a listed ``MaxConstants`` / ``MaxTokens``; ``settings`` sets
-            ``evaluator.max_constants`` or ``evaluator.max_expr_length`` to a non-default value;
-            ``ground_truth`` is an ndarray (pass a BED behaviour matrix to the BED ranking) or a
-            free spec of it has a ``value`` outside the bounds it takes from ``default_constant`` (see
-            [Expression.resolve][SRToolkit.utils.expression.Expression.resolve]); an
-            ``aux_data`` key is not a valid file name; a required constraint does not fit the symbol
-            library (raised by its ``setup``); or as for
-            [BackgroundKnowledge][SRToolkit.dataset.background_knowledge.BackgroundKnowledge].
-        TypeError: If ``required_constraints`` holds something that is not an
-            ``ExpressionConstraint``, ``settings`` is not a ``Settings``, ``ranking_resample`` is
-            not a ``bool``, ``ground_truth`` is neither a list of token strings nor an
-            ``Expression``, or as for ``BackgroundKnowledge``.
+            variables; ``max_evaluations`` is ``0``; ``max_constants`` / ``max_expr_length``
+            disagrees with a listed ``MaxConstants`` / ``MaxTokens``; ``settings`` sets
+            ``evaluator.max_constants`` or ``evaluator.max_expr_length`` (use the arguments); or
+            another argument is invalid (the message names it).
+        TypeError: If an argument has the wrong type (the message names it).
         ExpressionParseError: If ``ground_truth`` does not parse.
 
     Attributes:
         X: Inputs the search runs on.
         y: Targets the search runs on, or ``None``.
         test: The held-out [DataSplit][SRToolkit.dataset.data_split.DataSplit], or ``None``.
-        test_X: ``test.X``, or ``None``.
-        test_y: ``test.y``, or ``None``.
         aux_data: Extra data as ``{key: DataSplit}``; you may add entries.
         data_source: Origin of ``X`` / ``y`` (e.g. a
             [SampleSource][SRToolkit.dataset.data_source.SampleSource]), used to regenerate them;
             ``None`` if they were given directly.
         contains_constants: Whether the symbol library has a free-constant symbol.
-        settings: As given (``Settings()`` for ``None``).
-        ranking_resample: As given.
-        background_knowledge: The background knowledge (read-only).
-        symbol_library: ``background_knowledge.symbol_library`` (read-only).
-        samplers: ``background_knowledge.samplers``: a tuple in variable order, or ``None`` (read-only).
-        constant_bounds: ``background_knowledge.constant_bounds`` (read-only).
-        default_constant: ``background_knowledge.default_constant``, complete (read-only).
-        required_constraints: The required constraints as a tuple (read-only).
-        ranking_function: As given.
-        max_evaluations: As given.
-        success_threshold: As given.
+        background_knowledge: The background knowledge (read-only); ``symbol_library``,
+            ``samplers``, ``constant_bounds`` and ``default_constant`` are shortcuts to its fields.
+        required_constraints: The required constraints as a tuple, limits included (read-only).
         ground_truth: The answer as an ``Expression`` in ``symbol_library``, or ``None``.
-        ground_truth_constants: The specs of ``ground_truth`` sorted by label, or ``None`` if it
-            has none (read-only).
-        original_equation: The given answer, or one derived from ``ground_truth``; ``None`` if
-            neither (read-only).
-        seed: As given.
-        dataset_metadata: As given.
-        dataset_name: As given.
-        benchmark: As given.
-        version: As given.
+        ground_truth_constants: The specs of ``ground_truth`` sorted by label index (``C_2``
+            before ``C_10``), or ``None`` if it has none (read-only).
+        original_equation: The given answer, or one derived from ``ground_truth`` (read-only).
 
     Examples:
         >>> X = np.array([[1, 2], [3, 4], [5, 6]])
@@ -368,6 +333,8 @@ class Dataset:
         )
         self.ranking_resample = ranking_resample
 
+        if isinstance(max_evaluations, bool) or not isinstance(max_evaluations, (int, np.integer)):
+            raise TypeError(f"[Dataset] max_evaluations must be an int, got {type(max_evaluations).__name__}.")
         if max_evaluations == 0:
             raise ValueError("[Dataset] max_evaluations must be positive, or negative for no limit; got 0.")
         self.max_evaluations = max_evaluations
@@ -390,6 +357,8 @@ class Dataset:
             train_arrays["y"] = y
         self._train = DataSplit(train_arrays)
         self.test: DataSplit | None = None
+        if test_y is not None and test_X is None:
+            raise ValueError("[Dataset] test_y needs test_X.")
         if test_X is not None:
             test_arrays: dict[str, np.ndarray] = {"X": test_X}
             if test_y is not None:
@@ -448,21 +417,18 @@ class Dataset:
 
     @property
     def ground_truth_constants(self) -> tuple[Constant, ...] | None:
-        """The specs of ``ground_truth``, sorted by label; ``None`` if it has none (read-only)."""
+        """The specs of ``ground_truth``, sorted by label index; ``None`` if it has none (read-only)."""
         if self.ground_truth is None or not self.ground_truth.free_constants:
             return None
-        return tuple(sorted(self.ground_truth.free_constants, key=lambda c: c.label or ""))
+        return tuple(sorted(self.ground_truth.free_constants, key=lambda c: int(str(c.label).rpartition("_")[2])))
 
     @property
     def original_equation(self) -> str | None:
         """Human-readable answer, e.g. ``"F = m*a"`` (read-only).
 
         The given ``original_equation`` if it is not ``None``. Otherwise ``"<target name> = "``
-        followed by the infix tokens of ``ground_truth`` joined without spaces, each variable token
-        replaced by its name in ``background_knowledge.variables`` and the unary minus ``u-``
-        written ``-``. A variable with no entry or an empty name keeps its token. With no target or an empty target name the left
-        side is the first of ``y``, ``y_1``, ``y_2``, … that is not a variable's name. ``None`` if no
-        ``original_equation`` was given and ``ground_truth`` is ``None``.
+        followed by the tokens of ``ground_truth`` joined without spaces, each variable token
+        replaced by its name in ``background_knowledge.variables``. ``None`` if neither is given.
 
         Examples:
             >>> ds = Dataset(np.zeros((1, 2)), SymbolLibrary.default_symbols(2),
@@ -511,16 +477,17 @@ class Dataset:
 
     @property
     def X(self) -> np.ndarray:
-        """Input data the search runs on."""
+        """Input data the search runs on. Assigning it sets ``data_source`` to ``None``."""
         return self._train.arrays["X"]
 
     @X.setter
     def X(self, value: np.ndarray) -> None:
         self._train.arrays["X"] = value
+        self._train.data_source = None
 
     @property
     def y(self) -> np.ndarray | None:
-        """Target values the search runs on, or ``None`` if the dataset has no targets."""
+        """Target values the search runs on, or ``None``. Assigning it sets ``data_source`` to ``None``."""
         return self._train.arrays.get("y")
 
     @y.setter
@@ -529,6 +496,7 @@ class Dataset:
             self._train.arrays.pop("y", None)
         else:
             self._train.arrays["y"] = value
+        self._train.data_source = None
 
     @property
     def test_X(self) -> np.ndarray | None:
@@ -542,7 +510,11 @@ class Dataset:
 
     @property
     def data_source(self) -> DataSource | None:
-        """Origin of the data the search runs on (``SampleSource`` / ``UrlSource`` / ``None``)."""
+        """Origin of the data the search runs on (``SampleSource`` / ``UrlSource`` / ``None``).
+
+        Assigning it only records where the data comes from, for ``refresh`` and ``to_dict``; the
+        data is not regenerated.
+        """
         return self._train.data_source
 
     @data_source.setter
@@ -569,79 +541,73 @@ class Dataset:
 
         Each experiment searches with a new evaluator from
         [create_evaluator][SRToolkit.dataset.dataset.Dataset.create_evaluator]. Experiment ``i``
-        (from 0) is seeded with ``seed + i``, where ``seed`` is ``initial_seed`` or the dataset seed; it
-        is unseeded if both are ``None``. Approaches with ``adaptation_scope="once"`` adapt before the
+        (from 0) is seeded with ``seed + i``, where ``seed`` is ``initial_seed`` or the dataset seed
+        (unseeded if both are ``None``). Approaches with ``adaptation_scope="once"`` adapt before the
         first experiment, those with ``"experiment"`` before each one.
 
-        With ``checkpoint_dir``, each experiment keeps its models and trace in the checkpoint
+        With ``checkpoint_dir``, each experiment writes its models and trace to
         ``checkpoint_dir/{dataset_name}/{approach_name}/exp_{seed}.sqlite`` (the layout of an
-        [ExperimentGrid][SRToolkit.experiments.ExperimentGrid]; see
-        [Checkpoints][SRToolkit.evaluation.evaluator]), and its search, not its adaptation, runs
-        inside [stop_on_signals][SRToolkit.evaluation.evaluator.Evaluator.stop_on_signals]:
+        [ExperimentGrid][SRToolkit.experiments.experiment_grid.ExperimentGrid]; see
+        [Checkpoints][SRToolkit.evaluation.evaluator]). When every experiment has finished, the
+        checkpoints are deleted, or compacted and kept with ``keep_checkpoint=True``. On Ctrl-C or
+        SIGTERM the running experiment stops with stop reason ``"interrupted"``, no further ones
+        run, and all checkpoints are kept (with a ``UserWarning``); without ``checkpoint_dir`` the
+        signal is not caught and ``KeyboardInterrupt`` propagates. If a search raises, the
+        checkpoints are kept too and the exception propagates.
 
-        - when every experiment has finished, their checkpoints are deleted (or, with
-          ``keep_checkpoint=True``, kept and compacted, each into one self-contained file);
-        - if an experiment is interrupted (Ctrl-C or SIGTERM), no further experiments run: its
-          results are added with stop reason ``"interrupted"``, all checkpoints are kept, and a
-          ``UserWarning`` says where;
-        - if a search raises, all checkpoints are kept (committed and closed), and the exception
-          propagates.
-
-        With ``resume=True``, the call continues where an earlier one stopped: finished experiments
-        are read from their checkpoints as they are (without adapting, running or calling
-        callbacks), the interrupted one continues from its last snapshot (or starts anew, with a
-        ``UserWarning``, if the approach lacks the
-        [step interface][SRToolkit.approaches.approach.Approach.supports_steps]), and
-        the rest run. A finished run is not extended, and its settings are not checked against this
-        call's. Without
-        ``checkpoint_dir``, nothing is written to disk and no signal handlers are installed.
-
-        A result refers to its experiment's checkpoint (its
-        [checkpoint][SRToolkit.utils.types.EvalResult]) exactly when the file remains as the call
-        returns or raises: kept, interrupted or failed.
-
-        Every experiment's results are kept in memory until the call returns; for long runs, use
-        ``keep_all_models=False``, or an [ExperimentGrid][SRToolkit.experiments.ExperimentGrid],
-        which saves each experiment's results to its own file.
+        All results stay in memory until the call returns; for long runs use
+        ``keep_all_models=False`` or an ``ExperimentGrid``.
 
         Args:
             approach: The approach to run.
-            num_experiments: Number of independent runs.
+            num_experiments: Number of independent runs, at least 1.
             top_k: Number of best expressions kept per run.
             initial_seed: Base seed; ``None`` uses the dataset seed.
             results: [Results][SRToolkit.evaluation.results.Results] to append to in place;
                 ``None`` creates a new one.
-            callbacks: An [Callback][SRToolkit.evaluation.callbacks.Callback], a list of them, or a
+            callbacks: A [Callback][SRToolkit.evaluation.callbacks.Callback], a list of them, or a
                 [CallbackDispatcher][SRToolkit.evaluation.callbacks.CallbackDispatcher].
             verbose: Print a line as each experiment starts.
             adaptation_path: For ``adaptation_scope="once"``: the state file passed to
                 [adapt_or_load][SRToolkit.dataset.dataset.Dataset.adapt_or_load]; ``None``
                 adapts without saving.
             checkpoint_dir: Directory for the experiments' checkpoints, created if missing;
-                ``None`` (default) keeps them in memory.
-            resume: Continue the experiments whose checkpoints exist in ``checkpoint_dir``.
-                Default ``False``: an existing checkpoint raises ``FileExistsError``.
+                ``None`` (default) writes nothing to disk.
+            resume: Continue where an earlier call stopped: finished experiments are read from
+                their checkpoints (not run again), an interrupted one continues from its last
+                snapshot (or starts anew with a ``UserWarning`` if the approach lacks the
+                [step interface][SRToolkit.approaches.approach.Approach.supports_steps]), and the
+                rest run. Default ``False``: an existing checkpoint raises ``FileExistsError``.
             keep_checkpoint: Keep the checkpoints of finished experiments, e.g. to inspect all their
-                models later. Default ``False``.
+                models later or to [extend_run][SRToolkit.dataset.dataset.Dataset.extend_run].
+                Default ``False``.
             snapshot_interval: Seconds between snapshots in an experiment with a checkpoint;
                 ``None``: only when the approach's step loop ends. Default ``300.0``.
             keep_all_models: As for
                 [get_results][SRToolkit.evaluation.evaluator.Evaluator.get_results], for every
-                experiment, including those read from checkpoints. Default ``True``.
+                experiment. Default ``True``.
 
         Returns:
-            ``results`` (or a new ``Results``) with one entry per experiment run.
+            ``results`` (or a new ``Results``) with one entry per experiment run. A result's
+            ``checkpoint`` refers to its file if the file remains (kept or interrupted), else ``None``.
 
         Raises:
-            ValueError: If ``checkpoint_dir`` is given and the experiments are unseeded (``initial_seed``
-                and the dataset seed are ``None``): a checkpoint is named by its seed; if
-                ``keep_all_models`` is ``False`` and ``top_k <= 0`` (before anything runs). Also as for
-                [Evaluator][SRToolkit.evaluation.evaluator.Evaluator] with ``resume=True``
-                when an interrupted experiment continues (e.g. its checkpoint is of a run with other
-                settings).
+            ValueError: If ``num_experiments < 1``; if ``checkpoint_dir`` is given but the
+                experiments are unseeded (a checkpoint is named by its seed); if ``keep_all_models``
+                is ``False`` and ``top_k <= 0``; or, when an interrupted experiment continues, as for
+                [Evaluator][SRToolkit.evaluation.evaluator.Evaluator] with ``resume=True`` (e.g. its
+                checkpoint is of a run with other settings).
             FileExistsError: If ``resume`` is ``False`` and an experiment's checkpoint exists.
+
+        See Also:
+            - [extend_run][SRToolkit.dataset.dataset.Dataset.extend_run]: continue a checkpointed
+              run with new limits.
+            - [ExperimentGrid][SRToolkit.experiments.experiment_grid.ExperimentGrid]: run many
+              datasets and approaches, each experiment saved to its own file.
         """
         _check_adaptation_scope(approach)
+        if num_experiments < 1:
+            raise ValueError(f"[Dataset.evaluate_approach] num_experiments must be at least 1, got {num_experiments}.")
         base_seed = self.seed if initial_seed is None else initial_seed
         if checkpoint_dir is not None and base_seed is None:
             raise ValueError(
@@ -654,14 +620,7 @@ class Dataset:
         if results is None:
             results = Results()
 
-        if isinstance(callbacks, Callback):
-            dispatcher = CallbackDispatcher(callbacks=[callbacks])
-            callbacks = dispatcher
-        elif isinstance(callbacks, list):
-            if len(callbacks) == 0:
-                callbacks = None
-            else:
-                callbacks = CallbackDispatcher(callbacks=callbacks)
+        callbacks = _as_dispatcher(callbacks)
 
         dataset_name = self.dataset_name
         checkpoints: list[str] = []
@@ -775,47 +734,29 @@ class Dataset:
 
         Use it to give a finished or interrupted run a larger budget, a lower threshold or other
         callbacks (e.g. a longer time limit). The run goes back to its last snapshot and continues
-        from there, with its seed (see [Extending runs][SRToolkit.evaluation.evaluator]). If the
-        approach's search depends only on its saved state, not on its limits, the result equals a
-        run that had the new limits from the start.
+        from there with its seed (see [Extending runs][SRToolkit.evaluation.evaluator]). Limits left
+        as ``None`` stay as they were; this dataset's own ``max_evaluations`` and
+        ``success_threshold`` are not used. As in
+        [evaluate_approach][SRToolkit.dataset.dataset.Dataset.evaluate_approach], the approach
+        adapts first, the callbacks get ``on_experiment_start`` and ``on_experiment_end``, and
+        Ctrl-C stops the run cleanly; call ``extend_run`` again with ``None`` limits to continue an
+        interrupted extension. When the run ends, the checkpoint is compacted into one file.
 
-        Limits left as ``None`` stay as they were; this dataset's own ``max_evaluations`` and
-        ``success_threshold`` are not used. If nothing changes (the same limits and callbacks), the
-        call is a plain resume: a finished run stays finished and an interrupted one continues. As
-        in [evaluate_approach][SRToolkit.dataset.dataset.Dataset.evaluate_approach], the
-        approach adapts first, the callbacks get ``on_experiment_start`` and ``on_experiment_end``,
-        and Ctrl-C stops the run cleanly.
-
-        The checkpoint must come from this dataset: the same settings apart from the limits. The
-        setting ``evaluator.max_consecutive_skips`` is not a limit and cannot change, so a run stopped by it
-        stops again at once. The approach is not checked, so pass the run's approach. If an extension is interrupted, call
-        ``extend_run`` again with ``None`` limits to continue it. When the run ends, the checkpoint
-        is compacted into one file, which the result refers to.
-
-        Note:
-            The checkpoint is extended in place, so afterwards it holds the extended run. The
-            results of the original run do not change: keep them (e.g. with
-            [save][SRToolkit.evaluation.results.Results.save]), or copy the checkpoint first if
-            you need the original file. Their
-            [open_checkpoint][SRToolkit.utils.types.EvalResult.open_checkpoint] raises once the
-            limits change. For an approach that is deterministic from its state, the extended run
-            starts with the original run's calls, so the statistics of its first ``n`` calls (e.g.
-            [best_error_within][SRToolkit.utils.types.EvalResult.best_error_within] ``([n])``) are
-            those of the original run, with ``n`` its ``evaluation_calls``.
+        The checkpoint must come from this dataset (the same settings apart from the limits). The
+        approach is not checked, so pass the run's approach.
 
         Args:
             approach: The approach of the run, which must implement the step interface (see
                 [supports_steps][SRToolkit.approaches.approach.Approach.supports_steps]).
             checkpoint: The run's checkpoint.
             max_evaluations: The new total budget, at least the calls the run made; negative for
-                no limit; ``None`` (default) keeps the last segment's.
-            success_threshold: The new threshold (a negative one is never reached); ``None``
-                (default) keeps the last segment's.
-            callbacks: An [Callback][SRToolkit.evaluation.callbacks.Callback], a list of them,
+                no limit; ``None`` (default) keeps the last one.
+            success_threshold: The new threshold; ``None`` (default) keeps the last one.
+            callbacks: A [Callback][SRToolkit.evaluation.callbacks.Callback], a list of them,
                 or a [CallbackDispatcher][SRToolkit.evaluation.callbacks.CallbackDispatcher];
-                ``None`` for none; the run's earlier callbacks are not reused. Give them in the run's
-                order, so they get their saved states (e.g. a longer ``TimeLimitCallback`` counts on from the
-                time saved with the snapshot).
+                ``None`` for none (the run's earlier callbacks are not reused). Give them in the
+                run's order, so they get their saved states (e.g. a longer ``TimeLimitCallback``
+                counts on from the time saved with the snapshot).
             top_k: As for [get_results][SRToolkit.evaluation.evaluator.Evaluator.get_results].
             keep_all_models: As for ``get_results``.
             snapshot_interval: As for [Evaluator][SRToolkit.evaluation.evaluator.Evaluator].
@@ -824,21 +765,23 @@ class Dataset:
                 [adapt_or_load][SRToolkit.dataset.dataset.Dataset.adapt_or_load].
 
         Returns:
-            New results with the run's [EvalResult][SRToolkit.utils.types.EvalResult]; its
+            A new ``Results`` with one entry, the run's
+            [EvalResult][SRToolkit.utils.types.EvalResult], which refers to the checkpoint; its
             ``stop_reason`` is ``"interrupted"`` after Ctrl-C or SIGTERM (with a ``UserWarning``).
 
         Raises:
-            TypeError: Before anything is changed: if ``max_evaluations``
-                is not an ``int``, numpy integer or ``None``, or ``success_threshold`` is not a real
-                number or ``None`` (``bool`` is rejected for both); if a callback's ``to_dict``
-                holds a value that cannot be saved (see
-                [serialization][SRToolkit.utils.serialization]).
-            ValueError: Before anything is changed: if ``max_evaluations`` is ``0``, or
-                non-negative and below the calls the run made (an extension does not shorten a
-                run); if ``keep_all_models`` is ``False`` and ``top_k <= 0``; if the approach does
-                not support snapshots; if the file is not a checkpoint, or is of a run with other
-                settings than this dataset's (the message names them).
+            TypeError: If ``max_evaluations`` or ``success_threshold`` has the wrong type, or a
+                callback's ``to_dict`` holds a value that cannot be saved (see
+                [serialization][SRToolkit.utils.serialization]). Nothing is changed.
+            ValueError: If ``max_evaluations`` is ``0`` or below the calls the run made; if
+                ``keep_all_models`` is ``False`` and ``top_k <= 0``; if the approach does not
+                support snapshots; or if the file is not a checkpoint, or is of a run with other
+                settings than this dataset's (the message names them). Nothing is changed.
             FileNotFoundError: If no file exists at ``checkpoint``.
+
+        See Also:
+            - [evaluate_approach][SRToolkit.dataset.dataset.Dataset.evaluate_approach]: start the
+              run, with ``keep_checkpoint=True``.
 
         Examples:
             >>> import tempfile
@@ -851,6 +794,10 @@ class Dataset:
             ...     extended = dataset.extend_run(ProGED(), first[0].checkpoint["path"], max_evaluations=10)
             >>> extended[0].evaluation_calls, extended[0].extended
             (10, True)
+
+        Notes:
+            The checkpoint is extended in place, so copy it first if you need the original file.
+            The results of the original run do not change.
         """
         _check_adaptation_scope(approach)
         if isinstance(max_evaluations, bool) or not isinstance(max_evaluations, (int, np.integer, type(None))):
@@ -870,12 +817,11 @@ class Dataset:
             raise ValueError(
                 f"[Dataset.extend_run] {approach.name} cannot continue from a snapshot, so its runs cannot be extended."
             )
-        if isinstance(callbacks, Callback):
-            callbacks = CallbackDispatcher(callbacks=[callbacks])
-        elif isinstance(callbacks, list):
-            callbacks = CallbackDispatcher(callbacks=callbacks) if callbacks else None
+        callbacks = _as_dispatcher(callbacks)
         # Raises TypeError for a config that cannot be saved, before anything is changed.
-        configs = to_json_safe([cb.to_dict() for cb in (callbacks.get_callbacks() if callbacks else [])], "callbacks")
+        configs = to_json_safe(
+            [cb.to_dict() for cb in (callbacks.get_callbacks() if callbacks is not None else [])], "callbacks"
+        )
         store = ModelStore(checkpoint, "read")
         try:
             seed = store.get_header("seed")
@@ -975,15 +921,13 @@ class Dataset:
         """Adapt ``approach`` to this dataset, or load its saved adapted state.
 
         If ``path`` names an existing file and ``force`` is off, the state is loaded from it with
-        [load_adapted_state][SRToolkit.approaches.approach.Approach.load_adapted_state].
-        Otherwise the approach runs [adapt][SRToolkit.approaches.approach.Approach.adapt] on
-        ``X``, ``background_knowledge`` and ``required_constraints`` and, if ``path`` is set, saves
-        the state there with
+        [load_adapted_state][SRToolkit.approaches.approach.Approach.load_adapted_state] (it is
+        not checked against this dataset). Otherwise the approach runs
+        [adapt][SRToolkit.approaches.approach.Approach.adapt] on ``X``, ``background_knowledge``
+        and ``required_constraints`` and, if ``path`` is set, saves the state there with
         [save_adapted_state][SRToolkit.approaches.approach.Approach.save_adapted_state],
-        creating its parent directories. The state is written to a temporary file next to ``path``
-        and moved into place, so jobs adapting in parallel never load a half-written file; if saving
-        fails, the exception propagates and no file is left behind. An existing file is loaded as
-        is; it is not checked against this dataset. Does not check ``adaptation_scope``.
+        creating its parent directories. The file is written atomically, so parallel jobs never
+        load a half-written one.
 
         Args:
             approach: The approach to adapt.
@@ -1022,27 +966,22 @@ class Dataset:
     ) -> Evaluator:
         """Create an [Evaluator][SRToolkit.evaluation.evaluator.Evaluator] for this dataset.
 
-        The evaluator gets the parts of the background knowledge (its ``constraints`` as advisory
-        constraints), ``required_constraints`` as required (and adds no limits of its own), and
-        ``ground_truth`` with its specs. Its ``background_knowledge`` is rebuilt from these parts, so its
-        ``to_dict()``, ``describe()`` and ``priors()`` equal this dataset's.
-
-        It gets ``settings`` with ``evaluator.max_constants`` and ``evaluator.max_expr_length`` set
-        to ``-1`` (the limits are in ``required_constraints``) and ``evaluator.ranking_seed``:
+        The evaluator gets the data, objective, ``settings`` and background knowledge of this
+        dataset, so its ``describe()`` and ``priors()`` equal this dataset's. Its
+        ``evaluator.ranking_seed`` is:
 
         - the one in ``settings``, if set;
         - otherwise unset if ``ranking_resample``, so the ranking uses the evaluator's seed;
         - otherwise the dataset seed (``0`` if ``None``), so every run is scored by the same
-          objective: the same BED points and behaviours, and the same starting point for each
-          expression's fit.
+          objective (the same BED points and the same starting point for each fit).
 
         To score held-out data as the search did, pass the returned evaluator's ``settings`` and
         ``background_knowledge`` to
         [HoldoutMetric][SRToolkit.evaluation.result_augmentation.HoldoutMetric].
 
         Args:
-            metadata: Metadata to attach to the evaluator; ``dataset_name`` and ``dataset_metadata`` are
-                added to it in place.
+            metadata: Metadata to attach to the evaluator, to which ``dataset_name`` and
+                ``dataset_metadata`` are added; the dict passed in is not changed.
             seed: Seed of the evaluator; ``None`` uses the dataset seed.
             checkpoint: The evaluator's checkpoint file; ``None`` (default) keeps its models in
                 memory.
@@ -1061,14 +1000,17 @@ class Dataset:
             FileExistsError: As for ``Evaluator`` with a ``checkpoint``.
             FileNotFoundError: As for ``Evaluator`` with ``resume=True``.
 
+        See Also:
+            - [evaluate_approach][SRToolkit.dataset.dataset.Dataset.evaluate_approach]: run an
+              approach with a fresh evaluator per experiment.
+
         Examples:
             >>> X = np.array([[1, 2], [3, 4], [5, 6]])
             >>> dataset = Dataset(X, SymbolLibrary.default_symbols(2), y=np.array([3, 7, 11]))
             >>> float(dataset.create_evaluator().evaluate_expr(["X_1", "+", "X_0"]).error)  # doctest: +ELLIPSIS
             0.0...
         """
-        if metadata is None:
-            metadata = dict()
+        metadata = dict(metadata or {})
         if self.dataset_metadata is not None:
             metadata["dataset_metadata"] = self.dataset_metadata
         metadata["dataset_name"] = self.dataset_name
@@ -1113,8 +1055,11 @@ class Dataset:
 
         Returns:
             [BackgroundKnowledge.describe][SRToolkit.dataset.background_knowledge.BackgroundKnowledge.describe]
-            with ``required_constraints`` listed as enforced. Unlike ``str(dataset)``, it has no ground
-            truth, equation or success threshold.
+            with ``required_constraints`` listed as enforced. Unlike ``str(dataset)``, it has no
+            answer or success threshold.
+
+        See Also:
+            - [priors][SRToolkit.dataset.dataset.Dataset.priors]: the constraints as records.
         """
         return self.background_knowledge.describe(self.required_constraints)
 
@@ -1130,6 +1075,9 @@ class Dataset:
             required constraint and
             [BackgroundKnowledge.priors][SRToolkit.dataset.background_knowledge.BackgroundKnowledge.priors],
             each in order.
+
+        See Also:
+            - [describe][SRToolkit.dataset.dataset.Dataset.describe]: the same task as text.
         """
         return {
             "required": [c.summary() for c in self.required_constraints],
@@ -1139,14 +1087,9 @@ class Dataset:
     def __str__(self) -> str:
         """Return a description of the dataset, including the answer.
 
-        It gives [original_equation][SRToolkit.dataset.dataset.Dataset.original_equation] (omitted
-        when ``None``), the ranking with its success rule, a line
-        ``Non-default settings: section.field=value, ...`` (values in their saved form, as in
-        [Settings.to_dict][SRToolkit.utils.settings.Settings.to_dict]; sections in stored order,
-        fields in declaration order, without a custom section's ``section_class``; omitted when all
-        settings are default), then
-        [describe][SRToolkit.dataset.dataset.Dataset.describe] and a pointer to
-        ``dataset_metadata``. Use ``describe`` for prompts.
+        It gives [original_equation][SRToolkit.dataset.dataset.Dataset.original_equation], the
+        ranking with its success rule, the non-default settings, then
+        [describe][SRToolkit.dataset.dataset.Dataset.describe]. Use ``describe`` for prompts.
 
         Returns:
             The multi-line description.
@@ -1176,7 +1119,7 @@ class Dataset:
         rows where it is not finite are redrawn.
 
         Args:
-            n: Number of rows.
+            n: Number of rows, at least 1.
             seed: Seed of a local random generator, so the same seed gives the same data. ``None``
                 gives different data each time. NumPy's global random state is never touched.
 
@@ -1185,13 +1128,19 @@ class Dataset:
             shape ``(n, n_variables)``.
 
         Raises:
-            ValueError: If the dataset has no samplers, or ``y`` is needed and ``ground_truth`` is
-                ``None`` or has a free constant without a fixed value in its specs, or fewer than
-                1 in 1000 sampled rows has a finite ``y``.
-            TypeError: If an import-path ``ranking_function`` does not name a
-                [RankingFunction][SRToolkit.evaluation.ranking.RankingFunction].
-            ImportError: If an import-path ``ranking_function`` cannot be imported.
+            ValueError: If ``n < 1``, the dataset has no samplers, or ``y`` is needed and ``ground_truth`` is
+                ``None`` or has a free constant without a fixed value in its specs, or almost no
+                sampled row has a finite ``y``.
+            TypeError: As for [create_evaluator][SRToolkit.dataset.dataset.Dataset.create_evaluator]
+                with an import-path ``ranking_function``.
+            ImportError: As for ``create_evaluator``.
+
+        See Also:
+            - [resample_inplace][SRToolkit.dataset.dataset.Dataset.resample_inplace]: replace the
+              dataset's data instead.
         """
+        if n < 1:
+            raise ValueError(f"[Dataset.resample] n must be at least 1, got {n}.")
         if self.samplers is None:
             raise ValueError(
                 f"[Dataset.resample] Dataset '{self.dataset_name}' has no samplers defined. "
@@ -1210,7 +1159,9 @@ class Dataset:
     def resample_inplace(self, n: int, seed: int | None = None) -> "Dataset":
         """Replace ``X`` and ``y`` with data from [resample][SRToolkit.dataset.dataset.Dataset.resample].
 
-        ``y`` becomes ``None`` if the ranking does not need targets.
+        ``y`` becomes ``None`` if the ranking does not need targets. ``data_source`` becomes
+        ``SampleSource(n, seed)``, or ``None`` if ``seed`` is ``None`` (so ``to_dict`` saves the
+        arrays).
 
         Args:
             n: Number of rows.
@@ -1223,12 +1174,17 @@ class Dataset:
             ValueError: As for ``resample``.
             TypeError: As for ``resample``.
             ImportError: As for ``resample``.
+
+        See Also:
+            - [resample][SRToolkit.dataset.dataset.Dataset.resample]: draw data without changing
+              the dataset.
         """
         result = self.resample(n, seed=seed)
         if isinstance(result, tuple):
             self.X, self.y = result
         else:
             self.X, self.y = result, None
+        self.data_source = None if seed is None else SampleSource(n_samples=n, seed=seed)
         return self
 
     def _persist_to_cache(self) -> None:
@@ -1252,19 +1208,15 @@ class Dataset:
         [from_dict][SRToolkit.dataset.dataset.Dataset.from_dict].
 
         Returns:
-            A dict with ``format_version`` (``5``), ``dataset_name``, ``benchmark``, ``version``,
-            ``ranking_function``, ``max_evaluations``, ``success_threshold``, ``original_equation``
-            (the given string, or ``None`` when derived), ``seed``, ``dataset_metadata``,
-            ``settings`` ([Settings.to_dict][SRToolkit.utils.settings.Settings.to_dict]),
-            ``ranking_resample``,
-            ``ground_truth`` (token list or ``None``), ``ground_truth_constants`` (a list of
-            [Constant.to_dict][SRToolkit.utils.free_constants.Constant.to_dict], or ``None``),
-            ``data_source``, ``test``, ``aux``, ``background_knowledge``
-            ([BackgroundKnowledge.to_dict][SRToolkit.dataset.background_knowledge.BackgroundKnowledge.to_dict])
-            and ``required_constraints`` (each constraint's ``to_dict``, the limit ones included).
+            The format 5 dictionary: the arguments, the background knowledge, the required
+            constraints (limits included), the settings and where each split's data comes from.
 
         Raises:
             ValueError: If ``benchmark`` or ``version`` is ``None``.
+
+        See Also:
+            - [from_dict][SRToolkit.dataset.dataset.Dataset.from_dict]: load it back.
+            - [share.save][SRToolkit.share.save]: save datasets with their data to one archive.
 
         Examples:
             >>> X = np.array([[1, 2], [3, 4], [5, 6]])
@@ -1320,12 +1272,7 @@ class Dataset:
         """Load a dataset from its dictionary representation or a JSON file.
 
         Arrays come from the data cache, or are generated from their ``data_source``. Formats 2–4
-        are migrated (see the [module docstring][SRToolkit.dataset.dataset]): their flat
-        ``"kwargs"`` are sorted into settings sections, except ``constant_bounds``,
-        ``max_constants``, ``max_expr_length`` and ``ranking_resample``, which become the arguments
-        of the same name. For
-        ``d = ds.to_dict()``, ``from_dict(d).to_dict() == d``. Load ``.zip`` archives with
-        [share.load][SRToolkit.share.load].
+        of earlier releases are also read. For ``d = ds.to_dict()``, ``from_dict(d).to_dict() == d``.
 
         Args:
             d: Output of [to_dict][SRToolkit.dataset.dataset.Dataset.to_dict], or the path of a
@@ -1335,14 +1282,16 @@ class Dataset:
             The dataset.
 
         Raises:
-            ValueError: If ``d`` is a ``.zip`` path, ``format_version`` is not 2–5, a format 2–4
-                ``"kwargs"`` key is neither one of those arguments nor a built-in setting,
-                ``"ground_truth_constants"`` are given without a ``"ground_truth"`` or do not fit
-                it, or the constructor rejects the configuration.
+            ValueError: If ``format_version`` is not 2–5, or the dictionary or the configuration it
+                holds is invalid (the message names the problem).
             TypeError: As for the constructor.
             ImportError: If a saved sampler, constraint, ranking or settings section class cannot be
                 imported.
             FileNotFoundError: If a split's data is not in the cache and it has no ``data_source``.
+
+        See Also:
+            - [to_dict][SRToolkit.dataset.dataset.Dataset.to_dict]: the dictionary read here.
+            - [share.load][SRToolkit.share.load]: load ``.zip`` archives written by ``share.save``.
 
         Examples:
             >>> from SRToolkit.dataset.sampling import UniformSampling
@@ -1430,8 +1379,9 @@ class Dataset:
             # Resolve from the cache, materialising from the split's own source if needed. The
             # config slice keeps the dataset's samplers / ground truth, which a SampleSource needs.
             path = data_cache.resolve(benchmark, version, key, {**dd, "data_source": source_dict})
-            data = np.load(str(path))
-            return DataSplit({k: data[k] for k in data.files}, data_source=DataSource.from_dict(source_dict))
+            with np.load(str(path)) as data:
+                arrays = {k: data[k] for k in data.files}
+            return DataSplit(arrays, data_source=DataSource.from_dict(source_dict))
 
         # The ground truth with its specs, which are saved next to its tokens.
         specs = [Constant.from_dict(c) for c in dd.get("ground_truth_constants") or ()]
@@ -1477,7 +1427,7 @@ class Dataset:
     def from_samplers(
         cls,
         ground_truth: list[str] | Expression,
-        samplers: list[Sampler] | Mapping[str, Sampler] | None = None,
+        samplers: list[Sampler] | Mapping[str, Sampler],
         symbol_library: SymbolLibrary | None = None,
         n_samples: int = 10000,
         seed: int | None = None,
@@ -1507,24 +1457,27 @@ class Dataset:
         """Build a dataset by sampling inputs and evaluating a ground truth on them.
 
         ``X`` is drawn from the samplers and ``y`` is computed as in
-        [resample][SRToolkit.dataset.dataset.Dataset.resample]. The data gets a
-        [SampleSource][SRToolkit.dataset.data_source.SampleSource] as ``data_source``, so ``to_dict``
-        stores no arrays and [refresh][SRToolkit.dataset.dataset.Dataset.refresh] regenerates it.
+        [resample][SRToolkit.dataset.dataset.Dataset.resample]. With a ``seed``, the data (and the
+        test split) gets a [SampleSource][SRToolkit.dataset.data_source.SampleSource] as
+        ``data_source``, so ``to_dict`` stores no arrays and
+        [refresh][SRToolkit.dataset.dataset.Dataset.refresh] regenerates identical data (``X``
+        equals ``resample(n_samples, seed)[0]``, the test split ``resample(n_test, seed + 1)[0]``);
+        without one, it has no source and ``to_dict`` stores the arrays.
 
         Args:
             ground_truth: The answer as infix tokens or an
                 [Expression][SRToolkit.utils.expression.Expression] with its specs; if the ranking
                 needs targets, every free constant in it needs a fixed value in its specs.
-            samplers: One [Sampler][SRToolkit.dataset.sampling.Sampler] per variable, as a list in
-                variable order or ``{token: sampler}``.
-            symbol_library: ``None`` uses the library of an ``Expression`` ground truth, and for a
-                token list
+            samplers: One [Sampler][SRToolkit.dataset.sampling.Sampler] per variable,
+                as a list in variable order or ``{token: sampler}``.
+            symbol_library: ``None``: the library of an ``Expression`` ground truth, otherwise
                 [default_symbols][SRToolkit.utils.symbol_library.SymbolLibrary.default_symbols] with
                 one variable per sampler.
             n_samples: Number of rows of ``X``.
-            seed: Seed of the draw, stored on the ``SampleSource``; ``None`` for none.
-            n_test: Rows of a held-out test split drawn the same way with seed ``seed + 1``, with its own
-                ``SampleSource``; ``None`` for no test split.
+            seed: Seed of the draw only; ``None`` for an unseeded draw. The dataset's own ``seed``
+                stays ``None``: set it, or pass ``initial_seed`` to ``evaluate_approach``, for seeded runs.
+            n_test: Rows of a held-out test split drawn the same way with seed ``seed + 1``;
+                ``None`` for no test split.
             ranking_function: As for ``Dataset``; ``y`` is generated only if the ranking needs targets.
             original_equation: As for ``Dataset``.
             success_threshold: As for ``Dataset``.
@@ -1551,11 +1504,15 @@ class Dataset:
             The dataset with freshly generated data.
 
         Raises:
-            ValueError: If ``samplers`` is ``None`` or empty, ``y`` cannot be computed (see
-                ``resample``), or the constructor rejects the arguments.
+            ValueError: If ``samplers`` is empty, ``y`` cannot be computed (see ``resample``), or
+                the constructor rejects the arguments.
             TypeError: As for the constructor, or as for ``resample``.
             ImportError: As for ``resample``.
             ExpressionParseError: As for the constructor.
+
+        See Also:
+            - [resample][SRToolkit.dataset.dataset.Dataset.resample]: draw more data from the same
+              samplers.
 
         Examples:
             >>> from SRToolkit.dataset.sampling import UniformSampling
@@ -1603,8 +1560,6 @@ class Dataset:
             settings=settings,
             ranking_resample=ranking_resample,
         )
-        dataset.data_source = SampleSource(n_samples=n_samples, seed=seed)
-
         # Reuse the canonical generation path (handles rmse/bed and its validation).
         dataset.resample_inplace(n_samples, seed=seed)
 
@@ -1616,14 +1571,17 @@ class Dataset:
                 test_arrays: dict[str, np.ndarray] = {"X": test_result[0], "y": test_result[1]}
             else:
                 test_arrays = {"X": test_result}
-            dataset.test = DataSplit(test_arrays, data_source=SampleSource(n_samples=n_test, seed=test_seed))
+            test_source = None if test_seed is None else SampleSource(n_samples=n_test, seed=test_seed)
+            dataset.test = DataSplit(test_arrays, data_source=test_source)
 
         return dataset
 
     def refresh(self) -> None:
         """Regenerate every split that has a ``data_source`` and reload it.
 
-        The new arrays overwrite the split's files in the data cache.
+        A seeded source reproduces the same data. The new arrays overwrite the split's files in the
+        data cache; splits without a ``data_source`` are written there too, as by
+        [to_dict][SRToolkit.dataset.dataset.Dataset.to_dict].
 
         Raises:
             ValueError: If ``data_source``, ``benchmark`` or ``version`` is ``None``.
@@ -1647,5 +1605,5 @@ class Dataset:
                 {**config, "data_source": split.data_source.to_dict()},
                 force=True,
             )
-            data = np.load(str(cache_path))
-            split.arrays = {k: data[k] for k in data.files}
+            with np.load(str(cache_path)) as data:
+                split.arrays = {k: data[k] for k in data.files}

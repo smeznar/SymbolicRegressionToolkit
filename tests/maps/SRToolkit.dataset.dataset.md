@@ -1,0 +1,200 @@
+# SRToolkit.dataset.dataset
+
+Tests: `tests/test_dataset.py`
+
+Not tested anywhere, on purpose: message wording (decided: loose `match=` on the argument name; the exact
+text is not pinned), the order of `required_constraints` (decided: not promised, compared as a multiset),
+the verbose line when an experiment is read from a checkpoint (decided: no test), the objective being the
+same across run seeds (covered by `create_evaluator_ranking_seed_rule` and the ranking / estimator seed
+tests in test_ranking.py and test_parameter_estimator.py), BED point selection (test_ranking.py).
+
+## Dataset, Dataset.background_knowledge, Dataset.symbol_library, Dataset.samplers, Dataset.constant_bounds, Dataset.default_constant, Dataset.required_constraints, Dataset.ground_truth_constants, Dataset.original_equation
+
+**Behaviour**
+- X, y and the test split are as given; no data_source. → `data_accessors`
+- Defaults: ranking "rmse", name "unnamed", no budget, no resampling. → `default_arguments`
+- contains_constants follows the library's free-constant symbol. → `contains_constants`
+- Flat arguments form background_knowledge; the shortcuts are its fields. → `flat_arguments_build_background_knowledge`
+- constant_bounds None is (-5, 5); default_constant is uniform_default(bounds). → `constant_defaults`
+- The views marked read-only cannot be assigned. → `views_are_read_only`
+- ground_truth is an Expression in the library; its specs sorted by label. → `ground_truth_constants_sorted_or_none[specs]`
+- No constants (a token list or empty specs) gives None. → `ground_truth_constants_sorted_or_none[no-specs]`, `ground_truth_constants_sorted_or_none[empty-specs]`
+- max_constants / max_expr_length become required constraints unless listed; negative adds none. → `limits_in_required_constraints`
+- Original equation: given (also ""), else derived from target and variable names, else None. → `original_equation_resolution`
+- aux_data entries (keys may hold spaces) become DataSplits. → `aux_data_becomes_data_splits`
+
+**Guarantees**
+- A constraint passed in is neither modified nor stored itself. → `required_constraints_input_unchanged`
+
+**Edge cases**
+- max_constants=0 is the smallest limit and is kept. → `limits_in_required_constraints[mc-zero]`
+- test_X alone gives a test split with X only. → `test_x_without_test_y`
+- An Expression in another library is rebuilt in the dataset's. → `ground_truth_rebuilt_in_dataset_library`
+- Empty names keep tokens, u- is "-", names are replaced as whole tokens. → `original_equation_fallbacks`
+- The left side of a derived equation avoids variable names. → `original_equation_fallbacks[y-taken]`, `original_equation_fallbacks[y-and-y1-taken]`
+- A token list ground truth is printed as given, parentheses kept. → `original_equation_fallbacks[token-list-verbatim]`
+
+**Raises**
+- ValueError for bad values, naming the argument. → `init_invalid_value_raises`
+- TypeError for wrong types, naming the argument. → `init_wrong_type_raises`
+- ExpressionParseError if ground_truth does not parse. → `unparsable_ground_truth_raises`
+
+**Regressions**
+- Constants used to sort C_10 before C_2. → `ground_truth_constants_sorted_or_none[label-index]`
+- test_y without test_X used to be dropped silently. → `init_invalid_value_raises[test-y-without-test-x]`
+- max_evaluations True / 2.5 used to be accepted. → `init_wrong_type_raises[budget-bool]`, `init_wrong_type_raises[budget-float]`
+
+## Dataset.X, Dataset.y, Dataset.test_X, Dataset.test_y, Dataset.data_source
+
+**Behaviour**
+- Assigning X or y replaces it; y = None drops the target. → `setters_replace_data`
+- Assigning X or y sets data_source to None (regression). → `setters_clear_data_source`
+- The test accessors return the test split's arrays, None without a split. → `data_accessors`
+
+## Dataset.evaluate_approach
+
+**Behaviour**
+- Experiment i gets seed + i; initial_seed wins; unseeded if none. → `experiments_seeded_from_base`
+- Results are appended in place, one per experiment, top_k models each. → `appends_one_result_per_experiment`
+- "once" adapts before the first experiment, "experiment" before each, "never" not. → `adapts_per_scope`
+- adaptation_path is only for scope "once": it adapts and saves, later runs load. → `once_adapts_through_path`, `adapts_per_scope[experiment-with-path]`
+- Finished checkpoints are deleted, or compacted and kept. → `checkpoints_after_success`
+- Ctrl-C stops the run as "interrupted", keeps the files and warns. → `interrupt_keeps_checkpoints`
+- Resuming an interrupted call gives the uninterrupted results. → `resume_equals_uninterrupted_run`
+- Without the step interface an interrupted run restarts, with a warning. → `resume_without_steps_restarts`
+- A raising search propagates; checkpoints are kept, committed and closed. → `search_exception_keeps_checkpoints`
+- keep_all_models=False keeps the top_k models, also for runs read from checkpoints. → `keep_all_models_false`
+- Callbacks in any form get experiment start and end events. → `callbacks_get_experiment_events`
+- Events carry names, the evaluator's threshold, budget, seed and "<dataset>_<approach>_<seed>". → `experiment_events_describe_the_run`
+- By default one verbose experiment runs; verbose prints one line each. → `verbose_prints_per_experiment`
+- snapshot_interval (default 300 s) reaches the evaluator. → `snapshot_interval_reaches_evaluator`
+
+**Edge cases**
+- Ctrl-C during adaptation, or without checkpoint_dir, propagates. → `uncaught_signals_propagate`
+- Finished checkpoints are read: no adapt, run, callbacks or settings check. → `resume_reads_finished_without_running`
+
+**Raises**
+- ValueError / FileExistsError for the documented bad calls, before anything runs. → `evaluate_approach_invalid_raises`
+- ValueError for num_experiments < 1 (regression). → `num_experiments_below_one_raises`
+
+## Dataset.extend_run
+
+**Behaviour**
+- An extension equals a straight run with the new limits (budget, threshold, interrupted, cut). → `extension_equals_straight_run`
+- None keeps the limits; a run that already meets them stops at once. → `limits_after_extension`
+- An interrupted extension continues with None limits. → `interrupted_extension_continues`
+- After a failed extension, None limits continue it. → `failed_extension_continues`
+- A longer TimeLimitCallback counts on from the saved time. → `longer_time_limit_counts_from_saved_time`
+- The approach adapts first; callbacks get experiment events and the id. → `extension_adapts_and_reports_events`
+- keep_all_models=False keeps the top_k models. → `extension_keeps_top_k_models`
+
+**Edge cases**
+- An int threshold of the first run is not seen as a change. → `limits_after_extension[int-threshold]`
+
+**Raises**
+- TypeError / ValueError / FileNotFoundError for bad limits, files or settings; nothing changes. → `invalid_extension_raises_and_changes_nothing`
+
+**Regressions**
+- An unsaveable callback raised only after the approach adapted. → `unsaveable_callback_raises_before_adapting`
+- An int first threshold read back as float made a no-change extension raise. → `limits_after_extension[int-threshold]`
+
+## Dataset.adapt_or_load
+
+**Behaviour**
+- Loads an existing file, otherwise adapts on the task and saves; force re-adapts. → `adapt_or_load_per_path_state`
+
+**Edge cases**
+- Without a path, an approach lacking load/save just adapts. → `adapt_or_load_without_path_needs_no_state_io`
+- A bare file name saves in the working directory. → `adapt_or_load_per_path_state[bare-name]`
+
+**Raises**
+- NotImplementedError without load/save when a path is set. → `adapt_or_load_without_state_io_raises`
+
+**Regressions**
+- Parallel jobs read a half-written state file: saving goes to a same-suffix temporary file. → `adapt_or_load_saves_atomically`
+
+## Dataset.create_evaluator
+
+**Behaviour**
+- The evaluator has the task: text, priors, background knowledge, settings; targets from the ground truth when y is None. → `evaluator_matches_dataset_task`
+- ranking_seed: from settings, else None if resampling, else dataset seed or 0. → `ranking_seed_rule`
+- Metadata gets dataset_name and dataset_metadata; seed and interval default. → `metadata_and_seed`
+- A broken required limit scores +inf; there is no hidden default limit. → `required_limits_scored`
+
+**Guarantees**
+- The metadata dict passed in is not changed (regression). → `metadata_dict_not_changed`
+
+**Raises**
+- ValueError / ImportError / FileExistsError / FileNotFoundError for the documented cases. → `create_evaluator_invalid_raises`
+
+## Dataset.describe, Dataset.priors, Dataset.__str__
+
+**Behaviour**
+- describe is the background-knowledge text with required constraints, no answer. → `describe_is_bk_text_without_answer`
+- priors: required summaries, then the background-knowledge priors. → `priors_records`
+- str has the answer, ranking, describe and a metadata pointer. → `str_contains_answer_ranking_and_describe`
+
+**Edge cases**
+- The "Non-default settings" line lists fields in section and field order. → `str_non_default_settings_line`
+- Without an answer the equation line is left out. → `str_omits_equation_when_none`
+
+## Dataset.resample, Dataset.resample_inplace
+
+**Behaviour**
+- rmse gives (X, y) with y from the ground truth (fixed constants valued); bed gives X. → `resample_returns_data`
+- Same seed gives the same data; the dataset and the global RNG stay untouched. → `resample_seeded_without_side_effects`
+- Rows with a non-finite y are redrawn and y matches X. → `resample_redraws_non_finite_rows`
+- resample_inplace stores resample(n, seed) and returns self. → `resample_inplace_replaces_data`
+- resample_inplace sets data_source to SampleSource(n, seed), None unseeded (regression). → `resample_inplace_sets_data_source`
+
+**Edge cases**
+- n = 1 gives one row. → `resample_one_row`
+- Fewer than 1 in 1000 finite rows is an error, 1 in 200 is fine. → `resample_finite_fraction_rule`
+
+**Raises**
+- ValueError naming what is missing (samplers, ground truth, unfixed constant, finite rows). → `resample_invalid_raises`
+- ValueError for n < 1 (regression). → `resample_n_below_one_raises`
+
+## Dataset.to_dict, Dataset.from_dict
+
+**Behaviour**
+- from_dict(to_dict()) gives the same dict and arrays (dict, JSON path, no ground truth, bed). → `round_trip`
+- to_dict writes the splits without a data_source, not the others. → `to_dict_caches_only_source_less_splits`
+
+**Edge cases**
+- Formats 2 to 4 load with the same objective as the equivalent dataset, also without samplers. → `migrates_old_formats`
+- A real format-3 file and cache load and re-save without a warning. → `v3_cache_loads_without_drift`
+- original_equation is saved as given, None when derived. → `to_dict_saves_given_equation_only`
+- The format 5 key list. → `to_dict_format5_keys`
+- An invalid aux key added later raises when saved. → `invalid_aux_key_added_later_raises_on_save`
+
+**Raises**
+- ValueError if benchmark or version is None. → `to_dict_requires_benchmark_and_version`
+- ValueError / FileNotFoundError / ImportError for bad formats, missing data and bad configs. → `from_dict_invalid_raises`
+
+**Regressions**
+- A dataset "ds__test" overwrote the test split of "ds". → `dataset_names_with_separators_do_not_collide`
+
+## Dataset.from_samplers
+
+**Behaviour**
+- Seeded: X = resample(n, seed), test = resample(n_test, seed + 1), with sources. → `from_samplers_seeded`
+- Defaults: 10000 rows, "rmse", "unnamed", no resampling. → `from_samplers_defaults`
+- Samplers as list or mapping; library given, the Expression's or the default. → `from_samplers_library_and_samplers`
+- Other arguments pass through; seed is the draw seed only. → `from_samplers_forwards_arguments`
+- Unseeded: no data_source on either split, arrays are saved (regression). → `from_samplers_unseeded_has_no_source`
+
+**Edge cases**
+- bed with n_test gives a test_X and no y. → `from_samplers_forwards_arguments`
+
+**Raises**
+- ValueError for empty samplers, an uncomputable y or a bad argument. → `from_samplers_invalid_raises`
+- TypeError when samplers is omitted (regression). → `from_samplers_requires_samplers`
+
+## Dataset.refresh
+
+**Behaviour**
+- Regenerates the seeded splits and overwrites the cache; source-less splits stay. → `refresh_regenerates_source_splits`
+
+**Raises**
+- ValueError without a train data_source, benchmark or version. → `refresh_invalid_raises`

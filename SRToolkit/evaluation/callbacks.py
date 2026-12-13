@@ -66,7 +66,10 @@ class ExprEvaluated:
         expression: The evaluated expression as a string.
         error: The ranking's error (lower is better); ``inf`` when ``status`` is not ``"ok"``.
         evaluation_number: Number of counted ``evaluate_expr`` calls so far, cache hits included.
-        experiment_id: Identifier of the current experiment.
+        experiment_id: ``"<dataset>_<approach>_<seed>"`` for a run started by
+            [Dataset][SRToolkit.dataset.dataset.Dataset] or
+            [ExperimentGrid][SRToolkit.experiments.experiment_grid.ExperimentGrid]; empty for an
+            evaluator used directly.
         is_new_best: ``True`` if the error is lower than all earlier ones; never for an ``inf`` error.
         status: How the evaluation ended; see [Status][SRToolkit.utils.types.Status].
     """
@@ -87,7 +90,10 @@ class ExprSkipped:
         reason: The reason passed to ``count_skip``, e.g. ``"rejected"``.
         skips_in_a_row: Skips in a row, this one included.
         evaluation_number: Number of counted ``evaluate_expr`` calls so far, cache hits included.
-        experiment_id: Identifier of the current experiment.
+        experiment_id: ``"<dataset>_<approach>_<seed>"`` for a run started by
+            [Dataset][SRToolkit.dataset.dataset.Dataset] or
+            [ExperimentGrid][SRToolkit.experiments.experiment_grid.ExperimentGrid]; empty for an
+            evaluator used directly.
     """
 
     reason: str
@@ -101,7 +107,10 @@ class BestExpressionFound:
     """Event for a new best expression.
 
     Attributes:
-        experiment_id: Identifier of the current experiment.
+        experiment_id: ``"<dataset>_<approach>_<seed>"`` for a run started by
+            [Dataset][SRToolkit.dataset.dataset.Dataset] or
+            [ExperimentGrid][SRToolkit.experiments.experiment_grid.ExperimentGrid]; empty for an
+            evaluator used directly.
         expression: The new best expression as a string.
         error: Its error.
         evaluation_number: Number of counted ``evaluate_expr`` calls so far, this one included.

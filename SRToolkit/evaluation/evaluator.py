@@ -239,8 +239,17 @@ results = dataset.extend_run(approach, path, max_evaluations=50_000)
 ```
 
 The run goes back to its last snapshot and continues from there with the new limits. So the result
-is the same as a run that had these limits from the start. The work since that snapshot is done
-again. If the run already meets the new limits, it stops right away.
+is the same as a run that had these limits from the start, if the approach's search depends only
+on its saved state. The work since that snapshot is done again. If the run already meets the new
+limits, it stops right away. An extension that changes nothing is a plain resume: a finished run
+stays finished and an interrupted one continues.
+
+The checkpoint is extended in place. Results of the original run keep their values, but their
+[open_checkpoint][SRToolkit.utils.types.EvalResult.open_checkpoint] raises once the limits
+change. For an approach that is deterministic from its state, the extended run starts with the
+original run's calls, so the statistics of its first ``n`` calls (e.g.
+[best_error_within][SRToolkit.utils.types.EvalResult.best_error_within] ``([n])``) are those of
+the original run, with ``n`` its ``evaluation_calls``.
 
 [EvalResult.limits][SRToolkit.utils.types.EvalResult] holds one segment for the run's start and
 one per extension that changes something (a plain resume adds nothing), each a dict with ``calls``

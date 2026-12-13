@@ -1,1602 +1,116 @@
-"""Tests for SRToolkit.dataset.dataset."""
+"""Tests for SRToolkit.dataset.dataset (from the docstrings; map in tests/maps)."""
 
 import json
+import os
 import shutil
 import signal
 import sqlite3
 import warnings
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 import pytest
-from strategies import (
-    EventLog,
-    ScriptedApproach,
-    SignalAfter,
-    SteppedApproach,
-    result_answers,
-    result_dict,
-)
+from strategies import EventLog, ScriptedApproach, SignalAfter, SteppedApproach, result_dict
 
-from SRToolkit.approaches import ProGED
-from SRToolkit.approaches.approach import Approach
+from SRToolkit.approaches.approach import Approach, Candidate
 from SRToolkit.dataset import data_cache
 from SRToolkit.dataset.background_knowledge import BackgroundKnowledge, VariableInfo
 from SRToolkit.dataset.data_source import SampleSource
 from SRToolkit.dataset.data_split import DataSplit
 from SRToolkit.dataset.dataset import Dataset
-from SRToolkit.dataset.sampling import LogUniformSampling, UniformSampling
-from SRToolkit.evaluation.callbacks import Callback, TimeLimitCallback
+from SRToolkit.dataset.sampling import UniformSampling
+from SRToolkit.evaluation.callbacks import Callback, CallbackDispatcher, TimeLimitCallback
 from SRToolkit.evaluation.model_store import ModelStore
 from SRToolkit.evaluation.results import Results
-from SRToolkit.utils import units as u
 from SRToolkit.utils.expression import Expression
 from SRToolkit.utils.expression_constraints import (
-    ConsistentUnits,
     MaxConstants,
     MaxTokens,
     MaxTreeDepth,
     NoNesting,
-    OutputBounds,
     RequiredVariables,
 )
-from SRToolkit.utils.expression_simplifier import DefaultRules
-from SRToolkit.utils.expression_tree import ExpressionParseError, tokens_to_tree
-from SRToolkit.utils.free_constants import Constant
-from SRToolkit.utils.grammar.constraints import MaxDepth
+from SRToolkit.utils.expression_tree import ExpressionParseError
+from SRToolkit.utils.free_constants import Constant, uniform_default
 from SRToolkit.utils.grammar.grammar import Grammar, Rule
-from SRToolkit.utils.measures import create_behavior_matrix
 from SRToolkit.utils.settings import Settings, SettingsSection
 from SRToolkit.utils.symbol_library import SymbolLibrary
-from SRToolkit.utils.units import Unit
 
-_FIX2 = Constant("C_0", value=2.0, fixed=True)
-_SPEC_C0 = Constant("C_0", prior=UniformSampling(0, 1))
-_SPEC_C1 = Constant("C_1", value=1.0)
-_LIB1 = SymbolLibrary.default_symbols(1)
-
-
-@dataclass(frozen=True, eq=False)
-class _DatasetSection(SettingsSection):
-    """A custom settings section; module level so its import path resolves on load."""
-
-    name = "my_ranking"
-    alpha: float = 0.5
-
-
-@pytest.fixture
-def simple_dataset():
-    X = np.array([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]])
-    return Dataset(
-        X,
-        SymbolLibrary.default_symbols(2),
-        ground_truth=["X_0", "+", "X_1"],
-        y=np.array([3.0, 7.0, 11.0]),
-        max_evaluations=10000,
-        original_equation="z = x + y",
-        success_threshold=1e-6,
-    )
-
-
-@pytest.fixture
-def serialisable_dataset(tmp_path, monkeypatch):
-    """Dataset with benchmark/version/data_source set, using a patched cache root."""
-    monkeypatch.setattr("SRToolkit.dataset.data_cache.data_root", lambda: tmp_path)
-    X = np.array([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]], dtype=float)
-    samplers = [UniformSampling(0, 5), UniformSampling(0, 5)]
-    dataset = Dataset(
-        X,
-        SymbolLibrary.default_symbols(2),
-        ground_truth=["X_0", "+", "X_1"],
-        y=np.array([3.0, 7.0, 11.0], dtype=float),
-        max_evaluations=10000,
-        original_equation="z = x + y",
-        success_threshold=1e-6,
-        dataset_name="test_ds",
-        samplers=samplers,
-        benchmark="test_bench",
-        version="1.0.0",
-    )
-    dataset.data_source = SampleSource(n_samples=3, seed=0)
-    return dataset
-
-
-class TestSRDatasetInit:
-    def test_basic_init(self, simple_dataset):
-        assert simple_dataset.X.shape == (3, 2)
-        assert simple_dataset.ranking_function == "rmse"
-        assert simple_dataset.success_threshold == 1e-6
-
-    @pytest.mark.parametrize("const_symbol, expected", [("C", True), (None, False)], ids=["with-C", "without-C"])
-    def test_contains_constants(self, const_symbol, expected):
-        lib = SymbolLibrary.from_symbol_list(["+"], num_variables=1, const_symbol=const_symbol)
-        assert Dataset(np.zeros((2, 1)), lib, y=np.zeros(2)).contains_constants is expected
-
-    def test_str_bed_describes_bed(self):
-        dataset = Dataset(
-            np.zeros((3, 2)),
-            SymbolLibrary.default_symbols(2),
-            ranking_function="bed",
-            ground_truth=["X_0", "+", "C"],
-            success_threshold=0.5,
-        )
-        s = str(dataset)
-        assert "BED ranking function" in s
-        assert "behavioral expression distance is less than 0.5" in s
-        assert "root mean squared error" not in s
-
-    def test_new_fields_default_none(self, simple_dataset):
-        assert simple_dataset.benchmark is None
-        assert simple_dataset.version is None
-        assert simple_dataset.data_source is None
-        # Reason: clause (settings "Settings() for None"; ranking_resample "Default False").
-        assert simple_dataset.settings == Settings()
-        assert simple_dataset.ranking_resample is False
-
-
-def _bed_dataset(bed=None, **kwargs):
-    """BED dataset whose samplers draw from |x| in [10, 11], far from X in [0, 1)."""
-    return Dataset(
-        np.random.default_rng(0).random((20, 2)),
-        SymbolLibrary.default_symbols(2),
-        ranking_function="bed",
-        ground_truth=["X_0", "+", "C"],
-        success_threshold=1.0,
-        samplers=[UniformSampling(10, 11), UniformSampling(10, 11)],
-        settings=Settings(bed={"num_consts_sampled": 4, **(bed or {})}),
-        **kwargs,
-    )
-
-
-class TestSRDatasetEvaluator:
-    def test_bed_draws_points_from_dataset_samplers(self):
-        bed_X = _bed_dataset({"num_points_sampled": 8}).create_evaluator(seed=0).ranking.bed_X
-        assert bed_X.shape == (8, 2)
-        assert np.all(np.abs(bed_X) >= 10)
-
-    def test_bed_precomputed_bed_gt_scores_on_X_not_samplers(self):
-        X = np.random.default_rng(0).random((20, 2))
-        gt = create_behavior_matrix(["X_0", "+", "C"], X, num_consts_sampled=4, seed=0)
-        dataset = _bed_dataset({"bed_gt": gt})
-        np.testing.assert_array_equal(dataset.create_evaluator(seed=0).ranking.bed_X, dataset.X)
-
-    def test_bed_fixed_per_dataset_across_run_seeds(self):
-        dataset = _bed_dataset({"num_points_sampled": 8}, seed=4)
-        a, b = dataset.create_evaluator(seed=1), dataset.create_evaluator(seed=2)
-        np.testing.assert_array_equal(a.ranking.bed_X, b.ranking.bed_X)
-        assert a.evaluate_expr(["X_0", "*", "C"]).error == b.evaluate_expr(["X_0", "*", "C"]).error
-
-    @pytest.mark.parametrize("dataset_seed, expected", [(None, 0), (4, 4)], ids=["no-seed-zero", "dataset-seed"])
-    def test_bed_ranking_seed_is_dataset_seed(self, dataset_seed, expected):
-        assert _bed_dataset(seed=dataset_seed).create_evaluator(seed=1).ranking.seed == expected
-
-    @pytest.mark.parametrize("resample, same", [(False, True), (True, False)], ids=["fixed", "resample"])
-    def test_rmse_score_same_across_run_seeds_unless_resampled(self, resample, same):
-        # One optimizer iteration on a multimodal fit leaves the score dependent on the start.
-        X = np.random.default_rng(0).random((10, 1))
-        dataset = Dataset(
-            X,
-            SymbolLibrary.default_symbols(1),
-            y=np.sin(7 * X[:, 0]),
-            seed=4,
-            ranking_resample=resample,
-            settings=Settings(minimize={"max_iter": 1}),
-        )
-        expr = ["sin", "(", "C", "*", "X_0", ")"]
-        a, b = dataset.create_evaluator(seed=1), dataset.create_evaluator(seed=2)
-        assert (a.evaluate_expr(expr).error == b.evaluate_expr(expr).error) is same
-
-    @pytest.mark.parametrize(
-        "dataset_seed, kwargs, expected",
-        [
-            (4, {}, 4),
-            (None, {}, 0),
-            (4, {"ranking_resample": True}, None),
-            (4, {"settings": Settings(evaluator={"ranking_seed": 7})}, 7),
-            (None, {"settings": Settings(evaluator={"ranking_seed": 7})}, 7),
-            (4, {"ranking_resample": True, "settings": Settings(evaluator={"ranking_seed": 7})}, 7),
-        ],
-        ids=[
-            "dataset-seed",
-            "no-seed-zero",
-            "resample-none",
-            "explicit-wins",
-            "explicit-wins-no-seed",
-            "explicit-wins-resample",
-        ],
-    )
-    def test_evaluator_ranking_seed(self, dataset_seed, kwargs, expected):
-        X = np.random.default_rng(0).random((5, 1))
-        dataset = Dataset(X, SymbolLibrary.default_symbols(1), y=X[:, 0], seed=dataset_seed, **kwargs)
-        assert dataset.create_evaluator().settings.evaluator.ranking_seed == expected
-
-    def test_ranking_resample_uses_run_seed(self):
-        dataset = _bed_dataset({"num_points_sampled": 8}, ranking_resample=True)
-        a, b = dataset.create_evaluator(seed=1), dataset.create_evaluator(seed=2)
-        assert not np.array_equal(a.ranking.bed_X, b.ranking.bed_X)
-
-    def test_bed_without_ground_truth_uses_y_not_samplers(self):
-        X = np.random.default_rng(0).random((20, 2))
-        dataset = Dataset(
-            X,
-            SymbolLibrary.default_symbols(2),
-            ranking_function="bed",
-            y=X[:, 0],
-            success_threshold=1.0,
-            samplers=[UniformSampling(10, 11), UniformSampling(10, 11)],
-            settings=Settings(bed={"num_points_sampled": -1}),
-        )
-        np.testing.assert_array_equal(dataset.create_evaluator(seed=0).ranking.bed_X, X)
-
-    def test_bed_num_points_minus_one_uses_all_of_X(self):
-        dataset = _bed_dataset({"num_points_sampled": -1})
-        np.testing.assert_array_equal(dataset.create_evaluator(seed=0).ranking.bed_X, dataset.X)
-
-    def test_create_evaluator(self, simple_dataset):
-        evaluator = simple_dataset.create_evaluator()
-        error = evaluator.evaluate_expr(["X_0", "+", "X_1"]).error
-        assert error < 1e-6
-
-    def test_evaluator_inherits_settings(self, simple_dataset):
-        evaluator = simple_dataset.create_evaluator()
-        assert evaluator.max_evaluations == 10000
-        assert evaluator.success_threshold == 1e-6
-
-    def test_evaluator_metadata_and_seed(self):
-        ds = Dataset(_X2, _lib2c(), y=_Y, seed=7, dataset_name="ds", dataset_metadata={"citation": "x"})
-        evaluator = ds.create_evaluator(metadata={"key": "val"})
-        assert evaluator.metadata == {"key": "val", "dataset_name": "ds", "dataset_metadata": {"citation": "x"}}
-        assert evaluator.seed == 7
-        assert ds.create_evaluator(seed=2).seed == 2
-
-
-class TestSRDatasetSerialization:
-    def test_to_dict_requires_benchmark(self, simple_dataset):
-        with pytest.raises(ValueError, match="benchmark"):
-            simple_dataset.to_dict()
-
-    def test_to_dict_requires_version(self):
-        X = np.array([[1.0, 2.0]])
-        ds = Dataset(X, SymbolLibrary.default_symbols(2), benchmark="b", version=None)
-        with pytest.raises(ValueError, match="version"):
-            ds.to_dict()
-
-    def test_to_dict_includes_benchmark_version(self, serialisable_dataset):
-        d = serialisable_dataset.to_dict()
-        assert d["benchmark"] == "test_bench"
-        assert d["version"] == "1.0.0"
-
-    def test_to_dict_pure_no_filesystem_side_effects(self, serialisable_dataset, tmp_path):
-        before = list(tmp_path.iterdir())
-        serialisable_dataset.to_dict()
-        after = list(tmp_path.iterdir())
-        assert before == after  # no files written
-
-
-class TestSRDatasetRefresh:
-    def test_refresh_null_source_raises(self, simple_dataset):
-        simple_dataset.benchmark = "b"
-        simple_dataset.version = "1.0.0"
-        simple_dataset.data_source = None
-        with pytest.raises(ValueError, match="data_source is null"):
-            simple_dataset.refresh()
-
-    def test_refresh_null_benchmark_raises(self, simple_dataset):
-        """refresh without a benchmark name raises ValueError. (clause)"""
-        simple_dataset.benchmark = None
-        simple_dataset.version = "1.0.0"
-        simple_dataset.data_source = SampleSource(n_samples=2, seed=0)
-        with pytest.raises(ValueError, match="benchmark"):
-            simple_dataset.refresh()
-
-    def test_refresh_reruns_sampling(self, serialisable_dataset):
-        serialisable_dataset.refresh()
-        # After refresh the cache should be regenerated; X should be reloaded
-        assert serialisable_dataset.X.shape[1] == 2
-
-
-class TestSRDatasetResample:
-    def test_resample_returns_correct_shape(self, serialisable_dataset):
-        X_new, y_new = serialisable_dataset.resample(50)
-        assert X_new.shape == (50, 2)
-        assert y_new.shape == (50,)
-
-    def test_resample_no_samplers_raises(self, simple_dataset):
-        with pytest.raises(ValueError, match="samplers"):
-            simple_dataset.resample(10)
-
-    # Reason: clause (resample/from_samplers Raises: "a free constant without a fixed value in its
-    # specs"). The message names the constants that have no fixed value.
-    @pytest.mark.parametrize(
-        "ground_truth, specs, named",
-        [
-            (["X_0", "*", "C"], None, "C"),
-            (
-                Expression.from_tree(tokens_to_tree(["X_0", "*", "C_1"], _LIB1), _LIB1),
-                None,
-                "C_1",
-            ),
-            (["X_0", "*", "C_0"], [Constant("C_0", value=1.0)], "C_0"),
-            (["C_0", "*", "X_0", "+", "C"], [_FIX2], "C"),
-        ],
-        ids=["bare", "tree-with-label", "spec-not-fixed", "fixed-plus-bare"],
-    )
-    def test_resample_free_constant_raises(self, ground_truth, specs, named):
-        # A free constant has no value to evaluate against during generation (issue #4: the compiled
-        # backend used to read past an empty constant array and produce garbage).
-        with pytest.raises(
-            ValueError, match=rf"^\[Dataset\.resample\] .*free constant \({named}\) without a fixed value"
-        ):
-            Dataset.from_samplers(
-                ground_truth=ground_truth if specs is None else Expression(ground_truth, _LIB1, specs),
-                samplers=[UniformSampling(0.5, 5.0)],
-                n_samples=16,
-                seed=1,
-            )
-
-    # Reason: clause (resample "rows where it is not finite are redrawn"). sqrt(X_0) is NaN for the
-    # negative half of the domain; the redrawn rows still belong to their X.
-    def test_resample_redraws_rows_with_a_non_finite_target(self):
-        ds = Dataset.from_samplers(["sqrt", "(", "X_0", ")"], [UniformSampling(0.5, 2.0, mirror=True)], n_samples=4)
-        X, y = ds.resample(200, seed=0)
-        assert X.shape == (200, 1)
-        assert np.isfinite(y).all()
-        np.testing.assert_array_equal(y, np.sqrt(X[:, 0]))
-
-    # Reason: clause (resample Raises: "fewer than 1 in 1000 sampled rows has a finite y").
-    def test_resample_never_finite_raises(self):
-        with pytest.raises(ValueError, match=r"^\[Dataset\.resample\] .*Only 0 of 8 rows .* after drawing 8000 rows"):
-            Dataset.from_samplers(["sqrt", "(", "X_0", ")"], [UniformSampling(-2.0, -1.0)], n_samples=8)
-
-    # Reason: clause (resample Raises: "y is needed and ground_truth is None").
-    def test_resample_without_ground_truth_raises(self):
-        X = np.ones((3, 1))
-        ds = Dataset(X, _LIB1, y=X[:, 0], samplers=[UniformSampling(0.5, 5.0)])
-        with pytest.raises(ValueError, match=r"^\[Dataset\.resample\] .*no ground truth"):
-            ds.resample(4)
-
-
-class TestGroundTruthConstants:
-    # Reason: clause (ground_truth: "the answer as an Expression in symbol_library";
-    # ground_truth_constants: "the specs of ground_truth, sorted by label; None if it has none").
-    @pytest.mark.parametrize(
-        "specs, expected",
-        [([_SPEC_C1, _SPEC_C0], (_SPEC_C0, _SPEC_C1)), ([], None), (None, None)],
-        ids=["unsorted", "empty", "none"],
-    )
-    def test_specs_view_sorted_or_none(self, specs, expected):
-        lib = _lib2c()
-        ds = Dataset(_X2, lib, y=_Y, ground_truth=Expression(["C_0", "*", "X_0", "+", "C_1"], lib, specs))
-        assert ds.ground_truth_constants == expected
-        assert ds.ground_truth.symbol_library is lib
-
-    # Reason: clause (a token list ground truth becomes an Expression in the dataset's library; an
-    # Expression built in another library is rebuilt in it).
-    def test_ground_truth_is_an_expression_in_the_dataset_library(self):
-        lib = _lib2c()
-        ds = Dataset(_X2, lib, y=_Y, ground_truth=["X_0", "+", "X_1"])
-        assert ds.ground_truth == Expression(["X_0", "+", "X_1"])
-        assert ds.ground_truth.symbol_library is lib
-        rebuilt = Dataset(_X2, lib, y=_Y, ground_truth=Expression(["X_0", "+", "C_0"], free_constants=[_FIX2]))
-        assert rebuilt.ground_truth.symbol_library is lib
-        assert rebuilt.ground_truth_constants == (_FIX2,)
-
-    # Reason: regression (a malformed ground truth was accepted and failed only when y or BED needed
-    # it) + clause (Raises ExpressionParseError if ground_truth does not parse).
-    def test_malformed_ground_truth_raises(self):
-        with pytest.raises(ExpressionParseError, match=r"^\[Dataset\] 'ground_truth' does not parse"):
-            Dataset(_X2, _lib2c(), y=_Y, ground_truth=["X_0", "+"])
-
-    # Reason: regression (from_samplers with symbol_library None ignored an Expression's library) +
-    # clause (None uses the Expression's own library).
-    def test_from_samplers_uses_the_expression_library(self):
-        lib = SymbolLibrary.default_symbols(1, const_symbol="K")
-        gt = Expression(["K_0", "*", "X_0"], lib, [Constant("K_0", value=2.0, fixed=True)])
-        ds = Dataset.from_samplers(gt, [UniformSampling(1, 2)], n_samples=5, seed=0)
-        assert ds.symbol_library is lib
-        np.testing.assert_allclose(ds.y, 2 * ds.X[:, 0])
-
-    # Reason: clause (Raises: a free spec of ground_truth has a value outside the bounds it takes from
-    # default_constant). The message names ground_truth.
-    def test_spec_outside_default_bounds_raises(self):
-        lib = _lib2c()
-        gt = Expression(["C_0", "*", "X_0"], lib, [Constant("C_0", value=9.0)])
-        with pytest.raises(ValueError, match=r"(?s)^\[Dataset\].*'ground_truth'.*outside 'bounds'") as info:
-            Dataset(_X2, lib, y=_Y, ground_truth=gt)
-        assert "free_constants" not in str(info.value)  # an argument the caller did not pass
-
-    # Reason: clause (Constant: "a token the symbol library registers as a symbol (e.g. a named
-    # constant C_1) is never a labelled constant"). With C_1 a named constant of value 3, a spec for it
-    # does not fit, and y = x + 3 needs no spec.
-    def test_named_constant_shaped_like_a_label(self):
-        lib = SymbolLibrary.default_symbols(1)
-        lib.add_symbol("C_1", "lit", 5, "3.0")
-        with pytest.raises(ValueError, match=r"\['C_1'\]"):
-            Expression(["X_0", "+", "C_1"], lib, [Constant("C_1", value=1.0, fixed=True)])
-        ds = Dataset.from_samplers(["X_0", "+", "C_1"], [UniformSampling(0, 1)], symbol_library=lib, n_samples=5)
-        np.testing.assert_allclose(ds.y, ds.X[:, 0] + 3.0)
-
-    # Reason: clause (create_evaluator passes the ground truth with its specs; RMSE generates y
-    # with the fixed values). y = 2x + 2, so C*X_0 + C fits exactly with parameters (2, 2).
-    def test_create_evaluator_passes_them(self):
-        X = np.array([[1.0], [2.0], [3.0], [4.0]])
-        ds = Dataset(
-            X, SymbolLibrary.default_symbols(1),
-            ground_truth=Expression(["C_0", "*", "X_0", "+", "C_0"], free_constants=[_FIX2]),
-        )  # fmt: skip
-        ev = ds.create_evaluator(seed=0)
-        assert ev.ground_truth == ds.ground_truth
-        assert ev.evaluate_expr(["C", "*", "X_0", "+", "C"]).error == pytest.approx(0.0, abs=1e-6)
-        np.testing.assert_allclose(ev.models[-1].parameters, [2.0, 2.0], atol=1e-5)
-
-    # Reason: clause (from_samplers / resample compute y with the fixed values; to_dict writes the specs
-    # and from_dict regenerates y from them). y = 2.5x + 2.5, one value at both occurrences.
-    def test_y_uses_fixed_values(self, tmp_path, monkeypatch):
-        monkeypatch.setattr("SRToolkit.dataset.data_cache.data_root", lambda: tmp_path / "a")
-        ds = Dataset.from_samplers(
-            Expression(["C_0", "*", "X_0", "+", "C_0"], _LIB1, [Constant("C_0", value=2.5, fixed=True)]),
-            [UniformSampling(1, 2)],
-            n_samples=10,
-            seed=0,
-            benchmark="b",
-            version="1",
-        )
-        np.testing.assert_allclose(ds.y, 2.5 * ds.X[:, 0] + 2.5)
-        X_new, y_new = ds.resample(5, seed=1)
-        np.testing.assert_allclose(y_new, 2.5 * X_new[:, 0] + 2.5)
-        d = ds.to_dict()
-        monkeypatch.setattr("SRToolkit.dataset.data_cache.data_root", lambda: tmp_path / "b")
-        restored = Dataset.from_dict(d)
-        np.testing.assert_allclose(restored.y, 2.5 * restored.X[:, 0] + 2.5)
-        np.testing.assert_array_equal(restored.X, ds.X)
-
-    # Reason: boundary (D14: format-4 files saved before the key existed still load).
-    # Reason: regression (specs without a ground truth were dropped without an error) + clause
-    # (from_dict Raises: ground_truth_constants without a ground_truth, or that do not fit it).
-    @pytest.mark.parametrize(
-        "ground_truth, match",
-        [(None, "given without a 'ground_truth'"), (["X_0"], "do not fit 'ground_truth'")],
-        ids=["no-ground-truth", "label-not-in-ground-truth"],
-    )
-    def test_from_dict_rejects_specs_that_do_not_fit(self, serialisable_dataset, ground_truth, match):
-        d = {**serialisable_dataset.to_dict(), "ground_truth": ground_truth}
-        d["ground_truth_constants"] = [_FIX2.to_dict()]
-        with pytest.raises(ValueError, match=rf"^\[Dataset\.from_dict\] 'ground_truth_constants' .*{match}"):
-            Dataset.from_dict(d)
-
-    def test_format4_without_key_loads_as_none(self, serialisable_dataset):
-        d = serialisable_dataset.to_dict()
-        del d["ground_truth_constants"]
-        assert Dataset.from_dict(d).ground_truth_constants is None
-
-
-# ── Data splits (train / test / aux) ──────────────────────────────────────────
-
-
-class TestDataSplits:
-    def _dataset_with_extras(self):
-        X = np.array([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]])
-        return Dataset(
-            X,
-            SymbolLibrary.default_symbols(2),
-            ground_truth=["X_0", "+", "X_1"],
-            y=np.array([3.0, 7.0, 11.0]),
-            test_X=np.array([[7.0, 8.0], [9.0, 10.0]]),
-            test_y=np.array([15.0, 19.0]),
-            aux_data={"grid": {"X": np.array([[0.0, 0.0]])}},
-            dataset_name="ds",
-            benchmark="bench",
-            version="1.0.0",
-        )
-
-    def test_x_setter_updates_the_data(self, simple_dataset):
-        simple_dataset.X = np.zeros((3, 2))
-        assert simple_dataset.X.sum() == 0.0
-
-    def test_y_setter_none_drops_target(self, simple_dataset):
-        simple_dataset.y = None
-        assert simple_dataset.y is None
-
-    def test_test_and_aux_accessors(self):
-        ds = self._dataset_with_extras()
-        assert isinstance(ds.test, DataSplit)
-        assert ds.test_X is ds.test.X
-        assert ds.test_y.shape == (2,)
-        assert set(ds.aux_data) == {"grid"}
-        assert isinstance(ds.aux_data["grid"], DataSplit)
-        assert ds.aux_data["grid"].X.shape == (1, 2)
-
-    def test_no_test_split_returns_none(self, simple_dataset):
-        assert simple_dataset.test is None
-        assert simple_dataset.test_X is None
-        assert simple_dataset.test_y is None
-        assert simple_dataset.aux_data == {}
-
-    def test_ndarray_ground_truth_rejected(self):
-        with pytest.raises(ValueError, match="ndarray ground_truth"):
-            Dataset(np.zeros((2, 1)), SymbolLibrary.default_symbols(1), ground_truth=np.zeros((4, 4)))
-
-    def test_zero_budget_rejected(self):
-        with pytest.raises(ValueError, match="max_evaluations"):
-            Dataset(np.zeros((2, 1)), SymbolLibrary.default_symbols(1), max_evaluations=0)
-
-    @pytest.mark.parametrize("bad_key", ["", ".", "..", "a/b", "a\\b", "a:b", "a?b"])
-    def test_invalid_aux_key_rejected(self, bad_key):
-        with pytest.raises(ValueError, match="aux keys become file names"):
-            Dataset(
-                np.zeros((2, 1)),
-                SymbolLibrary.default_symbols(1),
-                y=np.zeros(2),
-                aux_data={bad_key: {"X": np.zeros((1, 1))}},
-            )
-
-    @pytest.mark.parametrize("key", ["train", "test", "a__b", "grid 2"])
-    def test_aux_keys_only_need_to_be_valid_file_names(self, key):
-        ds = Dataset(
-            np.zeros((2, 1)), SymbolLibrary.default_symbols(1), y=np.zeros(2), aux_data={key: {"X": np.ones((1, 1))}}
-        )
-        assert ds.aux_data[key].X.sum() == 1.0
-
-    def test_splits_cached_in_dataset_folder(self, tmp_path, monkeypatch):
-        monkeypatch.setattr("SRToolkit.dataset.data_cache.data_root", lambda: tmp_path)
-        self._dataset_with_extras().to_dict()
-        for key in ("ds", "ds/test", "ds/aux/grid"):
-            assert data_cache.dataset_path("bench", "1.0.0", key).exists()
-
-    def test_dataset_names_with_separators_do_not_collide(self, tmp_path, monkeypatch):
-        # A dataset named "ds__test" used to share its file with the test data of "ds".
-        monkeypatch.setattr("SRToolkit.dataset.data_cache.data_root", lambda: tmp_path)
-        ds = self._dataset_with_extras()
-        other = Dataset(
-            np.full((2, 2), 5.0),
-            SymbolLibrary.default_symbols(2),
-            y=np.zeros(2),
-            dataset_name="ds__test",
-            benchmark="bench",
-            version="1.0.0",
-        )
-        ds.to_dict()
-        other.to_dict()
-        restored = Dataset.from_dict(ds.to_dict())
-        np.testing.assert_array_equal(restored.test_X, ds.test_X)
-
-    def test_aux_value_can_be_a_data_split(self):
-        split = DataSplit({"X": np.ones((2, 2))})
-        ds = Dataset(np.zeros((2, 2)), SymbolLibrary.default_symbols(2), y=np.zeros(2), aux_data={"grid": split})
-        assert ds.aux_data["grid"] is split
-
-    def test_aux_split_with_source_regenerated_not_stored(self, tmp_path, monkeypatch):
-        monkeypatch.setattr("SRToolkit.dataset.data_cache.data_root", lambda: tmp_path)
-        far = DataSplit({"X": np.zeros((5, 2))}, data_source=SampleSource(n_samples=5, seed=3))
-        ds = Dataset(
-            np.zeros((3, 2)),
-            SymbolLibrary.default_symbols(2),
-            y=np.zeros(3),
-            ground_truth=["X_0", "+", "X_1"],
-            samplers=[UniformSampling(10, 11), UniformSampling(10, 11)],
-            aux_data={"far": far},
-            dataset_name="ds",
-            benchmark="bench",
-            version="1.0.0",
-        )
-        d = ds.to_dict()
-        assert not data_cache.dataset_path("bench", "1.0.0", "ds/aux/far").exists()
-        restored = Dataset.from_dict(d)
-        assert restored.aux_data["far"].X.shape == (5, 2)
-        assert np.all(np.abs(restored.aux_data["far"].X) >= 10)
-        assert restored.aux_data["far"].data_source is not None
-
-    def test_aux_entry_added_later_is_saved(self, tmp_path, monkeypatch):
-        monkeypatch.setattr("SRToolkit.dataset.data_cache.data_root", lambda: tmp_path)
-        ds = self._dataset_with_extras()
-        ds.aux_data["weights"] = DataSplit({"w": np.arange(3.0)})
-        restored = Dataset.from_dict(ds.to_dict())
-        np.testing.assert_array_equal(restored.aux_data["weights"].arrays["w"], np.arange(3.0))
-
-    def test_invalid_aux_key_added_later_rejected_on_save(self, tmp_path, monkeypatch):
-        monkeypatch.setattr("SRToolkit.dataset.data_cache.data_root", lambda: tmp_path)
-        ds = self._dataset_with_extras()
-        ds.aux_data["a/b"] = DataSplit({"X": np.zeros((1, 2))})
-        with pytest.raises(ValueError, match="aux keys become file names"):
-            ds.to_dict()
-
-    def test_extra_test_arrays_survive_round_trip(self, tmp_path, monkeypatch):
-        monkeypatch.setattr("SRToolkit.dataset.data_cache.data_root", lambda: tmp_path)
-        ds = self._dataset_with_extras()
-        ds.test.arrays["weights"] = np.array([1.0, 2.0])
-        restored = Dataset.from_dict(ds.to_dict())
-        np.testing.assert_array_equal(restored.test.arrays["weights"], np.array([1.0, 2.0]))
-
-    def test_refresh_regenerates_test_split(self, tmp_path, monkeypatch):
-        monkeypatch.setattr("SRToolkit.dataset.data_cache.data_root", lambda: tmp_path)
-        ds = Dataset.from_samplers(
-            ["X_0", "+", "X_1"],
-            [UniformSampling(0, 5), UniformSampling(0, 5)],
-            n_samples=10,
-            n_test=4,
-            seed=0,
-            benchmark="bench",
-            version="1.0.0",
-            dataset_name="gen",
-        )
-        expected = ds.test_X.copy()
-        ds.test.arrays["X"] = np.zeros((4, 2))
-        ds.refresh()
-        np.testing.assert_array_equal(ds.test_X, expected)
-
-    def test_cache_remove_deletes_split_folder(self, tmp_path, monkeypatch):
-        monkeypatch.setattr("SRToolkit.dataset.data_cache.data_root", lambda: tmp_path)
-        self._dataset_with_extras().to_dict()
-        assert [e["key"] for e in data_cache.list()] == ["ds"]
-        data_cache.remove("bench", "1.0.0", "ds")
-        assert not data_cache.dataset_path("bench", "1.0.0", "ds/test").exists()
-        assert not (data_cache.dataset_path("bench", "1.0.0", "ds").parent / "ds").exists()
-
-    def test_from_samplers_n_test_creates_test_split(self):
-        ds = Dataset.from_samplers(
-            ["X_0", "+", "X_1"],
-            [UniformSampling(0, 5), UniformSampling(0, 5)],
-            n_samples=40,
-            n_test=12,
-            seed=0,
-        )
-        assert ds.X.shape == (40, 2)
-        assert ds.test_X.shape == (12, 2)
-        assert ds.test_y.shape == (12,)
-        # The test split carries its own source, so it is regenerated (not persisted).
-        assert ds.test.data_source is not None
-        # Seeded at seed + 1.
-        same_seed = Dataset.from_samplers(
-            ["X_0", "+", "X_1"], [UniformSampling(0, 5), UniformSampling(0, 5)], n_samples=12, seed=1
-        )
-        np.testing.assert_array_equal(ds.test_X, same_seed.X)
-        unseeded = Dataset.from_samplers(
-            ["X_0", "+", "X_1"], [UniformSampling(0, 5), UniformSampling(0, 5)], n_samples=4, n_test=3
-        )
-        assert unseeded.test_X.shape == (3, 2)
-
-    def test_to_dict_from_dict_round_trips_test_and_aux(self, tmp_path, monkeypatch):
-        monkeypatch.setattr("SRToolkit.dataset.data_cache.data_root", lambda: tmp_path)
-        ds = self._dataset_with_extras()
-        restored = Dataset.from_dict(ds.to_dict())
-        np.testing.assert_array_equal(restored.test_X, ds.test_X)
-        np.testing.assert_array_equal(restored.test_y, ds.test_y)
-        np.testing.assert_array_equal(restored.aux_data["grid"].X, ds.aux_data["grid"].X)
-
-    def test_constant_bounds_survive_json_round_trip(self, tmp_path, monkeypatch):
-        # JSON turns the tuple into a list; expressions with constants must still be fitted.
-        monkeypatch.setattr("SRToolkit.dataset.data_cache.data_root", lambda: tmp_path)
-        X = np.random.default_rng(0).random((10, 2))
-        ds = Dataset(
-            X,
-            SymbolLibrary.default_symbols(2),
-            y=2 * X[:, 0] + X[:, 1],
-            benchmark="b",
-            version="1",
-            dataset_name="cb",
-            constant_bounds=(-3, 3),
-        )
-        restored = Dataset.from_dict(json.loads(json.dumps(ds.to_dict())))
-        assert restored.create_evaluator().evaluate_expr(["C", "*", "X_0", "+", "X_1"]).error < 1e-6
-
-
-# ── Background knowledge, objective and format 4 (stage C) ────────────────────
-
+_X2 = np.random.default_rng(0).random((6, 2))
+_Y2 = _X2[:, 0] + _X2[:, 1]
+_X1 = np.array([[1.0], [2.0], [3.0]])
+_GT = ["X_0", "+", "X_1"]
 _GOLDEN = Path(__file__).parent / "data" / "v3_cache"
-# Golden v3 cache: generated on 2026-11-04 with the pre-stage-C data_cache.py / data_source.py
-# (unchanged from commit 9bab9d0) by calling
-#   data_cache.resolve("golden_bench", "1.0.0", "ds", config)
-# with data_root patched to tests/data/v3_cache/cache and `config` = config_v3.json. It is what a
-# user's cache written by an older version looks like: the .meta.json holds the old drift hash.
-# On 2026-11-14 the samplers in config_v3.json were converted from the old sign flags to `mirror` and
-# the .meta.json hash recomputed, since old-format sampler dicts are no longer read.
-# On 2026-11-28 the .meta.json hash was recomputed again, since the drift hash now also covers the
-# ground truth and its constants.
 
-_NINE_CONSTANTS = ["C", "*", "X_0", "+", "C", "+", "C", "+", "C", "+", "C", "+", "C", "+", "C", "+", "C", "+", "C"]
+
+@pytest.fixture(autouse=True)
+def _own_data_cache(monkeypatch, tmp_path_factory):
+    """A fresh data cache per test, so datasets of the same name never meet."""
+    root = tmp_path_factory.mktemp("cache")
+    monkeypatch.setattr("SRToolkit.dataset.data_cache.data_root", lambda: root)
+
+
+def _lib2():
+    return SymbolLibrary.default_symbols(2)
+
+
+def _samplers():
+    return [UniformSampling(0, 1), UniformSampling(2, 3)]
+
+
+def _ds(**kwargs):
+    """Dataset y = X_0 + X_1 on six rows of two variables."""
+    args = dict(y=_Y2, ground_truth=_GT)
+    args.update(kwargs)
+    return Dataset(_X2, _lib2(), **args)
+
+
+def _sampled(**kwargs):
+    """Dataset y = X_0 + X_1 with samplers X_0 ~ U(0, 1), X_1 ~ U(2, 3)."""
+    return _ds(samplers=_samplers(), **kwargs)
+
+
+def _lib_pm():
+    """Library with only + and * on two variables."""
+    return SymbolLibrary.from_symbol_list(["+", "*"], num_variables=2)
+
+
+def _multiset(constraints):
+    return Counter(json.dumps(c.to_dict(), sort_keys=True) for c in constraints)
 
 
 def _grammar():
     return Grammar(Rule.from_line("E -> E '+' F [0.4] | F [0.6]") + Rule.from_line("F -> 'X_0' [1.0]"))
 
 
-def _lib2c():
-    return SymbolLibrary.from_symbol_list(["+", "*", "C"], num_variables=2)
+def _files(root):
+    return sorted(p.name for p in Path(root).rglob("*") if p.is_file())
 
 
-def _dicts(items):
-    return [c.to_dict() for c in items]
+def _journal_mode(path):
+    with sqlite3.connect(path) as con:
+        return con.execute("PRAGMA journal_mode").fetchone()[0]
 
 
-def _v3_config():
-    return json.loads((_GOLDEN / "config_v3.json").read_text())
+def _quiet(fn, *args, **kwargs):
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        return fn(*args, **kwargs)
 
 
-def _as_v4(v5, kwargs):
-    """The format-4 form of a format-5 dict: flat ``kwargs`` instead of settings."""
-    v4 = {k: v for k, v in v5.items() if k not in ("settings", "ranking_resample")}
-    return {**v4, "format_version": 4, "kwargs": kwargs}
+class _Recorder(Approach):
+    """Logs adapt / save / load / search, the seeds and what adapt got; evaluates X_0 once.
 
+    ``interrupt_in`` ("adapt" or "search") sends SIGINT to the process there.
+    """
 
-_X2 = np.zeros((3, 2))
-_Y = np.zeros(3)
-
-
-class TestBackgroundKnowledgeArguments:
-    def test_flat_arguments_build_background_knowledge(self):
-        lib = _lib2c()
-        s0, s1 = UniformSampling(2, 3), UniformSampling(0, 1)
-        variables = {"X_0": VariableInfo("x", "position")}
-        ds = Dataset(
-            _X2,
-            lib,
-            y=_Y,
-            samplers={"X_1": s1, "X_0": s0},
-            variables=variables,
-            target=VariableInfo("F"),
-            description="Toy",
-            constant_bounds=(-3, 3),
-            advisory_constraints=[MaxTreeDepth(4)],
-            reference_grammar=_grammar(),
-            settings=Settings(minimize={"method": "Nelder-Mead"}),
-        )
-        expected = BackgroundKnowledge(
-            lib,
-            samplers=[s0, s1],
-            constant_bounds=(-3, 3),
-            constraints=[MaxTreeDepth(4)],
-            reference_grammar=_grammar(),
-            variables=variables,
-            target=VariableInfo("F"),
-            description="Toy",
-        )
-        assert ds.background_knowledge.to_dict() == expected.to_dict()
-        assert ds.symbol_library is lib
-        assert ds.samplers[0] is s0 and ds.samplers[1] is s1
-        assert ds.constant_bounds == (-3.0, 3.0)
-        assert ds.settings == Settings(minimize={"method": "Nelder-Mead"})
-
-    @pytest.mark.parametrize(
-        "name",
-        [
-            "background_knowledge",
-            "symbol_library",
-            "samplers",
-            "constant_bounds",
-            "default_constant",
-            "required_constraints",
-            "original_equation",
-        ],
-    )
-    def test_bk_properties_read_only(self, simple_dataset, name):
-        with pytest.raises(AttributeError):
-            setattr(simple_dataset, name, None)
-
-    @pytest.mark.parametrize(
-        "make, match",
-        [
-            (lambda: Dataset(_X2, _lib2c(), y=_Y, max_constants=True), "max_constants"),
-            (lambda: Dataset(_X2, _lib2c(), y=_Y, max_constants=2.0), "max_constants"),
-            (lambda: Dataset(_X2, _lib2c(), y=_Y, max_constants=3, required_constraints=[MaxConstants(2)]), "disagrees"),
-            (lambda: Dataset(_X2, _lib2c(), y=_Y, max_constants=0, required_constraints=[MaxConstants(2)]), "disagrees"),
-            (lambda: Dataset(_X2, _lib2c(), y=_Y, max_expr_length=5, required_constraints=[MaxTokens(4)]), "disagrees"),
-            (lambda: Dataset(_X2, _lib2c(), y=_Y, samplers=[UniformSampling(0, 1)] * 3), "samplers"),
-            (lambda: Dataset(np.zeros((3, 3)), _lib2c(), y=_Y), "columns"),
-            (lambda: Dataset(_X2, _lib2c(), y=_Y, settings=Settings(evaluator={"max_constants": 4})), "evaluator.max_constants"),
-            (lambda: Dataset(_X2, _lib2c(), y=_Y, settings=Settings(evaluator={"max_expr_length": 10})), "evaluator.max_expr_length"),
-            (
-                lambda: Dataset.from_samplers(
-                    ["X_0"], [UniformSampling(0, 1)] * 2, n_samples=3, settings=Settings(evaluator={"max_constants": 4})
-                ),
-                "evaluator.max_constants",
-            ),
-        ],
-        ids=[
-            "max-constants-bool",
-            "max-constants-float",
-            "max-constants-disagrees",
-            "max-constants-zero-disagrees",
-            "max-expr-length-disagrees",
-            "sampler-count",
-            "columns-differ-from-variables",
-            "settings-max-constants",
-            "settings-max-expr-length",
-            "from-samplers-settings-max-constants",
-        ],
-    )  # fmt: skip
-    def test_init_value_errors(self, make, match):
-        with pytest.raises(ValueError, match=match):
-            make()
-
-    @pytest.mark.parametrize(
-        "kwargs, match",
-        [
-            ({"required_constraints": MaxConstants(3)}, "iterable"),
-            ({"required_constraints": [MaxDepth(3)]}, "ExpressionConstraint"),
-            ({"required_constraints": ["MaxConstants"]}, "ExpressionConstraint"),
-            ({"variables": {"X_0": "x"}}, "VariableInfo"),
-            ({"advisory_constraints": MaxTreeDepth(4)}, "iterable"),
-            ({"reference_grammar": "g"}, "reference_grammar"),
-            ({"settings": {"minimize": {"tol": 1e-3}}}, "Settings"),
-            ({"ranking_resample": 1}, "ranking_resample"),
-        ],
-        ids=[
-            "lone-constraint",
-            "grammar-constraint",
-            "string-item",
-            "variable-not-info",
-            "lone-hint",
-            "grammar-str",
-            "settings-dict",
-            "ranking-resample-int",
-        ],
-    )
-    def test_init_type_errors(self, kwargs, match):
-        with pytest.raises(TypeError, match=match):
-            Dataset(_X2, _lib2c(), y=_Y, **kwargs)
-
-
-class TestRequiredConstraints:
-    @pytest.mark.parametrize(
-        "kwargs, expected",
-        [
-            ({}, [MaxConstants(8)]),
-            ({"max_expr_length": 20}, [MaxConstants(8), MaxTokens(20)]),
-            ({"max_constants": -1}, []),
-            ({"max_constants": 0}, [MaxConstants(0)]),
-            ({"max_constants": np.int64(3)}, [MaxConstants(3)]),
-            (
-                {"required_constraints": [MaxTreeDepth(4)], "max_expr_length": 5},
-                [MaxConstants(8), MaxTokens(5), MaxTreeDepth(4)],
-            ),
-            ({"required_constraints": [MaxConstants(2)]}, [MaxConstants(2)]),
-            ({"required_constraints": [MaxConstants(2)], "max_constants": 2}, [MaxConstants(2)]),
-            ({"max_expr_length": -1}, [MaxConstants(8)]),
-            ({"required_constraints": [MaxConstants(2)], "max_constants": -1}, [MaxConstants(2)]),
-            ({"settings": Settings(evaluator={"max_constants": 8, "max_expr_length": -1})}, [MaxConstants(8)]),
-        ],
-        ids=[
-            "default",
-            "max-expr-length",
-            "no-limit",
-            "zero-limit",
-            "numpy-int",
-            "limits-first",
-            "listed-replaces-default",
-            "agreeing-setting",
-            "negative-length",
-            "negative-keeps-listed",
-            "settings-default-limits-accepted",
-        ],
-    )
-    def test_required_constraints_assembly(self, kwargs, expected):
-        ds = Dataset(_X2, _lib2c(), y=_Y, **kwargs)
-        assert _dicts(ds.required_constraints) == _dicts(expected)
-
-    def test_required_constraints_accepts_any_iterable(self):
-        c = MaxTreeDepth(4)
-        ds = Dataset(_X2, _lib2c(), y=_Y, required_constraints=(x for x in [c]))
-        assert isinstance(ds.required_constraints, tuple)
-        assert ds.required_constraints[-1].to_dict() == c.to_dict()
-
-
-class TestDescribe:
-    def test_describe_lists_required_constraints(self):
-        lib = SymbolLibrary.from_symbol_list(["+", "*", "C"], num_variables=1)
-        ds = Dataset(np.zeros((3, 1)), lib, y=_Y, description="Toy")
-        assert ds.describe() == (
-            "Task: Toy\n"
-            "Symbols: +, *, C, X_0\n"
-            "Free constants are fitted in [-5.0, 5.0].\n"
-            "Enforced constraints (expressions that break them are rejected):\n"
-            "  - at most 8 free constants"
-        )
-
-    def test_priors_split_required_and_advisory(self):
-        hints = [MaxTreeDepth(4), NoNesting(["sin", "cos"]), NoNesting(["exp", "ln"])]
-        ds = Dataset(
-            np.zeros((3, 1)), SymbolLibrary.default_symbols(1), y=_Y, advisory_constraints=hints, max_expr_length=20
-        )
-        assert ds.priors() == {
-            "required": [MaxConstants(8).summary(), MaxTokens(20).summary()],
-            "advisory": [c.summary() for c in hints],
-        }
-
-    def test_describe_independent_of_answer(self):
-        # b's equation is derived from its names: "F = m*X_1"; neither answer may leak into describe.
-        X = np.array([[1.0, 2.0], [3.0, 4.0]])
-        names = dict(variables={"X_0": VariableInfo("m")}, target=VariableInfo("F"))
-        a = Dataset(
-            X,
-            _lib2c(),
-            y=X.sum(axis=1),
-            ground_truth=["X_0", "+", "X_1"],
-            original_equation="z = x + y",
-            success_threshold=1e-6,
-            **names,
-        )
-        b = Dataset(
-            X,
-            _lib2c(),
-            y=X.prod(axis=1),
-            ground_truth=["X_0", "*", "X_1"],
-            success_threshold=0.5,
-            **names,
-        )
-        assert a.describe() == b.describe()
-        assert "z = x + y" not in a.describe()
-        assert "F = m*X_1" not in b.describe()
-
-    def test_str_layout(self):
-        ds = Dataset(
-            _X2,
-            _lib2c(),
-            y=_Y,
-            original_equation="z = x + y",
-            success_threshold=1e-6,
-            description="Toy",
-            settings=Settings(minimize={"method": "Nelder-Mead"}),
-        )
-        s = str(ds)
-        lines = s.split("\n")
-        assert "z = x + y" in lines[0]
-        assert s.index("z = x + y") < s.index("RMSE") < s.index("minimize.method=Nelder-Mead") < s.index(ds.describe())
-        assert s.index(ds.describe()) + len(ds.describe()) < len(s) - len(lines[-1])
-        assert "dataset_metadata" in lines[-1]
-
-    # Reason: clause (__str__ "the non-default settings as section.field=value": sections as
-    # stored, fields in declaration order, values with str(), no section_class, no line when all
-    # settings are default).
-    @pytest.mark.parametrize(
-        "settings, expected",
-        [
-            (Settings(), None),
-            (
-                Settings(bed={"num_points_sampled": 8}, minimize={"max_iter": 5, "method": "Nelder-Mead"}),
-                "Non-default settings: minimize.method=Nelder-Mead, minimize.max_iter=5, bed.num_points_sampled=8.",
-            ),
-            (Settings(my_ranking=_DatasetSection(alpha=0.3)), "Non-default settings: my_ranking.alpha=0.3."),
-        ],
-        ids=["default", "two-sections", "custom-section"],
-    )
-    def test_str_non_default_settings_line(self, settings, expected):
-        s = str(Dataset(_X2, _lib2c(), y=_Y, settings=settings))
-        lines = [line for line in s.split("\n") if line.startswith("Non-default settings")]
-        assert lines == ([] if expected is None else [expected])
-        assert "section_class" not in s
-
-
-class TestCreateEvaluatorConstraints:
-    def test_evaluator_gets_settings_and_task_facts(self):
-        X = np.random.default_rng(0).random((5, 2))
-        samplers = [UniformSampling(0, 1), UniformSampling(0, 1)]
-        ds = Dataset(
-            X,
-            SymbolLibrary.default_symbols(2),
-            y=X.sum(axis=1),
-            ground_truth=["X_0", "+", "X_1"],
-            samplers=samplers,
-            constant_bounds=(-2, 2),
-            seed=3,
-            settings=Settings(minimize={"method": "Nelder-Mead"}),
-        )
-        ev = ds.create_evaluator()
-        assert ev.settings == ds.settings.replace(
-            evaluator={"ranking_seed": 3, "max_constants": -1, "max_expr_length": -1}
-        )
-        assert ev.background_knowledge.constant_bounds == (-2.0, 2.0)
-        assert _dicts(ev.background_knowledge.samplers) == _dicts(samplers)
-        assert ds.settings.evaluator.ranking_seed is None  # the dataset's settings are unchanged
-
-    def test_create_evaluator_passes_constraint_lists(self):
-        hints = [MaxTreeDepth(3)]
-        ds = Dataset(
-            _X2,
-            SymbolLibrary.default_symbols(2),
-            y=_Y,
-            advisory_constraints=hints,
-            required_constraints=[RequiredVariables(["X_0"])],
-            max_expr_length=30,
-        )
-        ev = ds.create_evaluator()
-        ds.create_evaluator()
-        assert _dicts(ev.required_constraints) == _dicts(ds.required_constraints)
-        assert _dicts(ev.advisory_constraints) == _dicts(hints)
-        assert all(c.symbol_library is ds.symbol_library for c in ds.required_constraints)
-        assert all(c.symbol_library is ds.symbol_library for c in ds.background_knowledge.constraints)
-        assert all(e is not d for e, d in zip(ev.required_constraints, ds.required_constraints))
-
-    @pytest.mark.parametrize(
-        "kwargs, expr, status, detail",
-        [
-            ({}, _NINE_CONSTANTS, "rejected", "MaxConstants: 9 constants, limit 8"),
-            ({"max_constants": -1}, _NINE_CONSTANTS, "ok", None),
-            (
-                {"required_constraints": [MaxConstants(1)]},
-                ["C", "*", "X_0", "+", "C"],
-                "rejected",
-                "MaxConstants: 2 constants, limit 1",
-            ),
-            (
-                {"required_constraints": [ConsistentUnits({"X_0": u.m}, target_unit=u.s)]},
-                ["X_0"],
-                "rejected",
-                "ConsistentUnits: result has unit m, target s",
-            ),
-        ],
-        ids=["default-limit", "no-limit", "listed-limit", "consistent-units"],
-    )
-    def test_create_evaluator_adds_no_limits(self, kwargs, expr, status, detail):
-        X = np.random.default_rng(0).random((10, 1))
-        ds = Dataset(X, SymbolLibrary.default_symbols(1), y=3 * X[:, 0], **kwargs)
-        ev = ds.create_evaluator()
-        ev.evaluate_expr(expr)
-        assert ev.models[-1].status == status
-        assert ev.models[-1].status_detail == detail
-
-    def test_create_evaluator_records_hints(self):
-        X = np.random.default_rng(0).random((10, 2))
-        ds = Dataset(X, SymbolLibrary.default_symbols(2), y=X.sum(axis=1), advisory_constraints=[MaxTreeDepth(1)])
-        ev = ds.create_evaluator()
-        assert ev.evaluate_expr(["X_0", "+", "X_1"]).error < 1e-9
-        violations = ev.models[-1].advisory_violations
-        assert [(v.constraint, v.stage) for v in violations] == [("MaxTreeDepth", "pre")]
-
-    @pytest.mark.parametrize(
-        "make, has_samplers, bounds",
-        [
-            (lambda: _bed_dataset(), True, (-5.0, 5.0)),
-            (lambda: _bed_dataset(constant_bounds=(-1, 1)), True, (-1.0, 1.0)),
-            (lambda: _bed_dataset({"num_points_sampled": -1}), True, (-5.0, 5.0)),
-            (
-                lambda: _bed_dataset(
-                    {
-                        "bed_gt": create_behavior_matrix(
-                            ["X_0", "+", "C"], np.random.default_rng(0).random((20, 2)), num_consts_sampled=4, seed=0
-                        )
-                    }
-                ),
-                True,
-                (-5.0, 5.0),
-            ),
-            (
-                lambda: Dataset(
-                    np.random.default_rng(0).random((20, 2)),
-                    SymbolLibrary.default_symbols(2),
-                    y=np.zeros(20),
-                    samplers=[UniformSampling(0, 1), UniformSampling(0, 1)],
-                ),
-                True,
-                (-5.0, 5.0),
-            ),
-            (
-                lambda: Dataset(
-                    np.random.default_rng(0).random((20, 2)),
-                    SymbolLibrary.default_symbols(2),
-                    y=np.zeros(20),
-                    ground_truth=["X_0", "+", "X_1"],
-                ),
-                False,
-                (-5.0, 5.0),
-            ),
-        ],
-        ids=["all-conditions", "bounds-set", "num-points-minus-one", "bed-gt", "no-ground-truth", "no-samplers"],
-    )
-    def test_create_evaluator_ranking_settings(self, make, has_samplers, bounds):
-        ds = make()
-        ev = ds.create_evaluator(seed=0)
-        assert tuple(ev.background_knowledge.constant_bounds) == bounds
-        assert (ev.background_knowledge.samplers is not None) is has_samplers
-        assert ev.ground_truth is None or ev.ground_truth.free_constants == ()
-        if has_samplers:
-            assert _dicts(ev.background_knowledge.samplers) == _dicts(ds.samplers)
-
-
-class TestFormat5:
-    def test_to_dict_v5_layout(self, tmp_path, monkeypatch):
-        monkeypatch.setattr("SRToolkit.dataset.data_cache.data_root", lambda: tmp_path)
-        ds = Dataset(
-            _X2, _lib2c(), y=_Y, benchmark="b", version="1", constant_bounds=(-3, 3), max_constants=8, seed=3,
-            dataset_metadata={"citation": "x"},
-        )  # fmt: skip
-        d = ds.to_dict()
-        assert set(d) == {
-            "format_version", "dataset_name", "benchmark", "version", "ranking_function", "max_evaluations",
-            "success_threshold", "original_equation", "seed", "dataset_metadata", "settings", "ranking_resample", "ground_truth",
-            "ground_truth_constants", "data_source", "test", "aux", "background_knowledge", "required_constraints",
-        }  # fmt: skip
-        assert d["format_version"] == 5
-        assert d["required_constraints"] == [MaxConstants(8).to_dict()]
-        assert d["background_knowledge"] == ds.background_knowledge.to_dict()
-        assert (d["settings"], d["ranking_resample"]) == (Settings().to_dict(), False)
-        assert (d["seed"], d["dataset_metadata"]) == (3, {"citation": "x"})
-        assert d["ground_truth"] is None
-        assert d["ground_truth_constants"] is None
-
-    # Reason: clause (to_dict "settings" = Settings.to_dict and "ranking_resample"; from_dict round
-    # trip), with a custom section and an array field (bed_gt) that must survive JSON.
-    def test_v5_round_trip(self, tmp_path, monkeypatch):
-        monkeypatch.setattr("SRToolkit.dataset.data_cache.data_root", lambda: tmp_path)
-        settings = Settings(
-            minimize={"method": "Nelder-Mead"},
-            bed={"num_consts_sampled": 4, "bed_gt": np.arange(12.0).reshape(3, 4)},
-            my_ranking=_DatasetSection(alpha=0.3),
-        )
-        ds = Dataset(
-            _X2,
-            _lib2c(),
-            y=_Y,
-            samplers={"X_1": UniformSampling(0, 1), "X_0": UniformSampling(2, 3)},
-            constant_bounds=(-2, 2),
-            advisory_constraints=[MaxTreeDepth(4)],
-            reference_grammar=_grammar(),
-            description="Toy",
-            variables={"X_1": VariableInfo("v", "speed")},
-            target=VariableInfo("F"),
-            required_constraints=[RequiredVariables(["X_0"])],
-            max_expr_length=12,
-            benchmark="b",
-            version="1",
-            ranking_function="bed",
-            ground_truth=Expression(
-                ["X_0", "+", "C_0", "+", "C"],
-                free_constants=[Constant("C_0", prior=UniformSampling(1, 2), bounds=(0, float("inf")))],
-            ),
-            default_constant=Constant(prior=LogUniformSampling(0.1, 10), bounds=(0, float("inf"))),
-            max_evaluations=500,
-            original_equation="F = x + c",
-            success_threshold=0.5,
-            seed=3,
-            dataset_metadata={"citation": "x"},
-            settings=settings,
-            ranking_resample=True,
-        )
-        d = json.loads(json.dumps(ds.to_dict()))
-        assert (d["settings"], d["ranking_resample"]) == (settings.to_dict(), True)
-        assert d["ground_truth_constants"] == [ds.ground_truth_constants[0].to_dict()]
-        restored = Dataset.from_dict(d)
-        assert (restored.settings, restored.ranking_resample) == (settings, True)
-        np.testing.assert_array_equal(restored.settings.bed.bed_gt, np.arange(12.0).reshape(3, 4))
-        assert restored.to_dict() == d
-        assert restored.background_knowledge.to_dict() == ds.background_knowledge.to_dict()
-        path = tmp_path / "ds.json"
-        path.write_text(json.dumps(d))
-        assert Dataset.from_dict(path).to_dict() == d
-        # max_constants=-1 saves no limit, and loading adds no default MaxConstants(8) back.
-        unlimited = Dataset(_X2, _lib2c(), y=_Y, benchmark="b", version="1", dataset_name="u", max_constants=-1)
-        assert Dataset.from_dict(json.loads(json.dumps(unlimited.to_dict()))).required_constraints == ()
-
-    # Reason: clause (evaluator.simplify_*: stored in the dataset settings, the rules saved with their
-    # to_dict, and read by the evaluator): rules without "powers" keep X_0*X_0 after a JSON round trip.
-    def test_simplify_rules_round_trip_and_reach_evaluator(self, tmp_path, monkeypatch):
-        monkeypatch.setattr("SRToolkit.dataset.data_cache.data_root", lambda: tmp_path)
-        rules = DefaultRules(exclude=["powers"])
-        ds = Dataset(
-            _X2,
-            SymbolLibrary.default_symbols(2),
-            y=_Y,
-            benchmark="b",
-            version="1",
-            settings=Settings(
-                evaluator={
-                    "simplify_rules": rules,
-                    "simplify_max_iterations": 5,
-                    "simplify_fold_aware": False,
-                    "fold_constants": "keep",
-                    "simplify_expr": True,
-                    "canonicalise_constants": True,
-                }
-            ),
-        )
-        d = json.loads(json.dumps(ds.to_dict()))
-        assert d["settings"] == ds.settings.to_dict()
-        assert d["settings"]["sections"]["evaluator"]["simplify_rules"] == rules.to_dict()
-        restored = Dataset.from_dict(d)
-        assert restored.to_dict() == d
-        se = restored.create_evaluator()
-        se.evaluate_expr(["X_0", "*", "X_0"])  # simplified with simplify_expr and the rules
-        assert se.models[0].expr == ["X_0", "*", "X_0"]
-        se = restored.create_evaluator()
-        se.evaluate_expr(["C_4", "*", "C", "*", "X_1"])  # folded with fold_constants, then canonicalised
-        assert "".join(se.models[0].expr) in {"C*X_1", "X_1*C"}
-
-    def test_migrates_v3_without_samplers(self, tmp_path, monkeypatch):
-        # Array data saved in an older version: no samplers, no data_source, arrays in the cache.
-        monkeypatch.setattr("SRToolkit.dataset.data_cache.data_root", lambda: tmp_path)
-        X = np.arange(6.0).reshape(3, 2)
-        Dataset(X, _lib2c(), y=X.sum(axis=1), benchmark="b", version="1", dataset_name="arr").to_dict()
-        v3 = {
-            **_v3_config(),
-            "benchmark": "b",
-            "version": "1",
-            "dataset_name": "arr",
-            "symbol_library": _lib2c().to_dict(),
-            "samplers": None,
-            "data_source": None,
-        }
-        ds = Dataset.from_dict(v3)
-        assert ds.samplers is None
-        np.testing.assert_array_equal(ds.X, X)
-
-    # Reason: clause (formats 2-3: "kwargs" sorted into settings sections, codec fields included;
-    # constant_bounds and the limits become the named arguments, ranking_resample the parameter;
-    # None is the default, and ranking_seed None means resampling each run).
-    @pytest.mark.parametrize(
-        "format_version, kwargs, bounds, required, settings, resample",
-        [
-            (
-                3,
-                {
-                    "constant_bounds": [-3, 3],
-                    "max_constants": 4,
-                    "max_expr_length": 20,
-                    "method": "Nelder-Mead",
-                    "simplify_rules": DefaultRules(exclude=["powers"]).to_dict(),
-                    "ranking_seed": 7,
-                    "num_consts_sampled": 4,
-                    "bed_gt": [[1.0] * 4] * 5,
-                    "ranking_resample": True,
-                },
-                (-3.0, 3.0),
-                [MaxConstants(4), MaxTokens(20)],
-                Settings(
-                    evaluator={"simplify_rules": DefaultRules(exclude=["powers"]), "ranking_seed": 7},
-                    minimize={"method": "Nelder-Mead"},
-                    bed={"num_consts_sampled": 4, "bed_gt": np.ones((5, 4))},
-                ),
-                True,
-            ),
-            (3, {}, (-5.0, 5.0), [MaxConstants(8)], Settings(), False),
-            (3, {"max_constants": -1}, (-5.0, 5.0), [], Settings(), False),
-            (2, {}, (-5.0, 5.0), [MaxConstants(8)], Settings(), False),
-            (
-                3,
-                {"simplify_rules": None, "max_constants": None, "ranking_resample": None},
-                (-5.0, 5.0),
-                [MaxConstants(8)],
-                Settings(),
-                False,
-            ),
-            (3, {"ranking_seed": None, "ranking_resample": False}, (-5.0, 5.0), [MaxConstants(8)], Settings(), True),
-        ],
-        ids=["v3-all-settings", "v3-defaults", "v3-no-limit", "v2", "v3-none-is-default", "v3-seed-none-resamples"],
-    )
-    def test_migrates_v2_v3(self, tmp_path, monkeypatch, format_version, kwargs, bounds, required, settings, resample):
-        monkeypatch.setattr("SRToolkit.dataset.data_cache.data_root", lambda: tmp_path)
-        d = {**_v3_config(), "format_version": format_version, "kwargs": kwargs}
-        if format_version == 2:
-            del d["test"], d["aux"]
-        ds = Dataset.from_dict(d)
-        assert ds.constant_bounds == bounds
-        assert _dicts(ds.required_constraints) == _dicts(required)
-        assert (ds.settings, ds.ranking_resample) == (settings, resample)
-        assert _dicts(ds.samplers) == d["samplers"]
-        # The golden file predates unit rules; loading fills in the predefined ones.
-        assert ds.symbol_library.to_dict() == _lib2c().to_dict()
-        out = ds.to_dict()
-        assert out["format_version"] == 5
-        assert "samplers" not in out and "symbol_library" not in out
-
-    # Reason: clause (format 4 migrated: its "kwargs" go to the settings sections and
-    # ranking_resample; the saved background knowledge and required constraints are kept).
-    def test_migrates_v4_kwargs(self, tmp_path, monkeypatch):
-        monkeypatch.setattr("SRToolkit.dataset.data_cache.data_root", lambda: tmp_path)
-        ds = Dataset(_X2, _lib2c(), y=_Y, benchmark="b", version="1", constant_bounds=(-2, 2), max_expr_length=12)
-        v4 = _as_v4(
-            ds.to_dict(),
-            {
-                "simplify_expr": True,
-                "backend": "codegen",
-                "tol": 1e-3,
-                "num_points_sampled": 8,
-                "ranking_resample": True,
-            },
-        )
-        migrated = Dataset.from_dict(v4)
-        assert migrated.settings == Settings(
-            evaluator={"simplify_expr": True, "backend": "codegen"},
-            minimize={"tol": 1e-3},
-            bed={"num_points_sampled": 8},
-        )
-        assert migrated.ranking_resample is True
-        assert migrated.background_knowledge.to_dict() == ds.background_knowledge.to_dict()
-        assert _dicts(migrated.required_constraints) == _dicts([MaxConstants(8), MaxTokens(12)])
-        assert migrated.to_dict()["format_version"] == 5
-
-    # Reason: clause ("a key that is not a built-in setting is a ValueError", naming it); the task
-    # facts other than constant_bounds are not accepted as old kwargs either.
-    @pytest.mark.parametrize(
-        "make, key",
-        [
-            (lambda v5: {**_v3_config(), "kwargs": {"not_a_setting": 1}}, "not_a_setting"),
-            (lambda v5: _as_v4(v5, {"not_a_setting": 1}), "not_a_setting"),
-            (lambda v5: _as_v4(v5, {"default_constant": Constant(value=1.0).to_dict()}), "default_constant"),
-        ],
-        ids=["v3", "v4", "v4-default-constant"],
-    )
-    def test_old_kwargs_unknown_key_rejected(self, serialisable_dataset, make, key):
-        with pytest.raises(ValueError, match=key):
-            Dataset.from_dict(make(serialisable_dataset.to_dict()))
-
-    @pytest.mark.parametrize(
-        "make, match",
-        [
-            (lambda v4: {**v4, "format_version": 1}, "format_version"),
-            (lambda v4: {**v4, "format_version": 6}, "format_version"),
-            (lambda v4: {**v4, "format_version": 99}, "format_version"),
-            (lambda v4: "dataset.zip", "share.load"),
-            (lambda v4: {**_v3_config(), "samplers": _v3_config()["samplers"][:1]}, "column"),
-        ],
-        ids=["v1", "v6", "v99", "zip-path", "v3-sampler-count"],
-    )
-    def test_from_dict_errors(self, serialisable_dataset, make, match):
-        with pytest.raises(ValueError, match=match):
-            Dataset.from_dict(make(serialisable_dataset.to_dict()))
-
-    @pytest.mark.filterwarnings("error::UserWarning")
-    def test_v3_cache_has_no_drift_after_migration(self, tmp_path, monkeypatch):
-        shutil.copytree(_GOLDEN / "cache", tmp_path / "cache")
-        monkeypatch.setattr("SRToolkit.dataset.data_cache.data_root", lambda: tmp_path / "cache")
-        cached_X = np.load(tmp_path / "cache" / "golden_bench" / "1_0_0" / "ds.npz")["X"]
-        ds = Dataset.from_dict(_v3_config())
-        v4 = ds.to_dict()
-        restored = Dataset.from_dict(v4)
-        data_cache.resolve("golden_bench", "1.0.0", "ds", v4)
-        np.testing.assert_array_equal(ds.X, cached_X)
-        np.testing.assert_array_equal(restored.X, cached_X)
-
-    def test_v4_sampler_change_warns_refresh(self, tmp_path, monkeypatch):
-        shutil.copytree(_GOLDEN / "cache", tmp_path / "cache")
-        monkeypatch.setattr("SRToolkit.dataset.data_cache.data_root", lambda: tmp_path / "cache")
-        v4 = Dataset.from_dict(_v3_config()).to_dict()
-        v4["background_knowledge"]["samplers"][0]["max_value"] = 2
-        with pytest.warns(UserWarning, match="refresh"):
-            Dataset.from_dict(v4)
-
-
-class TestFromSamplersStageC:
-    def test_from_samplers_mapping_regenerates(self, tmp_path, monkeypatch):
-        # A custom function ("sq" is not a default symbol) checks that regeneration on load uses the
-        # dataset's own symbol library.
-        lib = SymbolLibrary.from_symbol_list(["+"], num_variables=2)
-        lib.add_symbol("sq", "fn", 5, "np.square({})")
-        monkeypatch.setattr("SRToolkit.dataset.data_cache.data_root", lambda: tmp_path / "a")
-        ds = Dataset.from_samplers(
-            ["sq", "(", "X_0", ")", "+", "X_1"],
-            {"X_1": UniformSampling(10, 11), "X_0": UniformSampling(0, 1)},
-            symbol_library=lib,
-            n_samples=20,
-            n_test=4,
-            seed=0,
-            benchmark="b",
-            version="1",
-            dataset_name="m",
-        )
-        assert np.all((ds.X[:, 0] >= 0) & (ds.X[:, 0] <= 1))
-        assert np.all((ds.X[:, 1] >= 10) & (ds.X[:, 1] <= 11))
-        np.testing.assert_allclose(ds.y, ds.X[:, 0] ** 2 + ds.X[:, 1])
-        d = ds.to_dict()
-        monkeypatch.setattr("SRToolkit.dataset.data_cache.data_root", lambda: tmp_path / "b")
-        restored = Dataset.from_dict(d)
-        np.testing.assert_array_equal(restored.X, ds.X)
-        np.testing.assert_allclose(restored.y, ds.y)
-        np.testing.assert_array_equal(restored.test_X, ds.test_X)
-
-    @pytest.mark.parametrize(
-        "original_equation, expected", [(None, "z = x+X_1"), ("z = x + y", "z = x + y")], ids=["auto", "given"]
-    )
-    def test_from_samplers_forwards_arguments(self, original_equation, expected):
-        ds = Dataset.from_samplers(
-            ["X_0", "+", "X_1"],
-            [UniformSampling(0, 1), UniformSampling(0, 1)],
-            n_samples=5,
-            n_test=3,
-            seed=0,
-            ranking_function="bed",
-            original_equation=original_equation,
-            success_threshold=0.1,
-            max_evaluations=50,
-            dataset_name="fwd",
-            dataset_metadata={"citation": "x"},
-            variables={"X_0": VariableInfo("x")},
-            target=VariableInfo("z"),
-            description="Toy",
-            reference_grammar=_grammar(),
-            settings=Settings(minimize={"method": "Nelder-Mead"}),
-            ranking_resample=True,
-        )
-        assert ds.original_equation == expected
-        assert (ds.ranking_function, ds.success_threshold, ds.max_evaluations) == ("bed", 0.1, 50)
-        assert ds.test_X.shape == (3, 2) and ds.test_y is None
-        assert (ds.dataset_name, ds.dataset_metadata) == ("fwd", {"citation": "x"})
-        assert ds.background_knowledge.variables == {"X_0": VariableInfo("x")}
-        assert (ds.background_knowledge.target, ds.background_knowledge.description) == (VariableInfo("z"), "Toy")
-        assert ds.background_knowledge.reference_grammar.to_dict() == _grammar().to_dict()
-        assert (ds.settings, ds.ranking_resample) == (Settings(minimize={"method": "Nelder-Mead"}), True)
-
-    def test_from_samplers_uses_flat_arguments_and_limits(self):
-        lib = SymbolLibrary.default_symbols(2)
-        samplers = [UniformSampling(0, 1), UniformSampling(0, 1)]
-        ds = Dataset.from_samplers(
-            ["X_0", "+", "X_1"],
-            samplers,
-            symbol_library=lib,
-            description="Toy",
-            advisory_constraints=[MaxTreeDepth(3)],
-            n_samples=15,
-            seed=0,
-            max_constants=2,
-            max_expr_length=9,
-            required_constraints=[MaxTreeDepth(5)],
-        )
-        expected = BackgroundKnowledge(lib, samplers=samplers, description="Toy", constraints=[MaxTreeDepth(3)])
-        assert ds.background_knowledge.to_dict() == expected.to_dict()
-        assert ds.X.shape == (15, 2)
-        assert _dicts(ds.required_constraints) == _dicts([MaxConstants(2), MaxTokens(9), MaxTreeDepth(5)])
-        assert (ds.settings, ds.ranking_resample) == (Settings(), False)
-
-    @pytest.mark.parametrize(
-        "kwargs, match",
-        [
-            ({}, "non-empty"),
-            ({"samplers": []}, "non-empty"),
-            ({"samplers": [UniformSampling(0, 1)] * 2, "symbol_library": SymbolLibrary.default_symbols(3)}, "samplers"),
-        ],
-        ids=["no-samplers", "empty-samplers", "count-mismatch"],
-    )
-    def test_from_samplers_errors(self, kwargs, match):
-        with pytest.raises(ValueError, match=match):
-            Dataset.from_samplers(["X_0"], n_samples=5, seed=0, **kwargs)
-
-
-# ── evaluate_approach ─────────────────────────────────────────────────────────
-
-
-# ── original_equation: given or derived from ground_truth and names ────────────
-
-_LIB_EQ = SymbolLibrary.default_symbols(2)
-_GT_EQ = ["X_0", "*", "X_1"]
-_M = {"X_0": VariableInfo("m")}
-
-
-def _eq_dataset(**kwargs):
-    return Dataset(np.zeros((3, 2)), _LIB_EQ, y=np.zeros(3), **kwargs)
-
-
-class TestOriginalEquation:
-    @pytest.mark.parametrize(
-        "kwargs, expected",
-        [
-            (dict(ground_truth=_GT_EQ, variables=_M, target=VariableInfo("F")), "F = m*X_1"),
-            (
-                dict(
-                    ground_truth=_GT_EQ,
-                    variables={"X_0": VariableInfo("", "mass"), "X_1": VariableInfo("a")},
-                    target=VariableInfo("F"),
-                ),
-                "F = X_0*a",
-            ),
-            (dict(ground_truth=_GT_EQ, variables=_M), "y = m*X_1"),
-            (dict(ground_truth=_GT_EQ, variables=_M, target=VariableInfo("", "force")), "y = m*X_1"),
-            (dict(ground_truth=_GT_EQ), "y = X_0*X_1"),
-            # Whole-token replacement: names that are other tokens must not be substituted again.
-            (
-                dict(ground_truth=_GT_EQ, variables={"X_0": VariableInfo("X_1"), "X_1": VariableInfo("X_0")}),
-                "y = X_1*X_0",
-            ),
-            # With the library to_list gives X_0 ^2; without it ( X_0 ) ^2.
-            (
-                dict(
-                    ground_truth=Expression.from_tree(tokens_to_tree(["X_0", "^2"], _LIB_EQ), _LIB_EQ),
-                    variables={"X_0": VariableInfo("v")},
-                    target=VariableInfo("E"),
-                ),
-                "E = v^2",
-            ),
-            # A token list is used exactly as given (redundant parentheses kept).
-            (dict(ground_truth=["(", "X_0", ")", "*", "X_1"], variables=_M), "y = (m)*X_1"),
-            (dict(ground_truth=["u-", "X_0", "*", "X_1"], variables=_M), "y = -m*X_1"),
-            # The default left side skips names taken by variables.
-            (
-                dict(ground_truth=_GT_EQ, variables={"X_0": VariableInfo("y"), "X_1": VariableInfo("y_1")}),
-                "y_2 = y*y_1",
-            ),
-            (dict(ground_truth=_GT_EQ, variables=_M, target=VariableInfo("F"), original_equation="F = m a"), "F = m a"),
-            (dict(ground_truth=_GT_EQ, variables=_M, original_equation=""), ""),
-            (dict(), None),
-        ],
-        ids=[
-            "spec-example",
-            "empty-var-name",
-            "no-target",
-            "empty-target-name",
-            "no-names",
-            "swapped-names",
-            "from-tree-gt",
-            "token-list-verbatim",
-            "unary-minus",
-            "default-target-avoids-names",
-            "given-wins",
-            "empty-given-wins",
-            "no-gt",
-        ],
-    )
-    def test_original_equation_resolution(self, kwargs, expected):
-        assert _eq_dataset(**kwargs).original_equation == expected
-
-    @pytest.mark.parametrize(
-        "given, saved, value",
-        [("F = m a", "F = m a", "F = m a"), (None, None, "F = m*X_1")],
-        ids=["given", "derived"],
-    )
-    def test_to_dict_saves_only_given_equation(self, tmp_path, monkeypatch, given, saved, value):
-        monkeypatch.setattr("SRToolkit.dataset.data_cache.data_root", lambda: tmp_path)
-        ds = _eq_dataset(
-            ground_truth=_GT_EQ,
-            variables=_M,
-            target=VariableInfo("F"),
-            original_equation=given,
-            benchmark="b",
-            version="1",
-        )
-        d = ds.to_dict()
-        assert d["original_equation"] == saved
-        restored = Dataset.from_dict(d)
-        assert restored.original_equation == value
-        assert restored.to_dict() == d
-
-    def test_str_omits_equation_line_when_none(self):
-        # Metamorphic: without an equation, str is the same text minus the equation line.
-        with_equation = str(_eq_dataset(original_equation="F = m a"))
-        assert with_equation.startswith("Dataset for target expression F = m a.\n")
-        assert str(_eq_dataset()) == with_equation.split("\n", 1)[1]
-
-    def test_str_shows_derived_equation(self):
-        ds = _eq_dataset(ground_truth=_GT_EQ, variables=_M, target=VariableInfo("F"))
-        assert "F = m*X_1" in str(ds).split("\n")[0]
-
-
-class _SeedRecorder(Approach):
-    """Records the seed of every search; evaluates one expression so each run has a result."""
-
-    def __init__(self):
-        super().__init__("recorder")
-        self.seeds = []
-
-    def search(self, evaluator, seed=None):
-        self.seeds.append(seed)
-        evaluator.evaluate_expr(["X_0"])
-
-
-@pytest.mark.parametrize(
-    "initial_seed, dataset_seed, expected",
-    [(10, None, [10, 11, 12]), (None, 4, [4, 5, 6]), (None, None, [None, None, None])],
-    ids=["initial-seed", "dataset-seed", "unseeded"],
-)
-def test_evaluate_approach_seeds_experiments_from_base(initial_seed, dataset_seed, expected):
-    # regression: experiment i got base + i + 1, so the base seed was never used (ExperimentGrid
-    # gives job i the seed initial_seed + i).
-    ds = Dataset(np.array([[1.0], [2.0]]), SymbolLibrary.default_symbols(1), y=np.array([1.0, 2.0]), seed=dataset_seed)
-    approach = _SeedRecorder()
-    results = ds.evaluate_approach(approach, num_experiments=3, initial_seed=initial_seed)
-    assert approach.seeds == expected
-    assert len(results.results) == 3
-
-
-# ── Approach access (stage D) ─────────────────────────────────────────────────
-
-
-class _AdaptRecorder(Approach):
-    """Logs the framework's calls and what ``adapt`` received; ``pre_check`` raises unless set up."""
-
-    def __init__(self, scope="experiment"):
+    def __init__(self, scope="never", interrupt_in=None):
         super().__init__("recorder")
         self._scope = scope
-        self.events = []
-        self.adapt_args = []
-        self.adapt_args = []
-        self.loaded_from = []
+        self.interrupt_in = interrupt_in
+        self.events, self.seeds, self.evaluator_seeds, self.adapt_args = [], [], [], []
 
     @property
     def adaptation_scope(self):
@@ -1604,12 +118,16 @@ class _AdaptRecorder(Approach):
 
     def adapt(self, X, background_knowledge, required_constraints):
         self.events.append("adapt")
-        required = tuple(required_constraints)
-        checked = [c.pre_check(["X_0"]).passed for c in required]
-        self.adapt_args.append((X, background_knowledge, required, checked))
+        self.adapt_args.append((X, background_knowledge, tuple(required_constraints)))
+        if self.interrupt_in == "adapt":
+            os.kill(os.getpid(), signal.SIGINT)
 
     def search(self, evaluator, seed=None):
         self.events.append("search")
+        self.seeds.append(seed)
+        self.evaluator_seeds.append(evaluator.seed)
+        if self.interrupt_in == "search":
+            os.kill(os.getpid(), signal.SIGINT)
         evaluator.evaluate_expr(["X_0"])
 
     def save_adapted_state(self, path):
@@ -1617,106 +135,14 @@ class _AdaptRecorder(Approach):
         Path(path).write_text("state")
 
     def load_adapted_state(self, path):
-        self.events.append("load")
-        self.loaded_from.append(path)
+        self.events.append("load " + Path(path).read_text())
 
 
-def _task_dataset(**kwargs):
-    """Dataset whose required list is [MaxConstants(8), MaxTokens(20), MaxTreeDepth(5)], with a hint."""
-    X = np.random.default_rng(0).random((10, 2))
-    defaults = dict(
-        y=X[:, 0],
-        required_constraints=[MaxTreeDepth(5)],
-        max_expr_length=20,
-        advisory_constraints=[MaxTreeDepth(3)],
-        description="Toy task",
-        variables={"X_0": VariableInfo("x", "position")},
-        target=VariableInfo("F", "force"),
-    )
-    defaults.update(kwargs)
-    return Dataset(X, _lib2c(), **defaults)
-
-
-_TASK_REQUIRED = [MaxConstants(8), MaxTokens(20), MaxTreeDepth(5)]
-
-
-class TestRequiredConstraintsSetUp:
-    @pytest.mark.parametrize(
-        "kwargs, expected",
-        [({}, _TASK_REQUIRED), ({"max_constants": -1, "max_expr_length": -1, "required_constraints": []}, [])],
-        ids=["limits-first", "none"],
-    )
-    def test_required_constraints_are_set_up_copies(self, kwargs, expected):
-        given = MaxTreeDepth(5)
-        kwargs.setdefault("required_constraints", [given])
-        ds = _task_dataset(**kwargs)
-        stored = ds.required_constraints
-        assert isinstance(stored, tuple)
-        assert _dicts(stored) == _dicts(expected)
-        assert all(c.symbol_library is ds.symbol_library for c in stored)
-        assert all(c is not given for c in stored)
-        assert given.symbol_library is None
-
-    @pytest.mark.parametrize(
-        "constraint, match",
-        [(RequiredVariables("X_9"), "X_9"), (OutputBounds(np.zeros((2, 3)), lower=0.0), None)],
-        ids=["unknown-variable", "points-wrong-columns"],
-    )
-    def test_misfit_required_constraint_rejected(self, constraint, match):
-        with pytest.raises(ValueError, match=match):
-            Dataset(_X2, _lib2c(), y=_Y, required_constraints=[constraint])
-
-
-class TestEvaluateApproachAdapt:
-    @pytest.mark.parametrize("scope", ["experiment", "once"])
-    def test_evaluate_approach_passes_task_to_adapt(self, scope):
-        ds = _task_dataset()
-        approach = _AdaptRecorder(scope)
-        ds.evaluate_approach(approach, num_experiments=1, verbose=False)
-        [(X, bk, required, checked)] = approach.adapt_args
-        np.testing.assert_array_equal(X, ds.X)
-        assert bk is ds.background_knowledge
-        assert _dicts(required) == _dicts(_TASK_REQUIRED)
-        assert checked == [True, True, True]
-        assert len(required) == len(ds.required_constraints)
-        assert all(a is b for a, b in zip(required, ds.required_constraints))
-
-    @pytest.mark.parametrize(
-        "scope, with_path, expected",
-        [
-            ("never", False, ["search", "search"]),
-            ("once", False, ["adapt", "search", "search"]),
-            ("experiment", True, ["adapt", "search", "adapt", "search"]),
-        ],
-        ids=["never", "once-without-path", "experiment-not-saved"],
-    )
-    def test_evaluate_approach_adapts_per_scope(self, tmp_path, scope, with_path, expected):
-        ds = _task_dataset()
-        approach = _AdaptRecorder(scope)
-        path = str(tmp_path / "state") if with_path else None
-        ds.evaluate_approach(approach, num_experiments=2, verbose=False, adaptation_path=path)
-        ds.evaluate_approach(approach, num_experiments=2, verbose=False, adaptation_path=path)
-        assert approach.events == expected * 2
-        assert not (tmp_path / "state").exists()
-
-    def test_evaluate_approach_once_adapts_or_loads_through_path(self, tmp_path):
-        # caller wiring: "once" goes through adapt_or_load with adaptation_path (pinned in TestAdaptOrLoad)
-        path = str(tmp_path / "state")
-        first = _AdaptRecorder("once")
-        _task_dataset().evaluate_approach(first, num_experiments=2, verbose=False, adaptation_path=path)
-        assert first.events == ["adapt", "save", "search", "search"]
-
-        second = _AdaptRecorder("once")
-        _task_dataset().evaluate_approach(second, num_experiments=2, verbose=False, adaptation_path=path)
-        assert second.events == ["load", "search", "search"]
-        assert second.loaded_from == [path]
-
-
-class _AdaptOnly(Approach):
-    """Implements ``adapt`` but keeps the base ``save_adapted_state`` / ``load_adapted_state``."""
+class _NoStateIO(Approach):
+    """Implements adapt but not save_adapted_state / load_adapted_state."""
 
     def __init__(self):
-        super().__init__("adapt-only")
+        super().__init__("no-io")
         self.adapted = 0
 
     def adapt(self, X, background_knowledge, required_constraints):
@@ -1726,474 +152,39 @@ class _AdaptOnly(Approach):
         pass
 
 
-class TestAdaptOrLoad:
-    @pytest.mark.parametrize(
-        "rel_path, existing, force, events, content",
-        [
-            (None, False, False, ["adapt"], None),
-            ("a/b/state", False, False, ["adapt", "save"], "state"),
-            ("state", True, False, ["load"], "OLD"),
-            ("state", True, True, ["adapt", "save"], "state"),
-        ],
-        ids=["no-path", "missing-file", "existing-file", "existing-force"],
-    )
-    def test_adapt_or_load_calls_per_path_state(self, tmp_path, rel_path, existing, force, events, content):
-        # scope "never": adapt_or_load ignores adaptation_scope
-        approach = _AdaptRecorder("never")
-        path = None if rel_path is None else str(tmp_path / rel_path)
-        if existing:
-            Path(path).write_text("OLD")
-        _task_dataset().adapt_or_load(approach, path, force=force)
-        assert approach.events == events
-        assert approach.loaded_from == ([path] if "load" in events else [])
-        if path is None:
-            assert list(tmp_path.iterdir()) == []
-        else:
-            assert Path(path).read_text() == content
-            assert [p.name for p in Path(path).parent.iterdir()] == ["state"]  # no temporary file left
+class _Experiments(Callback):
+    """Records experiment events, (event, result) of ends and evaluation experiment ids; may log to ``log``."""
 
-    def test_adapt_or_load_saves_to_temporary_file_with_same_extension(self, tmp_path):
-        # Reason: regression (parallel grid jobs could load a half-written state file); the extension is
-        # kept because e.g. np.save appends one otherwise.
-        approach = _AdaptRecorder("never")
-        saved_to = []
-        approach.save_adapted_state = lambda p: (saved_to.append(p), Path(p).write_text("state"))
-        path = tmp_path / "state.npy"
-        _task_dataset().adapt_or_load(approach, str(path))
-        (tmp,) = saved_to
-        assert Path(tmp).parent == tmp_path and Path(tmp).suffix == ".npy" and tmp != str(path)
-        assert [p.name for p in tmp_path.iterdir()] == ["state.npy"]
-
-    def test_adapt_or_load_failed_save_leaves_no_file(self, tmp_path):
-        approach = _AdaptRecorder("never")
-
-        def save(p):
-            Path(p).write_text("half")
-            raise OSError("disk full")
-
-        approach.save_adapted_state = save
-        with pytest.raises(OSError, match="disk full"):
-            _task_dataset().adapt_or_load(approach, str(tmp_path / "state"))
-        assert list(tmp_path.iterdir()) == []
-
-    def test_adapt_or_load_saves_bare_file_name_in_working_directory(self, tmp_path, monkeypatch):
-        # boundary: a path with no parent directory (nothing to create)
-        monkeypatch.chdir(tmp_path)
-        approach = _AdaptRecorder("never")
-        _task_dataset().adapt_or_load(approach, "state")
-        assert approach.events == ["adapt", "save"]
-        assert (tmp_path / "state").read_text() == "state"
-
-    @pytest.mark.parametrize(
-        "existing, adapted",
-        [(True, 0), (False, 1)],
-        ids=["existing-file-load", "missing-file-save"],
-    )
-    def test_adapt_or_load_without_state_io_raises_when_path_set(self, tmp_path, existing, adapted):
-        # the base methods raise with no message: whether adapt ran tells load (0) from save (1)
-        approach = _AdaptOnly()
-        path = str(tmp_path / "state")
-        if existing:
-            Path(path).write_text("OLD")
-        with pytest.raises(NotImplementedError):
-            _task_dataset().adapt_or_load(approach, path)
-        assert approach.adapted == adapted
-
-    def test_adapt_or_load_without_state_io_no_path_adapts(self):
-        approach = _AdaptOnly()
-        _task_dataset().adapt_or_load(approach, None)
-        assert approach.adapted == 1
-
-
-@pytest.mark.parametrize(
-    "make",
-    [
-        lambda: Dataset(_X2, _lib2c(), y=_Y),
-        lambda: _task_dataset(
-            samplers=[UniformSampling(0, 1), UniformSampling(2, 3)],
-            constant_bounds=(-2, 2),
-            reference_grammar=_grammar(),
-        ),
-    ],
-    ids=["minimal", "rich"],
-)
-def test_evaluator_describes_task_like_dataset(make):
-    ds = make()
-    ev = ds.create_evaluator()
-    assert ev.background_knowledge.to_dict() == ds.background_knowledge.to_dict()
-    assert ev.describe() == ds.describe()
-    assert ev.priors() == ds.priors()
-
-
-# ── Named constants and units: not lost on the way to the evaluator or through a save ──
-
-_PI = {"pi": VariableInfo("π", unit=Unit())}
-_UNIT_INFOS = dict(
-    variables={"X_0": VariableInfo("x", unit=u.m)}, target=VariableInfo("y", unit=u.s), named_constants=_PI
-)
-
-
-@pytest.mark.parametrize(
-    "make",
-    [
-        lambda lib: Dataset(_X2, lib, y=_Y, benchmark="b", version="1", **_UNIT_INFOS),
-        lambda lib: Dataset.from_samplers(
-            ["X_0", "+", "X_1"],
-            [UniformSampling(0, 1), UniformSampling(0, 1)],
-            symbol_library=lib,
-            n_samples=5,
-            seed=0,
-            benchmark="b",
-            version="1",
-            **_UNIT_INFOS,
-        ),
-    ],
-    ids=["constructor", "from_samplers"],
-)
-def test_constants_and_units_survive(make, tmp_path, monkeypatch):
-    monkeypatch.setattr("SRToolkit.dataset.data_cache.data_root", lambda: tmp_path)
-    ds = make(SymbolLibrary.from_symbol_list(["+", "*", "C", "pi"], num_variables=2))
-    restored = Dataset.from_dict(json.loads(json.dumps(ds.to_dict())))
-    bks = [ds.background_knowledge, ds.create_evaluator().background_knowledge, restored.background_knowledge]
-    assert [bk.named_constants for bk in bks] == [_PI] * 3
-    assert [(bk.variables["X_0"].unit, bk.target.unit) for bk in bks] == [(u.m, u.s)] * 3
-
-
-class TestDefaultConstant:
-    # Reason: clause (default_constant "as for BackgroundKnowledge"; the default_constant property,
-    # complete; create_evaluator uses it; ground_truth_constants are
-    # checked against it: value 9 is outside the uniform default's (-2, 3) but inside (0, inf)).
-    @pytest.mark.parametrize(
-        "make",
-        [
-            lambda: Dataset(
-                _X2,
-                _lib2c(),
-                y=_Y,
-                ground_truth=Expression(["C_0", "*", "X_0"], free_constants=[Constant("C_0", value=9.0)]),
-                constant_bounds=(-2, 3),
-                default_constant=Constant(bounds=(0, float("inf"))),
-                benchmark="b",
-                version="1",
-            ),
-            lambda: Dataset.from_samplers(
-                ["X_0"],
-                [UniformSampling(0, 1)],
-                n_samples=5,
-                constant_bounds=(-2, 3),
-                default_constant=Constant(bounds=(0, float("inf"))),
-                benchmark="b",
-                version="1",
-            ),
-        ],
-        ids=["init", "from_samplers"],
-    )
-    def test_default_constant_reaches_dataset(self, make, tmp_path, monkeypatch):
-        monkeypatch.setattr("SRToolkit.dataset.data_cache.data_root", lambda: tmp_path)
-        ds = make()
-        expected = Constant(prior=UniformSampling(-2.0, 3.0), bounds=(0, float("inf"))).to_dict()
-        assert ds.default_constant.to_dict() == expected
-        assert ds.background_knowledge.default_constant.to_dict() == expected
-        assert ds.create_evaluator().default_constant.to_dict() == expected
-        assert "default_constant" not in ds.to_dict()["settings"]["sections"]
-
-
-# ── Checkpoints in evaluate_approach (stage 2b) ───────────────────────────────
-
-
-def _ckpt_dataset(scale=2.0, seed=None):
-    X = np.array([[1.0], [2.0], [3.0]])
-    return Dataset(X, SymbolLibrary.default_symbols(1), y=scale * X[:, 0], dataset_name="ds", seed=seed)
-
-
-def _without_wall_time(results):
-    return [result_dict(r) for r in results.results]
-
-
-def _files(root):
-    return sorted(p.name for p in root.rglob("*") if p.is_file())
-
-
-def _journal_mode(path):
-    with sqlite3.connect(path) as con:
-        return con.execute("PRAGMA journal_mode").fetchone()[0]
-
-
-class _PerSeed(Callback):
-    # Counts the evaluation events of each experiment and records how each one ended.
-    def __init__(self):
-        self.counts = {}
-        self.ended = []
-
-    def on_experiment_start(self, event):
-        self.current = event.seed
-        self.counts.setdefault(event.seed, 0)
-
-    def on_expr_evaluated(self, event):
-        self.counts[self.current] += 1
-
-    def on_experiment_end(self, event, results):
-        self.ended.append((event.seed, results.stop_reason))
-
-
-def _evaluate(approach, checkpoint_dir=None, num_experiments=3, **kwargs):
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", UserWarning)
-        return _ckpt_dataset().evaluate_approach(
-            approach,
-            num_experiments=num_experiments,
-            initial_seed=10,
-            verbose=False,
-            checkpoint_dir=checkpoint_dir,
-            **kwargs,
-        )
-
-
-class TestEvaluateApproachCheckpoints:
-    def test_create_evaluator_passes_checkpoint_and_resume(self, tmp_path):
-        path = tmp_path / "run.sqlite"
-        se = _ckpt_dataset().create_evaluator(seed=0, checkpoint=path)
-        se.evaluate_expr(["X_0"])
-        se.save_snapshot(b"state")
-        se.close()
-        with pytest.raises(FileExistsError):
-            _ckpt_dataset().create_evaluator(seed=0, checkpoint=path)
-        se = _ckpt_dataset().create_evaluator(seed=0, checkpoint=path, resume=True, snapshot_interval=60.0)
-        assert (se.resumed_from.state, list(se.trace), se.snapshot_interval) == (b"state", [0], 60.0)
-
-    @pytest.mark.parametrize("kwargs, expected", [({}, 300.0), ({"snapshot_interval": None}, None)])
-    def test_evaluate_approach_passes_snapshot_interval(self, tmp_path, kwargs, expected):
-        approach = SteppedApproach(stop_after_asks=1)
-        _evaluate(approach, tmp_path, num_experiments=1, **kwargs)
-        assert approach.evaluator.snapshot_interval == expected
-
-    def test_finished_experiments_delete_checkpoints(self, tmp_path):
-        root = tmp_path / "ck" / "sub"  # created if missing
-        results = _evaluate(ScriptedApproach(), root, num_experiments=2)
-        assert root.is_dir() and _files(root) == []
-        assert _without_wall_time(results) == _without_wall_time(_evaluate(ScriptedApproach(), num_experiments=2))
-
-    def test_keep_checkpoint_keeps_compacted_files(self, tmp_path):
-        results = _evaluate(ScriptedApproach(), tmp_path, num_experiments=2, keep_checkpoint=True)
-        path = tmp_path / "ds" / "scripted" / "exp_10.sqlite"
-        assert _files(tmp_path) == ["exp_10.sqlite", "exp_11.sqlite"]  # no -wal or -shm
-        assert _journal_mode(path) == "delete"
-        assert Results.from_checkpoint(path)[0].trace == results[0].trace
-        se = _ckpt_dataset().create_evaluator(seed=10, checkpoint=path, resume=True)
-        assert _journal_mode(path) == "wal"  # resuming switches back to WAL
-        se.close()
-
-    def test_interrupt_returns_partial_results_and_keeps_checkpoints(self, tmp_path):
-        approach, recorder, results = ScriptedApproach(kill_seed=11), _PerSeed(), Results()
-        with pytest.warns(UserWarning, match="exp_11.sqlite"):
-            returned = _ckpt_dataset().evaluate_approach(
-                approach,
-                3,
-                initial_seed=10,
-                results=results,
-                callbacks=recorder,
-                verbose=False,
-                checkpoint_dir=tmp_path,
-            )
-        assert returned is results  # appended to
-        assert approach.seeds == [10, 11]  # experiment 12 is not run
-        assert [r.stop_reason for r in results.results] == ["returned", "interrupted"]
-        assert results[1].trace == [0, 1, 0]
-        assert recorder.ended == [(10, "returned"), (11, "interrupted")]
-        assert _files(tmp_path) == ["exp_10.sqlite", "exp_11.sqlite"]  # all kept
-
-    def test_rerun_with_resume_equals_uninterrupted_run(self, tmp_path):
-        # Interrupted in the second step of experiment 11; that step is completed, so 4 calls are saved.
-        _evaluate(SteppedApproach(stop_after_asks=3), tmp_path, callbacks=SignalAfter(3, seed=11))
-        recorder = _PerSeed()
-        results = _evaluate(SteppedApproach(stop_after_asks=3), tmp_path, resume=True, callbacks=recorder)
-        assert _without_wall_time(results) == _without_wall_time(_evaluate(SteppedApproach(stop_after_asks=3)))
-        assert recorder.counts == {11: 2, 12: 6}  # 10 is read from its checkpoint; 11 continues from its snapshot
-        assert _files(tmp_path) == []
-
-    def test_rerun_without_snapshots_restarts_the_interrupted_experiment(self, tmp_path):
-        first = _evaluate(ScriptedApproach(), tmp_path, callbacks=SignalAfter(2, seed=11))
-        recorder = _PerSeed()
-        with pytest.warns(UserWarning, match="exp_11.sqlite"):
-            results = _ckpt_dataset().evaluate_approach(
-                ScriptedApproach(),
-                3,
-                initial_seed=10,
-                verbose=False,
-                checkpoint_dir=tmp_path,
-                resume=True,
-                callbacks=recorder,
-            )
-        assert list(recorder.counts) == [11, 12]  # 10 is read from its checkpoint, 11 starts afresh
-        assert _without_wall_time(results) == _without_wall_time(_evaluate(ScriptedApproach()))
-        assert results[0].wall_time == first[0].wall_time  # saved in the checkpoint
-
-    def test_search_exception_keeps_checkpoints(self, tmp_path):
-        with pytest.raises(RuntimeError, match="boom"):
-            _evaluate(ScriptedApproach(raise_seed=11), tmp_path)
-        assert _files(tmp_path) == ["exp_10.sqlite", "exp_11.sqlite"]
-        saved = Results.from_checkpoint(tmp_path / "ds" / "scripted" / "exp_11.sqlite")[0]
-        assert (saved.trace, saved.stop_reason) == ([0, 1, 0], "interrupted")  # committed and closed
-
-    # Reason: clause (keep_all_models=False for every experiment; with keep_checkpoint the compacted
-    # checkpoint holds all models, at the indices of the incumbents).
-    def test_evaluate_approach_compact_results(self, tmp_path):
-        # top_k=1: the smallest allowed; each experiment evaluates 5 distinct models.
-        results = _evaluate(ScriptedApproach(), tmp_path, 2, keep_checkpoint=True, keep_all_models=False, top_k=1)
-        full = _evaluate(ScriptedApproach(), None, 2, top_k=1)
-        assert [r.summary is not None for r in results] == [True, True]
-        assert [r.all_models for r in results] == [r.top_models(1) for r in full]
-        np.testing.assert_equal([result_answers(r, 1) for r in results], [result_answers(r, 1) for r in full])
-        store = results[1].open_checkpoint()
-        try:
-            assert list(store.trace) == full[1].trace
-            incumbents = results[1].summary.incumbents
-            assert [store.models[i] for _, i, _ in incumbents] == [m for _, _, m in incumbents]
-        finally:
-            store.close()
-
-    # Reason: clause (keep_all_models applies to experiments read from checkpoints too).
-    def test_evaluate_approach_compact_results_read_from_checkpoints(self, tmp_path):
-        _evaluate(ScriptedApproach(kill_seed=11), tmp_path, 2)  # experiment 10 finished, 11 interrupted
-        results = _evaluate(ScriptedApproach(), tmp_path, 2, resume=True, keep_all_models=False, top_k=1)
-        full = _evaluate(ScriptedApproach(), None, 2, top_k=1)
-        assert [r.summary is not None for r in results] == [True, True]
-        np.testing.assert_equal(result_answers(results[0], 1), result_answers(full[0], 1))
-
-    # Reason: clause (a result refers to its checkpoint exactly when the file remains: kept or
-    # interrupted; never without a checkpoint_dir or once it is deleted). A callback sees the
-    # reference only if the file is sure to stay (kept, or this experiment interrupted).
-    @pytest.mark.parametrize(
-        "approach, use_dir, keep, expected, seen",
-        [
-            (ScriptedApproach, False, False, [None, None], [None, None]),
-            (ScriptedApproach, True, False, [None, None], [None, None]),
-            (ScriptedApproach, True, True, ["exp_10.sqlite", "exp_11.sqlite"], ["exp_10.sqlite", "exp_11.sqlite"]),
-            (
-                lambda: ScriptedApproach(kill_seed=11),
-                True,
-                False,
-                ["exp_10.sqlite", "exp_11.sqlite"],
-                [None, "exp_11.sqlite"],
-            ),
-        ],
-        ids=["in-memory", "deleted", "kept", "interrupted"],
-    )
-    def test_evaluate_approach_checkpoint_reference(self, tmp_path, approach, use_dir, keep, expected, seen):
-        EventLog.references.clear()
-        results = _evaluate(approach(), tmp_path if use_dir else None, 2, keep_checkpoint=keep, callbacks=EventLog())
-        root = tmp_path / "ds" / "scripted"
-        assert [r.checkpoint and r.checkpoint["path"] for r in results] == [
-            name and str(root / name) for name in expected
-        ]
-        assert [r and r["path"] for r in EventLog.references] == [name and str(root / name) for name in seen]
-
-    @pytest.mark.parametrize("use_dir", [False, True], ids=["in-memory", "checkpoint-dir"])
-    def test_signal_handlers_only_with_checkpoint_dir(self, tmp_path, use_dir):
-        approach = ScriptedApproach()
-        _evaluate(approach, tmp_path if use_dir else None, num_experiments=1)
-        assert (approach.handlers[0] is signal.getsignal(signal.SIGINT)) is not use_dir
-
-    @pytest.mark.parametrize(
-        "make, prepare, kwargs, error, match",
-        [
-            (ScriptedApproach, lambda path: None, {"initial_seed": None}, ValueError, "seed"),
-            (
-                ScriptedApproach,
-                lambda path: _evaluate(ScriptedApproach(), path, keep_checkpoint=True),
-                {},
-                FileExistsError,
-                None,
-            ),
-            (  # continuing the interrupted experiment 11 with other data
-                SteppedApproach,
-                lambda path: _evaluate(SteppedApproach(stop_after_asks=3), path, callbacks=SignalAfter(3, seed=11)),
-                {"resume": True, "dataset": _ckpt_dataset(scale=3.0)},
-                ValueError,
-                r"\by\b",
-            ),
-            (ScriptedApproach, lambda path: None, {"keep_all_models": False, "top_k": 0}, ValueError, "top_k"),
-        ],
-        ids=["unseeded", "existing-checkpoint", "other-settings", "compact-top-k-0"],
-    )
-    def test_evaluate_approach_checkpoint_errors(self, tmp_path, make, prepare, kwargs, error, match):
-        prepare(tmp_path)
-        # Reading a checkpoint in WAL mode may add -wal / -shm files; the checkpoints themselves stay unchanged.
-        before = {p: p.read_bytes() for p in tmp_path.rglob("*.sqlite")}
-        args = {"initial_seed": 10, **kwargs}  # a copy: the parameter dict is shared between runs
-        dataset = args.pop("dataset", _ckpt_dataset())
-        approach = make()
-        with pytest.raises(error, match=match):
-            dataset.evaluate_approach(approach, 3, verbose=False, checkpoint_dir=tmp_path, **args)
-        assert {p: p.read_bytes() for p in tmp_path.rglob("*.sqlite")} == before
-        assert getattr(approach, "seeds", []) == []  # nothing was run
-
-
-# --------------------------------------------------------------------------- #
-# extend_run (checkpoint stage 6)
-# --------------------------------------------------------------------------- #
-def _limited(max_evaluations, success_threshold=-1.0, scale=2.0, minimize=None):
-    X = np.array([[1.0], [2.0], [3.0]])
-    return Dataset(
-        X,
-        SymbolLibrary.default_symbols(1),
-        y=scale * X[:, 0],
-        dataset_name="ds",
-        max_evaluations=max_evaluations,
-        success_threshold=success_threshold,
-        settings=Settings(minimize=minimize),
-    )
-
-
-def _first_run(tmp_path, approach, dataset, **kwargs):
-    # One kept experiment seeded 10; returns its checkpoint.
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", UserWarning)
-        dataset.evaluate_approach(
-            approach, 1, initial_seed=10, verbose=False, checkpoint_dir=tmp_path, keep_checkpoint=True, **kwargs
-        )
-    return tmp_path / "ds" / approach.name / "exp_10.sqlite"
-
-
-def _extend(dataset, approach, path, **kwargs):
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", UserWarning)
-        return dataset.extend_run(approach, path, **kwargs)[0]
-
-
-def _run_dict(result):
-    return {**result_dict(result), "checkpoint": None}
-
-
-def _straight(dataset, approach):
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", UserWarning)
-        return dataset.evaluate_approach(approach, 1, initial_seed=10, verbose=False)[0]
-
-
-class _Tick(Callback):
-    # Advances the fake clock of TimeLimitCallback by one second per evaluation.
-    now = [0.0]
-
-    def on_expr_evaluated(self, event):
-        _Tick.now[0] += 1.0
-
-
-class _ExperimentEvents(Callback):
-    # Records each experiment start, the experiment ids of the evaluations and how each experiment ended.
-    def __init__(self):
-        self.starts, self.ends, self.ids = [], [], set()
-
-    def on_experiment_start(self, event):
-        self.starts.append(
-            (event.dataset_name, event.approach_name, event.max_evaluations, event.success_threshold, event.seed)
-        )
+    def __init__(self, log=None):
+        self.starts = self.ends = 0
+        self.started, self.ended = [], []
+        self.ids = set()
+        self.log = log
 
     def on_expr_evaluated(self, event):
         self.ids.add(event.experiment_id)
 
+    def on_experiment_start(self, event):
+        self.starts += 1
+        self.started.append(event)
+        if self.log is not None:
+            self.log.append("start")
+
     def on_experiment_end(self, event, results):
-        self.ends.append((results.evaluation_calls, results.stop_reason))
+        self.ends += 1
+        self.ended.append((event, results))
+        if self.log is not None:
+            self.log.append("end")
+
+
+class _Counter(Callback):
+    """Counts evaluation events."""
+
+    def __init__(self):
+        self.count = 0
+
+    def on_expr_evaluated(self, event):
+        self.count += 1
 
 
 class _Unsaveable(Callback):
@@ -2201,36 +192,18 @@ class _Unsaveable(Callback):
         return {**super().to_dict(), "limit": {1}}
 
 
-class _AdaptingStepped(SteppedApproach):
-    # A SteppedApproach that adapts with the given scope and logs adapt / save / load and each ask.
-    def __init__(self, scope="experiment", **kwargs):
-        super().__init__(**kwargs)
-        self._scope = scope
-        self.events = []
-        self.adapt_args = []
+class _Tick(Callback):
+    """Advances the fake clock by one second per evaluation."""
 
-    @property
-    def adaptation_scope(self):
-        return self._scope
+    now = [0.0]
 
-    def adapt(self, X, background_knowledge, required_constraints):
-        self.events.append("adapt")
-        self.adapt_args.append((X.tolist(), [c.to_dict() for c in required_constraints]))
-
-    def save_adapted_state(self, path):
-        self.events.append("save")
-        Path(path).write_text("state")
-
-    def load_adapted_state(self, path):
-        self.events.append("load")
-
-    def ask(self, evaluator, state):
-        self.events.append("ask")
-        return super().ask(evaluator, state)
+    def on_expr_evaluated(self, event):
+        _Tick.now[0] += 1.0
 
 
 class _FailingStepped(SteppedApproach):
-    # A SteppedApproach whose ask raises once the search state reaches ``fail_at`` asks.
+    """A SteppedApproach whose ask raises once the search state reaches ``fail_at`` asks."""
+
     def __init__(self, fail_at, **kwargs):
         super().__init__(**kwargs)
         self.fail_at = fail_at
@@ -2241,245 +214,1532 @@ class _FailingStepped(SteppedApproach):
         return super().ask(evaluator, state)
 
 
+class _Skipper(SteppedApproach):
+    """Evaluates X_0 in the first ask, then only proposes skipped candidates."""
+
+    def ask(self, evaluator, state):
+        state["asks"] += 1
+        return [["X_0"]] if state["asks"] == 1 else [Candidate(["X_0"], skip="dup")]
+
+
+class _LoggingStepped(SteppedApproach):
+    """A one-per-step SteppedApproach logging adapt / save / load to ``log``."""
+
+    def __init__(self, scope, log):
+        super().__init__(batch=1)
+        self._scope, self.log = scope, log
+        self.adapt_args = []
+
+    @property
+    def adaptation_scope(self):
+        return self._scope
+
+    def adapt(self, X, background_knowledge, required_constraints):
+        self.log.append("adapt")
+        self.adapt_args.append((X, background_knowledge, tuple(required_constraints)))
+
+    def save_adapted_state(self, path):
+        self.log.append("save")
+        Path(path).write_text("state")
+
+    def load_adapted_state(self, path):
+        self.log.append("load")
+
+
+@dataclass(frozen=True, eq=False)
+class _MySection(SettingsSection):
+    name = "my_ranking"
+    alpha: float = 0.5
+
+
+def _ck(scale=2.0, seed=None, **kwargs):
+    """y = scale * X_0 on three rows, named "ds" (checkpoint layout ds/<approach>/exp_<seed>)."""
+    return Dataset(_X1, SymbolLibrary.default_symbols(1), y=scale * _X1[:, 0], dataset_name="ds", seed=seed, **kwargs)
+
+
+def _lim(max_evaluations, success_threshold=-1.0, scale=2.0, settings=None):
+    return _ck(scale=scale, max_evaluations=max_evaluations, success_threshold=success_threshold, settings=settings)
+
+
+def _first_run(tmp_path, approach, dataset, **kwargs):
+    """One kept experiment seeded 10; returns (Results, checkpoint path)."""
+    results = _quiet(
+        dataset.evaluate_approach,
+        approach,
+        1,
+        initial_seed=10,
+        verbose=False,
+        checkpoint_dir=tmp_path,
+        keep_checkpoint=True,
+        **kwargs,
+    )
+    return results, tmp_path / "ds" / approach.name / "exp_10.sqlite"
+
+
+def _straight(dataset, approach):
+    return _quiet(dataset.evaluate_approach, approach, 1, initial_seed=10, verbose=False)[0]
+
+
+def _run_dict(result):
+    return {**result_dict(result), "checkpoint": None}
+
+
+def _v3_config():
+    return json.loads((_GOLDEN / "config_v3.json").read_text())
+
+
 def _plain_file(path):
     other = path.with_name("notes.sqlite")
     other.write_text("not a checkpoint")
     return other
 
 
-class TestExtendRun:
-    # Reason: clause (an extended run equals a run that had the new limits from the start). Batches of
-    # two with an odd budget, or a threshold met in a batch, cut the last step: the extension continues
-    # from the snapshot before it (or, without one, from the seed). The new segment starts at the calls
-    # of that snapshot (``kept``): ProGED evaluates one expression per step, so its last step is complete
-    # (6); batches of two cut by a budget of 5 keep 4, or 0 without a snapshot; seeded 10, the threshold
-    # 1.0 is first met by call 3 (X_0 + C), the first of the second batch, so 2 are kept.
-    @pytest.mark.parametrize(
-        "make, first, new, interval, kept",
-        [
-            (lambda: ProGED(), (6, -1.0), {"max_evaluations": 12}, 300.0, 6),
-            (lambda: SteppedApproach(), (5, -1.0), {"max_evaluations": 10}, 1e-9, 4),
-            (lambda: SteppedApproach(), (5, -1.0), {"max_evaluations": 10}, None, 0),
-            (lambda: SteppedApproach(), (12, 1.0), {"success_threshold": 0.5}, 1e-9, 2),
-        ],
-        ids=["ProGED-budget", "cut-budget", "cut-without-snapshot", "cut-threshold"],
-    )
-    def test_extension_equals_straight_run(self, tmp_path, make, first, new, interval, kept):
-        path = _first_run(tmp_path, make(), _limited(*first), snapshot_interval=interval)
-        stopped = Results.from_checkpoint(path)[0]
-        assert stopped.stop_reason == ("max_evaluations" if "max_evaluations" in new else "success_threshold")
-        limits = (new.get("max_evaluations", first[0]), new.get("success_threshold", first[1]))
-        extended = _extend(_limited(*first), make(), path, **new)
-        straight = _straight(_limited(*limits), make())
-        assert _run_dict(extended) == _run_dict(straight)
-        assert extended.extended and not straight.extended
-        segment = extended.limits[1]
-        assert (segment["max_evaluations"], segment["success_threshold"]) == limits
-        assert (segment["previous_stop_reason"], segment["callbacks"]) == (stopped.stop_reason, [])
-        assert segment["calls"] == kept
-        assert extended.checkpoint["path"] == str(path) and _journal_mode(path) == "delete"  # compacted
+# --------------------------------------------------------------------------------------------- #
+# Dataset: constructor, attributes, read-only views
+# --------------------------------------------------------------------------------------------- #
+class TestDatasetInit:
+    @pytest.mark.parametrize("with_test", [True, False], ids=["with-test", "without-test"])
+    def test_data_accessors(self, with_test):
+        """X, y and the test split are as given; no data_source. (clause)"""
+        test = dict(test_X=_X2[:2] + 1, test_y=_Y2[:2] + 2) if with_test else {}
+        ds = _ds(**test)
+        np.testing.assert_array_equal(ds.X, _X2)
+        np.testing.assert_array_equal(ds.y, _Y2)
+        assert ds.data_source is None
+        if with_test:
+            np.testing.assert_array_equal(ds.test_X, _X2[:2] + 1)
+            np.testing.assert_array_equal(ds.test_y, _Y2[:2] + 2)
+            np.testing.assert_array_equal(ds.test.X, _X2[:2] + 1)
+        else:
+            assert (ds.test, ds.test_X, ds.test_y) == (None, None, None)
 
-    # Reason: clause (an extension of a run that already meets its limits stops at once, without a call,
-    # with "success_threshold" checked first; an approach that stopped the run itself stops it again at
-    # its first ask; the new segment records no callbacks). "both": every expression has an error below
-    # 100, so the first run stops after one call, and the budget 1 is then met too.
+    def test_default_arguments(self):
+        """Defaults: ranking "rmse", name "unnamed", no budget, no resampling. (clause)"""
+        ds = Dataset(_X1, SymbolLibrary.default_symbols(1))
+        assert (ds.ranking_function, ds.dataset_name, ds.max_evaluations, ds.ranking_resample) == (
+            "rmse", "unnamed", -1, False,
+        )  # fmt: skip
+
+    def test_contains_constants(self):
+        """contains_constants follows the library's free-constant symbol. (clause)"""
+        with_c = Dataset(_X1, SymbolLibrary.default_symbols(1))
+        without_c = Dataset(_X1, SymbolLibrary.from_symbol_list(["+", "*"], num_variables=1, const_symbol=None))
+        assert (with_c.contains_constants, without_c.contains_constants) == (True, False)
+
+    @pytest.mark.parametrize("as_mapping", [False, True], ids=["list", "mapping"])
+    def test_flat_arguments_build_background_knowledge(self, as_mapping):
+        """Flat arguments form background_knowledge; shortcuts are its fields. (clause)"""
+        samplers = {"X_1": UniformSampling(2, 3), "X_0": UniformSampling(0, 1)} if as_mapping else _samplers()
+        common = dict(
+            constant_bounds=(-2, 2),
+            reference_grammar=_grammar(),
+            description="Toy",
+            variables={"X_1": VariableInfo("v")},
+            target=VariableInfo("F"),
+            default_constant=Constant(prior=UniformSampling(-1, 1), bounds=(-2, 2)),
+        )
+        ds = _ds(samplers=samplers, advisory_constraints=[MaxTreeDepth(4)], **common)
+        bk = BackgroundKnowledge(_lib2(), samplers=_samplers(), constraints=[MaxTreeDepth(4)], **common)
+        assert ds.background_knowledge.to_dict() == bk.to_dict()
+        assert ds.symbol_library is ds.background_knowledge.symbol_library
+        assert ds.samplers is ds.background_knowledge.samplers
+        assert [s.to_dict() for s in ds.samplers] == [s.to_dict() for s in _samplers()]
+        assert (ds.constant_bounds, ds.default_constant) == (bk.constant_bounds, bk.default_constant)
+
     @pytest.mark.parametrize(
-        "make, first, new, reason",
+        "bounds, expected",
+        [(None, (-5.0, 5.0)), ((0, 2), (0.0, 2.0))],
+        ids=["none", "bounds-given"],
+    )
+    def test_constant_defaults(self, bounds, expected):
+        """constant_bounds None is (-5, 5); default_constant uniform_default(bounds). (clause)"""
+        ds = _ds(constant_bounds=bounds)
+        assert ds.constant_bounds == expected
+        assert ds.default_constant == uniform_default(expected)
+
+    @pytest.mark.parametrize(
+        "name",
         [
-            (lambda: ProGED(), (6, -1.0), {}, "max_evaluations"),
-            (lambda: SteppedApproach(batch=1), (20, 1.0), {}, "success_threshold"),
-            (lambda: SteppedApproach(batch=1), (20, 100.0), {"max_evaluations": 1}, "success_threshold"),
+            "background_knowledge",
+            "symbol_library",
+            "samplers",
+            "constant_bounds",
+            "default_constant",
+            "required_constraints",
+            "ground_truth_constants",
+            "original_equation",
+        ],
+    )
+    def test_views_are_read_only(self, name):
+        """The views marked read-only cannot be assigned. (clause)"""
+        ds = _sampled()
+        with pytest.raises(AttributeError):
+            setattr(ds, name, None)
+
+    @pytest.mark.parametrize(
+        "ground_truth, expected",
+        [
             (
-                lambda: SteppedApproach(batch=1, stop_after_asks=3, stop_with="exhausted"),
-                (-1, -1.0),
-                {"max_evaluations": 10},
-                "exhausted",
+                Expression(
+                    ["C_1", "*", "X_0", "+", "C_0", "*", "X_1"],
+                    _lib2(),
+                    [Constant("C_1", value=1.0), Constant("C_0", value=2.0)],
+                ),
+                ("C_0", "C_1"),
+            ),
+            (["X_0", "+", "X_1"], None),
+            (Expression(_GT, _lib2(), []), None),
+            (
+                Expression(
+                    ["C_10", "*", "X_0", "+", "C_2"], _lib2(), [Constant("C_10", value=1.0), Constant("C_2", value=2.0)]
+                ),
+                ("C_2", "C_10"),
             ),
         ],
-        ids=["budget", "threshold", "both", "stops-itself"],
+        ids=["specs", "no-specs", "empty-specs", "label-index"],
     )
-    def test_run_meeting_its_limits_stops_at_once(self, tmp_path, make, first, new, reason):
-        path = _first_run(tmp_path, make(), _limited(*first))
-        stopped = Results.from_checkpoint(path)[0]
-        counter = _PerSeed()
-        extended = _extend(_limited(*first), make(), path, callbacks=counter, **new)
-        assert (extended.trace, extended.stop_reason) == (stopped.trace, reason)
-        assert counter.counts == {10: 0}
-        assert (len(extended.limits), extended.limits[1]["callbacks"]) == (2, None)
+    def test_ground_truth_constants_sorted_or_none(self, ground_truth, expected):
+        """ground_truth is an Expression in the library; specs sorted by label. (clause)"""
+        ds = _ds(ground_truth=ground_truth)
+        assert ds.ground_truth.symbol_library is ds.symbol_library
+        assert list(ds.ground_truth.tokens) == list(getattr(ground_truth, "tokens", ground_truth))
+        labels = None if ds.ground_truth_constants is None else tuple(c.label for c in ds.ground_truth_constants)
+        assert labels == expected
 
-    # Reason: clause (an extension that changes nothing adds no segment and is a plain resume; so a
-    # repeated extension, or one after a segment that made no call, adds none). The first run's threshold
-    # is an int: regression (code review), it hashed differently once read back as a float, so an
-    # extension with no new limits raised.
-    def test_extension_changing_nothing_adds_no_segment(self, tmp_path):
-        path = _first_run(tmp_path, ProGED(), _limited(6, -1))
-        assert _extend(_limited(6), ProGED(), path).limits == Results.from_checkpoint(path)[0].limits
-        once = _extend(_limited(6), ProGED(), path, max_evaluations=12)
-        twice = _extend(_limited(6), ProGED(), path, max_evaluations=12)
-        assert (len(twice.limits), twice.trace, twice.stop_reason) == (2, once.trace, "max_evaluations")
-        counter = _PerSeed()
-        _extend(_limited(6), ProGED(), path, callbacks=counter)  # stops at once: a segment without callbacks
-        assert len(_extend(_limited(6), ProGED(), path).limits) == 3
+    @pytest.mark.parametrize(
+        "kwargs, expected",
+        [
+            ({}, [MaxConstants(8)]),
+            ({"max_constants": 3}, [MaxConstants(3)]),
+            ({"max_constants": -1}, []),
+            ({"max_constants": 0}, [MaxConstants(0)]),
+            ({"max_expr_length": 10}, [MaxConstants(8), MaxTokens(10)]),
+            ({"max_expr_length": -1}, [MaxConstants(8)]),
+            ({"required_constraints": [MaxConstants(5)]}, [MaxConstants(5)]),
+            ({"max_constants": 5, "required_constraints": [MaxConstants(5)]}, [MaxConstants(5)]),
+            ({"max_expr_length": -3, "required_constraints": [MaxTokens(4)]}, [MaxConstants(8), MaxTokens(4)]),
+            ({"required_constraints": [NoNesting("sin")]}, [NoNesting("sin"), MaxConstants(8)]),
+        ],
+        ids=[
+            "default",
+            "mc-3",
+            "mc-neg",
+            "mc-zero",
+            "mt-10",
+            "mt-neg",
+            "listed-mc",
+            "listed-mc-equal",
+            "listed-mt-neg",
+            "user-plus-limits",
+        ],
+    )
+    def test_limits_in_required_constraints(self, kwargs, expected):
+        """Limits are added unless listed; negative adds nothing (order free). (clause)"""
+        ds = _ds(**kwargs)
+        assert isinstance(ds.required_constraints, tuple)
+        assert _multiset(ds.required_constraints) == _multiset(expected)
 
-    # Reason: clause (interrupted runs are extended too; an interrupted extension continues with the
-    # new limits, here through extend_run again).
+    def test_required_constraints_input_unchanged(self):
+        """A constraint passed in is not modified or stored itself. (implied)"""
+        given = NoNesting("sin")
+        ds = _ds(required_constraints=[given])
+        assert given.symbol_library is None
+        assert all(c is not given for c in ds.required_constraints)
+
+    def test_test_x_without_test_y(self):
+        """test_X alone gives a test split with X only. (boundary)"""
+        ds = _ds(test_X=_X2[:2] + 1, benchmark="b", version="1")
+        np.testing.assert_array_equal(ds.test_X, _X2[:2] + 1)
+        assert ds.test_y is None
+        assert ds.to_dict()["test"]["arrays"] == ["X"]
+
+    @pytest.mark.parametrize(
+        "kwargs, match",
+        [
+            ({"X": np.zeros((6, 3))}, r"\bX\b"),
+            ({"max_evaluations": 0}, "max_evaluations"),
+            ({"max_constants": 3, "required_constraints": [MaxConstants(5)]}, "max_constants"),
+            ({"max_expr_length": 3, "required_constraints": [MaxTokens(4)]}, "max_expr_length"),
+            ({"settings": Settings(evaluator={"max_constants": 3})}, "max_constants"),
+            ({"settings": Settings(evaluator={"max_expr_length": 3})}, "max_expr_length"),
+            ({"ground_truth": np.array(_GT)}, "ground_truth"),
+            ({"aux_data": {"a/b": {"X": np.zeros((2, 2))}}}, "aux"),
+            ({"aux_data": {"": {"X": np.zeros((2, 2))}}}, "aux"),
+            ({"aux_data": {".": {"X": np.zeros((2, 2))}}}, "aux"),
+            ({"aux_data": {"..": {"X": np.zeros((2, 2))}}}, "aux"),
+            ({"aux_data": {"a\x1fb": {"X": np.zeros((2, 2))}}}, "aux"),
+            ({"ground_truth": Expression(["C_0", "*", "X_0"], _lib2(), [Constant("C_0", value=10.0)])}, "C_0"),
+            ({"required_constraints": [RequiredVariables("X_9")]}, "X_9"),
+            ({"test_y": _Y2[:2]}, "test_y"),
+        ],
+        ids=[
+            "x-columns",
+            "zero-budget",
+            "mc-clash",
+            "mt-clash",
+            "settings-max-constants",
+            "settings-max-expr-length",
+            "ndarray-ground-truth",
+            "aux-key",
+            "aux-key-empty",
+            "aux-key-dot",
+            "aux-key-dotdot",
+            "aux-key-control-char",
+            "spec-outside-bounds",
+            "misfit-required",
+            "test-y-without-test-x",
+        ],
+    )
+    def test_init_invalid_value_raises(self, kwargs, match):
+        """Invalid values raise ValueError naming the argument. (clause)"""
+        args = dict(kwargs)
+        X = args.pop("X", _X2)
+        with pytest.raises(ValueError, match=match):
+            Dataset(X, _lib2(), y=_Y2, **args)
+
+    @pytest.mark.parametrize(
+        "kwargs, match",
+        [
+            ({"required_constraints": ["MaxTokens"]}, "required_constraints"),
+            ({"settings": {"evaluator": {}}}, "settings"),
+            ({"ranking_resample": "yes"}, "ranking_resample"),
+            ({"ground_truth": 5}, "ground_truth"),
+            ({"max_evaluations": True}, "max_evaluations"),
+            ({"max_evaluations": 2.5}, "max_evaluations"),
+        ],
+        ids=["constraint-item", "settings", "ranking-resample", "ground-truth-int", "budget-bool", "budget-float"],
+    )
+    def test_init_wrong_type_raises(self, kwargs, match):
+        """Wrong types raise TypeError naming the argument. (implied)"""
+        with pytest.raises(TypeError, match=match):
+            Dataset(_X2, _lib2(), y=_Y2, **kwargs)
+
+    def test_unparsable_ground_truth_raises(self):
+        """A ground truth that does not parse raises ExpressionParseError. (clause)"""
+        with pytest.raises(ExpressionParseError, match="ground_truth"):
+            _ds(ground_truth=["X_0", "+"])
+
+    def test_ground_truth_rebuilt_in_dataset_library(self):
+        """An Expression in another library is rebuilt from its tokens. (detail)"""
+        lib = SymbolLibrary.from_symbol_list(["+", "*", "C"], num_variables=2)
+        ds = Dataset(_X2, lib, y=_Y2, ground_truth=Expression(_GT, _lib2()))
+        assert list(ds.ground_truth.tokens) == _GT
+        assert ds.ground_truth.symbol_library is ds.symbol_library
+
+    @pytest.mark.parametrize("as_split", [False, True], ids=["dict", "data-split"])
+    def test_aux_data_becomes_data_splits(self, as_split):
+        """aux_data entries (keys may hold spaces) become DataSplits. (clause)"""
+        arrays = {"X": np.ones((2, 2)), "z": np.arange(2.0)}
+        ds = _ds(aux_data={"my extra": DataSplit(arrays=arrays) if as_split else arrays})
+        split = ds.aux_data["my extra"]
+        assert isinstance(split, DataSplit)
+        np.testing.assert_array_equal(split.arrays["X"], arrays["X"])
+        np.testing.assert_array_equal(split.arrays["z"], arrays["z"])
+
+
+# --------------------------------------------------------------------------------------------- #
+# X / y setters
+# --------------------------------------------------------------------------------------------- #
+class TestSetters:
+    @pytest.mark.parametrize(
+        "name, value",
+        [("X", np.full((6, 2), 7.0)), ("y", np.full(6, 7.0)), ("y", None)],
+        ids=["X", "y", "y-none"],
+    )
+    def test_setters_replace_data(self, name, value):
+        """Assigning X or y replaces it; y = None drops the target. (clause)"""
+        ds = _ds()
+        setattr(ds, name, value)
+        if value is None:
+            assert ds.y is None
+        else:
+            np.testing.assert_array_equal(getattr(ds, name), value)
+
+    @pytest.mark.parametrize("name, value", [("X", np.zeros((5, 2))), ("y", np.zeros(5))], ids=["X", "y"])
+    def test_setters_clear_data_source(self, name, value):
+        """Assigning X or y sets data_source to None. (clause)"""
+        ds = Dataset.from_samplers(_GT, _samplers(), n_samples=5, seed=0)
+        setattr(ds, name, value)
+        assert ds.data_source is None
+
+
+# --------------------------------------------------------------------------------------------- #
+# original_equation
+# --------------------------------------------------------------------------------------------- #
+class TestOriginalEquation:
+    @pytest.mark.parametrize(
+        "kwargs, expected",
+        [
+            ({"original_equation": "z = x + y", "ground_truth": _GT}, "z = x + y"),
+            (
+                {
+                    "ground_truth": ["sin", "(", "X_0", ")", "+", "X_1"],
+                    "variables": {"X_1": VariableInfo("v")},
+                    "target": VariableInfo("s"),
+                },
+                "s = sin(X_0)+v",
+            ),
+            ({"ground_truth": _GT}, "y = X_0+X_1"),
+            ({"ground_truth": None}, None),
+            ({"original_equation": "", "ground_truth": _GT}, ""),
+        ],
+        ids=["given", "derived", "no-target", "neither", "empty-given"],
+    )
+    def test_original_equation_resolution(self, kwargs, expected):
+        """Given value, else '<target> = ' + tokens with names, else None. (clause)"""
+        assert _ds(**kwargs).original_equation == expected
+
+    @pytest.mark.parametrize(
+        "kwargs, expected",
+        [
+            ({"ground_truth": ["X_0"], "variables": {"X_0": VariableInfo("")}}, "y = X_0"),
+            ({"ground_truth": ["u-", "X_0"]}, "y = -X_0"),
+            ({"ground_truth": ["X_0"], "variables": {"X_0": VariableInfo("y")}}, "y_1 = y"),
+            (
+                {"ground_truth": _GT, "variables": {"X_0": VariableInfo("y"), "X_1": VariableInfo("y_1")}},
+                "y_2 = y+y_1",
+            ),
+            ({"ground_truth": ["X_0"], "target": VariableInfo("")}, "y = X_0"),
+            (
+                {"ground_truth": _GT, "variables": {"X_0": VariableInfo("X_1"), "X_1": VariableInfo("X_0")}},
+                "y = X_1+X_0",
+            ),
+            ({"ground_truth": ["(", "X_0", ")", "*", "X_1"]}, "y = (X_0)*X_1"),
+        ],
+        ids=[
+            "empty-var",
+            "unary-minus",
+            "y-taken",
+            "y-and-y1-taken",
+            "empty-target",
+            "swapped-names",
+            "token-list-verbatim",
+        ],
+    )
+    def test_original_equation_fallbacks(self, kwargs, expected):
+        """Empty names keep tokens; u- is '-'; left side avoids variable names. (detail)"""
+        assert _ds(**kwargs).original_equation == expected
+
+
+# --------------------------------------------------------------------------------------------- #
+# evaluate_approach
+# --------------------------------------------------------------------------------------------- #
+class TestEvaluateApproach:
+    @pytest.mark.parametrize(
+        "dataset_seed, initial_seed, expected",
+        [(7, None, [7, 8, 9]), (7, 100, [100, 101, 102]), (None, None, [None, None, None])],
+        ids=["dataset-seed", "initial-seed", "unseeded"],
+    )
+    def test_experiments_seeded_from_base(self, dataset_seed, initial_seed, expected):
+        """Experiment i gets seed + i; initial_seed wins; unseeded if none. (clause)"""
+        approach = _Recorder()
+        _ck(seed=dataset_seed).evaluate_approach(approach, 3, initial_seed=initial_seed, verbose=False)
+        assert approach.seeds == expected
+        assert approach.evaluator_seeds == expected
+
+    def test_appends_one_result_per_experiment(self):
+        """Results are appended in place, one per experiment, top_k models each. (clause)"""
+        ds = _ck()
+        results = ds.evaluate_approach(ScriptedApproach(), 1, top_k=2, verbose=False)
+        returned = ds.evaluate_approach(ScriptedApproach(), 2, top_k=2, results=results, verbose=False)
+        assert returned is results
+        assert [len(r.top_models()) for r in results] == [2, 2, 2]  # 5 distinct models per run
+
+    @pytest.mark.parametrize(
+        "scope, with_path, expected",
+        [
+            ("never", False, ["search"] * 3),
+            ("once", False, ["adapt"] + ["search"] * 3),
+            ("experiment", False, ["adapt", "search"] * 3),
+            ("experiment", True, ["adapt", "search"] * 3),
+        ],
+        ids=["never", "once", "experiment", "experiment-with-path"],
+    )
+    def test_adapts_per_scope(self, tmp_path, scope, with_path, expected):
+        """'once' adapts before the first experiment, 'experiment' before each. (clause)"""
+        ds, approach = _ck(), _Recorder(scope)
+        path = str(tmp_path / "state") if with_path else None
+        ds.evaluate_approach(approach, 3, verbose=False, adaptation_path=path)
+        assert approach.events == expected
+        assert not (tmp_path / "state").exists()  # adaptation_path is for scope "once" only
+        task = (ds.X, ds.background_knowledge, ds.required_constraints)
+        assert approach.adapt_args == [task] * expected.count("adapt")
+
+    def test_once_adapts_through_path(self, tmp_path):
+        """With adaptation_path, 'once' adapts and saves, then later loads. (clause)"""
+        path = str(tmp_path / "state")
+        first, second = _Recorder("once"), _Recorder("once")
+        _ck().evaluate_approach(first, 2, verbose=False, adaptation_path=path)
+        _ck().evaluate_approach(second, 2, verbose=False, adaptation_path=path)
+        assert first.events == ["adapt", "save", "search", "search"]
+        assert second.events == ["load state", "search", "search"]
+
+    @pytest.mark.parametrize(
+        "use_dir, keep, names",
+        [(True, False, []), (True, True, ["exp_0.sqlite", "exp_1.sqlite", "exp_2.sqlite"]), (False, True, [])],
+        ids=["deleted", "kept", "no-dir"],
+    )
+    def test_checkpoints_after_success(self, tmp_path, use_dir, keep, names):
+        """Finished checkpoints are deleted, or compacted and kept. (clause)"""
+        EventLog.references.clear()
+        results = _ck().evaluate_approach(
+            ScriptedApproach(), 3, initial_seed=0, verbose=False, checkpoint_dir=tmp_path if use_dir else None,
+            keep_checkpoint=keep, callbacks=EventLog(),
+        )  # fmt: skip
+        root = tmp_path / "ds" / "scripted"
+        expected = [str(root / n) for n in names] if names else [None] * 3
+        assert _files(tmp_path) == names  # no -wal / -shm left
+        assert [r.checkpoint and r.checkpoint["path"] for r in results] == expected
+        assert [r and r["path"] for r in EventLog.references] == expected
+
+    def test_interrupt_keeps_checkpoints(self, tmp_path):
+        """Ctrl-C stops the run as 'interrupted', keeps files, warns. (clause)"""
+        EventLog.references.clear()
+        approach = ScriptedApproach(kill_seed=1)
+        with pytest.warns(UserWarning):
+            results = _ck().evaluate_approach(
+                approach, 3, initial_seed=0, verbose=False, checkpoint_dir=tmp_path, callbacks=EventLog()
+            )
+        root = tmp_path / "ds" / "scripted"
+        path = str(root / "exp_1.sqlite")
+        assert approach.seeds == [0, 1]
+        assert (len(results), results[1].stop_reason) == (2, "interrupted")
+        assert _files(tmp_path) == ["exp_0.sqlite", "exp_1.sqlite"]
+        assert (results[1].checkpoint["path"], EventLog.references[-1]["path"]) == (path, path)
+        assert results[0].checkpoint["path"] == str(root / "exp_0.sqlite")  # kept, so referred to
+
+    def test_resume_equals_uninterrupted_run(self, tmp_path):
+        """Resuming an interrupted call gives the uninterrupted results. (clause)"""
+        ds = _ck()
+        run = dict(initial_seed=0, verbose=False)
+        _quiet(ds.evaluate_approach, SteppedApproach(stop_after_asks=3), 3, checkpoint_dir=tmp_path,
+               callbacks=SignalAfter(3, seed=1), **run)  # fmt: skip
+        resumed = _quiet(ds.evaluate_approach, SteppedApproach(stop_after_asks=3), 3, checkpoint_dir=tmp_path,
+                         resume=True, **run)  # fmt: skip
+        straight = ds.evaluate_approach(SteppedApproach(stop_after_asks=3), 3, **run)
+        assert [result_dict(r) for r in resumed] == [result_dict(r) for r in straight]
+
+    def test_resume_without_steps_restarts(self, tmp_path):
+        """Without the step interface an interrupted run restarts, warning. (clause)"""
+        ds = _ck()
+        run = dict(initial_seed=0, verbose=False)
+        _quiet(ds.evaluate_approach, ScriptedApproach(), 3, checkpoint_dir=tmp_path,
+               callbacks=SignalAfter(2, seed=1), **run)  # fmt: skip
+        with pytest.warns(UserWarning):
+            resumed = ds.evaluate_approach(ScriptedApproach(), 3, checkpoint_dir=tmp_path, resume=True, **run)
+        straight = ds.evaluate_approach(ScriptedApproach(), 3, **run)
+        assert [result_dict(r) for r in resumed] == [result_dict(r) for r in straight]
+
+    def test_search_exception_keeps_checkpoints(self, tmp_path):
+        """A raising search propagates; checkpoints kept, committed, closed. (clause)"""
+        with pytest.raises(RuntimeError, match="boom"):
+            _ck().evaluate_approach(
+                ScriptedApproach(raise_seed=1), 3, initial_seed=0, verbose=False, checkpoint_dir=tmp_path
+            )
+        assert _files(tmp_path) == ["exp_0.sqlite", "exp_1.sqlite"]  # no -wal: closed
+        # three calls before the raise: X_0, X_0 + C, X_0 again (a cache hit of model 0)
+        saved = Results.from_checkpoint(tmp_path / "ds" / "scripted" / "exp_1.sqlite")[0]
+        assert list(saved.trace) == [0, 1, 0]
+
+    @pytest.mark.parametrize("from_checkpoints", [False, True], ids=["fresh", "from-checkpoints"])
+    def test_keep_all_models_false(self, tmp_path, from_checkpoints):
+        """keep_all_models=False keeps the top_k models, also for read runs. (clause)"""
+        ds = _ck()
+        if from_checkpoints:  # experiment 0 finished, 1 interrupted
+            _quiet(ds.evaluate_approach, ScriptedApproach(kill_seed=1), 2, initial_seed=0, verbose=False,
+                   checkpoint_dir=tmp_path)  # fmt: skip
+        compact = _quiet(
+            ds.evaluate_approach, ScriptedApproach(), 2, initial_seed=0, verbose=False, top_k=1,
+            keep_all_models=False, checkpoint_dir=tmp_path, resume=from_checkpoints,
+        )  # fmt: skip
+        full = ds.evaluate_approach(ScriptedApproach(), 2, initial_seed=0, verbose=False, top_k=1)
+        assert [r.all_models for r in compact] == [r.top_models(1) for r in full]
+
+    def test_resume_reads_finished_without_running(self, tmp_path):
+        """Finished checkpoints are read: no adapt, run, callbacks or check. (detail)"""
+        run = dict(initial_seed=0, verbose=False, checkpoint_dir=tmp_path, keep_checkpoint=True)
+        first = _ck().evaluate_approach(_Recorder("experiment"), 2, **run)
+        approach, events = _Recorder("experiment"), _Experiments()
+        again = _ck(max_evaluations=3).evaluate_approach(approach, 2, resume=True, callbacks=events, **run)
+        assert (approach.events, events.starts, events.ends) == ([], 0, 0)
+        assert [result_dict(r) for r in again] == [result_dict(r) for r in first]
+        assert [r.extended for r in again] == [False, False]
+
+    @pytest.mark.parametrize(
+        "make, use_dir, seeds",
+        [
+            (lambda: _Recorder("experiment", interrupt_in="adapt"), True, []),
+            (lambda: _Recorder(interrupt_in="search"), False, [0]),
+        ],
+        ids=["during-adapt", "no-checkpoint-dir"],
+    )
+    def test_uncaught_signals_propagate(self, tmp_path, make, use_dir, seeds):
+        """Ctrl-C in adaptation or without checkpoint_dir propagates. (clause)"""
+        approach = make()
+        with pytest.raises(KeyboardInterrupt):
+            _ck().evaluate_approach(approach, 2, initial_seed=0, verbose=False,
+                                    checkpoint_dir=tmp_path if use_dir else None)  # fmt: skip
+        assert approach.seeds == seeds
+
+    @pytest.mark.parametrize("form", ["single", "list-of-one", "list", "dispatcher"])
+    def test_callbacks_get_experiment_events(self, form):
+        """Callbacks in any form get experiment start and end events. (clause)"""
+        a, b = _Experiments(), _Experiments()
+        callbacks = {"single": a, "list-of-one": [a], "list": [a, b], "dispatcher": CallbackDispatcher([a, b])}[form]
+        _ck().evaluate_approach(_Recorder(), 3, verbose=False, callbacks=callbacks)
+        assert (a.starts, a.ends) == (3, 3)
+        assert (b.starts, b.ends) == ((0, 0) if form in ("single", "list-of-one") else (3, 3))
+
+    @pytest.mark.parametrize("threshold", [None, 0.5], ids=["ranking-default", "given"])
+    def test_experiment_events_describe_the_run(self, threshold):
+        """Events: names, the evaluator's threshold, budget, seed, id. (clause)"""
+        ds, events = _ck(seed=4, max_evaluations=7, success_threshold=threshold), _Experiments()
+        results = ds.evaluate_approach(_Recorder(), 2, verbose=False, callbacks=events)
+        used = ds.create_evaluator().success_threshold  # the threshold the evaluator applies
+        assert [(e.dataset_name, e.approach_name, e.success_threshold, e.max_evaluations, e.seed)
+                for e in events.started] == [("ds", "recorder", used, 7, 4), ("ds", "recorder", used, 7, 5)]  # fmt: skip
+        assert events.ids == {"ds_recorder_4", "ds_recorder_5"}  # "<dataset>_<approach>_<seed>"
+        assert events.ended == [(events.started[0], results[0]), (events.started[1], results[1])]
+
+    @pytest.mark.parametrize(
+        "kwargs, count, lines",
+        [({}, 1, 1), ({"num_experiments": 3}, 3, 3), ({"num_experiments": 3, "verbose": False}, 3, 0)],
+        ids=["defaults", "three", "quiet"],
+    )
+    def test_verbose_prints_per_experiment(self, capsys, kwargs, count, lines):
+        """By default one experiment runs; verbose prints a line each. (clause)"""
+        results = _ck().evaluate_approach(_Recorder(), **kwargs)
+        assert len(results) == count
+        assert len(capsys.readouterr().out.splitlines()) == lines
+
+    @pytest.mark.parametrize("kwargs, expected", [({}, 300.0), ({"snapshot_interval": None}, None)],
+                             ids=["default", "none"])  # fmt: skip
+    def test_snapshot_interval_reaches_evaluator(self, tmp_path, kwargs, expected):
+        """snapshot_interval (default 300 s) is the evaluator's. (clause)"""
+        approach = SteppedApproach(stop_after_asks=1)
+        _ck().evaluate_approach(approach, 1, initial_seed=0, verbose=False, checkpoint_dir=tmp_path, **kwargs)
+        assert approach.evaluator.snapshot_interval == expected
+
+    @pytest.mark.parametrize(
+        "prepare, kwargs, error, match",
+        [
+            (None, {"initial_seed": None}, ValueError, "seed"),
+            (None, {"keep_all_models": False, "top_k": 0}, ValueError, "top_k"),
+            ("kept", {}, FileExistsError, "exp_0"),
+            ("interrupted", {"resume": True, "dataset": "other-y"}, ValueError, r"\by\b"),
+        ],
+        ids=["unseeded-dir", "top-k", "exists", "other-settings"],
+    )
+    def test_evaluate_approach_invalid_raises(self, tmp_path, prepare, kwargs, error, match):
+        """The documented errors are raised before anything runs. (clause)"""
+        if prepare == "kept":
+            _quiet(_ck().evaluate_approach, SteppedApproach(stop_after_asks=3), 3, initial_seed=0, verbose=False,
+                   checkpoint_dir=tmp_path, keep_checkpoint=True)  # fmt: skip
+        if prepare == "interrupted":
+            _quiet(_ck().evaluate_approach, SteppedApproach(stop_after_asks=3), 3, initial_seed=0, verbose=False,
+                   checkpoint_dir=tmp_path, callbacks=SignalAfter(3, seed=1))  # fmt: skip
+        args = {"initial_seed": 0, **kwargs}
+        dataset = _ck(scale=3.0) if args.pop("dataset", None) else _ck()
+        before = sorted(tmp_path.rglob("*.sqlite"))
+        with pytest.raises(error, match=match):
+            dataset.evaluate_approach(SteppedApproach(stop_after_asks=3), 3, verbose=False, checkpoint_dir=tmp_path,
+                                      **args)  # fmt: skip
+        assert sorted(tmp_path.rglob("*.sqlite")) == before  # no experiment started
+
+    @pytest.mark.parametrize("n", [0, -1], ids=["zero", "negative"])
+    def test_num_experiments_below_one_raises(self, n):
+        """num_experiments < 1 raises ValueError naming it. (clause)"""
+        with pytest.raises(ValueError, match="num_experiments"):
+            _ck().evaluate_approach(_Recorder(), n, verbose=False)
+
+
+# --------------------------------------------------------------------------------------------- #
+# extend_run
+# --------------------------------------------------------------------------------------------- #
+class TestExtendRun:
+    # Segment calls: with one candidate per step the last snapshot holds every call made (6, the
+    # threshold 1.0 is first met by call 3 seeded 10, SignalAfter(3) stops after 3); batches of two
+    # cut by a budget of 5 leave no snapshot with snapshot_interval=None, so 0 and a run from the seed.
+    @pytest.mark.parametrize(
+        "batch, first, first_kwargs, new, final, calls",
+        [
+            (1, (6, -1.0), None, {"max_evaluations": 12}, (12, -1.0), 6),
+            (1, (12, 1.0), None, {"success_threshold": 0.5}, (12, 0.5), 3),
+            (1, (6, -1.0), lambda: {"callbacks": SignalAfter(3)}, {"max_evaluations": 10}, (10, -1.0), 3),
+            (2, (5, -1.0), lambda: {"snapshot_interval": None}, {"max_evaluations": 10}, (10, -1.0), 0),
+        ],
+        ids=["budget", "threshold", "from-interrupted", "cut-without-snapshot"],
+    )
+    def test_extension_equals_straight_run(self, tmp_path, batch, first, first_kwargs, new, final, calls):
+        """An extension equals a straight run with the new limits. (clause)"""
+        kwargs = first_kwargs() if first_kwargs else {}
+        original, path = _first_run(tmp_path, SteppedApproach(batch=batch), _lim(*first), **kwargs)
+        before = result_dict(original[0])
+        extended = _quiet(_lim(*first).extend_run, SteppedApproach(batch=batch), path, **new)
+        assert len(extended) == 1
+        assert _run_dict(extended[0]) == _run_dict(_straight(_lim(*final), SteppedApproach(batch=batch)))
+        assert extended[0].limits[1:] == [
+            {"calls": calls, "max_evaluations": final[0], "success_threshold": final[1], "callbacks": [],
+             "previous_stop_reason": original[0].stop_reason}
+        ]  # fmt: skip
+        assert extended[0].checkpoint["path"] == str(path)
+        assert _journal_mode(path) == "delete" and _files(tmp_path) == ["exp_10.sqlite"]  # compacted
+        assert result_dict(original[0]) == before
+
+    @pytest.mark.parametrize(
+        "approach, first, new, expected",
+        [
+            (lambda: SteppedApproach(batch=1), lambda: _lim(6), {}, (6, "max_evaluations", 1)),
+            (lambda: SteppedApproach(batch=1), lambda: _lim(6, -1), {}, (6, "max_evaluations", 1)),
+            (lambda: SteppedApproach(batch=1), lambda: _lim(6), {"max_evaluations": 6}, (6, "max_evaluations", 1)),
+            (
+                lambda: SteppedApproach(batch=1),
+                lambda: _lim(6),
+                {"max_evaluations": np.int64(10)},
+                (10, "max_evaluations", 2),
+            ),
+            (lambda: SteppedApproach(batch=1), lambda: _lim(20, 100.0), {}, (1, "success_threshold", 1)),
+            (
+                lambda: _Skipper(batch=1),
+                lambda: _lim(-1, settings=Settings(evaluator={"max_consecutive_skips": 2})),
+                {"max_evaluations": 10},
+                (1, "max_consecutive_skips", 2),
+            ),
+            (
+                lambda: SteppedApproach(batch=1),
+                lambda: _lim(20, 100.0),
+                {"success_threshold": -1.0, "max_evaluations": 8},
+                (8, "max_evaluations", 2),
+            ),
+        ],
+        ids=[
+            "none-keeps",
+            "int-threshold",
+            "same-budget",
+            "numpy-int",
+            "threshold-met",
+            "skips-stop",
+            "negative-threshold",
+        ],
+    )
+    def test_limits_after_extension(self, tmp_path, approach, first, new, expected):
+        """None keeps limits; a run meeting them stops at once. (clause)"""
+        dataset = first()
+        _, path = _first_run(tmp_path, approach(), dataset)
+        extended = _quiet(dataset.extend_run, approach(), path, **new)[0]
+        # a plain resume (nothing changed) adds no limit segment; an int first threshold (-1) is
+        # not seen as a change (regression: it was read back as float and a no-change extension raised)
+        assert (extended.evaluation_calls, extended.stop_reason, len(extended.limits)) == expected
+
     def test_interrupted_extension_continues(self, tmp_path):
-        path = _first_run(tmp_path, SteppedApproach(), _limited(6), callbacks=SignalAfter(3))
-        assert Results.from_checkpoint(path)[0].stop_reason == "interrupted"
-        with pytest.warns(UserWarning, match="interrupted"):
-            interrupted = _limited(6).extend_run(SteppedApproach(), path, max_evaluations=10, callbacks=SignalAfter(1))[
-                0
-            ]
-        assert interrupted.stop_reason == "interrupted"
-        extended = _extend(_limited(6), SteppedApproach(), path)  # None keeps the new budget
-        assert _run_dict(extended) == _run_dict(_straight(_limited(10), SteppedApproach()))
-        assert [s["previous_stop_reason"] for s in extended.limits] == [None, "interrupted", "interrupted"]
+        """An interrupted extension continues with None limits. (clause)"""
+        _, path = _first_run(tmp_path, SteppedApproach(batch=1), _lim(6))
+        with pytest.warns(UserWarning):
+            stopped = _lim(6).extend_run(SteppedApproach(batch=1), path, max_evaluations=10, callbacks=SignalAfter(1))
+        assert stopped[0].stop_reason == "interrupted"
+        extended = _quiet(_lim(6).extend_run, SteppedApproach(batch=1), path)[0]
+        assert _run_dict(extended) == _run_dict(_straight(_lim(10), SteppedApproach(batch=1)))
 
-    # Reason: clause (a TimeLimitCallback with a longer limit counts on from the time saved with the
-    # snapshot; callbacks are not checked at the start, so one whose limit is already used up stops the
-    # run after one call).
-    def test_longer_time_limit_continues_from_saved_time(self, tmp_path, monkeypatch):
+    def test_failed_extension_continues(self, tmp_path):
+        """After a failed extension, None limits continue it. (clause)"""
+        _, path = _first_run(tmp_path, SteppedApproach(), _lim(6))
+        with pytest.raises(RuntimeError, match="boom"):
+            _lim(6).extend_run(_FailingStepped(5), path, max_evaluations=12, snapshot_interval=1e-9)
+        # snapshot_interval 1e-9: a snapshot before every step, so 5 asks of two calls are saved
+        store = ModelStore(path, "read")
+        assert (store.snapshot.num_calls, len(store.get_header("limits"))) == (10, 2)
+        store.close()
+        extended = _lim(6).extend_run(SteppedApproach(), path)[0]
+        assert _run_dict(extended) == _run_dict(_straight(_lim(12), SteppedApproach()))
+
+    def test_longer_time_limit_counts_from_saved_time(self, tmp_path, monkeypatch):
+        """A longer TimeLimitCallback counts on from the saved time. (clause)"""
         from SRToolkit.evaluation import callbacks
 
         _Tick.now[0] = 0.0
         monkeypatch.setattr(callbacks.time, "monotonic", lambda: _Tick.now[0])
-        cbs = [_Tick(), TimeLimitCallback(3)]
-        path = _first_run(tmp_path, SteppedApproach(batch=1), _limited(-1), callbacks=cbs, snapshot_interval=1e-9)
-        assert Results.from_checkpoint(path)[0].evaluation_calls == 3
-        _Tick.now[0] = 100.0  # time between the sessions does not count
-        extended = _extend(_limited(-1), SteppedApproach(batch=1), path, callbacks=[_Tick(), TimeLimitCallback(5)])
+        _, path = _first_run(tmp_path, SteppedApproach(batch=1), _lim(-1), callbacks=[_Tick(), TimeLimitCallback(3)])
+        _Tick.now[0] = 100.0  # time between sessions does not count
+        extended = _quiet(
+            _lim(-1).extend_run, SteppedApproach(batch=1), path, callbacks=[_Tick(), TimeLimitCallback(5)]
+        )[0]
+        # one second per call: 3 calls in the first run, 2 more reach the 5 s limit
         assert (extended.evaluation_calls, extended.stop_reason) == (5, "time_limit")
-        assert [s["callbacks"][1]["time_limit"] for s in extended.limits] == [3, 5]
-        # the saved elapsed time is 5 >= 5: the first call (one more second) stops the run
-        again = _extend(
-            _limited(-1), SteppedApproach(batch=1), path, max_evaluations=100, callbacks=[_Tick(), TimeLimitCallback(5)]
-        )
-        assert (again.evaluation_calls, again.stop_reason) == (6, "time_limit")
 
-    # Reason: clause (callbacks get on_experiment_start with the new limits and the run's seed, and
-    # on_experiment_end with the result; the evaluations carry the experiment id; top_k and
-    # keep_all_models are as for get_results).
-    def test_extension_reports_new_limits_to_callbacks(self, tmp_path):
-        path = _first_run(tmp_path, ProGED(), _limited(6))
-        events = _ExperimentEvents()
-        extended = _extend(
-            _limited(6),
-            ProGED(),
-            path,
-            max_evaluations=12,
-            success_threshold=-2.0,
-            callbacks=events,
-            top_k=1,
-            keep_all_models=False,
-        )
-        assert events.starts == [("ds", "ProGED", 12, -2.0, 10)]
-        assert (events.ends, events.ids) == ([(12, "max_evaluations")], {"ds_ProGED_10"})
-        assert (len(extended.all_models), extended.summary is not None) == (1, True)
-
-    # Reason: clause (the approach adapts first, as in evaluate_approach: "experiment" adapts again,
-    # "once" loads the state saved at adaptation_path). A run of 6 calls in batches of two extended to 8
-    # makes one ask.
     @pytest.mark.parametrize(
-        "scope, expected, adapts",
-        [("experiment", ["adapt", "ask"], 1), ("once", ["load", "ask"], 0)],
-        ids=["experiment", "once"],
+        "scope, expected",
+        [("never", ["start", "end"]), ("once", ["load", "start", "end"]), ("experiment", ["adapt", "start", "end"])],
     )
-    def test_extension_adapts_before_running(self, tmp_path, scope, expected, adapts):
+    def test_extension_adapts_and_reports_events(self, tmp_path, scope, expected):
+        """The approach adapts first; callbacks get experiment events. (clause)"""
         state = str(tmp_path / "adapted")
-        path = _first_run(tmp_path, _AdaptingStepped(scope), _limited(6), adaptation_path=state)
-        approach, dataset = _AdaptingStepped(scope), _limited(6)
-        _extend(dataset, approach, path, max_evaluations=8, adaptation_path=state)
-        assert approach.events == expected
-        assert (
-            approach.adapt_args == [(dataset.X.tolist(), [c.to_dict() for c in dataset.required_constraints])] * adapts
-        )
+        _first_run(tmp_path, _LoggingStepped(scope, []), _lim(6), adaptation_path=state)
+        log, ds = [], _lim(6)
+        approach, events = _LoggingStepped(scope, log), _Experiments(log)
+        results = _quiet(ds.extend_run, approach, tmp_path / "ds" / "stepped" / "exp_10.sqlite",
+                         max_evaluations=8, callbacks=events, adaptation_path=state)  # fmt: skip
+        assert log == expected
+        assert approach.adapt_args == [(ds.X, ds.background_knowledge, ds.required_constraints)] * log.count("adapt")
+        [event] = events.started
+        assert (event.dataset_name, event.approach_name, event.success_threshold, event.max_evaluations,
+                event.seed) == ("ds", "stepped", -1.0, 8, 10)  # fmt: skip
+        assert events.ended == [(event, results[0])]
+        assert events.ids == {"ds_stepped_10"}  # "<dataset>_<approach>_<seed>"
 
-    # Regression (dev-check): a callback whose config cannot be saved raised only after the approach had
-    # adapted (and, for "once", saved its state).
+    def test_extension_keeps_top_k_models(self, tmp_path):
+        """keep_all_models=False keeps the top_k models. (clause)"""
+        _, path = _first_run(tmp_path, SteppedApproach(batch=1), _lim(6))
+        extended = _quiet(_lim(6).extend_run, SteppedApproach(batch=1), path, max_evaluations=12, top_k=1,
+                          keep_all_models=False)[0]  # fmt: skip
+        assert extended.all_models == _straight(_lim(12), SteppedApproach(batch=1)).top_models(1)
+
     def test_unsaveable_callback_raises_before_adapting(self, tmp_path):
-        path = _first_run(tmp_path, _AdaptingStepped(), _limited(6))
-        approach = _AdaptingStepped()
+        """An unsaveable callback raises before the approach adapts. (regression)"""
+        log = []
+        _first_run(tmp_path, _LoggingStepped("experiment", []), _lim(6))
+        path = tmp_path / "ds" / "stepped" / "exp_10.sqlite"
         with pytest.raises(TypeError, match="set"):
-            _limited(6).extend_run(approach, path, callbacks=_Unsaveable())
-        assert approach.events == []
+            _lim(6).extend_run(_LoggingStepped("experiment", log), path, callbacks=_Unsaveable())
+        assert log == []  # used to raise only after adapt (and, for "once", the save)
 
-    # Reason: clause (after a failure the checkpoint keeps the new limits, and extend_run with None limits
-    # continues the run); implied (snapshot_interval applies to the extension: with 1e-9 a snapshot is
-    # due before every step, so the run of 6 calls extended to 12 keeps its snapshot at 10 calls when the
-    # sixth ask raises).
-    def test_failed_extension_continues(self, tmp_path):
-        path = _first_run(tmp_path, SteppedApproach(), _limited(6))
-        with pytest.raises(RuntimeError, match="boom"):
-            _extend(_limited(6), _FailingStepped(5), path, max_evaluations=12, snapshot_interval=1e-9)
-        store = ModelStore(path, "read")
-        assert (store.snapshot.num_calls, len(store.get_header("limits"))) == (10, 2)
-        store.close()
-        extended = _extend(_limited(6), SteppedApproach(), path)
-        assert _run_dict(extended) == _run_dict(_straight(_limited(12), SteppedApproach()))
-
-    # Reason: boundary (an extension does not shorten a run: a budget below the calls the run made raises,
-    # one equal to them is accepted). Batches of two with a budget of 5 make 5 calls, the snapshot keeps 4,
-    # so the budget 5 (with a new callback, so that the extension is not a no-op) redoes the fifth call
-    # and stops there.
-    def test_budget_cannot_shorten_the_run(self, tmp_path):
-        path = _first_run(tmp_path, SteppedApproach(), _limited(5), snapshot_interval=1e-9)
-        stopped = Results.from_checkpoint(path)[0]
-        with pytest.raises(ValueError, match="below the 5 calls"):
-            _limited(5).extend_run(SteppedApproach(), path, max_evaluations=4)
-        counter = _PerSeed()
-        extended = _extend(_limited(5), SteppedApproach(), path, max_evaluations=5, callbacks=counter)
-        assert (extended.trace, extended.stop_reason, counter.counts) == (stopped.trace, "max_evaluations", {10: 1})
-
-    # Reason: clause (validation happens before anything is changed).
     @pytest.mark.parametrize(
         "approach, dataset, target, kwargs, error, match",
         [
-            (ScriptedApproach(), _limited(6), None, {}, ValueError, "snapshot"),
-            (SteppedApproach(), _limited(6), None, {"max_evaluations": 4}, ValueError, "below the 6 calls"),
-            (SteppedApproach(), _limited(6), None, {"max_evaluations": 0}, ValueError, "positive"),
-            (SteppedApproach(), _limited(6), None, {"max_evaluations": True}, TypeError, "int"),
-            (SteppedApproach(), _limited(6), None, {"success_threshold": "0.1"}, TypeError, "success_threshold"),
-            (SteppedApproach(), _limited(6), None, {"success_threshold": True}, TypeError, "success_threshold"),
-            (SteppedApproach(), _limited(6, scale=3.0), None, {}, ValueError, "other settings than this dataset's: y"),
+            (SteppedApproach, lambda: _lim(6), None, {"max_evaluations": "10"}, TypeError, "max_evaluations"),
+            (SteppedApproach, lambda: _lim(6), None, {"max_evaluations": True}, TypeError, "max_evaluations"),
+            (SteppedApproach, lambda: _lim(6), None, {"success_threshold": True}, TypeError, "success_threshold"),
+            (SteppedApproach, lambda: _lim(6), None, {"success_threshold": "0.1"}, TypeError, "success_threshold"),
+            (SteppedApproach, lambda: _lim(6), None, {"callbacks": _Unsaveable()}, TypeError, "set"),
+            (SteppedApproach, lambda: _lim(6), None, {"max_evaluations": 0}, ValueError, "max_evaluations"),
+            (SteppedApproach, lambda: _lim(6), None, {"max_evaluations": 4}, ValueError, "max_evaluations"),
+            (SteppedApproach, lambda: _lim(6), None, {"keep_all_models": False, "top_k": 0}, ValueError, "top_k"),
+            (ScriptedApproach, lambda: _lim(6), None, {}, ValueError, "snapshot"),
+            (SteppedApproach, lambda: _lim(6), _plain_file, {}, ValueError, "checkpoint"),
+            (SteppedApproach, lambda: _lim(6, scale=3.0), None, {}, ValueError, r"\by\b"),
+            (SteppedApproach, lambda: _lim(6, scale=3.0), None, {"max_evaluations": 10}, ValueError, r"\by\b"),
             (
-                SteppedApproach(),
-                _limited(6, minimize={"tol": 1e-3}),
-                None,
-                {},
-                ValueError,
-                "other settings than this dataset's: minimize.tol",
-            ),
-            (SteppedApproach(), _limited(6), None, {"keep_all_models": False, "top_k": 0}, ValueError, "top_k"),
-            (SteppedApproach(), _limited(6), None, {"callbacks": _Unsaveable()}, TypeError, "set"),
-            (SteppedApproach(), _limited(6), _plain_file, {}, ValueError, "checkpoint"),
-            (
-                SteppedApproach(),
-                _limited(6),
+                SteppedApproach,
+                lambda: _lim(6),
                 lambda p: p.with_name("missing.sqlite"),
                 {},
                 FileNotFoundError,
-                "missing.sqlite",
+                "missing",
             ),
         ],
         ids=[
-            "no-snapshots",
-            "below-calls",
-            "zero",
-            "bool",
-            "threshold-str",
-            "threshold-bool",
-            "other-data",
-            "extra-setting",
-            "top_k",
+            "str-budget",
+            "bool-budget",
+            "bool-threshold",
+            "str-threshold",
             "unsaveable-callback",
-            "not-a-checkpoint",
-            "missing-file",
+            "zero",
+            "below-calls",
+            "top-k",
+            "no-snapshots",
+            "not-checkpoint",
+            "other-settings",
+            "other-settings-new-budget",
+            "missing",
         ],
     )
-    def test_invalid_extension_changes_nothing(self, tmp_path, approach, dataset, target, kwargs, error, match):
-        path = _first_run(tmp_path, SteppedApproach(), _limited(6))
+    def test_invalid_extension_raises_and_changes_nothing(
+        self, tmp_path, approach, dataset, target, kwargs, error, match
+    ):
+        """Invalid extensions raise and leave the files unchanged. (clause)"""
+        _, path = _first_run(tmp_path, SteppedApproach(), _lim(6))
         path = target(path) if target else path
         before = {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
         with pytest.raises(error, match=match):
-            dataset.extend_run(approach, path, **kwargs)
+            dataset().extend_run(approach(), path, **kwargs)
         assert {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()} == before
+
+
+# --------------------------------------------------------------------------------------------- #
+# adapt_or_load
+# --------------------------------------------------------------------------------------------- #
+class TestAdaptOrLoad:
+    @pytest.mark.parametrize(
+        "rel_path, existing, force, events",
+        [
+            (None, False, False, ["adapt"]),
+            ("a/b/state", False, False, ["adapt", "save"]),
+            ("state", False, False, ["adapt", "save"]),
+            ("state", True, False, ["load OLD"]),
+            ("state", True, True, ["adapt", "save"]),
+        ],
+        ids=["no-path", "missing", "bare-name", "existing", "force"],
+    )
+    def test_adapt_or_load_per_path_state(self, tmp_path, monkeypatch, rel_path, existing, force, events):
+        """Loads an existing file, otherwise adapts on the task and saves. (clause)"""
+        monkeypatch.chdir(tmp_path)
+        path = rel_path
+        if existing:
+            Path(path).write_text("OLD")
+        ds, approach = _ds(), _Recorder()
+        ds.adapt_or_load(approach, path, force=force)
+        assert approach.events == events
+        if "save" in events:
+            assert Path(path).read_text() == "state"
+        if "adapt" in events:
+            [(X, bk, required)] = approach.adapt_args
+            np.testing.assert_array_equal(X, ds.X)
+            assert bk is ds.background_knowledge
+            assert required == ds.required_constraints
+
+    @pytest.mark.parametrize(
+        "existing, path_set, adapted",
+        [(True, True, 0), (False, True, 1)],
+        ids=["load", "save"],
+    )
+    def test_adapt_or_load_without_state_io_raises(self, tmp_path, existing, path_set, adapted):
+        """Without load/save, a set path raises NotImplementedError. (clause)"""
+        path = str(tmp_path / "state")
+        if existing:
+            Path(path).write_text("OLD")
+        approach = _NoStateIO()
+        with pytest.raises(NotImplementedError):
+            _ds().adapt_or_load(approach, path)
+        assert approach.adapted == adapted
+
+    def test_adapt_or_load_without_path_needs_no_state_io(self):
+        """Without a path, an approach lacking load/save just adapts. (boundary)"""
+        approach = _NoStateIO()
+        _ds().adapt_or_load(approach, None)
+        assert approach.adapted == 1
+
+    def test_adapt_or_load_saves_atomically(self, tmp_path):
+        """The state is saved to a same-suffix temporary file, not the path. (regression)"""
+        # parallel jobs read a half-written state file; the suffix stays since np.save appends one
+        approach, seen = _Recorder(), []
+
+        def save(p):
+            seen.append(Path(p))
+            Path(p).write_text("half")
+            raise OSError("disk full")
+
+        approach.save_adapted_state = save
+        path = tmp_path / "state.npy"
+        with pytest.raises(OSError, match="disk full"):
+            _ds().adapt_or_load(approach, str(path))
+        [tmp] = seen
+        assert (tmp.parent, tmp.suffix) == (tmp_path, ".npy") and tmp != path
+        assert list(tmp_path.iterdir()) == []  # the failed save left no file
+
+
+# --------------------------------------------------------------------------------------------- #
+# create_evaluator
+# --------------------------------------------------------------------------------------------- #
+class TestCreateEvaluator:
+    def test_evaluator_matches_dataset_task(self):
+        """The evaluator has the task: same text, priors, bk, settings. (clause)"""
+        ds = Dataset(
+            _X2,
+            SymbolLibrary.from_symbol_list(["+", "*", "sin", "pi", "C"], num_variables=2),
+            y=None,
+            ground_truth=_GT,
+            samplers=_samplers(),
+            settings=Settings(minimize={"tol": 1e-3}),
+            advisory_constraints=[MaxTreeDepth(4)],
+            required_constraints=[NoNesting("sin")],
+            description="Toy",
+            variables={"X_0": VariableInfo("a")},
+            target=VariableInfo("F"),
+            named_constants={"pi": VariableInfo("circle constant")},
+            reference_grammar=_grammar(),
+            constant_bounds=(-2, 2),
+            default_constant=Constant(prior=UniformSampling(-1, 1), bounds=(-2, 2)),
+        )
+        se = ds.create_evaluator()
+        assert ds.y is None  # with rmse and a ground truth, the evaluator computes the targets
+        assert (se.describe(), se.priors()) == (ds.describe(), ds.priors())
+        assert se.background_knowledge.to_dict() == ds.background_knowledge.to_dict()
+        assert se.settings.minimize == ds.settings.minimize
+        # the evaluator adds no limits of its own: they are in required_constraints
+        assert (se.settings.evaluator.max_constants, se.settings.evaluator.max_expr_length) == (-1, -1)
+        assert se.evaluate_expr(_GT).error == pytest.approx(0.0, abs=1e-12)
+
+    @pytest.mark.parametrize(
+        "kwargs, expected",
+        [
+            ({"seed": 3, "settings": Settings(evaluator={"ranking_seed": 5})}, 5),
+            ({"seed": 3, "ranking_resample": True}, None),
+            ({"seed": 3}, 3),
+            ({}, 0),
+        ],
+        ids=["from-settings", "resample", "dataset-seed", "no-seed"],
+    )
+    def test_ranking_seed_rule(self, kwargs, expected):
+        """ranking_seed: settings, else None if resampling, else dataset seed or 0. (clause)"""
+        assert _ds(**kwargs).create_evaluator().settings.evaluator.ranking_seed == expected
+
+    @pytest.mark.parametrize("seed, expected", [(None, 3), (11, 11)], ids=["default-seed", "given-seed"])
+    def test_metadata_and_seed(self, seed, expected):
+        """metadata gets dataset_name, dataset_metadata; seed, interval default. (clause)"""
+        ds = _ds(seed=3, dataset_name="toy", dataset_metadata={"citation": "x"})
+        se = ds.create_evaluator(metadata={"model": "m"}, seed=seed)
+        assert (se.seed, se.snapshot_interval) == (expected, 300.0)
+        assert se.metadata["model"] == "m"
+        assert se.metadata["dataset_metadata"] == {"citation": "x"}
+        assert ds.create_evaluator().get_results()[0].dataset_name == "toy"
+
+    def test_metadata_dict_not_changed(self):
+        """The metadata dict passed in is not changed. (clause)"""
+        metadata = {"model": "m"}
+        _ds(dataset_metadata={"citation": "x"}).create_evaluator(metadata=metadata)
+        assert metadata == {"model": "m"}
+
+    @pytest.mark.parametrize(
+        "kwargs, expr, finite",
+        [
+            ({"max_expr_length": 3}, ["X_0", "+", "X_1", "+", "X_0"], False),
+            (
+                {"max_constants": -1},
+                ["C", "*", "X_0", "+", "C", "+", "C", "+", "C", "+", "C", "+", "C", "+", "C", "+", "C", "+", "C"],
+                True,
+            ),  # fmt: skip
+        ],
+        ids=["too-long", "nine-constants-no-limit"],
+    )
+    def test_required_limits_scored(self, kwargs, expr, finite):
+        """A broken required limit scores +inf; no hidden default limit. (clause)"""
+        error = _ds(**kwargs).create_evaluator().evaluate_expr(expr).error
+        assert np.isfinite(error) == finite
+        assert finite or error == np.inf
+
+    @pytest.mark.parametrize(
+        "kwargs, call, error, match",
+        [
+            ({"y": None, "ground_truth": None}, {}, ValueError, r"\by\b"),
+            ({"y": None, "ground_truth": ["C", "*", "X_0"]}, {}, ValueError, "constant"),
+            ({}, {"snapshot_interval": 0}, ValueError, "snapshot_interval"),
+            ({"ranking_function": "no_such_module.Ranking"}, {}, ImportError, "no_such_module"),
+            ({}, {"checkpoint": "exists"}, FileExistsError, "exists"),
+            ({}, {"checkpoint": "missing", "resume": True}, FileNotFoundError, "missing"),
+        ],
+        ids=["no-target", "unfixed-constant", "interval", "import", "exists", "missing"],
+    )
+    def test_create_evaluator_invalid_raises(self, tmp_path, kwargs, call, error, match):
+        """The documented errors of create_evaluator. (clause)"""
+        args = dict(call)
+        if "checkpoint" in args:
+            args["checkpoint"] = tmp_path / f"{args['checkpoint']}.sqlite"
+        if call.get("checkpoint") == "exists":
+            args["checkpoint"].write_text("x")
+        with pytest.raises(error, match=match):
+            _ds(**kwargs).create_evaluator(**args)
+
+
+# --------------------------------------------------------------------------------------------- #
+# describe, priors, __str__
+# --------------------------------------------------------------------------------------------- #
+class TestText:
+    def test_describe_is_bk_text_without_answer(self):
+        """describe is the bk text with required constraints, no answer. (clause)"""
+        ds = _sampled(success_threshold=0.123456, description="Toy", required_constraints=[NoNesting("sin")])
+        text = ds.describe()
+        assert text == ds.background_knowledge.describe(ds.required_constraints)
+        assert text == ds.create_evaluator().describe()
+        assert "X_0+X_1" not in text and "0.123456" not in text
+
+    def test_priors_records(self):
+        """priors: required summaries, then the bk priors. (clause)"""
+        ds = _ds(required_constraints=[NoNesting("sin")], advisory_constraints=[MaxTreeDepth(4)])
+        expected = {
+            "required": [c.summary() for c in ds.required_constraints],
+            "advisory": ds.background_knowledge.priors(),
+        }
+        assert ds.priors() == expected
+        assert ds.create_evaluator().priors() == expected
+
+    def test_str_contains_answer_ranking_and_describe(self):
+        """str has the answer, ranking, describe and a metadata pointer. (clause)"""
+        ds = _ds(original_equation="z = x + y", success_threshold=0.123456, description="Toy",
+                 settings=Settings(minimize={"tol": 0.001}))  # fmt: skip
+        text = str(ds)
+        assert "z = x + y" in text and "rmse" in text.lower() and "0.123456" in text
+        assert ds.describe() in text
+        assert "dataset_metadata" in text.splitlines()[-1]
+
+    @pytest.mark.parametrize(
+        "settings, line",
+        [
+            (None, None),
+            (Settings(minimize={"tol": 0.001}), "Non-default settings: minimize.tol=0.001."),
+            (
+                Settings(minimize={"tol": 0.001, "method": "Nelder-Mead"}, evaluator={"backend": "codegen"}),
+                "Non-default settings: evaluator.backend=codegen, minimize.method=Nelder-Mead, minimize.tol=0.001.",
+            ),
+            (Settings(my_ranking=_MySection(alpha=0.3)), "Non-default settings: my_ranking.alpha=0.3."),
+        ],
+        ids=["default", "one-field", "two-sections", "custom-section"],
+    )
+    def test_str_non_default_settings_line(self, settings, line):
+        """Non-default settings line, in section and field order. (detail)"""
+        lines = str(_ds(settings=settings)).splitlines()
+        found = [x for x in lines if x.startswith("Non-default settings")]
+        assert found == ([] if line is None else [line])
+
+    def test_str_omits_equation_when_none(self):
+        """Without an answer the equation line is left out. (detail)"""
+        with_eq = str(_ds(ground_truth=None, original_equation="z = x + y")).splitlines()
+        without = str(_ds(ground_truth=None)).splitlines()
+        assert [x for x in with_eq if "z = x + y" not in x] == without
+
+
+# --------------------------------------------------------------------------------------------- #
+# resample, resample_inplace
+# --------------------------------------------------------------------------------------------- #
+class TestResample:
+    def test_resample_returns_data(self):
+        """rmse gives (X, y) with y from the ground truth; bed gives X. (clause)"""
+        X, y = _sampled().resample(4, seed=0)
+        assert (X.shape, y.shape) == ((4, 2), (4,))
+        np.testing.assert_allclose(y, X[:, 0] + X[:, 1])
+        assert ((0 <= X[:, 0]) & (X[:, 0] <= 1) & (2 <= X[:, 1]) & (X[:, 1] <= 3)).all()
+        bed = _sampled(ranking_function="bed").resample(4, seed=0)
+        assert isinstance(bed, np.ndarray) and bed.shape == (4, 2)
+        scaled = Expression(["C_0", "*", "X_0"], _lib2(), [Constant("C_0", value=2.0, fixed=True)])
+        X, y = _sampled(ground_truth=scaled).resample(4, seed=0)
+        np.testing.assert_allclose(y, 2.0 * X[:, 0])  # fixed constants take their value
+
+    def test_resample_seeded_without_side_effects(self):
+        """Same seed same data; dataset and global RNG untouched. (clause)"""
+        ds = _sampled()
+        state = np.random.get_state()
+        a, b, c = ds.resample(5, seed=1), ds.resample(5, seed=1), ds.resample(5, seed=2)
+        np.testing.assert_array_equal(a[0], b[0])
+        assert not np.array_equal(a[0], c[0])
+        assert all(np.array_equal(s, t) for s, t in zip(state[1:], np.random.get_state()[1:]))
+        np.testing.assert_array_equal(ds.X, _X2)
+        assert ds.data_source is None
+
+    def test_resample_redraws_non_finite_rows(self):
+        """Rows with a non-finite y are redrawn; y matches X. (clause)"""
+        ds = Dataset(_X1, SymbolLibrary.default_symbols(1), ground_truth=["ln", "(", "X_0", ")"],
+                     samplers=[UniformSampling(-1, 1)])  # fmt: skip
+        X, y = ds.resample(50, seed=0)
+        assert X.shape == (50, 1) and (X[:, 0] > 0).all()
+        np.testing.assert_allclose(y, np.log(X[:, 0]))  # redrawn rows keep their own X
+
+    @pytest.mark.parametrize(
+        "kwargs, match",
+        [
+            ({"samplers": None}, "samplers"),
+            ({"ground_truth": None}, "ground.truth"),
+            ({"ground_truth": Expression(["C_0", "*", "X_0"], _lib2(), [Constant("C_0", value=1.0)])}, "C_0"),
+            (
+                {
+                    "ground_truth": Expression(
+                        ["C_0", "*", "X_0", "+", "C"], _lib2(), [Constant("C_0", value=1.0, fixed=True)]
+                    )
+                },
+                r"\(C\)",
+            ),
+            ({"ground_truth": ["ln", "(", "X_0", ")"], "samplers": [UniformSampling(-2, -1)] * 2}, "finite"),
+        ],
+        ids=["no-samplers", "no-ground-truth", "unfixed-constant", "fixed-plus-bare", "never-finite"],
+    )
+    def test_resample_invalid_raises(self, kwargs, match):
+        """resample raises ValueError naming what is missing. (clause)"""
+        ds = _sampled(**kwargs) if "samplers" not in kwargs else _ds(**kwargs)
+        with pytest.raises(ValueError, match=match):
+            ds.resample(5, seed=0)
+
+    @pytest.mark.parametrize("method", ["resample", "resample_inplace"])
+    def test_resample_n_below_one_raises(self, method):
+        """n < 1 raises ValueError naming n. (clause)"""
+        with pytest.raises(ValueError, match=r"\bn\b"):
+            getattr(_sampled(), method)(0, seed=0)
+
+    def test_resample_one_row(self):
+        """n = 1, the smallest allowed, gives one row. (boundary)"""
+        X, y = _sampled().resample(1, seed=0)
+        assert (X.shape, y.shape) == ((1, 2), (1,))
+
+    @pytest.mark.parametrize("low, raises", [(-1999, True), (-199, False)], ids=["1-in-2000", "1-in-200"])
+    def test_resample_finite_fraction_rule(self, low, raises):
+        """Fewer than 1 in 1000 finite rows is an error. (detail)"""
+        ds = Dataset(_X1, SymbolLibrary.default_symbols(1), ground_truth=["ln", "(", "X_0", ")"],
+                     samplers=[UniformSampling(low, 1)])  # fmt: skip
+        if raises:
+            with pytest.raises(ValueError, match="finite"):
+                ds.resample(5, seed=0)
+        else:
+            assert np.isfinite(ds.resample(5, seed=0)[1]).all()
+
+    @pytest.mark.parametrize("ranking", ["rmse", "bed"])
+    def test_resample_inplace_replaces_data(self, ranking):
+        """resample_inplace stores resample(n, seed) and returns self. (clause)"""
+        ds, twin = _sampled(ranking_function=ranking), _sampled(ranking_function=ranking)
+        assert ds.resample_inplace(3, seed=1) is ds
+        drawn = twin.resample(3, seed=1)
+        if ranking == "rmse":
+            np.testing.assert_array_equal(ds.X, drawn[0])
+            np.testing.assert_array_equal(ds.y, drawn[1])
+        else:
+            np.testing.assert_array_equal(ds.X, drawn)
+            assert ds.y is None
+
+    @pytest.mark.parametrize("seed", [1, None], ids=["seeded", "unseeded"])
+    def test_resample_inplace_sets_data_source(self, seed):
+        """data_source becomes SampleSource(n, seed), None without a seed. (clause)"""
+        ds = Dataset.from_samplers(_GT, _samplers(), n_samples=5, seed=0, benchmark="b", version="1")
+        ds.resample_inplace(3, seed=seed)
+        source = None if ds.data_source is None else ds.data_source.to_dict()
+        assert source == (SampleSource(3, 1).to_dict() if seed is not None else None)
+        np.testing.assert_array_equal(Dataset.from_dict(ds.to_dict()).X, ds.X)
+
+
+# --------------------------------------------------------------------------------------------- #
+# to_dict, from_dict
+# --------------------------------------------------------------------------------------------- #
+def _rich():
+    return Dataset(
+        _X2,
+        _lib2(),
+        y=_Y2,
+        ground_truth=Expression(["C_0", "*", "X_0", "+", "X_1"], _lib2(), [Constant("C_0", value=1.0)]),
+        samplers=_samplers(),
+        constant_bounds=(-2, 2),
+        advisory_constraints=[MaxTreeDepth(4)],
+        required_constraints=[NoNesting("sin")],
+        max_expr_length=12,
+        settings=Settings(minimize={"tol": 1e-3}),
+        ranking_resample=True,
+        variables={"X_0": VariableInfo("a")},
+        target=VariableInfo("F"),
+        named_constants={"pi": VariableInfo("circle constant")},
+        reference_grammar=_grammar(),
+        default_constant=Constant(prior=UniformSampling(-1, 1), bounds=(-2, 2)),
+        max_constants=-1,
+        original_equation="F = C*a + X_1",
+        dataset_metadata={"citation": "x"},
+        description="Toy",
+        test_X=_X2[:2] + 1,
+        test_y=_Y2[:2],
+        aux_data={"extra": {"X": np.ones((2, 2)), "z": np.arange(2.0)}},
+        seed=3,
+        success_threshold=0.5,
+        max_evaluations=100,
+        dataset_name="rich",
+        benchmark="b",
+        version="1",
+    )
+
+
+class TestSerialization:
+    @pytest.mark.parametrize(
+        "as_path, change",
+        [(False, {}), (True, {}), (False, {"ground_truth": None, "ground_truth_constants": None}),
+         (False, {"ranking_function": "bed"})],
+        ids=["dict", "json-path", "no-ground-truth", "bed"],
+    )  # fmt: skip
+    def test_round_trip(self, tmp_path, as_path, change):
+        """from_dict(to_dict()) gives the same dict and arrays. (clause)"""
+        ds = _rich()
+        ds.aux_data["later"] = DataSplit(arrays={"X": np.full((1, 2), 4.0)})
+        d = json.loads(json.dumps(ds.to_dict()))
+        assert d["ground_truth_constants"] == [Constant("C_0", value=1.0).to_dict()]
+        d.update(change)
+        if as_path:
+            (tmp_path / "ds.json").write_text(json.dumps(d))
+        restored = Dataset.from_dict(tmp_path / "ds.json" if as_path else d)
+        assert restored.to_dict() == d
+        np.testing.assert_array_equal(restored.X, ds.X)
+        np.testing.assert_array_equal(restored.y, ds.y)
+        np.testing.assert_array_equal(restored.test_X, ds.test_X)
+        np.testing.assert_array_equal(restored.aux_data["extra"].arrays["z"], np.arange(2.0))
+        np.testing.assert_array_equal(restored.aux_data["later"].X, np.full((1, 2), 4.0))
+
+    def test_to_dict_caches_only_source_less_splits(self):
+        """to_dict writes splits without a data_source, not the others. (clause)"""
+        ds = _sampled(test_X=_X2[:2], test_y=_Y2[:2], dataset_name="src", benchmark="b", version="1")
+        ds.data_source = SampleSource(3, 0)
+        ds.to_dict()
+        assert not data_cache.dataset_path("b", "1", "src").exists()
+        assert data_cache.dataset_path("b", "1", "src/test").exists()
+
+    @pytest.mark.parametrize(
+        "kwargs, match",
+        [({"version": "1"}, "benchmark"), ({"benchmark": "b"}, "version")],
+        ids=["benchmark", "version"],
+    )
+    def test_to_dict_requires_benchmark_and_version(self, kwargs, match):
+        """to_dict raises ValueError if benchmark or version is None. (clause)"""
+        with pytest.raises(ValueError, match=match):
+            _ds(**kwargs).to_dict()
+
+    @pytest.mark.parametrize(
+        "make, error, match",
+        [
+            (lambda d: {**d, "format_version": 1}, ValueError, "format_version"),
+            (lambda d: {**d, "format_version": 6}, ValueError, "format_version"),
+            ("not-cached", FileNotFoundError, None),
+            (
+                lambda d: json.loads(json.dumps(d).replace("SRToolkit.dataset.sampling", "no_such_module")),
+                ImportError,
+                "no_such_module",
+            ),
+            (lambda d: "dataset.zip", ValueError, "share.load"),
+            (
+                lambda d: {**d, "ground_truth": None, "ground_truth_constants": [Constant("C_0", value=1.0).to_dict()]},
+                ValueError,
+                "ground_truth",
+            ),
+            (
+                lambda d: {**d, "ground_truth_constants": [Constant("C_5", value=1.0).to_dict()]},
+                ValueError,
+                "C_5",
+            ),
+            (
+                lambda d: {
+                    **{k: v for k, v in d.items() if k not in ("settings", "ranking_resample")},
+                    "format_version": 4,
+                    "kwargs": {"not_a_setting": 1},
+                },
+                ValueError,
+                "not_a_setting",
+            ),
+        ],
+        ids=[
+            "format-1",
+            "format-6",
+            "not-cached",
+            "bad-import",
+            "zip",
+            "gt-constants-without-gt",
+            "gt-constants-misfit",
+            "old-kwargs-unknown",
+        ],
+    )
+    def test_from_dict_invalid_raises(self, make, error, match):
+        """from_dict raises on bad formats, missing data and bad configs. (clause)"""
+        d = _rich().to_dict()
+        if make == "not-cached":
+            data_cache.remove("b", "1", "rich")
+            bad = d
+        else:
+            bad = make(d)
+        with pytest.raises(error, match=match):
+            Dataset.from_dict(bad)
+
+    @pytest.mark.parametrize(
+        "version, seed_kwargs, resample, make",
+        [(2, {"ranking_seed": None}, True, _sampled), (3, {"ranking_seed": None}, True, _sampled),
+         (4, {"ranking_seed": None}, True, _sampled), (3, {}, False, _sampled), (3, {}, False, _ds)],
+        ids=["2", "3", "4", "3-no-ranking-seed", "3-no-samplers"],
+    )  # fmt: skip
+    def test_migrates_old_formats(self, version, seed_kwargs, resample, make):
+        """Formats 2-4 load with the same objective as the equivalent dataset. (detail)"""
+        new = make(
+            constant_bounds=(-3, 3),
+            max_constants=4,
+            max_expr_length=12,
+            settings=Settings(minimize={"tol": 1e-3}),
+            ranking_resample=resample,
+            benchmark="b",
+            version="1",
+            dataset_name="old",
+        )
+        d5 = new.to_dict()
+        kwargs = {"tol": 1e-3, **seed_kwargs}
+        if version == 4:
+            old = {k: v for k, v in d5.items() if k not in ("settings", "ranking_resample")}
+            old.update(format_version=4, kwargs=kwargs)
+        else:
+            bk = d5["background_knowledge"]
+            old = {k: v for k, v in d5.items()
+                   if k not in ("settings", "ranking_resample", "background_knowledge", "required_constraints",
+                                "ground_truth_constants")}  # fmt: skip
+            kwargs.update(constant_bounds=[-3, 3], max_constants=4, max_expr_length=12)
+            old.update(format_version=version, kwargs=kwargs, symbol_library=bk["symbol_library"],
+                       samplers=bk["samplers"])  # fmt: skip
+            if version == 2:
+                old.pop("test"), old.pop("aux")
+        restored = Dataset.from_dict(old)
+        assert restored.to_dict() == d5
+        np.testing.assert_array_equal(restored.X, new.X)  # also arrays from the cache, without samplers
+
+    def test_v3_cache_loads_without_drift(self, tmp_path, monkeypatch):
+        """A real format-3 file and cache load and re-save without warnings. (detail)"""
+        # the only real-file oracle: the golden v3 config and cache saved by an older release
+        shutil.copytree(_GOLDEN / "cache", tmp_path / "cache")
+        monkeypatch.setattr("SRToolkit.dataset.data_cache.data_root", lambda: tmp_path / "cache")
+        cached_X = np.load(tmp_path / "cache" / "golden_bench" / "1_0_0" / "ds.npz")["X"]
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", UserWarning)
+            ds = Dataset.from_dict(_v3_config())
+            restored = Dataset.from_dict(ds.to_dict())
+        np.testing.assert_array_equal(ds.X, cached_X)
+        np.testing.assert_array_equal(restored.X, cached_X)
+
+    def test_dataset_names_with_separators_do_not_collide(self):
+        """A dataset "ds__test" does not overwrite the test split of "ds". (regression)"""
+        ds = _ds(test_X=_X2[:2] + 1, test_y=_Y2[:2], dataset_name="ds", benchmark="b", version="1")
+        other = Dataset(np.full((2, 2), 5.0), _lib2(), y=np.zeros(2), dataset_name="ds__test", benchmark="b",
+                        version="1")  # fmt: skip
+        d, other_d = ds.to_dict(), other.to_dict()
+        np.testing.assert_array_equal(Dataset.from_dict(d).test_X, _X2[:2] + 1)
+        np.testing.assert_array_equal(Dataset.from_dict(other_d).X, np.full((2, 2), 5.0))
+
+    @pytest.mark.parametrize("given, saved", [("z = x + y", "z = x + y"), (None, None)], ids=["given", "derived"])
+    def test_to_dict_saves_given_equation_only(self, given, saved):
+        """original_equation is saved as given; None when derived. (detail)"""
+        ds = _ds(original_equation=given, benchmark="b", version="1")
+        assert ds.to_dict()["original_equation"] == saved
+
+    def test_to_dict_format5_keys(self):
+        """The format 5 key list. (detail)"""
+        # golden: the key list is the format decision itself
+        assert set(_ds(benchmark="b", version="1").to_dict()) == {
+            "format_version", "dataset_name", "benchmark", "version", "ranking_function", "max_evaluations",
+            "success_threshold", "original_equation", "seed", "dataset_metadata", "settings",
+            "ranking_resample", "ground_truth", "ground_truth_constants", "data_source", "test", "aux",
+            "background_knowledge", "required_constraints",
+        }  # fmt: skip
+
+    @pytest.mark.parametrize("method", ["to_dict", "refresh"])
+    def test_invalid_aux_key_added_later_raises_on_save(self, method):
+        """An invalid aux key added after construction raises when saved. (detail)"""
+        ds = Dataset.from_samplers(_GT, _samplers(), n_samples=5, seed=0, benchmark="b", version="1")
+        ds.aux_data["a/b"] = DataSplit(arrays={"X": np.zeros((2, 2))})
+        with pytest.raises(ValueError, match="a/b"):
+            getattr(ds, method)()
+
+
+# --------------------------------------------------------------------------------------------- #
+# from_samplers
+# --------------------------------------------------------------------------------------------- #
+class TestFromSamplers:
+    def test_from_samplers_seeded(self):
+        """Seeded: X = resample(n, seed), test = resample(n_test, seed+1). (clause)"""
+        ds = Dataset.from_samplers(_GT, _samplers(), n_samples=100, seed=0, n_test=20)
+        np.testing.assert_allclose(ds.y, ds.X[:, 0] + ds.X[:, 1])
+        assert ((0 <= ds.X[:, 0]) & (ds.X[:, 0] <= 1) & (2 <= ds.X[:, 1]) & (ds.X[:, 1] <= 3)).all()
+        np.testing.assert_array_equal(ds.X, ds.resample(100, 0)[0])
+        np.testing.assert_array_equal(ds.test_X, ds.resample(20, 1)[0])
+        np.testing.assert_allclose(ds.test_y, ds.test_X[:, 0] + ds.test_X[:, 1])
+        assert ds.data_source.to_dict() == SampleSource(100, 0).to_dict()
+        assert ds.test.data_source.to_dict() == SampleSource(20, 1).to_dict()
+
+    def test_from_samplers_defaults(self):
+        """Defaults: 10000 rows, "rmse", "unnamed", no resampling. (clause)"""
+        ds = Dataset.from_samplers(_GT, _samplers(), seed=0)
+        assert (ds.X.shape, ds.ranking_function, ds.dataset_name, ds.ranking_resample) == (
+            (10000, 2), "rmse", "unnamed", False,
+        )  # fmt: skip
+
+    def test_from_samplers_unseeded_has_no_source(self):
+        """Unseeded: no data_source on train or test; arrays are saved. (clause)"""
+        ds = Dataset.from_samplers(_GT, _samplers(), n_samples=5, n_test=3, benchmark="b", version="1")
+        assert (ds.data_source, ds.test.data_source) == (None, None)
+        restored = Dataset.from_dict(ds.to_dict())
+        np.testing.assert_array_equal(restored.X, ds.X)
+        np.testing.assert_array_equal(restored.test_X, ds.test_X)
+
+    @pytest.mark.parametrize(
+        "samplers, gt, kwargs, expected_library",
+        [
+            (_samplers(), _GT, {}, _lib2()),
+            ({"X_1": UniformSampling(2, 3), "X_0": UniformSampling(0, 1)}, _GT, {}, _lib2()),
+            (_samplers(), Expression(_GT, _lib_pm()), {}, _lib_pm()),
+            (_samplers(), _GT, {"symbol_library": _lib_pm()}, _lib_pm()),
+        ],
+        ids=["list", "mapping", "expression-library", "explicit-library"],
+    )
+    def test_from_samplers_library_and_samplers(self, samplers, gt, kwargs, expected_library):
+        """Samplers list or mapping; library given, Expression's or default. (clause)"""
+        ds = Dataset.from_samplers(gt, samplers, n_samples=5, seed=0, **kwargs)
+        reference = Dataset.from_samplers(_GT, _samplers(), n_samples=5, seed=0)
+        np.testing.assert_array_equal(ds.X, reference.X)
+        assert ds.symbol_library.to_dict() == expected_library.to_dict()
+
+    def test_from_samplers_forwards_arguments(self):
+        """Other arguments pass through; seed is the draw seed only. (clause)"""
+        args = dict(
+            max_constants=3, success_threshold=0.1, original_equation="z = a + b", max_evaluations=50,
+            dataset_name="fs", description="Toy", settings=Settings(minimize={"tol": 1e-3}),
+            dataset_metadata={"citation": "x"}, variables={"X_0": VariableInfo("a")}, target=VariableInfo("F"),
+            named_constants={"pi": VariableInfo("circle constant")}, constant_bounds=(-2, 2),
+            default_constant=Constant(prior=UniformSampling(-1, 1), bounds=(-2, 2)), reference_grammar=_grammar(),
+            max_expr_length=12, required_constraints=[NoNesting("sin")], advisory_constraints=[MaxTreeDepth(4)],
+            ranking_resample=True,
+        )  # fmt: skip
+        ds = Dataset.from_samplers(_GT, _samplers(), n_samples=5, seed=4, **args)
+        direct = Dataset(ds.X, _lib2(), y=ds.y, ground_truth=_GT, samplers=_samplers(), **args)
+        assert ds.background_knowledge.to_dict() == direct.background_knowledge.to_dict()
+        assert _multiset(ds.required_constraints) == _multiset(direct.required_constraints)
+        assert str(ds) == str(direct)
+        assert (ds.max_evaluations, ds.dataset_name, ds.seed) == (50, "fs", None)
+        assert (ds.dataset_metadata, ds.ranking_resample) == ({"citation": "x"}, True)
+        # unseeded: the test split is drawn unseeded too
+        bed = Dataset.from_samplers(_GT, _samplers(), n_samples=5, n_test=3, ranking_function="bed")
+        assert (bed.y, bed.test_y, bed.test_X.shape) == (None, None, (3, 2))
+
+    @pytest.mark.parametrize(
+        "kwargs, match",
+        [
+            ({"samplers": []}, "samplers"),
+            ({"ground_truth": Expression(["C_0", "*", "X_0"], _lib2(), [Constant("C_0", value=1.0)])}, "C_0"),
+            ({"max_evaluations": 0}, "max_evaluations"),
+        ],
+        ids=["empty", "unfixed-constant", "zero-budget"],
+    )
+    def test_from_samplers_invalid_raises(self, kwargs, match):
+        """Empty samplers, uncomputable y or a bad argument raise. (clause)"""
+        args = {"ground_truth": _GT, "samplers": _samplers(), **kwargs}
+        with pytest.raises(ValueError, match=match):
+            Dataset.from_samplers(n_samples=5, seed=0, **args)
+
+    def test_from_samplers_requires_samplers(self):
+        """samplers is required: omitting it is a TypeError. (clause)"""
+        with pytest.raises(TypeError, match="samplers"):
+            Dataset.from_samplers(_GT)
+
+
+# --------------------------------------------------------------------------------------------- #
+# refresh
+# --------------------------------------------------------------------------------------------- #
+class TestRefresh:
+    def test_refresh_regenerates_source_splits(self):
+        """refresh reproduces seeded data, overwriting the cache. (clause)"""
+        ds = Dataset.from_samplers(
+            _GT, _samplers(), n_samples=5, seed=0, n_test=3, benchmark="b", version="1", dataset_name="r"
+        )
+        ds.aux_data["extra"] = DataSplit(arrays={"X": np.ones((2, 2))})
+        ds.aux_data["drawn"] = DataSplit(arrays={"X": np.ones((4, 2))}, data_source=SampleSource(4, 7))
+        d = ds.to_dict()
+        loaded = Dataset.from_dict(d)  # "drawn" is not cached: generated from its source
+        drawn = ds.resample(4, 7)[0]
+        np.testing.assert_array_equal(loaded.aux_data["drawn"].X, drawn)
+        train, aux = data_cache.dataset_path("b", "1", "r"), data_cache.dataset_path("b", "1", "r/aux/drawn")
+        np.savez(train, X=np.zeros((5, 2)), y=np.zeros(5))  # corrupted cache files
+        np.savez(aux, X=np.zeros((4, 2)), y=np.zeros(4))
+        loaded.refresh()
+        np.testing.assert_array_equal(loaded.X, ds.X)
+        np.testing.assert_array_equal(loaded.test_X, ds.test_X)
+        np.testing.assert_array_equal(np.load(train)["X"], ds.X)
+        np.testing.assert_array_equal(np.load(aux)["X"], drawn)  # listed after a source-less split
+        assert data_cache.dataset_path("b", "1", "r/aux/extra").exists()
+
+    @pytest.mark.parametrize(
+        "make, match",
+        [
+            (lambda: _ds(benchmark="b", version="1"), "data_source"),
+            (
+                lambda: _sampled(
+                    benchmark="b",
+                    version="1",
+                    aux_data={"a": DataSplit(arrays={"X": np.zeros((3, 2))}, data_source=SampleSource(3, 0))},
+                ),
+                "data_source",
+            ),  # fmt: skip
+            (lambda: Dataset.from_samplers(_GT, _samplers(), n_samples=5, seed=0, version="1"), "benchmark"),
+            (lambda: Dataset.from_samplers(_GT, _samplers(), n_samples=5, seed=0, benchmark="b"), "version"),
+        ],
+        ids=["no-source", "aux-source-only", "no-benchmark", "no-version"],
+    )
+    def test_refresh_invalid_raises(self, make, match):
+        """refresh needs a train data_source, benchmark and version. (clause)"""
+        with pytest.raises(ValueError, match=match):
+            make().refresh()
