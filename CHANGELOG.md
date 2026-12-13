@@ -188,7 +188,7 @@
 - `Dataset.original_equation` is a read-only property.
 
 - `Dataset.to_archive` / `from_archive` / `from_url`, `Benchmark.to_archive` / `from_archive` / `from_url`, `ExperimentGrid.export` / `from_export`, `data_cache.import_archive` and `data_cache.extract_zip_into_version_dir` are removed; use `share.save` / `share.load`. `share.load` does not read the archives they wrote (a `UrlSource` still reads their data).
-- `ExperimentGrid.save()` is renamed `checkpoint()`, and `ExperimentGrid.load(path)` is removed: `ExperimentGrid.from_dict(path)` now also restores the `adapted_states` saved in the file. `ExperimentGrid` stores `adapted_states` paths as absolute paths, so a checkpoint resumes from any working directory.
+- `ExperimentGrid.load(path)` is removed: `ExperimentGrid.from_dict(path)` now also restores the `adapted_states` saved in the file. `ExperimentGrid` stores `adapted_states` paths as absolute paths, so a checkpoint resumes from any working directory.
 **Fixes:**
 - `HoldoutMetric` no longer applies the estimator's default limit of 8 constants when fitting constants on held-out data: it never applies `max_constants` / `max_expr_length`. Before, a model the search accepted (e.g. under a required `MaxConstants(20)`) got `NaN` on the holdout.
 - `HoldoutMetric` with a `RankingFunction` metric gives `NaN` to models the search did not score `"ok"`, like the built-in and callable metrics already did. Before, it scored rejected models on the held-out data, so they could look like valid answers.
@@ -268,6 +268,12 @@
 - `SRSD_Feynman(seed=...)` takes effect: it seeds the data sampled when the download fails or with `force_generate=True`, and is each dataset's default seed for evaluators and experiments, as for `Feynman` and `Nguyen` (it was ignored: that data was drawn without a seed and no default seed was set). SRSD data version 1.0.3; the downloaded data is unchanged, it is only downloaded once more into the new version's cache folder.
 - `Benchmark.from_dict` raises `ValueError` for a dict without `benchmark_name` (it raised `KeyError`), and takes the number of variables of an entry saved from a Dataset from its symbol library (it used the number of samplers, so such entries listed as "Amount of variables unknown").
 - `Benchmark.list_datasets(verbose=True)` prints no trailing spaces after an entry without an equation.
+- **Breaking:** `ExperimentJob.is_complete` is removed; use `job.status == "done"`.
+- `ExperimentGrid` stores `results_dir` as an absolute path, so the `--grid` paths written by `save_commands` work from any directory (a relative `results_dir` gave relative paths).
+- `ExperimentGrid.build_job` and `adapt_one` raise `KeyError` for an unknown approach (they raised `ValueError`), and `adapt_one` also for an unknown dataset (it was ignored, so the `adapt` command reported success for a misspelled name). `build_job` raises `ValueError` for a seed outside the grid's seeds, and `load_results` raises `KeyError` for an unknown name (it returned empty `Results`).
+- `ExperimentGrid` and `ExperimentGrid.from_dict` raise `ValueError` for `num_experiments` below 1, `from_dict` also for a recipe missing a required key (it raised `KeyError`), and a dataset of the wrong type raises `TypeError` (it raised `ValueError`).
+- `ExperimentJob` takes a `result_path` ending in a separator as a directory, also when it does not exist yet (it raised `ValueError`), and its error for an invalid `result_path` names it. A dataset or approach dict without a name raises `KeyError` (it was named `"unnamed"` / `"unknown"`).
+- Reading a checkpoint (`ExperimentJob.status`, and so `ExperimentGrid.progress`, `create_jobs` and `save_commands`; `Results.from_checkpoint`; `EvalResult.open_checkpoint`; `ModelStore(path, "read")`) no longer leaves `-wal` and `-shm` files next to it.
 
 ### SymbolicRegressionToolkit-1.6.0 (2026-06-23)
 - New backends for expression evaluations (about 1.5x speedup for parameter estimation)
