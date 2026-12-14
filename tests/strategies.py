@@ -389,6 +389,34 @@ class SteppedApproach(Approach):
         self.told.append((list(candidates), list(results)))
 
 
+class OnceApproach(SteppedApproach):
+    """A "once"-scoped step approach logging adapt/save/load in ``events``; ``save_adapted_state``
+    writes ``{}``. ``evaluator`` is the one its last ask got."""
+
+    def __init__(self, name="once"):
+        super().__init__(name=name)
+        self.events = []
+
+    @property
+    def adaptation_scope(self):
+        return "once"
+
+    def adapt(self, X, background_knowledge, required_constraints):
+        self.events.append("adapt")
+
+    def save_adapted_state(self, path):
+        self.events.append("save")
+        with open(path, "w") as fh:
+            fh.write("{}")
+
+    def load_adapted_state(self, path):
+        self.events.append("load")
+
+    def ask(self, evaluator, state):
+        self.evaluator = evaluator
+        return super().ask(evaluator, state)
+
+
 # --- Experiment grids ------------------------------------------------------------------------
 
 

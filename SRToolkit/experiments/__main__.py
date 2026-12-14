@@ -1,42 +1,46 @@
-"""CLI entry point for the SRToolkit runner.
+"""Command line for running a saved experiment grid: ``python -m SRToolkit.experiments``.
 
-Four subcommands:
+Every subcommand takes ``--grid PATH``, the ``grid.json`` written by
+[ExperimentGrid.save][SRToolkit.experiments.experiment_grid.ExperimentGrid.save]. Run
+``python -m SRToolkit.experiments <subcommand> --help`` for all options.
 
-    run_job   -- Execute one experiment identified by (grid, dataset, approach, seed). Running it
-                 again resumes an unfinished job from its checkpoint. A done job prints "Already
-                 done" and exits with status 0, unless --rerun is given, which deletes its result
-                 and checkpoint and runs it afresh. A job running in another process prints a
-                 message and exits with status 1. If the job is stopped by Ctrl-C or SIGTERM, it
-                 prints where the checkpoint is and exits with status 130 (for SIGTERM too).
-    adapt     -- Pre-adapt "once"-scope approaches: all missing pairs, or a single
-                 (dataset, approach) pair when both --dataset and --approach are given.
-                 Add --force to re-adapt and overwrite an existing state (single pair only).
-    commands  -- Write a commands file of run_job calls for HPC/terminal use, one per job that is
-                 not done or running; with --all one per job, done ones with --rerun.
-    progress  -- Print a dataset × approach table of done experiments, then the counts of running,
-                 interrupted and crashed jobs and a list of the interrupted and crashed ones.
+- ``run_job``: run one job, given by ``--dataset``, ``--approach`` and ``--seed`` (one of the
+  grid's seeds). Running it again resumes an unfinished job from its checkpoint. For a done job the
+  CLI prints "Already done" and exits with status 0, unless ``--rerun`` is given, which deletes its
+  result and checkpoint and runs it afresh. For a job running in another process it prints a message
+  and exits with status 1. If stopped by Ctrl-C or SIGTERM, it prints where the checkpoint is and
+  exits with status 130.
+- ``adapt``: pre-adapt ``"once"``-scoped approaches: every pair whose adapted state is missing, or
+  the one pair given by ``--dataset`` and ``--approach`` (with ``--force``, re-adapt it and
+  overwrite its state). Pairs whose approach does not adapt once are skipped.
+- ``commands``: write ``--out``, a file of ``run_job`` lines, one per job that is not done or
+  running, so interrupted and crashed jobs are included and resume (with ``--all``, one per job,
+  done ones with ``--rerun``). It first re-saves ``grid.json`` to its results directory and
+  fetches every dataset into the cache. If some pairs still need adapting, it also writes
+  ``prepare_<name of out>`` next to it, which must be run to completion first.
+- ``progress``: print a dataset × approach table of done jobs, then the counts of running,
+  interrupted and crashed jobs and a list of the interrupted and crashed ones.
 
-Usage examples::
+Usage errors (a missing or invalid option, ``--force`` without a pair) exit with status 2. Any
+other error (an unknown name or seed, an invalid grid, a failing search) ends with a traceback
+and exit status 1; a crashed job keeps its checkpoint and resumes when run again.
 
-    python -m SRToolkit.experiments run_job \\
-        --grid /out/run1/grid.json --dataset NG-1 --approach ProGED --seed 42
-    python -m SRToolkit.experiments run_job \\
-        --grid /out/run1/grid.json --dataset NG-1 --approach ProGED --seed 42 --rerun  # afresh
+```bash
+python -m SRToolkit.experiments commands --grid out/grid.json --out out/commands.txt
+python -m SRToolkit.experiments adapt --grid out/grid.json
+python -m SRToolkit.experiments run_job --grid out/grid.json --dataset NG-1 --approach ProGED --seed 42
+python -m SRToolkit.experiments progress --grid out/grid.json
+```
 
-    python -m SRToolkit.experiments adapt --grid /out/run1/grid.json            # all pairs
-    python -m SRToolkit.experiments adapt \\
-        --grid /out/run1/grid.json --dataset NG-1 --approach ProGED             # one pair
-    python -m SRToolkit.experiments adapt \\
-        --grid /out/run1/grid.json --dataset NG-1 --approach ProGED --force     # re-adapt one pair
-
-    python -m SRToolkit.experiments commands \\
-        --grid /out/run1/grid.json \\
-        --out /out/run1/commands.txt \\
-        --python python3
-    python -m SRToolkit.experiments commands \\
-        --grid /out/run1/grid.json --out /out/run1/commands.txt --all       # every job
-
-    python -m SRToolkit.experiments progress --grid /out/run1/grid.json
+See Also:
+    - [ExperimentGrid.save_commands][SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands]:
+      write the command files from Python.
+    - [ExperimentJob.run][SRToolkit.experiments.experiment_grid.ExperimentJob.run]: what ``run_job``
+      runs (resuming, rerunning, interruption).
+    - [ExperimentGrid.adapt_one][SRToolkit.experiments.experiment_grid.ExperimentGrid.adapt_one]:
+      what ``adapt`` runs for each pair.
+    - [ExperimentGrid.progress][SRToolkit.experiments.experiment_grid.ExperimentGrid.progress]: the
+      table ``progress`` prints.
 """
 
 import argparse
@@ -70,10 +74,6 @@ def _cmd_run_job(args: argparse.Namespace) -> None:
 
 
 def _cmd_adapt(args: argparse.Namespace) -> None:
-    if (args.dataset is None) != (args.approach is None):
-        raise SystemExit("[adapt] --dataset and --approach must be given together (or neither).")
-    if args.force and args.dataset is None:
-        raise SystemExit("[adapt] --force requires --dataset and --approach (it only applies to a single pair).")
     grid = ExperimentGrid.from_dict(args.grid)
     if args.dataset is not None:
         grid.adapt_one(args.approach, args.dataset, force=args.force)
@@ -101,27 +101,29 @@ def _cmd_progress(args: argparse.Namespace) -> None:
 
 
 def main() -> None:
+    """Run the ``python -m SRToolkit.experiments`` command line."""
     parser = argparse.ArgumentParser(
         prog="python -m SRToolkit.experiments",
-        description="SRToolkit experiment runner CLI.",
+        description="Command line for running a saved experiment grid.",
     )
     subparsers = parser.add_subparsers(dest="subcommand", required=True)
 
     # ---- run_job ----
     p_run = subparsers.add_parser(
         "run_job",
-        help="Execute a single experiment identified by (grid, dataset, approach, seed).",
+        help="Run one job of the grid (resumes an unfinished one).",
     )
     p_run.add_argument("--grid", required=True, metavar="PATH", help="Path to the grid.json file.")
     p_run.add_argument("--dataset", required=True, metavar="NAME", help="Dataset name within the grid.")
     p_run.add_argument("--approach", required=True, metavar="NAME", help="Approach name within the grid.")
-    p_run.add_argument("--seed", required=True, type=int, metavar="N", help="Random seed for this run.")
+    p_run.add_argument("--seed", required=True, type=int, metavar="N", help="Seed of the job; one of the grid's seeds.")
     p_run.add_argument("--rerun", action="store_true", help="Delete the job's result and checkpoint and run it afresh.")
+    p_run.set_defaults(func=_cmd_run_job)
 
     # ---- adapt ----
     p_adapt = subparsers.add_parser(
         "adapt",
-        help='Pre-adapt "once"-scope approaches (all missing pairs, or one --dataset/--approach pair).',
+        help='Pre-adapt "once"-scoped approaches: every pair whose adapted state is missing, or one --dataset/--approach pair.',
     )
     p_adapt.add_argument("--grid", required=True, metavar="PATH", help="Path to the grid.json file.")
     p_adapt.add_argument("--dataset", metavar="NAME", help="Adapt only this dataset (requires --approach).")
@@ -131,14 +133,20 @@ def main() -> None:
         action="store_true",
         help="Re-adapt and overwrite even if the state file exists (single --dataset/--approach pair only).",
     )
+    p_adapt.set_defaults(func=_cmd_adapt)
 
     # ---- commands ----
     p_cmds = subparsers.add_parser(
         "commands",
-        help="Write a commands file of run_job calls for HPC/terminal use.",
+        help="Write a file of run_job lines, one per job that is not done or running.",
     )
     p_cmds.add_argument("--grid", required=True, metavar="PATH", help="Path to the grid.json file.")
-    p_cmds.add_argument("--out", required=True, metavar="PATH", help="Output path for the commands file.")
+    p_cmds.add_argument(
+        "--out",
+        required=True,
+        metavar="PATH",
+        help="Path of the commands file; a prepare_<name> file may be written next to it.",
+    )
     p_cmds.add_argument(
         "--python",
         default="python",
@@ -150,24 +158,23 @@ def main() -> None:
         action="store_true",
         help="Include done jobs (with --rerun) and running ones (default: skip them).",
     )
+    p_cmds.set_defaults(func=_cmd_commands)
 
     # ---- progress ----
     p_prog = subparsers.add_parser(
         "progress",
-        help="Print a dataset × approach table of completed experiments and the unfinished jobs.",
+        help="Print a dataset × approach table of done jobs, then the running, interrupted and crashed ones.",
     )
     p_prog.add_argument("--grid", required=True, metavar="PATH", help="Path to the grid.json file.")
+    p_prog.set_defaults(func=_cmd_progress)
 
     args = parser.parse_args()
-
-    if args.subcommand == "run_job":
-        _cmd_run_job(args)
-    elif args.subcommand == "adapt":
-        _cmd_adapt(args)
-    elif args.subcommand == "commands":
-        _cmd_commands(args)
-    elif args.subcommand == "progress":
-        _cmd_progress(args)
+    if args.subcommand == "adapt":
+        if (args.dataset is None) != (args.approach is None):
+            p_adapt.error("--dataset and --approach must be given together (or neither)")
+        if args.force and args.dataset is None:
+            p_adapt.error("--force requires --dataset and --approach (it only applies to a single pair)")
+    args.func(args)
 
 
 if __name__ == "__main__":

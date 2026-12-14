@@ -17,6 +17,7 @@ import pytest
 from strategies import (
     SCRIPTED_CALLS,
     EventLog,
+    OnceApproach,
     ScriptedApproach,
     SignalAfter,
     SteppedApproach,
@@ -286,33 +287,6 @@ class _CrashingStepped(SteppedApproach):
 
     def ask(self, evaluator, state):
         raise RuntimeError("boom")
-
-
-class _OnceStepped(SteppedApproach):
-    """A "once"-scoped step approach logging adapt/save/load; ``evaluator`` is the one its last ask got."""
-
-    def __init__(self):
-        super().__init__()
-        self.events = []
-
-    @property
-    def adaptation_scope(self):
-        return "once"
-
-    def adapt(self, X, background_knowledge, required_constraints):
-        self.events.append("adapt")
-
-    def save_adapted_state(self, path):
-        self.events.append("save")
-        with open(path, "w") as fh:
-            fh.write("{}")
-
-    def load_adapted_state(self, path):
-        self.events.append("load")
-
-    def ask(self, evaluator, state):
-        self.evaluator = evaluator
-        return super().ask(evaluator, state)
 
 
 def _resumed_then_crashed(tmp_path):
@@ -810,7 +784,7 @@ class TestJobExtend:
 
     def test_extend_uses_adapted_state_and_snapshot_interval(self, tmp_path):
         """run and extend use the saved "once" state and the interval. (clause)"""
-        approach = _OnceStepped()
+        approach = OnceApproach()
         state = str(tmp_path / "state.json")
         job = _budget_job(tmp_path, approach=approach, adapted_state_path=state, snapshot_interval=60.0)
         job.run()

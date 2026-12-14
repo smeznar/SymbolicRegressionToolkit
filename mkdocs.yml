@@ -198,6 +198,7 @@ nav:
       - experiments:
           - references/experiments/index.md
           - experiment_grid: references/experiments/experiment_grid.md
+          - cli: references/experiments/cli.md
       - sharing:
           - bundle: references/bundle.md
           - share: references/share.md

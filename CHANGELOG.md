@@ -274,6 +274,7 @@
 - `ExperimentGrid` and `ExperimentGrid.from_dict` raise `ValueError` for `num_experiments` below 1, `from_dict` also for a recipe missing a required key (it raised `KeyError`), and a dataset of the wrong type raises `TypeError` (it raised `ValueError`).
 - `ExperimentJob` takes a `result_path` ending in a separator as a directory, also when it does not exist yet (it raised `ValueError`), and its error for an invalid `result_path` names it. A dataset or approach dict without a name raises `KeyError` (it was named `"unnamed"` / `"unknown"`).
 - Reading a checkpoint (`ExperimentJob.status`, and so `ExperimentGrid.progress`, `create_jobs` and `save_commands`; `Results.from_checkpoint`; `EvalResult.open_checkpoint`; `ModelStore(path, "read")`) no longer leaves `-wal` and `-shm` files next to it.
+- `python -m SRToolkit.experiments adapt` exits with status 2 and prints its usage line when `--force` is given without a pair or only one of `--dataset` / `--approach` is given, like any other invalid command line (it exited with 1). The CLI's `--help` texts are updated, and the command line has its own page in the API reference.
 
 ### SymbolicRegressionToolkit-1.6.0 (2026-06-23)
 - New backends for expression evaluations (about 1.5x speedup for parameter estimation)
