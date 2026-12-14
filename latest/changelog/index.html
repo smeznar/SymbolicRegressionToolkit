@@ -2254,6 +2254,8 @@
       
         
       
+        
+      
     
     
     
@@ -2321,6 +2323,34 @@
     
   
     experiment_grid
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../references/experiments/cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    cli
   
 
     
@@ -3079,6 +3109,7 @@
 <li><code>ExperimentGrid</code> and <code>ExperimentGrid.from_dict</code> raise <code>ValueError</code> for <code>num_experiments</code> below 1, <code>from_dict</code> also for a recipe missing a required key (it raised <code>KeyError</code>), and a dataset of the wrong type raises <code>TypeError</code> (it raised <code>ValueError</code>).</li>
 <li><code>ExperimentJob</code> takes a <code>result_path</code> ending in a separator as a directory, also when it does not exist yet (it raised <code>ValueError</code>), and its error for an invalid <code>result_path</code> names it. A dataset or approach dict without a name raises <code>KeyError</code> (it was named <code>"unnamed"</code> / <code>"unknown"</code>).</li>
 <li>Reading a checkpoint (<code>ExperimentJob.status</code>, and so <code>ExperimentGrid.progress</code>, <code>create_jobs</code> and <code>save_commands</code>; <code>Results.from_checkpoint</code>; <code>EvalResult.open_checkpoint</code>; <code>ModelStore(path, "read")</code>) no longer leaves <code>-wal</code> and <code>-shm</code> files next to it.</li>
+<li><code>python -m SRToolkit.experiments adapt</code> exits with status 2 and prints its usage line when <code>--force</code> is given without a pair or only one of <code>--dataset</code> / <code>--approach</code> is given, like any other invalid command line (it exited with 1). The CLI's <code>--help</code> texts are updated, and the command line has its own page in the API reference.</li>
 </ul>
 <h3 id="symbolicregressiontoolkit-160-2026-06-23">SymbolicRegressionToolkit-1.6.0 (2026-06-23)</h3>
 <ul>
