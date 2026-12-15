@@ -5,7 +5,8 @@ title: Guides
 # Guides
 
 Each guide does one task with code you can run. New to SRToolkit? Start with the
-[Quickstart](quickstart.md). The ideas behind the classes are explained in
+[Quickstart](quickstart.md), then follow a whole study from task to shared results in the
+[Tutorial](tutorial.md). The ideas behind the classes are explained in
 [Concepts](../concepts/index.md).
 
 ## Comparing approaches

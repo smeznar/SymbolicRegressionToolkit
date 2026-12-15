@@ -159,6 +159,7 @@ nav:
   - Guides:
       - guides/index.md
       - Quickstart: guides/quickstart.md
+      - "Tutorial: A Small Study": guides/tutorial.md
       - Benchmarking SR Approaches: guides/benchmarking.md
       - Analysing Results: guides/analysing-results.md
       - Running Experiments: guides/experiments.md

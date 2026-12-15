@@ -79,6 +79,7 @@ All three runs found the equation.
 
 ## Next steps
 
+- Follow a whole study, from your own task to shared results: [Tutorial](tutorial.md).
 - Compare approaches on the built-in benchmarks (Nguyen, Feynman, SRSD-Feynman):
   [Benchmarking](benchmarking.md).
 - Run many datasets, approaches and seeds, locally or on a cluster, including EDHiE:
