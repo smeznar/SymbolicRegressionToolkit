@@ -127,7 +127,6 @@ def _resolve_task(
     required_constraints: Iterable[ExpressionConstraint] | None,
     settings: Settings | None,
     ranking_resample: bool,
-    X: np.ndarray | None = None,
 ) -> tuple[BackgroundKnowledge, tuple[ExpressionConstraint, ...], Settings]:
     """Return the background knowledge, required constraints and settings of a task."""
     if not isinstance(ranking_resample, bool):
@@ -145,9 +144,6 @@ def _resolve_task(
         )
     # Background knowledge from its parts; None means not given (the field's default).
     bk = BackgroundKnowledge(**{k: v for k, v in flat.items() if v is not None})
-    n_variables = len(bk.symbol_library.get_symbols_of_type("var"))
-    if X is not None and X.ndim == 2 and X.shape[1] != n_variables:
-        raise ValueError(f"X has {X.shape[1]} columns but the symbol library has {n_variables} variables.")
     limits = {
         key: value
         for key, value in (("max_constants", max_constants), ("max_expr_length", max_expr_length))
@@ -158,6 +154,24 @@ def _resolve_task(
         limits,
     )
     return bk, tuple(_set_up_copy(c, bk.symbol_library) for c in required), settings
+
+
+def _check_xy(
+    X: np.ndarray | None, y: np.ndarray | None, n_variables: int, x_name: str, y_name: str, where: str = "Dataset"
+) -> None:
+    """Raise ``ValueError`` unless ``X`` is ``(n_samples, n_variables)`` and ``y`` is ``(n_samples,)``."""
+    if X is not None:
+        if X.ndim != 2:
+            raise ValueError(f"[{where}] {x_name} must be 2-D (n_samples, n_variables), got shape {X.shape}.")
+        if X.shape[1] != n_variables:
+            raise ValueError(
+                f"[{where}] {x_name} has {X.shape[1]} columns but the symbol library has {n_variables} variables."
+            )
+    if y is not None:
+        if y.ndim != 1:
+            raise ValueError(f"[{where}] {y_name} must be 1-D (n_samples,), got shape {y.shape}.")
+        if X is not None and len(y) != len(X):
+            raise ValueError(f"[{where}] {y_name} has {len(y)} rows but {x_name} has {len(X)}.")
 
 
 def _as_dispatcher(callbacks: Callback | CallbackDispatcher | list[Callback] | None) -> CallbackDispatcher | None:
@@ -244,8 +258,8 @@ class Dataset:
             [create_evaluator][SRToolkit.dataset.dataset.Dataset.create_evaluator]).
 
     Raises:
-        ValueError: If ``X`` has a different number of columns than the symbol library has
-            variables; ``max_evaluations`` is ``0``; ``max_constants`` / ``max_expr_length``
+        ValueError: If ``X`` or ``test_X`` is not 2-D with one column per variable of the symbol
+            library; ``y`` or ``test_y`` is not 1-D with one entry per row of its ``X``; ``max_evaluations`` is ``0``; ``max_constants`` / ``max_expr_length``
             disagrees with a listed ``MaxConstants`` / ``MaxTokens``; ``settings`` sets
             ``evaluator.max_constants`` or ``evaluator.max_expr_length`` (use the arguments); or
             another argument is invalid (the message names it).
@@ -329,9 +343,12 @@ class Dataset:
             required_constraints,
             settings,
             ranking_resample,
-            X,
         )
         self.ranking_resample = ranking_resample
+        if test_y is not None and test_X is None:
+            raise ValueError("[Dataset] test_y needs test_X.")
+        _check_xy(X, y, self._n_variables, "X", "y")
+        _check_xy(test_X, test_y, self._n_variables, "test_X", "test_y")
 
         if isinstance(max_evaluations, bool) or not isinstance(max_evaluations, (int, np.integer)):
             raise TypeError(f"[Dataset] max_evaluations must be an int, got {type(max_evaluations).__name__}.")
@@ -357,8 +374,6 @@ class Dataset:
             train_arrays["y"] = y
         self._train = DataSplit(train_arrays)
         self.test: DataSplit | None = None
-        if test_y is not None and test_X is None:
-            raise ValueError("[Dataset] test_y needs test_X.")
         if test_X is not None:
             test_arrays: dict[str, np.ndarray] = {"X": test_X}
             if test_y is not None:
@@ -394,6 +409,11 @@ class Dataset:
     def symbol_library(self) -> SymbolLibrary:
         """Shortcut to ``background_knowledge.symbol_library`` (read-only)."""
         return self._background_knowledge.symbol_library
+
+    @property
+    def _n_variables(self) -> int:
+        """Number of variables in the symbol library (the columns ``X`` must have)."""
+        return len(self.symbol_library.get_symbols_of_type("var"))
 
     @property
     def samplers(self) -> tuple[Sampler, ...] | None:
@@ -477,17 +497,25 @@ class Dataset:
 
     @property
     def X(self) -> np.ndarray:
-        """Input data the search runs on. Assigning it sets ``data_source`` to ``None``."""
+        """Input data the search runs on, of shape ``(n_samples, n_variables)``.
+
+        Assigning it sets ``data_source`` to ``None``. It is checked for its shape only, not against
+        ``y``, so new data can be assigned one array at a time.
+        """
         return self._train.arrays["X"]
 
     @X.setter
     def X(self, value: np.ndarray) -> None:
+        _check_xy(value, None, self._n_variables, "X", "y")
         self._train.arrays["X"] = value
         self._train.data_source = None
 
     @property
     def y(self) -> np.ndarray | None:
-        """Target values the search runs on, or ``None``. Assigning it sets ``data_source`` to ``None``."""
+        """Target values the search runs on, of shape ``(n_samples,)``, or ``None``.
+
+        Assigning it sets ``data_source`` to ``None``; it must be 1-D, but is not checked against ``X``.
+        """
         return self._train.arrays.get("y")
 
     @y.setter
@@ -495,6 +523,7 @@ class Dataset:
         if value is None:
             self._train.arrays.pop("y", None)
         else:
+            _check_xy(None, value, self._n_variables, "X", "y")
             self._train.arrays["y"] = value
         self._train.data_source = None
 

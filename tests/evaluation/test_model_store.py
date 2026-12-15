@@ -771,18 +771,6 @@ class TestStoreHeader:
         assert store.get_header("k") == 1
 
 
-class TestStoreInvalidExprs:
-    def test_invalid_exprs(self):
-        """invalid_exprs joins the invalid models' tokens, in order. (clause)"""
-        store = ModelStore()
-        assert store.invalid_exprs() == []
-        store.add(["X_0", "+"], "", _m(["X_0", "+"], np.inf, status="invalid"))
-        store.add(_A.expr, "", _A)
-        store.add(["C", "*"], "", _m(["C", "*"], np.inf, status="invalid"))
-        store.add_call(0)
-        assert store.invalid_exprs() == ["X_0+", "C*"]
-
-
 class TestStoreCommitClose:
     def test_close_after_interrupt_between_commit_and_begin(self, tmp_path, monkeypatch):
         """close works after an interrupt between COMMIT and BEGIN. (detail)"""

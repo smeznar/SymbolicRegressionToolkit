@@ -471,6 +471,11 @@ class TestDatasetInit:
             ({"ground_truth": Expression(["C_0", "*", "X_0"], _lib2(), [Constant("C_0", value=10.0)])}, "C_0"),
             ({"required_constraints": [RequiredVariables("X_9")]}, "X_9"),
             ({"test_y": _Y2[:2]}, "test_y"),
+            ({"X": _X2[:, 0]}, r"X must be 2-D"),
+            ({"y": _Y2[:4]}, r"y has 4 rows but X has 6"),
+            ({"y": _Y2[:, None]}, r"y must be 1-D"),
+            ({"test_X": np.zeros((3, 3))}, r"test_X has 3 columns"),
+            ({"test_X": np.zeros((3, 2)), "test_y": np.zeros(2)}, r"test_y has 2 rows but test_X has 3"),
         ],
         ids=[
             "x-columns",
@@ -488,14 +493,20 @@ class TestDatasetInit:
             "spec-outside-bounds",
             "misfit-required",
             "test-y-without-test-x",
+            "x-1d",
+            "y-rows",
+            "y-column-vector",
+            "test-x-columns",
+            "test-y-rows",
         ],
     )
     def test_init_invalid_value_raises(self, kwargs, match):
         """Invalid values raise ValueError naming the argument. (clause)"""
         args = dict(kwargs)
         X = args.pop("X", _X2)
+        y = args.pop("y", _Y2)
         with pytest.raises(ValueError, match=match):
-            Dataset(X, _lib2(), y=_Y2, **args)
+            Dataset(X, _lib2(), y=y, **args)
 
     @pytest.mark.parametrize(
         "kwargs, match",
@@ -561,6 +572,30 @@ class TestSetters:
         ds = Dataset.from_samplers(_GT, _samplers(), n_samples=5, seed=0)
         setattr(ds, name, value)
         assert ds.data_source is None
+
+    def test_setters_assign_new_data_one_array_at_a_time(self):
+        """X of a new length, then a matching y, can be assigned. (clause)"""
+        ds = _ds()
+        ds.X = np.zeros((4, 2))
+        ds.y = np.zeros(4)
+        assert ds.X.shape == (4, 2) and ds.y.shape == (4,)
+
+    @pytest.mark.parametrize(
+        "name, value, match",
+        [
+            ("X", np.zeros(6), r"X must be 2-D"),
+            ("X", np.zeros((6, 3)), r"X has 3 columns"),
+            ("y", np.zeros((6, 1)), r"y must be 1-D"),
+        ],
+        ids=["X-1d", "X-columns", "y-column-vector"],
+    )
+    def test_setters_reject_wrong_shape(self, name, value, match):
+        """A setter rejects an array of the wrong shape, keeping the old. (regression)"""
+        ds = _ds()
+        old = getattr(ds, name)
+        with pytest.raises(ValueError, match=match):
+            setattr(ds, name, value)
+        assert getattr(ds, name) is old
 
 
 # --------------------------------------------------------------------------------------------- #

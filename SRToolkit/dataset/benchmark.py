@@ -44,7 +44,7 @@ from SRToolkit.utils.symbol_library import SymbolLibrary
 from . import data_cache
 from .background_knowledge import VariableInfo
 from .data_source import DataSource, SampleSource, _config_samplers
-from .dataset import Dataset, _derive_equation, _resolve_task
+from .dataset import Dataset, _check_xy, _derive_equation, _resolve_task
 from .sampling import Sampler
 
 
@@ -279,12 +279,13 @@ class Benchmark:
 
         # Validate the task (background knowledge, required constraints) before anything is written.
         # Array data is checked against the library too (dataset is ignored when data_source is given).
-        X = None
+        X = y = None
         if data_source is None:
             if isinstance(dataset, np.ndarray):
                 X = dataset
             elif isinstance(dataset, tuple) and len(dataset) == 2 and isinstance(dataset[0], np.ndarray):
                 X = dataset[0]
+                y = dataset[1] if isinstance(dataset[1], np.ndarray) else None  # a non-array y raises below
         bk, required, settings = _resolve_task(
             {
                 "symbol_library": symbol_library,
@@ -303,8 +304,8 @@ class Benchmark:
             required_constraints,
             settings,
             ranking_resample,
-            X,
         )
+        _check_xy(X, y, _count_variables(bk.symbol_library), "X", "y", where="Benchmark.add_dataset")
         try:
             gt = _as_ground_truth(ground_truth, bk.symbol_library, cast(Constant, bk.default_constant))
         except (TypeError, ValueError) as e:

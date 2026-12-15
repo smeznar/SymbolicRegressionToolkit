@@ -42,6 +42,7 @@ tests in test_ranking.py and test_parameter_estimator.py), BED point selection (
 **Regressions**
 - Constants used to sort C_10 before C_2. → `ground_truth_constants_sorted_or_none[label-index]`
 - test_y without test_X used to be dropped silently. → `init_invalid_value_raises[test-y-without-test-x]`
+- A 1-D X, a y of other length or shape, a misfit test split were accepted. → `init_invalid_value_raises[x-1d]`, `init_invalid_value_raises[y-rows]`, `init_invalid_value_raises[y-column-vector]`, `init_invalid_value_raises[test-x-columns]`, `init_invalid_value_raises[test-y-rows]`
 - max_evaluations True / 2.5 used to be accepted. → `init_wrong_type_raises[budget-bool]`, `init_wrong_type_raises[budget-float]`
 
 ## Dataset.X, Dataset.y, Dataset.test_X, Dataset.test_y, Dataset.data_source
@@ -50,6 +51,10 @@ tests in test_ranking.py and test_parameter_estimator.py), BED point selection (
 - Assigning X or y replaces it; y = None drops the target. → `setters_replace_data`
 - Assigning X or y sets data_source to None (regression). → `setters_clear_data_source`
 - The test accessors return the test split's arrays, None without a split. → `data_accessors`
+- New X, then a matching y, can be assigned one at a time. → `setters_assign_new_data_one_array_at_a_time`
+
+**Regressions**
+- A setter used to accept a 1-D X, wrong columns or a 2-D y. → `setters_reject_wrong_shape`
 
 ## Dataset.evaluate_approach
 

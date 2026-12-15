@@ -592,15 +592,6 @@ class ModelStore:
         else:
             self._con.execute("INSERT OR REPLACE INTO header VALUES (?, ?)", (key, json.dumps(value)))
 
-    def invalid_exprs(self) -> list[str]:
-        """Return the expressions of the models with status ``"invalid"``, in the order added.
-
-        Each is its tokens joined without a separator (e.g. ``"X_0+"``), like
-        [best_expr][SRToolkit.utils.types.EvalResult.best_expr].
-        """
-        rows = self._con.execute("SELECT record FROM models WHERE status = 'invalid' ORDER BY idx")
-        return ["".join(json.loads(record)["expr"]) for (record,) in rows]
-
     def commit(self) -> None:
         """Commit the pending models, calls and header values to the checkpoint file.
 

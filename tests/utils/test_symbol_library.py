@@ -105,13 +105,29 @@ class TestSymbolSpec:
             (dict(token="t", type="op", precedence=100, python_str="{} + {}", unit_rule=UnitRule.power(2)), ValueError, "[Uu]nit ?[Rr]ule"),
             (dict(token="t", type="fn", precedence=FN_PREFIX, python_str="f({})", unit_rule=UnitRule.MULTIPLY), ValueError, "[Uu]nit ?[Rr]ule"),
             (dict(token="t", type="fn", precedence=FN_PREFIX, python_str="f({})", unit_rule="same"), TypeError, "unit_rule"),
+            (dict(token="t", type="fn", precedence=FN_PREFIX, python_str="f({})", latex_str=r"\foo"), ValueError, "latex_str"),
+            (dict(token="t", type="fn", precedence=FN_PREFIX, python_str="f({})", latex_str=r"\mathrm{t} {}"), ValueError, "latex_str"),
+            (dict(token="t", type="op", precedence=100, python_str="{} + {}", latex_str="{0} + {0}"), ValueError, "latex_str"),
+            (dict(token="C", type="const", precedence=LEAF, python_str="C[{}]", latex_str="C"), ValueError, "latex_str"),
         ],
-        ids=["bad-type", "negative-op-precedence", "rule-on-leaf", "unary-rule-on-op", "binary-rule-on-fn", "rule-not-UnitRule"],
+        ids=["bad-type", "negative-op-precedence", "rule-on-leaf", "unary-rule-on-op", "binary-rule-on-fn", "rule-not-UnitRule",
+             "latex-fn-no-slot", "latex-single-braces", "latex-op-one-arg", "latex-const-no-slot"],
     )  # fmt: skip
     def test_symbol_invalid_raises(self, kwargs, error, match):
-        """Invalid type, precedence or unit rule raises. (clause)"""
+        """Invalid type, precedence, LaTeX template or unit rule raises. (clause)"""
         with pytest.raises(error, match=match):
             Symbol(**kwargs)
+
+    @pytest.mark.parametrize(
+        "symbol_type, latex_str",
+        [("fn", r"\frac{{{0}}}{{1 + {0}}}"), ("op", "{1} - {0}"), ("fn", r"\mathrm{{t}} {}"), ("var", r"\alpha")],
+        ids=["repeated-index", "swapped-indices", "doubled-braces", "var-plain-latex"],
+    )
+    def test_symbol_latex_templates_accepted(self, symbol_type, latex_str):
+        """Indexed slots, doubled braces and a var's plain LaTeX are accepted. (boundary)"""
+        python_str = "X[:, 0]" if symbol_type == "var" else "f({}, {})" if symbol_type == "op" else "f({})"
+        precedence = LEAF if symbol_type == "var" else 100 if symbol_type == "op" else FN_PREFIX
+        assert Symbol("t", symbol_type, precedence, python_str, latex_str).latex_str == latex_str
 
     @pytest.mark.parametrize(
         "changes, error, match",
@@ -152,7 +168,7 @@ class TestSymbolSpec:
 
     def test_symbol_from_dict_optional_keys(self):
         """from_dict: missing cython_id gives -1, missing unit_rule the default. (detail)"""
-        d = Symbol("f", "fn", FN_PREFIX, "f({})", "f", 5).to_dict()
+        d = Symbol("f", "fn", FN_PREFIX, "f({})", "f({})", 5).to_dict()
         del d["cython_id"]
         assert Symbol.from_dict(d).cython_id == -1
         plus = {"symbol": "+", "type": "op", "precedence": 100, "np_fn": "{} + {}", "latex_str": "", "cython_id": -1}
@@ -832,8 +848,11 @@ class TestSerialisationSpec:
             ({"modules": {"z": "no_such_mod_xyz"}}, ImportError, "no_such_mod_xyz"),
             pytest.param({"symbols": {"plus": {**_saved()["symbols"]["+"]}}}, ValueError, "plus", id="key-differs-from-symbol"),
             pytest.param({"type": "Grammar"}, ValueError, "type", id="wrong-type"),
+            pytest.param({"symbols": 3}, ValueError, "symbols", id="symbols-not-dict"),
+            pytest.param({"symbols": {"+": "plus"}}, ValueError, "symbols", id="symbol-entry-not-dict"),
         ],
-        ids=["format-version", "bad-preamble", "two-constants", "np-alias", "bad-symbol", "no-symbols", "no-num-variables", "unimportable", "key-differs-from-symbol", "wrong-type"],
+        ids=["format-version", "bad-preamble", "two-constants", "np-alias", "bad-symbol", "no-symbols", "no-num-variables", "unimportable", "key-differs-from-symbol", "wrong-type",
+             "symbols-not-dict", "symbol-entry-not-dict"],
     )  # fmt: skip
     def test_library_from_dict_invalid_raises(self, changes, error, match):
         """from_dict raises for invalid or corrupt saved data. (clause)"""

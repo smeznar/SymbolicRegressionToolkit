@@ -136,11 +136,6 @@ cleanup after a failing constructor, freeing a dropped evaluator's store) is tes
 **Raises**
 - TypeError: a value that is not JSON; the old value stays. → `set_header_rejects_unsaveable_value`
 
-## ModelStore.invalid_exprs
-
-**Behaviour**
-- The invalid models' tokens joined, in the order added; [] if none. → `invalid_exprs`
-
 ## ModelStore.commit, ModelStore.close, ModelStore.closed
 
 **Behaviour**

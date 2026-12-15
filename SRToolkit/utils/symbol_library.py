@@ -98,8 +98,10 @@ class Symbol:
             otherwise ``UnitRule.DIMENSIONLESS``. Always ``None`` for the other types.
 
     Raises:
-        ValueError: If ``type`` is invalid, an ``"op"`` has a negative ``precedence``, or
-            ``unit_rule`` does not fit the type (given for a leaf, or wrong number of arguments).
+        ValueError: If ``type`` is invalid, an ``"op"`` has a negative ``precedence``, the
+            ``latex_str`` of an ``"op"``, ``"fn"`` or ``"const"`` does not use each argument (or is
+            not a valid template, e.g. with single literal braces), or ``unit_rule`` does not fit the
+            type (given for a leaf, or wrong number of arguments).
         TypeError: If ``unit_rule`` is not a [UnitRule][SRToolkit.utils.units.UnitRule] or ``None``.
 
     Examples:
@@ -139,6 +141,20 @@ class Symbol:
             else:
                 latex_str = r"\text{" + self.token + "}"
             object.__setattr__(self, "latex_str", latex_str)
+        elif self.type in ("op", "fn", "const"):
+            # Each argument (the operands; a constant's number) must appear in the formatted template.
+            n_args = 2 if self.type == "op" else 1
+            args = [f"\x00{i}\x00" for i in range(n_args)]
+            try:
+                formatted = self.latex_str.format(*args)
+            except (IndexError, KeyError, ValueError):
+                formatted = ""
+            if not all(arg in formatted for arg in args):
+                raise ValueError(
+                    f"Symbol '{self.token}': latex_str {self.latex_str!r} must be a str.format template using "
+                    f"each of its {n_args} argument(s) ({{}} or {{0}}{', {1}' if n_args == 2 else ''}), with "
+                    "literal braces doubled (e.g. \\mathrm{{foo}} {})."
+                )
 
         rule = self.unit_rule
         if rule is not None and not isinstance(rule, UnitRule):
@@ -763,7 +779,12 @@ class SymbolLibrary:
                     "'import numpy as np' is supported (other modules never worked with preamble)."
                 )
             modules = {}
-        symbols = {token: Symbol.from_dict(entry) for token, entry in d["symbols"].items()}
+        saved = d["symbols"]
+        if not isinstance(saved, dict) or not all(isinstance(entry, dict) for entry in saved.values()):
+            raise ValueError(
+                "[SymbolLibrary.from_dict] 'symbols' must be a dict mapping each token to its saved symbol."
+            )
+        symbols = {token: Symbol.from_dict(entry) for token, entry in saved.items()}
         mismatched = [token for token, s in symbols.items() if s.token != token]
         if mismatched:
             raise ValueError(f"[SymbolLibrary.from_dict] Symbols saved under another token's key: {mismatched}.")

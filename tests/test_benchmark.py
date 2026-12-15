@@ -289,6 +289,8 @@ class TestAddDataset:
             (lambda: dict(dataset=None, ground_truth=_GT), ValueError, "data_source"),
             (lambda: dict(dataset=(np.ones((3, 3)), _Y3), ground_truth=_GT), ValueError, "column|variable"),
             (lambda: dict(dataset=np.ones((3, 3)), ground_truth=_GT), ValueError, "column|variable"),
+            (lambda: dict(dataset=(_X3, _Y3[:2]), ground_truth=_GT), ValueError, "y has 2 rows but X has 3"),
+            (lambda: dict(dataset=_X3[:, 0], ground_truth=_GT), ValueError, "X must be 2-D"),
             (lambda: dict(dataset=_X3), ValueError, "ground_truth"),
             (lambda: dict(dataset=(_X3, _Y3), ranking_function=_NEEDS_GT), ValueError, "ground_truth"),
             (
@@ -304,6 +306,8 @@ class TestAddDataset:
             "no-data",
             "column-mismatch",
             "bare-X-column-mismatch",
+            "y-rows",
+            "X-1d",
             "gt-missing-for-y",
             "gt-missing-for-ranking",
             "unfixed-constant",

@@ -52,6 +52,7 @@ reads a missing one as None). The private entry dict is not tested.
 
 **Regressions**
 - An (X, y) entry without ground_truth warned. → `add_dataset_without_ground_truth_does_not_warn`
+- A y of other length or a 1-D X used to be cached. → `add_dataset_invalid_raises_and_writes_nothing[y-rows]`, `add_dataset_invalid_raises_and_writes_nothing[X-1d]`
 
 ## Benchmark.add_from_samplers
 

@@ -16,6 +16,7 @@ user needs (the bad value, the argument to change).
 **Edge cases**
 - Precedence 0 is accepted for op and fn. → `symbol_precedence_boundaries_accepted`
 - Default LaTeX: op `{} \text{tok} {}`, fn `\text{tok} {}`, const `C_{{{}}}` (`{K_a}_{{{}}}` with "_"). → `default_latex_template_by_type`
+- LaTeX with indexed or repeated slots, doubled braces; a var's plain LaTeX. → `symbol_latex_templates_accepted`
 
 **Raises**
 - ValueError: bad type, negative op precedence, unit rule on a leaf or with the wrong arity. → `symbol_invalid_raises`
@@ -23,6 +24,7 @@ user needs (the bad value, the argument to change).
 
 **Regressions**
 - var/lit default LaTeX is plain: x_1 gives x_{1}, x_1_2 gives x_{1_2}, g gives \text{g} (was the invalid \text{x_1}). → `default_latex_of_leaf`
+- LaTeX without a slot per argument dropped operands; single braces crashed to_latex. → `symbol_invalid_raises[latex-fn-no-slot]`, `symbol_invalid_raises[latex-single-braces]`, `symbol_invalid_raises[latex-op-one-arg]`, `symbol_invalid_raises[latex-const-no-slot]`
 
 **Not tested, on purpose**
 - Leaf precedence is not checked; callers must pass LEAF. (decided: documented, not enforced)
@@ -273,6 +275,7 @@ user needs (the bad value, the argument to change).
 
 **Regressions**
 - A key that differs from its symbol, or a wrong type, raises (it loaded). → `library_from_dict_invalid_raises[key-differs-from-symbol]`, `library_from_dict_invalid_raises[wrong-type]`
+- A non-dict symbols value raised AttributeError, now ValueError. → `library_from_dict_invalid_raises[symbols-not-dict]`, `library_from_dict_invalid_raises[symbol-entry-not-dict]`
 
 ## SymbolLibrary.__copy__, SymbolLibrary.__deepcopy__
 

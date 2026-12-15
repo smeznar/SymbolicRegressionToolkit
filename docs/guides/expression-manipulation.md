@@ -51,7 +51,7 @@ Custom symbols can use modules besides NumPy (always available as `np`), listed 
 
 ```python
 sl = SymbolLibrary(["+", "*"], num_variables=1, modules={"sp": "scipy.special"})
-sl.add_symbol("erf", "fn", precedence=FN_PREFIX, python_str="sp.erf({})", latex_str=r"\mathrm{erf}\,{}")
+sl.add_symbol("erf", "fn", precedence=FN_PREFIX, python_str="sp.erf({})", latex_str=r"\mathrm{{erf}}\,{}")
 ```
 
 ## Symbol library context
