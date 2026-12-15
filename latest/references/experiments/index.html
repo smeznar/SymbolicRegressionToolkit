@@ -2618,21 +2618,19 @@
     <div class="doc doc-contents first">
 
         <p>Job-based experiment runner for multi-dataset, multi-approach symbolic regression experiments.</p>
-<p>Exports three public classes:</p>
 <ul>
 <li><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ExperimentInfo&lt;/span&gt;
 
 
   &lt;span class=&quot;doc doc-labels&quot;&gt;
       &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt;" href="experiment_grid/#SRToolkit.experiments.experiment_grid.ExperimentInfo">ExperimentInfo</a> — seed, result path, and adaptation-state
-  path for a single run.</li>
-<li><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ExperimentJob&lt;/span&gt;" href="experiment_grid/#SRToolkit.experiments.experiment_grid.ExperimentJob">ExperimentJob</a> — one atomic experiment (dataset × approach ×
-  seed); can be run in-process or rebuilt from a grid by the CLI.</li>
-<li><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ExperimentGrid&lt;/span&gt;" href="experiment_grid/#SRToolkit.experiments.experiment_grid.ExperimentGrid">ExperimentGrid</a> — full cross-product grid with local
-  persistence and serialisation (<code>checkpoint</code>, <code>to_dict</code>, <code>from_dict</code>), HPC command-file
-  generation, progress tracking, and result loading. Share a whole grid with
-  <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;save&lt;/span&gt;" href="../share/#SRToolkit.share.save">share.save</a>.</li>
+  &lt;/span&gt;" href="experiment_grid/#SRToolkit.experiments.experiment_grid.ExperimentInfo">ExperimentInfo</a> — seed, result path, and
+  adaptation-state path for a single run.</li>
+<li><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ExperimentJob&lt;/span&gt;" href="experiment_grid/#SRToolkit.experiments.experiment_grid.ExperimentJob">ExperimentJob</a> — one atomic experiment
+  (dataset × approach × seed); can be run in-process or rebuilt from a grid by the CLI.</li>
+<li><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ExperimentGrid&lt;/span&gt;" href="experiment_grid/#SRToolkit.experiments.experiment_grid.ExperimentGrid">ExperimentGrid</a> — full cross-product grid
+  with saving/loading (<code>save</code>, <code>to_dict</code>, <code>from_dict</code>), HPC command-file generation, progress
+  tracking, and result loading. Share a whole grid with <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;save&lt;/span&gt;" href="../share/#SRToolkit.share.save">share.save</a>.</li>
 </ul>
 
 

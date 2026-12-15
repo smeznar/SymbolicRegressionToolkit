@@ -2615,8 +2615,10 @@
 
     <div class="doc doc-contents first">
 
-        <p>Symbolic Regression Toolkit</p>
-<p>This package provides a Python-based toolkit for equation discovery/symbolic regression.</p>
+        <p>A toolkit for symbolic regression (equation discovery).</p>
+<p>Load a benchmark from <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.dataset&lt;/span&gt;" href="dataset/#SRToolkit.dataset">dataset</a>, run an approach from
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.approaches&lt;/span&gt;" href="approaches/#SRToolkit.approaches">approaches</a>, and inspect the <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Results&lt;/span&gt;" href="evaluation/results/#SRToolkit.evaluation.results.Results">Results</a>;
+the <a href="../guides/quickstart/">quickstart</a> shows the whole loop.</p>
 
 
 <p><span class="doc-section-title">Modules:</span></p>
@@ -2625,54 +2627,53 @@
           <b><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.dataset&lt;/span&gt;" href="dataset/#SRToolkit.dataset">dataset</a></code></b>
           –
           <div class="doc-md-description">
-            <p>The module containing classes for working with Datasets and Benchmarks.</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-          <b><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.utils&lt;/span&gt;" href="utils/#SRToolkit.utils">utils</a></code></b>
-          –
-          <div class="doc-md-description">
-            <p>The module contains utility classes and functions.</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-          <b><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.evaluation&lt;/span&gt;" href="evaluation/#SRToolkit.evaluation">evaluation</a></code></b>
-          –
-          <div class="doc-md-description">
-            <p>The module contains classes and functions for estimating parameters and evaluating Symbolic Regression models.</p>
+            <p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.dataset&lt;/span&gt;" href="dataset/#SRToolkit.dataset">Datasets, benchmarks</a> and the dataset cache
+(<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.dataset.data_cache&lt;/span&gt;" href="dataset/data_cache/#SRToolkit.dataset.data_cache">data_cache</a>).</p>
           </div>
         </li>
         <li class="doc-section-item field-body">
           <b><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.approaches&lt;/span&gt;" href="approaches/#SRToolkit.approaches">approaches</a></code></b>
           –
           <div class="doc-md-description">
-            <p>The module containing SR approach implementations and configurations.</p>
+            <p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.approaches&lt;/span&gt;" href="approaches/#SRToolkit.approaches">Built-in approaches</a> and the base class for new ones.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+          <b><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.evaluation&lt;/span&gt;" href="evaluation/#SRToolkit.evaluation">evaluation</a></code></b>
+          –
+          <div class="doc-md-description">
+            <p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.evaluation&lt;/span&gt;" href="evaluation/#SRToolkit.evaluation">Scoring candidate expressions</a> and collecting results.</p>
           </div>
         </li>
         <li class="doc-section-item field-body">
           <b><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.experiments&lt;/span&gt;" href="experiments/#SRToolkit.experiments">experiments</a></code></b>
           –
           <div class="doc-md-description">
-            <p>The module containing the job-based experiment runner for multi-dataset, multi-approach experiments.</p>
+            <p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.experiments&lt;/span&gt;" href="experiments/#SRToolkit.experiments">Grids of experiments</a>, run locally or on a cluster.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+          <b><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.utils&lt;/span&gt;" href="utils/#SRToolkit.utils">utils</a></code></b>
+          –
+          <div class="doc-md-description">
+            <p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.utils&lt;/span&gt;" href="utils/#SRToolkit.utils">Building blocks</a>: expressions, symbol libraries, grammars, measures.</p>
           </div>
         </li>
         <li class="doc-section-item field-body">
           <b><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.bundle&lt;/span&gt;" href="bundle/#SRToolkit.bundle">bundle</a></code></b>
           –
           <div class="doc-md-description">
-            <p>Tools for packing, installing, loading, and sharing user-defined bundles.</p>
+            <p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.bundle&lt;/span&gt;" href="bundle/#SRToolkit.bundle">Packing and installing</a> user-defined code as bundles.</p>
           </div>
         </li>
         <li class="doc-section-item field-body">
           <b><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.share&lt;/span&gt;" href="share/#SRToolkit.share">share</a></code></b>
           –
           <div class="doc-md-description">
-            <p>Save a dataset, benchmark or experiment grid as one archive and load it elsewhere.</p>
+            <p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.share&lt;/span&gt;" href="share/#SRToolkit.share">Saving</a> a dataset, benchmark or experiment grid as one archive.</p>
           </div>
         </li>
     </ul>
-        <p>The dataset cache management utilities (list, gc, dataset_path, refresh) live in
-<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.dataset.data_cache&lt;/span&gt;" href="dataset/data_cache/#SRToolkit.dataset.data_cache">data_cache</a>.</p>
 
 
 

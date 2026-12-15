@@ -2686,20 +2686,21 @@ SRSD physics benchmark with per-variable sampling strategies.</p>
           <b><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.dataset.sampling&lt;/span&gt;" href="sampling/#SRToolkit.dataset.sampling">sampling</a></code></b>
           –
           <div class="doc-md-description">
-            <p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;LogUniformSampling&lt;/span&gt;" href="sampling/#SRToolkit.dataset.sampling.LogUniformSampling">LogUniformSampling</a>,
+            <p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Sampler&lt;/span&gt;" href="sampling/#SRToolkit.dataset.sampling.Sampler">Sampler</a> and the variable samplers
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;UniformSampling&lt;/span&gt;" href="sampling/#SRToolkit.dataset.sampling.UniformSampling">UniformSampling</a>,
-<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;IntegerUniformSampling&lt;/span&gt;" href="sampling/#SRToolkit.dataset.sampling.IntegerUniformSampling">IntegerUniformSampling</a> — variable
-samplers with serialisation support.</p>
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;LogUniformSampling&lt;/span&gt;" href="sampling/#SRToolkit.dataset.sampling.LogUniformSampling">LogUniformSampling</a> and
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;IntegerUniformSampling&lt;/span&gt;" href="sampling/#SRToolkit.dataset.sampling.IntegerUniformSampling">IntegerUniformSampling</a>.</p>
           </div>
         </li>
         <li class="doc-section-item field-body">
           <b><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.dataset.data_source&lt;/span&gt;" href="data_source/#SRToolkit.dataset.data_source">data_source</a></code></b>
           –
           <div class="doc-md-description">
-            <p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;DataSource&lt;/span&gt;" href="data_source/#SRToolkit.dataset.data_source.DataSource">DataSource</a> and its concrete
-types <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;UrlSource&lt;/span&gt;" href="data_source/#SRToolkit.dataset.data_source.UrlSource">UrlSource</a> and
-<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SampleSource&lt;/span&gt;" href="data_source/#SRToolkit.dataset.data_source.SampleSource">SampleSource</a> — describe where a
-dataset's cached data originates.</p>
+            <p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;DataSource&lt;/span&gt;" href="data_source/#SRToolkit.dataset.data_source.DataSource">DataSource</a> and its concrete types
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;UrlSource&lt;/span&gt;" href="data_source/#SRToolkit.dataset.data_source.UrlSource">UrlSource</a>,
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SampleSource&lt;/span&gt;" href="data_source/#SRToolkit.dataset.data_source.SampleSource">SampleSource</a> and
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;FallbackSource&lt;/span&gt;" href="data_source/#SRToolkit.dataset.data_source.FallbackSource">FallbackSource</a> — where a dataset's cached
+data comes from.</p>
           </div>
         </li>
         <li class="doc-section-item field-body">
@@ -2719,8 +2720,7 @@ dataset's held-out test data) with an optional data source.</p>
           <b><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.dataset.data_cache&lt;/span&gt;" href="data_cache/#SRToolkit.dataset.data_cache">data_cache</a></code></b>
           –
           <div class="doc-md-description">
-            <p>dataset cache management — list, gc, remove, dataset_path —
-plus the materialisation engine used internally by the dataset machinery.</p>
+            <p>dataset cache management — list, gc, remove, dataset_path.</p>
           </div>
         </li>
     </ul>

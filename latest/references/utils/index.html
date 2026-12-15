@@ -2617,7 +2617,7 @@
 
     <div class="doc doc-contents first">
 
-        <p>Utilities for expression representation, compilation, generation, and evaluation.</p>
+        <p>Expressions and the tools around them: grammars, constraints, units, measures, settings, and result types.</p>
 
 
 <p><span class="doc-section-title">Modules:</span></p>
@@ -2642,8 +2642,8 @@ for expressions.</p>
           <b><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.utils.expression&lt;/span&gt;" href="expression/#SRToolkit.utils.expression">expression</a></code></b>
           –
           <div class="doc-md-description">
-            <p>The <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Expression&lt;/span&gt;" href="expression/#SRToolkit.utils.expression.Expression">Expression</a> class, an expression with its
-free-constant specs, accepted besides token lists, and the canonical form of constants.</p>
+            <p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Expression&lt;/span&gt;" href="expression/#SRToolkit.utils.expression.Expression">Expression</a>: an expression with its
+free-constant specs.</p>
           </div>
         </li>
         <li class="doc-section-item field-body">
@@ -2665,11 +2665,9 @@ callables.</p>
           <b><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.utils.expression_constraints&lt;/span&gt;" href="expression_constraints/#SRToolkit.utils.expression_constraints">expression_constraints</a></code></b>
           –
           <div class="doc-md-description">
-            <p>Constraints on candidate expressions, checked before scoring (on the
-expression) or after (on the fitted model), and enforced by the evaluator (required) or
-recorded (advisory) —
+            <p>Constraints on candidate expressions:
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ExpressionConstraint&lt;/span&gt;" href="expression_constraints/#SRToolkit.utils.expression_constraints.ExpressionConstraint">ExpressionConstraint</a> and
-the built-in constraints.</p>
+the built-in ones.</p>
           </div>
         </li>
         <li class="doc-section-item field-body">
@@ -2732,6 +2730,35 @@ JSON (<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symb
           <div class="doc-md-description">
             <p>The settings of a run, as named sections —
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Settings&lt;/span&gt;" href="settings/#SRToolkit.utils.settings.Settings">Settings</a> and the built-in sections.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+          <b><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.utils.types&lt;/span&gt;" href="types/#SRToolkit.utils.types">types</a></code></b>
+          –
+          <div class="doc-md-description">
+            <p>Shared result types (<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;EvalResult&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt;" href="types/#SRToolkit.utils.types.EvalResult">EvalResult</a>,
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ModelResult&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt;" href="types/#SRToolkit.utils.types.ModelResult">ModelResult</a>, <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;RunSummary&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt;" href="types/#SRToolkit.utils.types.RunSummary">RunSummary</a>,
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-attribute&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-attribute-name&quot;&gt;Status&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-module-attribute&quot;&gt;&lt;code&gt;module-attribute&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt;" href="types/#SRToolkit.utils.types.Status">Status</a>) and the symbol-type constants.</p>
           </div>
         </li>
         <li class="doc-section-item field-body">
