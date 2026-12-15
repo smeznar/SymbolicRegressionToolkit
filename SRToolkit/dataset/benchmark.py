@@ -709,7 +709,7 @@ class Benchmark:
         datasets_out = {}
         for name, entry in self.datasets.items():
             if "sr_dataset" in entry:
-                datasets_out[name] = entry["sr_dataset"].to_dict()
+                datasets_out[name] = {**entry["sr_dataset"].to_dict(), "num_variables": entry["num_variables"]}
             else:
                 datasets_out[name] = {k: v for k, v in entry.items() if k != "sr_dataset"}
 
@@ -765,7 +765,7 @@ class Benchmark:
             # via create_dataset.
             entry = copy.deepcopy(entry)
             b.datasets[name] = entry
-            if "num_variables" not in entry:  # entries saved from a Dataset (add_dataset_instance)
+            if "num_variables" not in entry:  # configs written before to_dict kept num_variables
                 bk = entry.get("background_knowledge")
                 library = bk["symbol_library"] if isinstance(bk, dict) else entry["symbol_library"]
                 entry["num_variables"] = _count_variables(SymbolLibrary.from_dict(library))

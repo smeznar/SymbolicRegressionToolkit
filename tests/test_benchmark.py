@@ -668,6 +668,8 @@ class TestToDictFromDict:
         source = {"dict": d, "str-path": str(path), "Path": path}[form]
         loaded = Benchmark.from_dict(source)
         assert (loaded.benchmark_name, loaded.version, loaded.metadata) == ("BM", "2.0", {"cite": "x"})
+        # regression: an instance entry's to_dict lacked num_variables, which from_dict added
+        assert json.loads(json.dumps(loaded.to_dict())) == json.loads(json.dumps(d))
         assert loaded.list_datasets(verbose=False) == ["arrays", "instance", "samplers"]
         for name in ["arrays", "samplers", "instance"]:
             np.testing.assert_array_equal(loaded.create_dataset(name).X, bm.create_dataset(name).X)

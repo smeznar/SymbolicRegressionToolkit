@@ -103,3 +103,6 @@ reads a missing one as None). The private entry dict is not tested.
 **Raises**
 - ValueError: a .zip path points to share.load. → `from_dict_rejects_zip_path`
 - ValueError: a dict without benchmark_name. → `from_dict_missing_benchmark_name_raises`
+
+**Regressions**
+- An instance entry's to_dict lacked num_variables, so to_dict changed on a round trip. → `to_dict_from_dict_roundtrip`

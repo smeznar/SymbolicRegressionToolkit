@@ -16,7 +16,7 @@ Examples:
 
 | Member | Contents |
 |---|---|
-| ``manifest.json`` | ``format_version`` (the archive format, currently ``1``), ``kind`` (``"dataset"``, ``"benchmark"`` or ``"grid"``), ``srtk_version``, plus bookkeeping for ``load`` and the README (shipped and referenced data, bundles, uncovered classes, ...). Of the manifest, only ``format_version`` and ``kind`` are a stable contract. |
+| ``manifest.json`` | ``format_version`` (the archive format, currently ``1``), ``kind`` (``"dataset"``, ``"benchmark"`` or ``"grid"``), ``srtk_version`` and what ``load`` needs. Only ``format_version`` and ``kind`` are a stable contract. |
 | ``config.json`` | The object's ``to_dict()``. Each dict that names a class from a shipped bundle in a ``*_class`` key (an approach, a sampler, a data source, ...) also gets ``_bundle`` / ``_version`` naming that bundle. |
 | ``data/<benchmark>/<version_slug>/<key>.npz`` | Shipped data, at the same relative path as in the [data cache][SRToolkit.dataset.data_cache] (``<key>`` is ``<name>``, ``<name>/test`` or ``<name>/aux/<k>``). This layout is stable: a [UrlSource][SRToolkit.dataset.data_source.UrlSource] can point at an archive's URL. |
 | ``bundles/<name>_<version>.srtk`` | Bundles holding the custom classes the object uses. |
@@ -36,23 +36,23 @@ on its own, by ``data``:
 - ``"none"``: no split.
 
 Configs always keep their ``data_source``, so a loaded dataset can still be
-[refreshed][SRToolkit.dataset.dataset.Dataset.refresh]. Datasets of a grid or benchmark
-with the same benchmark, version and name share one copy of their data; they must have the same
-data (the same ``data_source`` and samplers, and equal arrays where shipped).
+[refreshed][SRToolkit.dataset.dataset.Dataset.refresh].
 
-**Custom code.** Every class outside SRToolkit that the object's configs name (approaches,
-callbacks, samplers, data sources, constraints, rankings, ...) must come from a bundle to load
-elsewhere. ``save`` ships the bundles given in ``bundles`` that define such a class, and re-packs
-installed bundles for the rest: the one the class is imported from, or the one its config names in
-``_bundle`` (as a loaded benchmark or grid keeps it). ``load`` never runs shipped code unless ``install_bundles=True``.
+**Custom code.** A *custom class* is a dotted class path outside SRToolkit (e.g.
+``my_approach.MyApproach``) named in a ``*_class`` key of the object's configs: an approach,
+callback, sampler, data source, constraint, ranking, ... Short aliases such as ``"rmse"`` are not
+custom classes. To load elsewhere, a custom class must come from a bundle. ``save`` ships the
+bundles given in ``bundles`` that define such a class, and re-packs installed bundles for the rest:
+the one the class is imported from, or the one its config names in ``_bundle`` (as a loaded
+benchmark or grid keeps it). ``load`` never runs shipped code unless ``install_bundles=True``.
 After installing, class paths point to the installed bundle, so ``to_dict()`` of a loaded object
-that uses custom classes differs from the saved one.
+that uses custom classes differs from the saved one; otherwise ``load(save(obj)).to_dict()``
+equals ``obj.to_dict()``.
 """
 
 from __future__ import annotations
 
 import contextlib
-import hashlib
 import io
 import json
 import os
@@ -71,7 +71,7 @@ import numpy as np
 
 from SRToolkit.bundle import _store, install, list_installed, read_manifest
 from SRToolkit.bundle._install import _repack
-from SRToolkit.bundle._relocate import _class_refs, bundle_class_index
+from SRToolkit.bundle._relocate import _class_refs, _is_custom, bundle_class_index
 from SRToolkit.dataset import data_cache
 from SRToolkit.dataset.data_source import _URL_TIMEOUT
 
@@ -94,40 +94,39 @@ def save(
 ) -> Path:
     """Write ``obj`` with its data and custom code to a ``.zip`` archive.
 
-    Datasets held as configs (benchmark entries, grid datasets) are materialised (read from the
-    cache, downloaded or sampled) when their data is shipped. A custom class that neither
-    ``bundles`` nor an installed bundle defines is not shipped, and a custom class nested in the
-    config of a class from another bundle cannot load on the other end: both give a warning, or an
-    error with ``strict``. An existing file at ``path`` is replaced; if ``save`` raises, ``path`` is
-    left unchanged. A split that cannot be materialised raises.
+    Datasets held as configs (grid datasets and benchmark entries not added as instances) are
+    materialised (read from the cache, downloaded or sampled) when their data is shipped. A custom class that cannot be
+    shipped (no supplied or installed bundle defines it) gives a warning, or an error with
+    ``strict``. An existing file at ``path`` is replaced; if ``save`` raises, ``path`` is left
+    unchanged.
 
     Args:
         obj: The object to save.
-        path: Destination file; parent directories are created. A suffix other than ``.zip`` gives
-            a warning.
+        path: Destination file; parent directories are created.
         data: Which data to ship: ``"all"``, ``"auto"`` or ``"none"`` (see the module docs).
             With ``"none"``, splits without a ``data_source`` give a warning, since the recipient
             cannot load them.
         bundles: ``.srtk`` files built with [pack][SRToolkit.bundle.pack] for custom classes that
-            are not installed as bundles. A file is matched to the classes it defines by class
-            name and takes precedence over an installed bundle defining the same class; one that
-            matches no class gives a warning.
-        strict: Raise instead of warning when a custom class is not covered by a bundle or is
-            nested in the config of a class from another bundle.
-        results: Also ship a grid's finished runs.
+            are not installed as bundles. A used custom class is taken from the file that defines
+            a class of the same name, ahead of installed bundles.
+        strict: Raise instead of warning when a custom class cannot be shipped.
+        results: Also ship a grid's finished runs; the recipient's grid counts them as finished
+            and skips them.
 
     Returns:
         ``path`` as a ``Path``.
 
     Raises:
-        TypeError: If ``obj`` is not an ``Dataset``, ``Benchmark`` or ``ExperimentGrid``.
-        ValueError: If ``data`` is not one of the three values; ``results`` is set for an object
-            that is not a grid; a dataset has no ``benchmark`` or ``version``; two datasets with
-            the same benchmark, version and name have different data; ``strict`` is set and a
-            custom class is not covered or is nested in another bundle's config; a file in ``bundles`` is missing or is not a ``.srtk``
-            bundle; two files in ``bundles`` are the same bundle name and version; or two files in
-            ``bundles`` define a class (by name) that the object uses.
-        FileNotFoundError: If a shipped split has no ``data_source`` and is missing from the cache.
+        TypeError: If ``obj`` is not a ``Dataset``, ``Benchmark`` or ``ExperimentGrid``.
+        ValueError: If ``data`` is not a valid value, ``results`` is set for a non-grid, a dataset
+            has no ``benchmark`` or ``version``, a file in ``bundles`` is not a valid bundle, or
+            ``strict`` is set and a custom class cannot be shipped; the message names it.
+        FileNotFoundError: If a dataset held as a config (not a benchmark instance entry) has a
+            shipped split without ``data_source`` that is missing from the cache.
+
+    See Also:
+        - [load][SRToolkit.share.load]: read the archive back.
+        - [pack][SRToolkit.bundle.pack]: build the ``.srtk`` files for ``bundles``.
     """
     from SRToolkit import __version__
     from SRToolkit.dataset import Benchmark, Dataset
@@ -184,7 +183,7 @@ def save(
         with os.fdopen(fd, "wb") as fh, zipfile.ZipFile(fh, "w", zipfile.ZIP_DEFLATED) as zf:
             # Data: decide each split. Datasets in memory give their arrays directly; configs read
             # them through the cache (materialising if needed).
-            seen: dict[tuple[str, str, str], tuple[str, str | None]] = {}  # split -> (data hash, arrays hash)
+            seen: dict[tuple[str, str, str], str] = {}  # split -> its config hash
             manifest_data, manifest_referenced, unreachable = [], [], []
             for cfg, instance in pairs:
                 benchmark, version = cfg["benchmark"], cfg["version"]
@@ -198,15 +197,7 @@ def save(
                         else:
                             with np.load(data_cache.resolve(benchmark, version, key, split_cfg)) as npz:
                                 arrays = {k: npz[k] for k in npz.files}
-                    arrays_hash = None
-                    if arrays is not None:
-                        digest = hashlib.sha256()
-                        for array_name in sorted(arrays):
-                            a = np.asarray(arrays[array_name])
-                            digest.update(f"{array_name}{a.dtype}{a.shape}".encode())
-                            digest.update(np.ascontiguousarray(a).tobytes())
-                        arrays_hash = digest.hexdigest()
-                    signature = (data_cache._drift_hash(split_cfg), arrays_hash)
+                    signature = data_cache._drift_hash(split_cfg)
                     label = f"{benchmark}/{version}/{key}"
                     if (benchmark, version, key) in seen:
                         if seen[benchmark, version, key] != signature:
@@ -241,7 +232,7 @@ def save(
             uncovered: list[str] = []
             class_notes: dict[str, tuple[str, str | None] | None] = {}  # class -> innermost (_bundle, _version)
             for class_path, notes in _class_refs(recipe):
-                if not class_path.startswith("SRToolkit.") and class_notes.get(class_path) is None:
+                if _is_custom(class_path) and class_notes.get(class_path) is None:
                     class_notes[class_path] = notes[-1] if notes else None
             for class_path, note in sorted(class_notes.items()):
                 class_name = class_path.rpartition(".")[2]
@@ -309,10 +300,7 @@ def save(
                 {
                     class_path
                     for class_path, notes in _class_refs(annotated)
-                    if not class_path.startswith("SRToolkit.")
-                    and "." in class_path
-                    and notes
-                    and notes[-1] != class_to_bundle.get(class_path)
+                    if _is_custom(class_path) and notes and notes[-1] != class_to_bundle.get(class_path)
                 }
             )
             if conflicts:
@@ -395,41 +383,37 @@ def load(
     """Load an object from an archive written by [save][SRToolkit.share.save].
 
     Shipped data is copied into the [data cache][SRToolkit.dataset.data_cache], replacing a cached
-    file with different arrays (with a warning), and is used as shipped (no download, regeneration
-    or stale-cache warning). Referenced splits are reached through their
-    ``data_source``, as after ``from_dict``. Benchmarks and grids stay lazy: their datasets are
-    built when used.
+    file with different arrays (with a warning). Referenced splits are reached through their
+    ``data_source``, as after ``from_dict``.
 
-    A bundle counts as installed when a bundle with its name and version is. Bundles that are not
-    installed give one warning naming them and the call that installs them
-    (``share.load(source, install_bundles=True)``). Classes the archive lists as uncovered (no
-    bundle shipped them) give a warning too. A custom class from such a bundle, or an uncovered
-    one, raises when it is needed: on load for a dataset archive, and when the dataset or approach
-    is built for a benchmark or grid.
+    Bundles that are not installed (by name and version), and custom classes the archive has no
+    bundle for, give a warning; such a class raises when the object needs it: on load for a dataset, and when the
+    dataset or approach is built for a benchmark or grid.
 
     Args:
         source: Path of the archive, or an ``http://`` / ``https://`` URL to download it from.
         install_bundles: Install the archive's bundles that are not installed yet, with
-            [install][SRToolkit.bundle.install], which asks for confirmation. A bundle the user
-            declines stays uninstalled and gives the warning above.
+            [install][SRToolkit.bundle.install], which asks for confirmation. A declined bundle
+            stays uninstalled and gives the warning above.
         results_dir: Grids only: where the grid reads and writes results, and where shipped results
-            are copied; existing result files are kept, with a warning. Defaults to the archive's
-            file name without its suffix (``run.zip`` → ``run/``), next to the archive for a path
-            and in the current directory for a URL; required when that name has no suffix.
+            are copied; a shipped result does not overwrite an existing file (warning). Defaults
+            to the archive's file name without its suffix (``run.zip`` → ``run/``), next to the
+            archive for a path and in the current directory for a URL.
 
     Returns:
-        The saved object: an ``Dataset``, ``Benchmark`` or ``ExperimentGrid``.
+        The saved object: a ``Dataset``, ``Benchmark`` or ``ExperimentGrid``.
 
     Raises:
         FileNotFoundError: If ``source`` is a path that does not exist.
         urllib.error.URLError: If ``source`` is a URL that cannot be downloaded.
         TimeoutError: If the server of a URL sends nothing for 60 seconds.
-        ValueError: If ``source`` ends in ``.srtk`` (install it with
-            [install][SRToolkit.bundle.install]); is not a zip file or has no ``manifest.json``;
-            has a ``format_version`` this SRToolkit does not read or an unknown ``kind``; has a member whose path leads outside
-            its destination (checked before anything is copied); or if ``results_dir`` is given
-            for an object that is not a grid, or is missing for a grid whose archive name has no
-            suffix.
+        ValueError: If ``source`` is not an archive written by ``save`` (e.g. a ``.srtk`` bundle,
+            or a newer ``format_version``), a member would be written outside its destination, or
+            ``results_dir`` is given for an archive that is not a grid; the message names it.
+
+    See Also:
+        - [save][SRToolkit.share.save]: write archives.
+        - [install][SRToolkit.bundle.install]: what ``install_bundles=True`` uses.
     """
     from SRToolkit.dataset import Benchmark, Dataset
     from SRToolkit.experiments import ExperimentGrid
@@ -458,15 +442,29 @@ def load(
         if "manifest.json" not in members:
             raise ValueError(f"[share.load] {str(source)!r} has no manifest.json; it was not written by share.save.")
         manifest = json.loads(zf.read("manifest.json"))
-        if manifest.get("format_version") != _FORMAT_VERSION:
+        if "format_version" not in manifest:
+            raise ValueError(f"[share.load] {str(source)!r} has no format_version; it was not written by share.save.")
+        if manifest["format_version"] != _FORMAT_VERSION:
             raise ValueError(
-                f"[share.load] {str(source)!r} has format_version {manifest.get('format_version')!r}; this SRToolkit "
+                f"[share.load] {str(source)!r} has format_version {manifest['format_version']!r}; this SRToolkit "
                 f"reads format_version {_FORMAT_VERSION} (a newer one needs a newer SRToolkit)."
             )
         kind = manifest.get("kind")
         if kind not in ("dataset", "benchmark", "grid"):
             raise ValueError(
                 f"[share.load] {str(source)!r} holds an unknown kind {kind!r}; expected 'dataset', 'benchmark' or 'grid'."
+            )
+        absent = [k for k in ("bundles", "uncovered", "data") if k not in manifest]
+        if not absent:
+            data_targets = {}  # archive member -> (manifest entry, cache file)
+            for entry in manifest["data"]:
+                target = data_cache.dataset_path(entry["benchmark"], entry["version"], entry["key"])
+                data_targets[f"data/{target.relative_to(data_cache.data_root()).as_posix()}"] = (entry, target)
+            needed = {"config.json", *(b["file"] for b in manifest["bundles"]), *data_targets}
+            absent = sorted(needed - set(members))
+        if absent:
+            raise ValueError(
+                f"[share.load] {str(source)!r} is missing {', '.join(absent)}; it was not written by share.save."
             )
         config = json.loads(zf.read("config.json"))
         if results_dir is not None and kind != "grid":
@@ -521,10 +519,9 @@ def load(
             for key, split_source in _split_sources(cfg):
                 split_configs[cfg["benchmark"], cfg["version"], key] = {**cfg, "data_source": split_source}
         replaced = []
-        for entry in manifest["data"]:
+        for member, (entry, target) in data_targets.items():
             benchmark, version, key = entry["benchmark"], entry["version"], entry["key"]
-            target = data_cache.dataset_path(benchmark, version, key)
-            content = zf.read(f"data/{target.relative_to(data_cache.data_root()).as_posix()}")
+            content = zf.read(member)
             if target.exists():
                 with np.load(target) as old, np.load(io.BytesIO(content)) as new:
                     same = sorted(old.files) == sorted(new.files) and all(
@@ -579,7 +576,7 @@ def _split_sources(cfg: dict) -> list[tuple[str, dict | None]]:
 
 
 def _reproducible(source: dict | None) -> bool:
-    """Whether a split with this ``data_source`` dict can be reproduced from the config alone."""
+    """Return whether a split with this ``data_source`` dict can be reproduced from the config alone."""
     if source is None:
         return False
     source_class = source.get("source_class")
@@ -591,7 +588,7 @@ def _reproducible(source: dict | None) -> bool:
 
 
 def _annotate_bundles(obj: Any, class_to_bundle: dict[str, tuple[str, str]]) -> Any:
-    """Copy ``obj``, replacing ``_bundle`` / ``_version`` with those of the bundles shipped for its ``*_class``es."""
+    """Return a copy of ``obj`` with ``_bundle`` / ``_version`` naming the bundles shipped for its ``*_class``es."""
     if isinstance(obj, list):
         return [_annotate_bundles(v, class_to_bundle) for v in obj]
     if not isinstance(obj, dict):

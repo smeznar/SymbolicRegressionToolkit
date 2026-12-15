@@ -64,8 +64,13 @@ def _scan_classes(base_dir_path: Path) -> dict[str, list[str]]:
     return index
 
 
+def _is_custom(class_path: str) -> bool:
+    """Return whether ``class_path`` names a custom class: a dotted path outside ``SRToolkit.``."""
+    return "." in class_path and not class_path.startswith("SRToolkit.")
+
+
 def _rewrite_one(class_path: str, base_dir: str, index: dict[str, list[str]]) -> str:
-    if class_path.startswith("SRToolkit.") or "." not in class_path:
+    if not _is_custom(class_path):
         return class_path
     original_module, cls_name = class_path.rsplit(".", 1)
     candidates = index.get(cls_name)
