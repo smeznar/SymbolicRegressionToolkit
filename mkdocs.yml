@@ -11,6 +11,9 @@ edit_uri: edit/master/docs/
 
 # Fail the build (and mike deploy) on any warning, e.g. a broken cross-reference.
 strict: true
+# Also check #anchors of links between pages (not checked by default).
+validation:
+  anchors: warn
 
 # Private material (paper, reviews, slides); gitignored, but would otherwise be copied into site/.
 exclude_docs: |
@@ -74,6 +77,13 @@ extra:
 
 extra_css:
   - stylesheets/extra.css
+  - https://unpkg.com/katex@0.16.22/dist/katex.min.css
+
+# Maths: pymdownx.arithmatex marks $...$ / $$...$$ (in pages and docstrings), KaTeX renders it.
+extra_javascript:
+  - javascripts/katex.js
+  - https://unpkg.com/katex@0.16.22/dist/katex.min.js
+  - https://unpkg.com/katex@0.16.22/dist/contrib/auto-render.min.js
 
 plugins:
   - search
@@ -91,6 +101,7 @@ plugins:
             show_root_toc_entry: false
             show_object_full_path: false
             show_category_heading: false
+            summary: true # table of a module's classes / functions at the top of its page
             show_symbol_type_heading: true
             show_symbol_type_toc: true
 
@@ -114,6 +125,7 @@ plugins:
             show_signature: true
             show_signature_annotations: true
             separate_signature: true
+            signature_crossrefs: true # types in signatures link to their reference pages
             line_length: 80
 
             extra:
@@ -134,6 +146,10 @@ markdown_extensions:
   - pymdownx.inlinehilite
   - pymdownx.snippets
   - pymdownx.superfences
+  - pymdownx.arithmatex:
+      generic: true
+  - pymdownx.tabbed:
+      alternate_style: true
   - pymdownx.emoji:
       emoji_generator: !!python/name:material.extensions.emoji.to_svg
       emoji_index: !!python/name:material.extensions.emoji.twemoji
@@ -143,13 +159,40 @@ nav:
   - Guides:
       - guides/index.md
       - Quickstart: guides/quickstart.md
-      - Expression Manipulation: guides/expression-manipulation.md
       - Benchmarking SR Approaches: guides/benchmarking.md
+      - Analysing Results: guides/analysing-results.md
       - Running Experiments: guides/experiments.md
-      - Implementing a Custom Approach: guides/custom-approach.md
       - Creating a Custom Dataset: guides/custom-dataset.md
+      - Describing a Task: guides/describing-a-task.md
+      - Implementing a Custom Approach: guides/custom-approach.md
       - Grammar-Guided Generation: guides/grammars.md
-      - Sharing Custom Implementations: guides/sharing.md
+      - Extending SRToolkit: guides/extending.md
+      - Expression Manipulation: guides/expression-manipulation.md
+      - Fitting and Comparing Expressions: guides/fitting-and-comparing.md
+      - Sharing Tasks, Grids and Code: guides/sharing.md
+  - Concepts:
+      - concepts/index.md
+      - Datasets: concepts/datasets.md
+      - Background knowledge: concepts/background-knowledge.md
+      - Samplers, data sources and the cache: concepts/data.md
+      - Benchmarks: concepts/benchmarks.md
+      - The evaluator: concepts/evaluator.md
+      - Ranking and settings: concepts/ranking-and-settings.md
+      - Free constants and fitting: concepts/constants.md
+      - Results: concepts/results.md
+      - Callbacks: concepts/callbacks.md
+      - Approaches: concepts/approaches.md
+      - Experiment grids: concepts/experiments.md
+      - Symbols and expressions: concepts/expressions.md
+      - Compiling and simplifying: concepts/compile-and-simplify.md
+      - Expression constraints: concepts/expression-constraints.md
+      - Units: concepts/units.md
+      - Measures: concepts/measures.md
+      - Grammars: concepts/grammars.md
+      - Grammar constraints: concepts/grammar-constraints.md
+      - Sharing archives: concepts/sharing.md
+      - Bundles: concepts/bundles.md
+      - Saving values: concepts/serialization.md
   - API References:
       - references/index.md
       - utils:

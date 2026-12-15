@@ -358,8 +358,9 @@ class TestResultsPrintResults:
         assert ("X_0" in out, "C" in out.replace("Calls", "")) == ((True, False) if number == 0 else (False, True))
         assert "=== Experiment" not in out  # decided: no header for one selected experiment (detail)
 
-    def test_prints_each_field_of_a_result(self, capsys):
-        """Prints dataset, approach, success, stop reason, time, metadata. (detail)"""
+    @pytest.mark.parametrize("detailed", [False, True], ids=["summary", "detailed"])
+    def test_prints_each_field_of_a_result(self, capsys, detailed):
+        """Prints dataset, approach, success, stop reason, time; metadata only when detailed. (clause)"""
         result = _plain_result(
             ["X_0"],
             approach_name="appr_y",
@@ -369,14 +370,15 @@ class TestResultsPrintResults:
             wall_time=12.5,
             metadata={"note_k": "val_z"},
         )
-        _results_of(result).print_results()
+        _results_of(result).print_results(detailed=detailed)
         out = capsys.readouterr().out
-        shown = ("X_0", "appr_y", "Success: True", "dset_x", "max_evaluations", "12.5", "note_k", "val_z")
-        assert [s in out for s in shown] == [True] * 8
+        shown = ("X_0", "appr_y", "Success: True", "dset_x", "max_evaluations", "12.5")
+        assert [s in out for s in shown] == [True] * 6
+        assert ("note_k" in out, "val_z" in out) == (detailed, detailed)
 
     def test_unset_dataset_and_approach_are_not_printed(self, capsys):
         """No dataset, approach or metadata line when unset or empty. (detail)"""
-        _results_of(_plain_result(["X_0"], metadata={})).print_results()
+        _results_of(_plain_result(["X_0"], metadata={})).print_results(detailed=True)
         out = capsys.readouterr().out.lower()
         assert ("dataset" in out, "approach" in out, "metadata" in out) == (False, False, False)
 

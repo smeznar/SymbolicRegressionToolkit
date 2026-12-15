@@ -4,7 +4,10 @@ title: Expression Manipulation
 
 # Expression Manipulation
 
-Expressions in SRToolkit are represented as **infix token lists** — plain Python lists of strings.
+Expressions in SRToolkit are **infix token lists**, plain Python lists of strings, or
+[Expression][SRToolkit.utils.expression.Expression] objects that add the symbol library and the
+specs of their constants. This guide covers writing, parsing, evaluating and rewriting them; fitting
+their constants and comparing them is in [Fitting and Comparing Expressions](fitting-and-comparing.md).
 
 ## Token lists
 
@@ -61,6 +64,8 @@ Passing `sl` to every function call is verbose. Two alternatives let you set it 
 **Context manager** — active for the duration of the `with` block:
 
 ```python
+from SRToolkit.utils import Expression, compile_expr, edit_distance, tokens_to_tree
+
 sl = SymbolLibrary.default_symbols(num_variables=2)
 
 with sl:
@@ -140,7 +145,56 @@ C = np.array([2.0])       # one free constant
 print(f(X, C))            # [4.  10.  16.]
 ```
 
-`X` must have shape `(num_samples, num_variables)`. `C` is a 1-D array with one entry per `C` token in the expression. Pass an empty array (`np.array([])`) when there are no constants.
+`X` must have shape `(num_samples, num_variables)`. `C` holds one value per parameter of the
+expression (see [Expressions and free constants](#expressions-and-free-constants)); pass `None` when
+there are none.
+
+`backend=` picks how the function is built: `"stack"` (default and fastest in most cases, a
+stack machine compiled with Cython), `"stack_py"` (the same in pure Python) or `"codegen"` (one
+generated NumPy function per expression). All three give the same results; see the
+[module overview][SRToolkit.utils.expression_compiler].
+
+## Expressions and free constants
+
+An [Expression][SRToolkit.utils.expression.Expression] holds the tokens, the symbol library and
+the specs of its constants, and parses its tree once:
+
+```python
+from SRToolkit.utils import Expression, SymbolLibrary
+
+sl = SymbolLibrary.default_symbols(num_variables=2)
+expr = Expression(["C_0", "*", "X_0", "+", "C", "*", "sin", "(", "C_0", "*", "X_1", ")"], sl)
+print(expr.parameter_labels, expr.num_parameters, expr.variables)
+```
+
+```text
+('C_0', None) 2 ('X_0', 'X_1')
+```
+
+A bare `C` is a new parameter at each occurrence; a **labelled** constant `C_0`, `C_1`, ... is one
+parameter wherever it occurs, so this expression has two. A labelled constant can carry a
+[Constant][SRToolkit.utils.free_constants.Constant] spec: a fixed value, fitting bounds or a prior,
+used when it is fitted (see [Fitting and Comparing Expressions](fitting-and-comparing.md)):
+
+```python
+from SRToolkit.utils.free_constants import Constant
+
+falling = Expression(["C_0", "*", "X_0", "^2"], sl, free_constants=[Constant(label="C_0", value=4.9, fixed=True)])
+```
+
+Functions that take a token list also take an `Expression`, and use its library and specs. An
+expression that does not parse raises
+[ExpressionParseError][SRToolkit.utils.expression_tree.ExpressionParseError] when used; check
+first with `parses`:
+
+```python
+broken = Expression(["X_0", "+"], sl)
+print(broken.parses, broken.parse_error)
+```
+
+```text
+False Error while parsing expression X_0+: missing operand at the end.
+```
 
 ## LaTeX rendering
 
@@ -167,4 +221,51 @@ sl = SymbolLibrary.default_symbols(num_variables=2)
 simplified = simplify(["C", "*", "X_0", "+", "X_1", "*", "X_0", "/", "X_1", "*", "C"], sl)
 print(simplified)         # (C+C)*X_0
 print(simplified.tokens)  # ('(', 'C', '+', 'C', ')', '*', 'X_0')
+```
+
+## Rewriting constants
+
+`simplify` keeps every constant, so `(C+C)*X_0` above still has two parameters. Two functions
+rewrite the constants themselves:
+
+- [fold][SRToolkit.utils.expression_simplifier.fold] replaces each part without variables by a
+  single `C`, e.g. `C*C*X_0` and `sin(C+2)*X_0` both become `C*X_0`; `simplify(..., fold="default")`
+  does the same after simplifying. The result fits at least as well with unbounded constants, but it
+  is a different hypothesis under bounds or priors, so folding is never done silently.
+- [canonicalise][SRToolkit.utils.expression.canonicalise] only renames: a constant that occurs
+  once becomes a bare `C`, a shared one is labelled by its position. Expressions that differ only in
+  how their constants are written then look the same, e.g. to remove duplicates.
+
+```python
+from SRToolkit.utils import canonicalise
+from SRToolkit.utils.expression_simplifier import fold
+
+print(fold(["C", "*", "C", "*", "X_0", "+", "sin", "(", "C", "+", "2", ")"], sl))
+print(simplify(["C", "*", "X_0", "+", "X_0", "*", "C"], sl, fold="default"))
+print(canonicalise(["C_1", "*", "X_0", "+", "C_1", "+", "C_7"], sl))
+```
+
+```text
+C*X_0+C
+C*X_0
+C_0*X_0+C_0+C
+```
+
+## Random expressions
+
+[generate_n_expressions][SRToolkit.utils.expression_generator.generate_n_expressions] samples
+expressions from a symbol library (or a [grammar](grammars.md)), e.g. as test inputs or for a
+random-search baseline:
+
+```python
+import numpy as np
+
+from SRToolkit.utils import generate_n_expressions
+
+np.random.seed(0)
+print(generate_n_expressions(SymbolLibrary.from_symbol_list(["+", "*", "sin", "C"], 1), 3, verbose=False))
+```
+
+```text
+[['X_0'], ['X_0', '*', 'X_0'], ['X_0', '+', 'X_0', '+', '(', 'C', ')', '*', 'X_0']]
 ```

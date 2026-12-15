@@ -18,7 +18,7 @@ dataset can carry a reference grammar in its
 The submodules: [grammar][SRToolkit.utils.grammar.grammar] (rules, grammars, parse trees and the text
 notation), [constraints][SRToolkit.utils.grammar.constraints] (the built-in constraints and how to
 write your own) and [derivation][SRToolkit.utils.grammar.derivation] (step-by-step generation).
-The [Grammar-Guided Generation guide](../../../guides/grammars.md) walks through them in more detail.
+The [Grammar-Guided Generation guide][grammar-guided-expression-generation] walks through them in more detail.
 
 Examples:
     >>> import numpy as np

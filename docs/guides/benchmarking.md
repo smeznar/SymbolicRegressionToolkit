@@ -4,106 +4,173 @@ title: Benchmarking SR Approaches
 
 # Benchmarking SR Approaches
 
+This guide runs an approach on the built-in benchmarks: choosing a task, setting the budget,
+watching a run, and keeping runs safe with checkpoints. To read the results, see
+[Analysing Results](analysing-results.md); to run many datasets and approaches at once, see
+[Running Experiments](experiments.md).
+
 ## Loading a benchmark
 
-SRToolkit ships with three benchmark collections. Data is downloaded or generated automatically on first use.
+SRToolkit ships with three benchmarks. Their data is fetched on first use and kept in the
+[data cache](../concepts/data.md), so later runs start at once.
 
 ```python
 from SRToolkit.dataset import Feynman, Nguyen, SRSD_Feynman
 
-bm = Feynman()       # 100 physics equations, downloads ~35 MB on first use
-bm = Nguyen()        # 10 polynomial / trig expressions
-bm = SRSD_Feynman()  # 120 physics equations with per-variable sampling
+nguyen = Nguyen()          # 10 polynomial and trigonometric equations
+feynman = Feynman()        # 100 physics equations, ~35 MB on first use
+srsd = SRSD_Feynman()      # 120 physics equations with realistic input ranges, ~37 MB on first use
 ```
 
-## Listing and creating datasets
+## Choosing a task
+
+`list_datasets` prints the tasks of a benchmark and returns their names; `create_dataset` builds
+one as a [Dataset][SRToolkit.dataset.dataset.Dataset]:
 
 ```python
-# Print a summary table of all datasets
-bm.list_datasets()
+print(nguyen.list_datasets(num_variables=2, verbose=False))
 
-# Filter by number of variables
-names = bm.list_datasets(num_variables=2, verbose=False)
-
-# Create a Dataset ready for evaluation
-dataset = bm.create_dataset(names[0])
-
-print(dataset.X.shape)          # (n_samples, n_variables)
-print(dataset.y.shape)          # (n_samples,)
-print(dataset.original_equation)
+dataset = nguyen.create_dataset("NG-5")
+print(dataset.X.shape, dataset.y.shape, dataset.original_equation)
+print(dataset.describe())
 ```
 
-## Evaluating an approach
+```text
+['NG-9', 'NG-10']
+(10000, 1) (10000,) y = sin(x^2)*cos(x)-1
+Symbols: +, -, *, /, sqrt, sin, cos, exp, log, ^2, ^3, X_0
+Input distribution:
+  X_0: uniform on [-20, 20]
+Enforced constraints (expressions that break them are rejected):
+  - at most 8 free constants
+```
 
-Pass any [Approach][SRToolkit.approaches.approach.Approach] to `dataset.evaluate_approach()`:
+`describe()` is what an approach may know about the task, without the answer; `print(dataset)`
+adds the answer and how expressions are scored. Both are shown in [Datasets](../concepts/datasets.md).
+
+To run on fresh data from the same input distribution, pass `n_samples` (and a `seed`). The
+stored data is not changed:
+
+```python
+small = nguyen.create_dataset("NG-5", n_samples=500, seed=1)
+print(small.X.shape)
+```
+
+```text
+(500, 1)
+```
+
+## Running an approach
+
+[evaluate_approach][SRToolkit.dataset.dataset.Dataset.evaluate_approach] runs independent
+experiments, seeded `initial_seed`, `initial_seed + 1`, ... Each one stops when an expression's
+error falls below the dataset's `success_threshold` or the budget `max_evaluations` runs out
+(100 000 for Nguyen):
 
 ```python
 from SRToolkit.approaches import ProGED
 
-model = ProGED()
-
-# Run 5 independent experiments and keep the top 20 expressions each
-results = dataset.evaluate_approach(model, num_experiments=5, top_k=20, initial_seed=0)
+dataset.max_evaluations = 2000
+results = dataset.evaluate_approach(ProGED(), num_experiments=5, initial_seed=0, top_k=20)
 ```
 
-`results` is an [Results][SRToolkit.evaluation.results.Results] object. Inspect individual runs:
+`top_k` is the number of best expressions kept per experiment. Every evaluated expression is kept
+too (`keep_all_models=True`), which the analysis methods use; pass `keep_all_models=False` for
+long runs that would not fit in memory.
+
+## Watching and stopping a run
+
+Callbacks receive an event for each evaluated expression and each new best one, and can stop the
+run. Pass them to `evaluate_approach`:
 
 ```python
-for r in results:
-    print(r.dataset_name, r.approach_name, r.best_expr, r.min_error, r.success)
-```
+from datetime import timedelta
 
-## Resampling data
-
-Pass `n_samples` (and optionally `seed`) to `create_dataset()` to draw a fresh sample using the same distribution as the original data:
-
-```python
-bm = Feynman()
-
-ds = bm.create_dataset("I.16.6", n_samples=500, seed=42)
-X, y = ds.X, ds.y
-```
-
-The cache is not modified — only the returned `Dataset` instance contains the new data.
-
-For SRSD_Feynman, this uses the per-variable sampling objects (log-uniform, linear, integer) defined for each equation.
-
-## Using callbacks
-
-Callbacks attach to the evaluator and fire events during search. Pass them to `evaluate_approach()`:
-
-```python
-from SRToolkit.evaluation.callbacks import (
-    EarlyStoppingCallback,
-    LoggingCallback,
-    ProgressBarCallback,
-)
+from SRToolkit.evaluation.callbacks import LoggingCallback, ProgressBarCallback, TimeLimitCallback
 
 results = dataset.evaluate_approach(
-    model,
+    ProGED(),
     num_experiments=5,
     callbacks=[
         ProgressBarCallback(),
-        EarlyStoppingCallback(threshold=1e-6),
-        LoggingCallback(log_file="logs/{dataset_name}_{seed}.log"),
+        TimeLimitCallback(timedelta(minutes=10)),
+        LoggingCallback("logs/{dataset_name}_{seed}.log"),
     ],
 )
 ```
 
-| Callback | Behaviour |
+| Callback | What it does |
 |---|---|
-| `ProgressBarCallback` | tqdm progress bar updated after each evaluation |
-| `EarlyStoppingCallback(threshold)` | stops the search once error drops below `threshold` (the evaluator already stops at the dataset's `success_threshold`) |
-| `LoggingCallback(log_file)` | appends each new best expression to a file or stdout |
+| [ProgressBarCallback][SRToolkit.evaluation.callbacks.ProgressBarCallback] | shows a progress bar over the budget |
+| [TimeLimitCallback][SRToolkit.evaluation.callbacks.TimeLimitCallback] | stops each experiment after a time limit |
+| [EarlyStoppingCallback][SRToolkit.evaluation.callbacks.EarlyStoppingCallback] | stops at a threshold or budget of its own, below the dataset's |
+| [LoggingCallback][SRToolkit.evaluation.callbacks.LoggingCallback] | writes each new best expression to a file or the terminal |
 
-### Writing a custom callback
-
-Subclass [Callback][SRToolkit.evaluation.callbacks.Callback] and override only the events you need. Return a reason (a string) from `on_expr_evaluated`, `on_best_expression` or `on_skip` (fired for each expression the approach skips without evaluating) to stop the search early; it is saved in the results as `stop_reason`.
+For anything else, subclass [Callback][SRToolkit.evaluation.callbacks.Callback] and override the
+events you need. This one prints every improvement:
 
 ```python
-from SRToolkit.evaluation.callbacks import Callback, BestExpressionFound
+from SRToolkit.evaluation.callbacks import BestExpressionFound, Callback
+
 
 class PrintEveryImprovement(Callback):
     def on_best_expression(self, event: BestExpressionFound):
-        print(f"  [{event.evaluation_number}] {event.expression}  error={event.error:.4g}")
+        print(f"  [{event.evaluation_number}] {event.expression}  error={event.error:.3g}")
+
+
+results = dataset.evaluate_approach(
+    ProGED(), num_experiments=1, initial_seed=0, verbose=False, callbacks=[PrintEveryImprovement()]
+)
 ```
+
+```text
+  [1] X_0  error=11.7
+  [2] X_0/X_0  error=2.04
+  [11] X_0-X_0  error=1.1
+  [39] X_0-X_0/X_0-X_0  error=0.49
+```
+
+To stop the run, return a reason (a string) from `on_expr_evaluated`, `on_best_expression` or
+`on_skip`; it is saved as the result's `stop_reason`. The events and their order are described in
+[Callbacks](../concepts/callbacks.md).
+
+## Checkpoints: surviving crashes and extending runs
+
+With `checkpoint_dir`, each experiment writes what it evaluates to a file as it goes, at
+`checkpoint_dir/{dataset}/{approach}/exp_{seed}.sqlite`:
+
+```python
+results = dataset.evaluate_approach(
+    ProGED(), num_experiments=2, initial_seed=0, checkpoint_dir="runs", keep_checkpoint=True
+)
+```
+
+- **Interrupted or crashed run:** call `evaluate_approach` again with the same arguments and
+  `resume=True`. Finished experiments are read back, an interrupted one continues from its last
+  snapshot (taken every 5 minutes, `snapshot_interval`), and the rest run. Ctrl-C stops a run
+  cleanly and keeps its checkpoints.
+- **Results from a checkpoint alone**, e.g. of a run that was killed:
+  `Results.from_checkpoint("runs/NG-5/ProGED/exp_0.sqlite")`.
+- **A larger budget afterwards:** with `keep_checkpoint=True`, the checkpoints of finished
+  experiments are kept, and [extend_run][SRToolkit.dataset.dataset.Dataset.extend_run] continues
+  one with new limits. The result is the same as a run that had them from the start:
+
+```python
+path = results[0].checkpoint["path"]
+extended = dataset.extend_run(ProGED(), path, max_evaluations=4000)
+print(results[0].evaluation_calls, "->", extended[0].evaluation_calls)
+```
+
+```text
+2000 -> 4000
+```
+
+Resuming and extending continue from a snapshot, which needs an approach with the step interface
+(as ProGED has; see [Approaches](../concepts/approaches.md)). What a resume must match, and why, is
+in [The evaluator](../concepts/evaluator.md).
+
+## Next steps
+
+- Read, compare and post-process what the runs found: [Analysing Results](analysing-results.md).
+- Run every dataset of a benchmark with several approaches and seeds, locally or on a cluster:
+  [Running Experiments](experiments.md).

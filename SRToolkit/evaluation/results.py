@@ -253,13 +253,14 @@ class Results:
     ):
         """Print a summary of each result.
 
-        With *detailed*, also prints each model. Augmentation data is shown as formatted by the
-        augmenter that added it.
+        With *detailed*, also prints each model and the result's metadata (e.g. the dataset's
+        description and citation). Augmentation data is shown as formatted by the augmenter that
+        added it.
 
         Args:
             experiment_number: Index of the experiment to print, as for ``results[i]``. ``None``
                 prints all.
-            detailed: If ``True``, also print each model.
+            detailed: If ``True``, also print each model and the metadata.
             model_scope: Which models to print when *detailed*: ``"best"`` the best one,
                 ``"top"`` the top-k, ``"all"`` all evaluated models.
             augmentations: Names of the augmenters whose data to show. ``None`` shows all.
@@ -336,7 +337,7 @@ class Results:
             print(f"Stopped: {result.stop_reason}")
         if result.wall_time is not None:
             print(f"Wall time: {result.wall_time:.3f}s")
-        if result.metadata is not None and len(result.metadata) > 0:
+        if detailed and result.metadata:
             print("Metadata:")
             for key, value in result.metadata.items():
                 print(f"  {key}: {value}")

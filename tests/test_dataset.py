@@ -1286,14 +1286,15 @@ class TestText:
         assert ds.priors() == expected
         assert ds.create_evaluator().priors() == expected
 
-    def test_str_contains_answer_ranking_and_describe(self):
-        """str has the answer, ranking, describe and a metadata pointer. (clause)"""
+    @pytest.mark.parametrize("metadata", [None, {"citation": "x"}], ids=["no-metadata", "metadata"])
+    def test_str_contains_answer_ranking_and_describe(self, metadata):
+        """str has the answer, ranking, describe, and a metadata pointer if there is metadata. (clause)"""
         ds = _ds(original_equation="z = x + y", success_threshold=0.123456, description="Toy",
-                 settings=Settings(minimize={"tol": 0.001}))  # fmt: skip
+                 settings=Settings(minimize={"tol": 0.001}), dataset_metadata=metadata)  # fmt: skip
         text = str(ds)
         assert "z = x + y" in text and "rmse" in text.lower() and "0.123456" in text
         assert ds.describe() in text
-        assert "dataset_metadata" in text.splitlines()[-1]
+        assert ("dataset_metadata" in text, "self." in text) == (metadata is not None, False)
 
     @pytest.mark.parametrize(
         "settings, line",

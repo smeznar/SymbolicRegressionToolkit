@@ -1,0 +1,170 @@
+---
+title: Analysing Results
+---
+
+# Analysing Results
+
+[evaluate_approach][SRToolkit.dataset.dataset.Dataset.evaluate_approach] returns a
+[Results][SRToolkit.evaluation.results.Results]: one
+[EvalResult][SRToolkit.utils.types.EvalResult] per experiment. This guide reads them: the best
+expressions, how fast they were found, how many proposals were valid, and how the found models do
+on new data. The examples use three runs of ProGED on Nguyen-6:
+
+```python
+from SRToolkit.approaches import ProGED
+from SRToolkit.dataset import Nguyen
+
+dataset = Nguyen().create_dataset("NG-6")  # y = sin(x) + sin(x + x^2)
+dataset.max_evaluations = 2000
+results = dataset.evaluate_approach(ProGED(), num_experiments=3, initial_seed=0, verbose=False)
+```
+
+## One result per experiment
+
+```python
+for result in results:
+    print(f"{result.best_expr}  error={result.min_error:.3g}  stop={result.stop_reason}")
+```
+
+```text
+sin(X_0+(sin(X_0+X_0/X_0))/(X_0+X_0))  error=0.694  stop=max_evaluations
+sin(X_0)  error=0.697  stop=max_evaluations
+sin(X_0*X_0/(X_0))  error=0.697  stop=max_evaluations
+```
+
+Each result also has `success`, `evaluation_calls`, `num_evaluated` and `wall_time`.
+`results.print_results()` prints them all, and `detailed=True` adds the top models.
+
+## The best models
+
+`top_models(k)` returns the `k` best [ModelResult][SRToolkit.utils.types.ModelResult]s, each
+with its tokens, error, fitted constants and status:
+
+```python
+result = results[0]
+for model in result.top_models(3):
+    print("".join(model.expr), f"{model.error:.3g}", model.parameters, model.status)
+```
+
+```text
+sin(X_0+(sin(X_0+X_0/X_0))/(X_0+X_0)) 0.694 [] ok
+sin(X_0) 0.697 [] ok
+sin((X_0)) 0.697 [] ok
+```
+
+`pareto_front()` trades error against length: each model on it is the best of its length and
+better than every shorter one.
+
+```python
+for model in result.pareto_front():
+    print(len(model.expr), "".join(model.expr), f"{model.error:.3g}")
+```
+
+```text
+1 X_0 11.6
+3 X_0-X_0 0.979
+4 sin(X_0) 0.697
+21 sin(X_0+(sin(X_0+X_0/X_0))/(X_0+X_0)) 0.694
+```
+
+## How fast the search improved
+
+Every evaluation is numbered, so a run can be read as an anytime curve:
+
+```python
+print(result.best_so_far()[:4])         # (call, model index) at each improvement
+print(result.best_error_within([10, 100, 1000]))
+print(result.calls_to_threshold(0.7))   # first call below an error of 0.7
+```
+
+```text
+[(1, 0), (2, 1), (11, 10), (29, 28)]
+[1.37529066 0.69791272 0.69700209]
+29
+```
+
+`calls_to_threshold()` without an argument uses the success threshold. It returns `None` when
+the run never got there: when averaging over runs, treat that as "more than the budget", not as
+missing.
+
+## How many proposals were valid
+
+Each evaluated expression gets a status: `ok`, `invalid` (does not parse), `rejected` (breaks a
+required constraint), `undefined` (no finite error, e.g. `log` of a negative number) or `error`
+(the evaluation itself failed).
+
+```python
+counts = result.status_counts()
+print(counts)
+validity = 1 - counts["invalid"] / (sum(counts.values()) - counts["error"])
+```
+
+```text
+{'ok': 1203, 'invalid': 0, 'rejected': 0, 'undefined': 797, 'error': 0}
+```
+
+ProGED samples from a grammar, so all its proposals parse and its validity is 1.
+The statuses are explained in [The evaluator](../concepts/evaluator.md).
+
+## Saving and loading
+
+```python
+from SRToolkit.evaluation import Results
+
+results.save("ng6.json")
+results = Results.load("ng6.json")
+```
+
+A run with a checkpoint can also be read from its checkpoint file with
+[Results.from_checkpoint][SRToolkit.evaluation.results.Results.from_checkpoint] (see
+[Benchmarking](benchmarking.md#checkpoints-surviving-crashes-and-extending-runs)).
+
+## Adding information after the run
+
+Result augmenters add data to finished results:
+
+- [ExpressionSimplifier][SRToolkit.evaluation.result_augmentation.ExpressionSimplifier]: the
+  simplified expressions;
+- [ExpressionToLatex][SRToolkit.evaluation.result_augmentation.ExpressionToLatex]: their LaTeX;
+- [HoldoutMetric][SRToolkit.evaluation.result_augmentation.HoldoutMetric]: their score on
+  held-out data, e.g. fresh samples from the dataset's input distribution.
+
+```python
+from SRToolkit.evaluation.result_augmentation import ExpressionSimplifier, ExpressionToLatex, HoldoutMetric
+
+X_test, y_test = dataset.resample(1000, seed=123)
+results.augment([
+    ExpressionSimplifier(dataset.symbol_library),
+    ExpressionToLatex(dataset.symbol_library),
+    HoldoutMetric((X_test, y_test), metric="r2", background_knowledge=dataset.background_knowledge),
+])
+results.print_results(experiment_number=0)
+```
+
+```text
+Dataset: NG-6
+Approach: ProGED
+Best expression: sin(X_0+(sin(X_0+X_0/X_0))/(X_0+X_0))
+Error: 0.6944745824926785
+Evaluated: 2000 expressions | Calls: 2000 | Success: False
+Stopped: max_evaluations
+Wall time: 3.770s
+
+--- ExpressionSimplifier ---
+Simplified: sin(X_0+sin(X_0+1)/(X_0+X_0))
+--- ExpressionToLatex ---
+LaTeX of the best expression: $\sin (X_{0} + \frac{\sin (X_{0} + \frac{X_{0}}{X_{0}})}{X_{0} + X_{0}})$
+--- HoldoutMetric ---
+Holdout r2 (best): 0.47015945143841986
+```
+
+The data is stored in each result's `augmentations`, by augmenter name, and saved with the
+results. By default an augmenter covers the best expression and the top models (`scope="top"`);
+`scope="all"` covers every evaluated model. A dataset with a held-out split has it as
+`dataset.test`, which `HoldoutMetric` takes directly. For an augmenter of your own, see
+[Results](../concepts/results.md).
+
+## Next steps
+
+- Results of a whole grid of datasets and approaches:
+  [Running Experiments](experiments.md).

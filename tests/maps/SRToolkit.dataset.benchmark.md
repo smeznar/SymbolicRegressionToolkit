@@ -82,6 +82,7 @@ reads a missing one as None). The private entry dict is not tested.
 
 **Behaviour**
 - Sorted by variable count then name; filtered by count. → `list_datasets_sorts_and_filters`
+- Numbers in names compare as numbers (NG-9 before NG-10). → `list_datasets_compares_numbers_in_names_as_numbers`
 - verbose prints name, count and equation, and builds nothing. → `list_datasets_verbose_lines`
 
 **Edge cases**

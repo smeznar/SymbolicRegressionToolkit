@@ -137,7 +137,7 @@ tests in test_ranking.py and test_parameter_estimator.py), BED point selection (
 **Behaviour**
 - describe is the background-knowledge text with required constraints, no answer. → `describe_is_bk_text_without_answer`
 - priors: required summaries, then the background-knowledge priors. → `priors_records`
-- str has the answer, ranking, describe and a metadata pointer. → `str_contains_answer_ranking_and_describe`
+- str has the answer, ranking, describe, and a metadata pointer if there is metadata. → `str_contains_answer_ranking_and_describe`
 
 **Edge cases**
 - The "Non-default settings" line lists fields in section and field order. → `str_non_default_settings_line`

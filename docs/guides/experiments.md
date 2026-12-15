@@ -4,160 +4,169 @@ title: Running Experiments
 
 # Running Experiments
 
-[ExperimentGrid][SRToolkit.experiments.ExperimentGrid] manages the cross-product of datasets × approaches × seeds. Jobs can run locally or be dispatched to an HPC cluster, and results are automatically resumed if a run is interrupted.
+An [ExperimentGrid][SRToolkit.experiments.experiment_grid.ExperimentGrid] runs every
+combination of datasets × approaches × seeds. Each combination is a job with its own result
+file, so a grid can run in one process, in parallel on a cluster, or a bit at a time: finished
+jobs are never run again, and interrupted ones resume.
 
-## Setting up an ExperimentGrid
+## Setting up a grid
 
 ```python
-from SRToolkit.dataset import Feynman
-from SRToolkit.approaches import EDHiE, ProGED
+from SRToolkit.approaches import ProGED
+from SRToolkit.dataset import Nguyen
 from SRToolkit.experiments import ExperimentGrid
 
-bm = Feynman()
-datasets = [bm.create_dataset(n) for n in bm.list_datasets(num_variables=2, verbose=False)[:4]]
+nguyen = Nguyen()
+datasets = [nguyen.create_dataset(name) for name in ["NG-1", "NG-8"]]
+for dataset in datasets:
+    dataset.max_evaluations = 2000
 
-# EDHiE's training depends on the symbol library, reference grammar and required constraints;
-# these datasets share all three, so map each to a shared weights file
-adapted_states = {
-    "EDHiE": {ds.dataset_name: "edhie_2v.pt" for ds in datasets}
-}
+grid = ExperimentGrid(
+    datasets=datasets,
+    approaches=[ProGED(), ProGED(skip_evaluated=False, name="ProGED-noskip")],
+    num_experiments=2,
+    results_dir="runs/nguyen",
+)
+```
+
+`datasets` also takes a whole benchmark (`datasets=Nguyen()`). The approaches of a grid need
+different names, so two variants of one approach are told apart by `name`. Seeds run from
+`initial_seed` (default 0). `callbacks`, `top_k`, `keep_all_models` and the checkpoint options of
+[evaluate_approach][SRToolkit.dataset.dataset.Dataset.evaluate_approach] apply to every job.
+
+## Running jobs and tracking progress
+
+```python
+for job in grid.create_jobs():  # jobs that are not done yet
+    job.run()
+
+grid.progress()
+```
+
+```text
+Dataset           ProGED  ProGED-noskip
+---------------------------------------
+NG-1                 2/2            2/2
+NG-8                 2/2            2/2
+```
+
+`progress()` also lists jobs that are running, were interrupted or crashed.
+`load_results` returns the [Results][SRToolkit.evaluation.results.Results] of one dataset and
+approach (see [Analysing Results](analysing-results.md)):
+
+```python
+for result in grid.load_results("NG-8", "ProGED"):
+    print(result.best_expr, result.min_error, result.success)
+```
+
+```text
+X_0/sqrt(X_0)/X_0*X_0 9.14321669947941e-16 True
+sqrt(X_0) 0.0 True
+```
+
+## Interrupted, crashed and repeated jobs
+
+Each job keeps its files in `results_dir/{dataset}/{approach}/`:
+
+| File | Meaning |
+|---|---|
+| `exp_{seed}.json` | the result; the job is done |
+| `exp_{seed}.sqlite` | the checkpoint, while the job is unfinished |
+| `exp_{seed}.lock` | the job is running, so no second process runs it |
+
+`job.status` reads them: `"done"`, `"running"`, `"not started"`, `"interrupted"` (stopped by
+Ctrl-C or SIGTERM) or `"crashed"`. Running an interrupted or crashed job again resumes it from its
+checkpoint; nothing else is needed after a crash, a timeout or a killed process. To run a done
+job again from scratch, use `job.run(rerun=True)`.
+
+To give finished jobs a larger budget later, create the grid with `keep_checkpoint=True` and
+extend them: `job.extend(max_evaluations=50_000)` continues the run where it stopped, as
+[Dataset.extend_run][SRToolkit.dataset.dataset.Dataset.extend_run] does.
+
+## Approaches that adapt once
+
+Some approaches learn something from the task before they search. EDHiE, for example, trains a
+model on the symbol library (it needs `pip install 'symbolic-regression-toolkit[approaches]'`).
+Give each (approach, dataset) pair a state file, and adapt the missing ones before running:
+
+```python
+from SRToolkit.approaches import EDHiE
+from SRToolkit.dataset import Feynman
+
+feynman = Feynman()
+datasets = [feynman.create_dataset(n) for n in feynman.list_datasets(num_variables=2, verbose=False)[:4]]
 
 grid = ExperimentGrid(
     datasets=datasets,
     approaches=[ProGED(), EDHiE()],
     num_experiments=5,
-    results_dir="results/feynman_run",
-    initial_seed=0,
-    adapted_states=adapted_states,
+    results_dir="runs/feynman",
+    # these datasets share their symbols, grammar and constraints, so they share one trained model
+    adapted_states={"EDHiE": {ds.dataset_name: "runs/feynman/edhie_2v.pt" for ds in datasets}},
 )
-```
-
-Results land at `results_dir/{dataset}/{approach}/exp_{seed}.json`. Re-running never overwrites completed jobs.
-
-## Adapting models
-
-For approaches with `adaptation_scope="once"` (like EDHiE), the state must be adapted once per (approach, dataset) pair before the experiments run. For a local run, call `adapt_if_missing()` — it adapts every pair whose state file is absent and saves it to the path given in `adapted_states`:
-
-```python
 grid.adapt_if_missing()
 ```
 
-When several datasets share one `state_path` (as in the EDHiE example above, where adaptation is per symbol space rather than per dataset), that path is adapted **once** — on the first dataset listed for it — and the remaining datasets reuse the result. An informational warning lists the shared paths so an accidental collision is easy to spot; if adaptation should differ per dataset, give each dataset a distinct `state_path`.
+A state file shared by several datasets is adapted once, on the first of them, with a warning that
+lists the shared files. `grid.adapt_one("EDHiE", name, force=True)` adapts one pair again.
 
-For a cluster run you don't need this: `save_commands` emits one parallel-safe adapt command per pair into a separate prepare file (see below).
+## Running on a cluster
 
-## Running jobs locally
-
-```python
-for job in grid.create_jobs():   # skips already-completed jobs by default
-    job.run()
-```
-
-## Generating commands for parallel execution
-
-For larger experiments, write a commands file and run it with GNU Parallel or a SLURM array:
+`save_commands` writes the grid to `results_dir/grid.json`, fetches every dataset into the
+cache (so workers without network access only read it), and writes one command per job that is not
+done:
 
 ```python
-grid.save_commands("results/feynman_run/commands.sh")
+grid.save_commands("runs/feynman/commands.txt")
 ```
-
-`save_commands` writes the grid to `results_dir/grid.json` and **materialises every
-dataset's data into the cache once, in this process** — so data is fetched a single time
-on the machine writing the commands (typically the only node with network access on a
-cluster), and the parallel workers only read it. It then emits one self-contained CLI call
-per job, each referencing that single file plus the identifiers needed to rebuild the job:
 
 ```bash
-python -m SRToolkit.experiments run_job \
-    --grid results/feynman_run/grid.json \
-    --dataset I.12.1 --approach ProGED --seed 0
+python -m SRToolkit.experiments run_job --grid /home/me/runs/feynman/grid.json --dataset I.12.1 --approach ProGED --seed 0
 ```
 
-If any `adaptation_scope="once"` approach still needs state, a sibling `prepare_commands.sh`
-is written too, with one independent adapt command per (approach, dataset) pair. **Run the
-prepare file to completion first, then the experiments file** — a platform-agnostic two
-phases, no scheduler-specific dependencies needed:
+If some pairs still need adapting, it also writes `prepare_commands.txt`, which must finish
+before the jobs start. Run the lines with any tool, e.g. GNU Parallel:
 
 ```bash
-cat results/feynman_run/prepare_commands.sh | parallel -j 8   # only if it exists
-cat results/feynman_run/commands.sh        | parallel -j 8
+parallel -j 8 < runs/feynman/prepare_commands.txt  # only if it exists
+parallel -j 8 < runs/feynman/commands.txt
 ```
 
-Or submit each phase to SLURM (the second array depending on the first):
+or as SLURM job arrays. This script runs the `$SLURM_ARRAY_TASK_ID`-th command of a file (the
+files start with a `#` comment line, which it skips):
 
 ```bash
-sbatch --array=1-$(wc -l < commands.sh) run_array.sh
+#!/bin/bash
+#SBATCH --time=04:00:00 --mem=4G
+grep -v '^#' "$1" | sed -n "${SLURM_ARRAY_TASK_ID}p" | bash
 ```
 
-## Tracking progress
-
-```python
-grid.progress()
-```
-
-Prints a dataset × approach table showing `done/total` completed experiments:
-
-```
-Dataset        ProGED    EDHiE
------------   -------   ------
-I.12.1           5/5      3/5
-I.12.2           2/5      0/5
-```
-
-On a cluster you can print the same table from the shell without opening Python:
+Save it as `run_line.sh`, then submit the prepare file and the jobs, the second waiting for the
+first:
 
 ```bash
-python -m SRToolkit.experiments progress --grid results/feynman_run/grid.json
+cd runs/feynman
+prep=$(sbatch --parsable --array=1-$(grep -vc '^#' prepare_commands.txt) run_line.sh prepare_commands.txt)
+sbatch --dependency=afterok:$prep --array=1-$(grep -vc '^#' commands.txt) run_line.sh commands.txt
 ```
 
-## Loading results
+Without a prepare file, submit only the second line, without `--dependency`.
 
-```python
-results = grid.load_results("I.12.1", "ProGED")
+The same steps are available from the shell, for a saved grid:
 
-for r in results:
-    print(r.best_expr, r.min_error, r.success)
+```bash
+python -m SRToolkit.experiments commands --grid runs/feynman/grid.json --out runs/feynman/commands.txt
+python -m SRToolkit.experiments adapt --grid runs/feynman/grid.json
+python -m SRToolkit.experiments progress --grid runs/feynman/grid.json
 ```
 
-## Saving, loading, and sharing a grid
+A job that was cut off by the scheduler resumes when its line runs again: regenerate the file
+with `commands` (it lists unfinished jobs only) and submit it again. All options are in the
+[command line reference](../references/experiments/cli.md).
 
-A grid serialises three different ways, each for a different audience:
+## Saving and sharing a grid
 
-| Goal | Call | Produces |
-|---|---|---|
-| Resume your own run in place | [save][SRToolkit.experiments.experiment_grid.ExperimentGrid.save] / [from_dict][SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict] | one `results_dir/grid.json` (recipe + local `adapted_states`) |
-| Hand someone the recipe | [to_dict][SRToolkit.experiments.experiment_grid.ExperimentGrid.to_dict] / [from_dict][SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict] | one JSON dict, no local paths |
-| Hand someone everything | [share.save][SRToolkit.share.save] / [share.load][SRToolkit.share.load] | one `.zip`: recipe, data, custom code and, optionally, results |
-
-`save()` writes a single file and `from_dict` reads it back, with `results_dir` set to
-wherever the file currently lives, so a run directory can be moved or mounted elsewhere and
-still resumes correctly:
-
-```python
-grid.save()                                   # → results/feynman_run/grid.json
-grid = ExperimentGrid.from_dict("results/feynman_run/grid.json")
-```
-
-To share the *setup* without your machine-local paths or results, pass the
-[to_dict][SRToolkit.experiments.experiment_grid.ExperimentGrid.to_dict] recipe (a plain dict). The recipient
-needs the same datasets reachable (downloaded, regenerated from a seed, or already cached) and
-any custom `.srtk` bundles installed.
-
-To share *everything* in one file, use [share.save][SRToolkit.share.save]:
-
-```python
-from SRToolkit import share
-
-share.save(grid, "share/feynman_run.zip", results=True)   # results=True also ships finished runs
-```
-
-It ships the datasets' data and the installed bundles that hold the grid's custom classes (pass
-others with `bundles=[...]`). The recipient loads it in one call; `install_bundles=True`
-installs the shipped code, and `results_dir` defaults to the archive name minus `.zip`:
-
-```python
-grid = share.load("share/feynman_run.zip", install_bundles=True, results_dir="my_results")
-```
-
-See [Sharing Custom Implementations](sharing.md#sharing-a-complete-experiment) for how this
-fits the code / config / data sharing model.
+`grid.save()` writes `results_dir/grid.json`, and `ExperimentGrid.from_dict("runs/feynman/grid.json")`
+reads it back, with `results_dir` set to wherever the file now is. To hand a grid to someone else,
+with its data, custom code and (optionally) results, use
+[share.save][SRToolkit.share.save]; see [Sharing](sharing.md).

@@ -81,6 +81,7 @@ Tested through `Evaluator.get_results` and `Results.from_checkpoint`.
 - A model line shows expression, error and parameters under `Models:`. → `detailed_model_line_shows_expression_error_params`
 - Augmentation data is printed as its augmenter formats it, optionally filtered. → `augmentations_shown_as_formatted`
 - An augmenter that formats to "" leaves the output unchanged. → `empty_formatted_text_prints_nothing`
+- Metadata is printed only with `detailed`. → `prints_each_field_of_a_result`
 
 **Edge cases**
 - "all" on a compact result raises before anything is printed; only printed results are checked. → `model_scope_all_on_compact_raises_before_printing`, `model_scope_all_skips_check_for_unprinted_compact`

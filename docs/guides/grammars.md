@@ -68,7 +68,7 @@ Call [Grammar.generate_one][SRToolkit.utils.grammar.grammar.Grammar.generate_one
 tokens = g.generate_one()   # e.g. ['x', '+', 'y']
 ```
 
-`generate_one` retries up to `max_retries` times (default 10) if sampling exceeds `max_steps` (default 1000) applications. It returns `None` when every attempt fails — a signal to relax the grammar or increase the limits:
+Sampling can fail: it can reach a dead end, where the constraints allow no rule, or exceed `max_steps` (default 1000) rule applications. Each failure raises a [DerivationError][SRToolkit.utils.grammar.derivation.DerivationError] inside `generate_one`, which then tries again, up to `max_retries` times (default 10). It returns `None` when every attempt fails — a signal to relax the grammar or increase the limits:
 
 ```python
 tokens = g.generate_one(start="E", max_steps=500, max_retries=20)
@@ -99,8 +99,8 @@ tree   = d2.to_parse_tree()          # ParseTree for structural analysis
 |---|---|---|
 | `d.options()` | `list[Rule]` | Constraint-filtered candidates for the current slot |
 | `d.apply(rule)` | `None` | Apply one rule; raises if wrong lhs or already complete |
-| `d.sample()` | `None` | Apply one rule sampled by weight; raises if no candidates |
-| `d.generate(max_steps=1000)` | `list[str]` | Sample to completion, return token list |
+| `d.sample()` | `None` | Apply one rule sampled by weight; `DerivationError` at a dead end |
+| `d.generate(max_steps=1000)` | `list[str]` | Sample to completion, return token list; `DerivationError` at a dead end or after `max_steps` |
 | `d.to_token_list()` | `list[str]` | Token list of a *completed* derivation |
 | `d.to_parse_tree()` | `ParseTree` | Parse tree of a *completed* derivation |
 | `d.complete` | `bool` | `True` when no unexpanded non-terminals remain |
@@ -183,9 +183,12 @@ Convert back to the same notation with [Grammar.to_grammar_string][SRToolkit.uti
 
 ```python
 print(g.to_grammar_string())
+```
+
+```text
 # start: E
-# E -> E '+' F [0.4] | F [0.6]
-# F -> 'x' [0.5] | 'y' [0.5]
+E -> E '+' F [0.4] | F [0.6]
+F -> 'x' [0.5] | 'y' [0.5]
 ```
 
 !!! note
@@ -273,6 +276,69 @@ with open("grammar.json") as f:
 ```
 
 `to_dict` stores the start symbol, all rules (with names and weights), and all constraints. Constraints are identified by their fully-qualified class path, so `from_dict` uses `importlib` to reconstruct them — the same approach used for callbacks and samplers throughout SRToolkit.
+
+## Grammars in the rest of SRToolkit
+
+A grammar plugs into the other parts of the toolkit in three places. The examples use this grammar
+for expressions in `X_0`:
+
+```python
+grammar = Grammar.from_grammar_string("""
+    # start: E
+    E -> E '+' T [0.2] | T [0.8]
+    T -> T '*' F [0.2] | F [0.8]
+    F -> 'sqrt' '(' V ')' [0.3] | V [0.5] | 'C' [0.2]
+    V -> 'X_0' [1.0]
+""")
+```
+
+**Sampling many expressions.**
+[generate_n_expressions][SRToolkit.utils.expression_generator.generate_n_expressions] draws
+expressions (unique by default), from a grammar or straight from a symbol library:
+
+```python
+import numpy as np
+
+from SRToolkit.utils import generate_n_expressions
+
+np.random.seed(0)
+print(generate_n_expressions(grammar, 5, verbose=False))
+```
+
+```text
+[['X_0'], ['sqrt', '(', 'X_0', ')'], ['C', '+', 'X_0'], ['sqrt', '(', 'X_0', ')', '*', 'X_0'], ['X_0', '+', 'X_0']]
+```
+
+**Searching with ProGED.** [ProGED][SRToolkit.approaches.ProGED.ProGED] samples candidates from
+a grammar. Give it one to restrict the search:
+
+```python
+from SRToolkit.approaches import ProGED
+from SRToolkit.dataset import Nguyen
+
+dataset = Nguyen().create_dataset("NG-8")  # y = sqrt(x)
+results = dataset.evaluate_approach(ProGED(grammar=grammar), num_experiments=2, initial_seed=0, verbose=False)
+print([(result.best_expr, result.evaluation_calls) for result in results])
+```
+
+```text
+[('sqrt(X_0)', 2), ('sqrt(X_0)', 1)]
+```
+
+**A grammar that comes with the task.** A dataset can carry a reference grammar, part of its
+[background knowledge](../concepts/background-knowledge.md). Approaches get it from
+`evaluator.background_knowledge.sampling_grammar()`, which falls back to a generic grammar for the
+symbol library when the task has none; ProGED without a grammar of its own uses it:
+
+```python
+from SRToolkit.dataset import Dataset
+from SRToolkit.dataset.sampling import UniformSampling
+
+task = Dataset.from_samplers(
+    ["sqrt", "(", "X_0", ")"], [UniformSampling(0, 4)], n_samples=100, seed=0, reference_grammar=grammar
+)
+results = task.evaluate_approach(ProGED(), num_experiments=1, initial_seed=0, verbose=False)
+```
 
 ## Custom constraints
 

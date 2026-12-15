@@ -6,62 +6,85 @@ title: Quickstart
 
 ## Installation
 
-Install the latest stable release:
+=== "pip"
 
-```bash
-pip install symbolic-regression-toolkit
-```
+    Install the latest stable release:
 
-Or install directly from the repository (recommended for the latest features):
+    ```bash
+    pip install symbolic-regression-toolkit
+    ```
 
-```bash
-pip install git+https://github.com/smeznar/SymbolicRegressionToolkit
-```
+=== "From GitHub"
 
-For approaches that require PyTorch and pymoo (EDHiE):
+    Install the development version, with the latest features:
 
-```bash
-pip install 'symbolic-regression-toolkit[approaches]'
-```
+    ```bash
+    pip install git+https://github.com/smeznar/SymbolicRegressionToolkit
+    ```
 
-## Your first benchmark run
+=== "With approaches"
 
-The snippet below loads two datasets from the Feynman benchmark, runs both ProGED and EDHiE on them, and prints progress.
+    Also install PyTorch and pymoo, which EDHiE needs:
+
+    ```bash
+    pip install 'symbolic-regression-toolkit[approaches]'
+    ```
+
+## Your first run
+
+Run ProGED, a grammar-based approach that ships with SRToolkit, on the first task of the
+Nguyen benchmark:
 
 ```python
-import numpy as np
-from SRToolkit.dataset import Feynman
-from SRToolkit.approaches import EDHiE, ProGED
-from SRToolkit.experiments import ExperimentGrid
+from SRToolkit.approaches import ProGED
+from SRToolkit.dataset import Nguyen
+from SRToolkit.utils import simplify
 
-# Load two 2-variable datasets from the Feynman benchmark
-bm = Feynman()
-ds_names = bm.list_datasets(num_variables=2, verbose=False)
-datasets = [bm.create_dataset(ds_names[0]), bm.create_dataset(ds_names[1])]
+dataset = Nguyen().create_dataset("NG-1")  # y = x + x^2 + x^3
+dataset.max_evaluations = 5000  # budget: expressions evaluated per run
 
-# EDHiE's trained VAE depends on the symbol library, reference grammar and required constraints;
-# these two datasets share all three, so they can reuse the same weights
-adapted_states = {
-    "EDHiE": {ds_names[0]: "edhie_2v.pt", ds_names[1]: "edhie_2v.pt"}
-}
+results = dataset.evaluate_approach(ProGED(), num_experiments=3, initial_seed=0)
 
-grid = ExperimentGrid(
-    datasets=datasets,
-    approaches=[ProGED(), EDHiE()],
-    num_experiments=3,
-    results_dir="results/quickstart",
-    adapted_states=adapted_states,
-)
-
-# Adapt any models whose state files are missing
-grid.adapt_if_missing()
-
-# Run all experiments sequentially
-for job in grid.create_jobs():
-    job.run()
-
-# Print a completion table
-grid.progress()
+for result in results:
+    best = simplify(result.top_models()[0].expr, dataset.symbol_library)
+    print(f"{best}  error={result.min_error:.1e}  success={result.success}")
 ```
 
-For larger runs, replace the `for` loop with `grid.save_commands("commands.sh")` and execute the file in parallel — see the [Running Experiments](experiments.md) guide.
+It takes about ten seconds and prints:
+
+```text
+Running experiment 1/3
+Running experiment 2/3
+Running experiment 3/3
+X_0+X_0^2+X_0^3  error=3.4e-13  success=True
+X_0+(X_0^2+X_0^3)  error=3.2e-13  success=True
+X_0^2+X_0+X_0^3  error=3.4e-13  success=True
+```
+
+All three runs found the equation.
+
+## What happened
+
+- `Nguyen()` is a **benchmark**, a collection of tasks. `create_dataset("NG-1")` builds one task, a
+  [Dataset][SRToolkit.dataset.dataset.Dataset]: the data, the symbols expressions may use, and how
+  expressions are scored (RMSE by default). `print(dataset)` describes it.
+- `evaluate_approach` ran three **experiments** with seeds 0, 1 and 2. In each one, ProGED proposed
+  expressions, the dataset's evaluator fitted and scored them, and the run stopped when an
+  expression's error fell below the success threshold or the budget ran out.
+- `results` holds one [EvalResult][SRToolkit.utils.types.EvalResult] per experiment: the best
+  expression, its error, whether it counts as a success, the top models and more.
+  `results.print_results()` prints a full report.
+- ProGED's expressions come unsimplified (`X_0*exp(X_0-X_0)*X_0*X_0`);
+  [simplify][SRToolkit.utils.expression_simplifier.simplify] rewrites them.
+
+## Next steps
+
+- Compare approaches on the built-in benchmarks (Nguyen, Feynman, SRSD-Feynman):
+  [Benchmarking](benchmarking.md).
+- Run many datasets, approaches and seeds, locally or on a cluster, including EDHiE:
+  [Running Experiments](experiments.md).
+- Bring your own data: [Creating a Custom Dataset](custom-dataset.md).
+- Add your own method: [Implementing a Custom Approach](custom-approach.md).
+- Work with expressions directly: [Expression Manipulation](expression-manipulation.md).
+- See how the parts fit together in [Concepts](../concepts/index.md), or find the right class for a
+  task in the [API reference](../references/index.md#SRToolkit--where-to-start).

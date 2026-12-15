@@ -25,6 +25,7 @@ are subclasses.
 
 import copy
 import json
+import re
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any, cast
@@ -220,7 +221,8 @@ class Benchmark:
                 [Expression][SRToolkit.utils.expression.Expression] with its specs, as for
                 ``Dataset``.
             original_equation: Human-readable answer; ``None`` derives it from ``ground_truth``.
-            success_threshold: Error threshold for success; ``None`` for no threshold.
+            success_threshold: Error threshold for success. ``None``: the ranking's default, as
+                for ``Dataset``.
             seed: Default seed of the dataset's evaluators, experiments and ranking, as for
                 ``Dataset``.
             dataset_metadata: Dataset-level metadata, merged over the benchmark's metadata.
@@ -460,7 +462,8 @@ class Benchmark:
             ranking_function: As for ``add_dataset``.
             dataset_name: Name of the entry. ``None``: as for ``add_dataset``.
             original_equation: Human-readable answer; ``None`` derives it from ``ground_truth``.
-            success_threshold: Error threshold for success; ``None`` for no threshold.
+            success_threshold: Error threshold for success. ``None``: the ranking's default, as
+                for ``Dataset``.
             max_evaluations: Maximum expressions to evaluate; negative for no limit.
             dataset_metadata: Dataset-level metadata, merged over the benchmark's metadata.
             variables: Information per variable, as for
@@ -631,7 +634,8 @@ class Benchmark:
             num_variables: Only return datasets with this many input variables; negative for all.
 
         Returns:
-            The dataset names, sorted by number of variables, then by name.
+            The dataset names, sorted by number of variables, then by name, with numbers in
+            names compared as numbers (``NG-9`` before ``NG-10``).
 
         See Also:
             - [create_dataset][SRToolkit.dataset.benchmark.Benchmark.create_dataset]: build a
@@ -654,7 +658,7 @@ class Benchmark:
             datasets,
             key=lambda dataset_name: (
                 self.datasets[dataset_name]["num_variables"],
-                dataset_name,
+                [int(part) if part.isdigit() else part for part in re.split(r"(\d+)", dataset_name)],
             ),
         )
 

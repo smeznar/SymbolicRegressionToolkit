@@ -219,7 +219,8 @@ class Dataset:
             constants; constants without a spec use ``default_constant``. ``None`` for none.
         original_equation: Human-readable answer, e.g. ``"F = m*a"``; ``None`` derives it (see
             [original_equation][SRToolkit.dataset.dataset.Dataset.original_equation]).
-        success_threshold: Error below which an expression counts as a success; ``None`` for none.
+        success_threshold: Error below which an expression counts as a success. ``None``: the
+            ranking's default (``1e-7`` for RMSE, the noise floor for BED). Negative: never reached.
         seed: Default seed of evaluators, experiments and the ranking; ``None`` for none.
         dataset_metadata: Metadata about the dataset artefact (e.g. citation).
         dataset_name: Name of the dataset, also its key in the data cache.
@@ -1118,7 +1119,8 @@ class Dataset:
 
         It gives [original_equation][SRToolkit.dataset.dataset.Dataset.original_equation], the
         ranking with its success rule, the non-default settings, then
-        [describe][SRToolkit.dataset.dataset.Dataset.describe]. Use ``describe`` for prompts.
+        [describe][SRToolkit.dataset.dataset.Dataset.describe], and points to ``dataset_metadata``
+        if the dataset has any. Use ``describe`` for prompts.
 
         Returns:
             The multi-line description.
@@ -1137,8 +1139,9 @@ class Dataset:
         ]
         if changed:
             text += f"Non-default settings: {', '.join(changed)}.\n"
-        text += self.describe() + "\n"
-        text += "For other metadata, please refer to the attribute self.dataset_metadata."
+        text += self.describe()
+        if self.dataset_metadata:
+            text += "\nSee dataset.dataset_metadata for the citation and other metadata."
         return text
 
     def resample(self, n: int, seed: int | None = None) -> np.ndarray | tuple[np.ndarray, np.ndarray]:

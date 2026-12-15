@@ -4,216 +4,195 @@ title: Creating a Custom Dataset
 
 # Creating a Custom Dataset
 
-## Defining a SymbolLibrary
+A [Dataset][SRToolkit.dataset.dataset.Dataset] is one symbolic regression task: the data, the
+symbols expressions may use, and how expressions are scored. This guide makes one from your own
+data and from a formula, adds held-out data, and groups tasks into a benchmark. To tell approaches
+more about a task (units, hints, constant priors), see [Describing a Task](describing-a-task.md).
 
-The [SymbolLibrary][SRToolkit.utils.symbol_library.SymbolLibrary] defines which tokens an approach may use. Start from the curated default set and restrict it to what's relevant for your problem:
+## A task from your data
 
-```python
-from SRToolkit.utils import SymbolLibrary
-
-# Restrict to a specific token set for a 2-variable problem
-sl = SymbolLibrary.from_symbol_list(
-    ["+", "-", "*", "/", "sin", "cos", "exp", "sqrt", "^2", "^3", "C"],
-    num_variables=2,
-)
-```
-
-Full list of supported default tokens is documented in
-[SymbolLibrary.default_symbols][SRToolkit.utils.symbol_library.SymbolLibrary.default_symbols].
-
-## Creating a standalone Dataset
-
-[Dataset][SRToolkit.dataset.dataset.Dataset] wraps input data and evaluation settings for one problem:
+Give the inputs `X` (one column per variable), the targets `y`, and a
+[SymbolLibrary][SRToolkit.utils.symbol_library.SymbolLibrary] with the symbols expressions may
+use. Variables are called `X_0`, `X_1`, ... in column order; `C` is a free constant, fitted for
+each expression.
 
 ```python
 import numpy as np
+
 from SRToolkit.dataset import Dataset
 from SRToolkit.utils import SymbolLibrary
 
 rng = np.random.default_rng(0)
-X = rng.uniform(0.5, 5.0, size=(1000, 2))
-y = X[:, 0] ** 2 + np.sin(X[:, 1])
+X = rng.uniform([0.1, 0.0], [10.0, 20.0], size=(500, 2))  # mass in kg, speed in m/s
+y = 0.5 * X[:, 0] * X[:, 1] ** 2 + rng.normal(0, 0.01, 500)  # kinetic energy, with noise
 
-sl = SymbolLibrary.from_symbol_list(
-    ["+", "*", "sin", "^2", "C"], num_variables=2
-)
-
+library = SymbolLibrary.from_symbol_list(["+", "-", "*", "/", "^2", "sqrt", "C"], num_variables=2)
 dataset = Dataset(
-    X=X,
-    y=y,
-    symbol_library=sl,
-    dataset_name="my_equation",
-    original_equation="x0^2 + sin(x1)",
-    ground_truth=["X_0", "^2", "+", "sin", "(", "X_1", ")"],
-    max_evaluations=50000,
-    success_threshold=1e-6,
-    constant_bounds=(-10.0, 10.0),
-    max_expr_length=20,
+    X, library, y=y,
+    dataset_name="kinetic_energy",
+    ground_truth=["C", "*", "X_0", "*", "X_1", "^2"],
+    success_threshold=0.02,
+    max_evaluations=5000,
+    seed=0,
 )
+print(dataset)
 ```
 
-Key parameters:
+```text
+Dataset for target expression y = C*X_0*X_1^2.
+Expressions are ranked based on the RMSE ranking function.
+Expressions are deemed successful if the root mean squared error is less than 0.02. However, we advise that you check the best performing expressions manually to ensure they are correct.
+Symbols: +, -, *, /, sqrt, ^2, C, X_0, X_1
+Free constants are fitted in [-5.0, 5.0].
+Enforced constraints (expressions that break them are rejected):
+  - at most 8 free constants
+```
 
-| Parameter | Purpose |
+The main arguments:
+
+| Argument | Meaning |
 |---|---|
-| `ground_truth` | Token list of the known solution; used to compute BED and check success |
-| `success_threshold` | Error below which an expression counts as solved |
-| `constant_bounds` | Search range for free constants during parameter fitting |
-| `max_evaluations` | Budget passed to the SR approach |
-| `max_expr_length` | Maximum token list length the evaluator will accept |
+| `ground_truth` | the answer, as tokens, if known; used for reporting and by BED ranking |
+| `ranking_function` | how expressions are scored: `"rmse"` (default) or `"bed"` |
+| `success_threshold` | error below which an expression counts as found. The default `1e-7` suits exact data; with noisy data, set it near the noise level, as here |
+| `max_evaluations` | the budget of each run; negative (default) for none |
+| `seed` | the default seed of runs on this dataset |
 
-## Creating a dataset from an expression and samplers
+The dataset is ready to run, e.g. `dataset.evaluate_approach(ProGED())` (see
+[Benchmarking](benchmarking.md)). The available symbols are listed in
+[SymbolLibrary.default_symbols][SRToolkit.utils.symbol_library.SymbolLibrary.default_symbols];
+symbols of your own are added as shown in
+[Expression Manipulation](expression-manipulation.md).
 
-A very common case is having only the target expression and a sampling spec for its
-inputs — no data arrays yet. [`Dataset.from_samplers`][SRToolkit.dataset.dataset.Dataset.from_samplers]
-covers it in one call: it draws `X` from the samplers (one per variable), evaluates the
-ground truth to produce `y`, and records a
-[`SampleSource`][SRToolkit.dataset.data_source.SampleSource] so the data can be
-regenerated or resampled later.
+## A task from a formula
+
+When the task is a known formula, [Dataset.from_samplers][SRToolkit.dataset.dataset.Dataset.from_samplers]
+draws `X` from one sampler per variable and computes `y`:
 
 ```python
-from SRToolkit.dataset import Dataset
 from SRToolkit.dataset.sampling import UniformSampling
 
 dataset = Dataset.from_samplers(
-    ground_truth=["X_0", "^2", "+", "sin", "(", "X_1", ")"],
-    samplers=[UniformSampling(0.5, 5.0), UniformSampling(0.5, 5.0)],
-    n_samples=1000,
-    seed=42,
+    ["0.5", "*", "X_0", "*", "X_1", "^2"],
+    [UniformSampling(0.1, 10), UniformSampling(0, 20)],
+    symbol_library=library,
+    n_samples=500,
+    n_test=200,
+    seed=0,
+    dataset_name="kinetic_energy",
 )
-print(dataset.X.shape)   # (1000, 2)
+print(dataset.X.shape, dataset.test_X.shape, dataset.original_equation)
 ```
 
-`symbol_library` defaults to one variable per sampler and `original_equation`, when not
-given, is derived from the ground truth with the variable and target names (`y = X_0+X_1`
-without them), so the minimal call is just the expression and the samplers. Use `ranking_function="bed"` for a dataset that only needs inputs (no `y`).
-`from_samplers` takes the constructor's other arguments (`max_evaluations`, `constant_bounds`,
-`settings=`, …) and generates the data instead of taking `X`, `y` and the test and aux arrays.
-
-## Building a benchmark with Benchmark
-
-Group multiple datasets into a reusable benchmark by subclassing [Benchmark][SRToolkit.dataset.benchmark.Benchmark]. Provide a `data_source` for each dataset so data is generated (or downloaded) automatically on first use and cached locally for subsequent runs.
-
-```python
-from SRToolkit.dataset import Benchmark
-from SRToolkit.dataset.data_source import SampleSource
-from SRToolkit.dataset.sampling import UniformSampling
-from SRToolkit.utils import SymbolLibrary
-
-_SYMBOL_LIST = ["+", "-", "*", "/", "sin", "cos", "^2", "^3", "C"]
-
-
-class MyBenchmark(Benchmark):
-    __data_version__ = "1.0.0"
-
-    def __init__(self):
-        super().__init__("my_benchmark", version="1.0.0")
-        self._populate()
-
-    def _populate(self):
-        sl_1v = SymbolLibrary.from_symbol_list(_SYMBOL_LIST, num_variables=1)
-        sl_2v = SymbolLibrary.from_symbol_list(_SYMBOL_LIST, num_variables=2)
-
-        self.add_dataset(sl_1v, None, dataset_name="eq1", ranking_function="rmse", max_evaluations=50000,
-                         ground_truth=["X_0", "^2", "+", "1"], original_equation="x^2 + 1", success_threshold=1e-6,
-                         seed=42, samplers=[UniformSampling(0.5, 5.0)],
-                         data_source=SampleSource(n_samples=10000, seed=42))
-        self.add_dataset(sl_2v, None, dataset_name="eq2", ranking_function="rmse", max_evaluations=50000,
-                         ground_truth=["sin", "(", "X_0", ")", "+", "X_1", "^2"], original_equation="sin(x0) + x1^2",
-                         success_threshold=1e-6, seed=42,
-                         samplers=[UniformSampling(0.5, 5.0), UniformSampling(0.5, 5.0)],
-                         data_source=SampleSource(n_samples=10000, seed=42))
+```text
+(500, 2) (200, 2) y = 0.5*X_0*X_1^2
 ```
 
-### Shortcut: `add_from_samplers`
+The dataset remembers how its data was made, so it can be regenerated, and
+`dataset.resample(n, seed)` draws fresh data from the same distribution. The samplers:
 
-When every dataset is "expression + samplers", [`add_from_samplers`][SRToolkit.dataset.benchmark.Benchmark.add_from_samplers]
-is a shorthand for the `add_dataset(None, …, data_source=SampleSource(...))` form above: it
-wires up the [`SampleSource`][SRToolkit.dataset.data_source.SampleSource] for you and
-defaults the symbol library to one variable per sampler. Data is still generated lazily on
-the first `create_dataset()`.
-
-```python
-self.add_from_samplers(
-    ground_truth=["X_0", "^2", "+", "1"],
-    samplers=[UniformSampling(0.5, 5.0)],
-    dataset_name="eq1",
-    n_samples=10000,
-    seed=42,
-    success_threshold=1e-6,
-)
-```
-
-### The `data_source` field
-
-`data_source` is a [DataSource][SRToolkit.dataset.data_source.DataSource] that tells the
-cache layer where the raw arrays come from. It describes the data's *origin* only — the
-problem's input distribution lives in `samplers`, which stays available for
-[resample][SRToolkit.dataset.dataset.Dataset.resample] regardless of the source.
-
-| Source | Example | Behaviour |
-|---|---|---|
-| [SampleSource][SRToolkit.dataset.data_source.SampleSource] | `SampleSource(n_samples=N, seed=S)` | Generate from the dataset's `samplers` + `ground_truth` on first use; reproducible |
-| [UrlSource][SRToolkit.dataset.data_source.UrlSource] | `UrlSource("https://...")` | Download a zip archive on first use; all datasets in the archive extracted at once |
-| `None` | `None` | Data was supplied directly (e.g. as arrays) and already lives in the cache; raises `FileNotFoundError` if absent |
-
-Need a source of your own (a simulation, a database query, a custom loader)? Subclass
-[DataSource][SRToolkit.dataset.data_source.DataSource] and implement `to_dict` /
-`from_dict` / `materialize`; it round-trips without any registration.
-
-Data is generated or downloaded once and stored under
-`<user_data_dir>/SRToolkit/data/<benchmark>/<version>/` (dots and hyphens in the
-version become underscores, e.g. `1.0.0` → `1_0_0`). All subsequent calls
-to `create_dataset()` load from this cache instantly.
-
-### Resampling
-
-To get a fresh draw with a different size or seed, pass `n_samples` (and optionally `seed`) to `create_dataset()`. The returned dataset contains newly-sampled data; the cache is not modified.
-
-```python
-bm = MyBenchmark()
-
-# Standard load (from cache)
-ds = bm.create_dataset("eq1")
-
-# Fresh 500-sample draw
-ds_small = bm.create_dataset("eq1", n_samples=500, seed=7)
-print(ds_small.X.shape)   # (500, 1)
-```
-
-### Serialising a custom benchmark
-
-Set `benchmark` and `version` on the benchmark (already done via `super().__init__`) and call `to_dict()` to get a portable JSON config with no filesystem side effects:
-
-```python
-bm = MyBenchmark()
-config = bm.to_dict()   # pure dict — no .npz written
-
-import json
-with open("my_benchmark.json", "w") as f:
-    json.dump(config, f, indent=2)
-```
-
-Reconstruct from the config file (data materialises on first `create_dataset`):
-
-```python
-from SRToolkit.dataset import Benchmark
-
-bm2 = Benchmark.from_dict("my_benchmark.json")
-ds = bm2.create_dataset("eq1")
-```
-
-For self-contained sharing (data embedded in a single file), use [share.save][SRToolkit.share.save] instead — see the [Sharing guide](sharing.md).
-
-## Loading a dataset someone shared
-
-To consume a dataset or benchmark built elsewhere, pick the loader that matches how it was
-shared:
-
-| Shared as | Load with |
+| Sampler | Draws |
 |---|---|
-| A `.zip` archive, local or hosted | `share.load(path_or_url)` (from `SRToolkit import share`) |
-| A JSON config / recipe | `Dataset.from_dict(path_or_dict)` / `Benchmark.from_dict(...)` |
+| [UniformSampling(a, b)][SRToolkit.dataset.sampling.UniformSampling] | uniformly from $[a, b]$ |
+| [LogUniformSampling(a, b)][SRToolkit.dataset.sampling.LogUniformSampling] | uniformly on a log scale, for values spanning orders of magnitude |
+| [IntegerUniformSampling(a, b)][SRToolkit.dataset.sampling.IntegerUniformSampling] | integers from $a$ to $b$ |
 
-The trade-offs between these channels — shipping data versus shipping a recipe that
-regenerates by sampling — are covered in the [Sharing guide](sharing.md).
+With $a \ge 0$, `mirror=True` also draws from the negated interval ($[-b, -a] \cup [a, b]$). Other
+distributions are a subclass of [Sampler][SRToolkit.dataset.sampling.Sampler] away (see
+[Samplers, data sources and the cache](../concepts/data.md)).
+
+## Held-out and extra data
+
+A dataset can carry data the search never sees:
+
+- **a test split**, `test_X` and `test_y` (or `n_test` with `from_samplers`). It is available as
+  `dataset.test`, e.g. to score the found models on it with
+  [HoldoutMetric](analysing-results.md#adding-information-after-the-run);
+- **auxiliary splits**, `aux_data={"name": {"X": ..., "y": ...}}`, for measures of your own, e.g.
+  measurements under other conditions.
+
+## A benchmark of your own
+
+A [Benchmark][SRToolkit.dataset.benchmark.Benchmark] is a named, versioned collection of tasks.
+Subclass it and add each task; the tasks are only built, and their data only generated, when
+`create_dataset` asks for one:
+
+```python
+from SRToolkit.dataset import Benchmark
+from SRToolkit.dataset.sampling import LogUniformSampling
+
+
+class Mechanics(Benchmark):
+    def __init__(self):
+        super().__init__("mechanics", version="1.0.0")
+        library = SymbolLibrary.from_symbol_list(["+", "-", "*", "/", "^2", "sqrt", "C"], num_variables=2)
+        self.add_from_samplers(
+            ["0.5", "*", "X_0", "*", "X_1", "^2"],
+            [UniformSampling(0.1, 10), UniformSampling(0, 20)],
+            symbol_library=library, dataset_name="kinetic_energy", n_samples=1000, seed=0,
+            max_evaluations=10000,
+        )
+        self.add_from_samplers(
+            ["X_0", "*", "X_1"],
+            [LogUniformSampling(0.1, 100), UniformSampling(0, 10)],
+            symbol_library=library, dataset_name="momentum", n_samples=1000, seed=0,
+            max_evaluations=10000,
+        )
+
+
+benchmark = Mechanics()
+benchmark.list_datasets()
+dataset = benchmark.create_dataset("kinetic_energy")
+```
+
+```text
+kinetic_energy: 2 variables, Expression: y = 0.5*X_0*X_1^2
+momentum:       2 variables, Expression: y = X_0*X_1
+```
+
+- [add_from_samplers][SRToolkit.dataset.benchmark.Benchmark.add_from_samplers] adds a task made
+  from a formula, as above;
+- [add_dataset][SRToolkit.dataset.benchmark.Benchmark.add_dataset] adds one from arrays or from a
+  data source (below); its arguments are those of `Dataset`;
+- [add_dataset_instance][SRToolkit.dataset.benchmark.Benchmark.add_dataset_instance] adds a
+  `Dataset` you already built.
+
+Generated data is stored in the data cache under the benchmark's name and version. When a task's
+definition changes, raise the `version`, so old and new data are not mixed.
+`benchmark.to_dict()` saves the benchmark's definition as JSON, and `Benchmark.from_dict` builds
+it again from that file, without your class; [share.save][SRToolkit.share.save] adds the data and
+your code (see [Sharing](sharing.md)).
+
+## Where the data comes from
+
+Each task's `data_source` says how its data is obtained when it is not in the cache yet:
+
+| Source | Gets the data by |
+|---|---|
+| [SampleSource][SRToolkit.dataset.data_source.SampleSource]`(n_samples, seed)` | sampling the task's samplers and computing the ground truth (what `add_from_samplers` uses) |
+| [UrlSource][SRToolkit.dataset.data_source.UrlSource]`(url)` | downloading an archive, e.g. one written by `share.save` |
+| [FallbackSource][SRToolkit.dataset.data_source.FallbackSource]`([...])` | trying sources in order, e.g. download, and sample if that fails (as Nguyen does) |
+| none | nothing: the arrays were given directly and are kept in the cache |
+
+A source of your own (a simulator, a database) is a subclass of
+[DataSource][SRToolkit.dataset.data_source.DataSource] with `materialize`, `to_dict` and
+`from_dict`.
+
+The cache lives in a per-user data folder ([data_root][SRToolkit.dataset.data_cache.data_root]).
+[data_cache][SRToolkit.dataset.data_cache] lists and cleans it:
+
+```python
+from SRToolkit.dataset import data_cache
+
+for entry in data_cache.list():
+    print(entry["benchmark"], entry["version"], entry["key"], entry["size_bytes"])
+data_cache.gc()  # delete all but the newest version of each benchmark
+```
+
+If a task's definition changes but its version does not, loading it warns that the cached data
+no longer matches; `dataset.refresh()` regenerates it.
+
+## Next steps
+
+- Units, hints and constant priors that approaches can use: [Describing a Task](describing-a-task.md).
+- Hand the benchmark, with its data and code, to someone else: [Sharing](sharing.md).

@@ -100,6 +100,9 @@ Docstrings are written for **a user of the library**, including one who is tryin
 5. **Raises**: one entry per exception type a caller can observe, with the triggers a user is likely to hit; summarise the rest (e.g. "or an argument is out of range; the message names it") instead of listing every check. Never list exceptions that cannot occur.
 6. **Examples**: 1–3 short doctests showing typical use. They are documentation, not a test suite: edge cases go in `tests/`.
 7. **Notes / References** (optional): formulas, and papers for methods (e.g. BED, ProGED, EDHiE).
+   Write maths in LaTeX as `$...$` (inline) or `$$...$$` (display); the docs render it with KaTeX.
+   Keep it readable as plain text too, since `help()` shows the source. A docstring with a backslash
+   (`\sum`) must be a raw string (`r"""`, ruff D301). A literal `$` in prose goes inside backticks.
 8. **Section order**: summary, description, `Args`, `Returns` / `Yields`, `Raises`, `See Also`, `Examples`, `Notes`, `References`.
    `See Also` lists related public names a user looking at this one would want, as a bullet list with one entry per bullet: `- [Name][full.dotted.path]: what it is for.` (bullets also for a single entry; plain lines run together into one paragraph when rendered).
 9. **Classes**: describe what the object represents. `__init__` arguments are documented in the class docstring (`merge_init_into_class` is enabled). Public attributes go in an `Attributes` section.

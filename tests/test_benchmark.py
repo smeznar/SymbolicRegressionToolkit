@@ -608,6 +608,13 @@ class TestListDatasets:
         """Sorted by variable count then name; filtered by count. (clause)"""
         assert _sort_bench().list_datasets(verbose=False, **kwargs) == expected
 
+    def test_list_datasets_compares_numbers_in_names_as_numbers(self):
+        """NG-9 sorts before NG-10: digit runs compare as numbers. (clause)"""
+        bm = Benchmark("BM")
+        for name in ["NG-10", "NG-9", "NG-1", "I.12.1", "I.6.2a"]:
+            bm.add_dataset(SymbolLibrary.default_symbols(1), (np.ones((3, 1)), _Y3), name)
+        assert bm.list_datasets(verbose=False) == ["I.6.2a", "I.12.1", "NG-1", "NG-9", "NG-10"]
+
     def test_list_datasets_empty(self, capsys):
         """An empty benchmark lists nothing and prints nothing. (boundary)"""
         assert Benchmark("BM").list_datasets() == []
