@@ -1880,17 +1880,6 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#SRToolkit.evaluation.model_store.ModelStore.invalid_exprs" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        <code class="doc-symbol doc-symbol-toc doc-symbol-method"></code>&nbsp;invalid_exprs
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
   <a href="#SRToolkit.evaluation.model_store.ModelStore.commit" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3131,17 +3120,6 @@
     <span class="md-ellipsis">
       
         <code class="doc-symbol doc-symbol-toc doc-symbol-method"></code>&nbsp;set_header
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#SRToolkit.evaluation.model_store.ModelStore.invalid_exprs" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        <code class="doc-symbol doc-symbol-toc doc-symbol-method"></code>&nbsp;invalid_exprs
       
     </span>
   </a>
@@ -4916,52 +4894,6 @@ the trace could come from different commits. In other modes it does nothing.</p>
 <div class="doc doc-object doc-function">
 
 
-<h3 id="SRToolkit.evaluation.model_store.ModelStore.invalid_exprs" class="doc doc-heading">
-<code class="doc-symbol doc-symbol-heading doc-symbol-method"></code>            <span class="doc doc-object-name doc-function-name">invalid_exprs</span>
-
-
-</h3>
-<div class="doc-signature highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">invalid_exprs</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
-</code></pre></div>
-
-    <div class="doc doc-contents ">
-
-        <p>Return the expressions of the models with status <code>"invalid"</code>, in the order added.</p>
-<p>Each is its tokens joined without a separator (e.g. <code>"X_0+"</code>), like
-<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-attribute&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-attribute-name&quot;&gt;best_expr&lt;/span&gt;
-
-
-  &lt;span class=&quot;doc doc-labels&quot;&gt;
-      &lt;small class=&quot;doc doc-label doc-label-property&quot;&gt;&lt;code&gt;property&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt;" href="../../utils/types/#SRToolkit.utils.types.EvalResult.best_expr">best_expr</a>.</p>
-
-
-            <details class="mkdocstrings-source">
-              <summary>Source code in <code>SRToolkit/evaluation/model_store.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.invalid_exprs--source--__codelineno-0-595">595</a></span>
-<span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.invalid_exprs--source--__codelineno-0-596">596</a></span>
-<span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.invalid_exprs--source--__codelineno-0-597">597</a></span>
-<span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.invalid_exprs--source--__codelineno-0-598">598</a></span>
-<span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.invalid_exprs--source--__codelineno-0-599">599</a></span>
-<span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.invalid_exprs--source--__codelineno-0-600">600</a></span>
-<span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.invalid_exprs--source--__codelineno-0-601">601</a></span>
-<span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.invalid_exprs--source--__codelineno-0-602">602</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.evaluation.model_store.ModelStore.invalid_exprs--source--__codelineno-0-595" name="SRToolkit.evaluation.model_store.ModelStore.invalid_exprs--source--__codelineno-0-595"></a><span class="k">def</span><span class="w"> </span><span class="nf">invalid_exprs</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
-<a id="SRToolkit.evaluation.model_store.ModelStore.invalid_exprs--source--__codelineno-0-596" name="SRToolkit.evaluation.model_store.ModelStore.invalid_exprs--source--__codelineno-0-596"></a><span class="w">    </span><span class="sd">"""Return the expressions of the models with status ``"invalid"``, in the order added.</span>
-<a id="SRToolkit.evaluation.model_store.ModelStore.invalid_exprs--source--__codelineno-0-597" name="SRToolkit.evaluation.model_store.ModelStore.invalid_exprs--source--__codelineno-0-597"></a>
-<a id="SRToolkit.evaluation.model_store.ModelStore.invalid_exprs--source--__codelineno-0-598" name="SRToolkit.evaluation.model_store.ModelStore.invalid_exprs--source--__codelineno-0-598"></a><span class="sd">    Each is its tokens joined without a separator (e.g. ``"X_0+"``), like</span>
-<a id="SRToolkit.evaluation.model_store.ModelStore.invalid_exprs--source--__codelineno-0-599" name="SRToolkit.evaluation.model_store.ModelStore.invalid_exprs--source--__codelineno-0-599"></a><span class="sd">    [best_expr][SRToolkit.utils.types.EvalResult.best_expr].</span>
-<a id="SRToolkit.evaluation.model_store.ModelStore.invalid_exprs--source--__codelineno-0-600" name="SRToolkit.evaluation.model_store.ModelStore.invalid_exprs--source--__codelineno-0-600"></a><span class="sd">    """</span>
-<a id="SRToolkit.evaluation.model_store.ModelStore.invalid_exprs--source--__codelineno-0-601" name="SRToolkit.evaluation.model_store.ModelStore.invalid_exprs--source--__codelineno-0-601"></a>    <span class="n">rows</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_con</span><span class="o">.</span><span class="n">execute</span><span class="p">(</span><span class="s2">"SELECT record FROM models WHERE status = 'invalid' ORDER BY idx"</span><span class="p">)</span>
-<a id="SRToolkit.evaluation.model_store.ModelStore.invalid_exprs--source--__codelineno-0-602" name="SRToolkit.evaluation.model_store.ModelStore.invalid_exprs--source--__codelineno-0-602"></a>    <span class="k">return</span> <span class="p">[</span><span class="s2">""</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">json</span><span class="o">.</span><span class="n">loads</span><span class="p">(</span><span class="n">record</span><span class="p">)[</span><span class="s2">"expr"</span><span class="p">])</span> <span class="k">for</span> <span class="p">(</span><span class="n">record</span><span class="p">,)</span> <span class="ow">in</span> <span class="n">rows</span><span class="p">]</span>
-</code></pre></div></td></tr></table></div>
-            </details>
-    </div>
-
-</div>
-
-<div class="doc doc-object doc-function">
-
-
 <h3 id="SRToolkit.evaluation.model_store.ModelStore.commit" class="doc doc-heading">
 <code class="doc-symbol doc-symbol-heading doc-symbol-method"></code>            <span class="doc doc-object-name doc-function-name">commit</span>
 
@@ -4999,29 +4931,29 @@ rolled back and the connection is closed; every later call raises
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>SRToolkit/evaluation/model_store.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-604">604</a></span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-595">595</a></span>
+<span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-596">596</a></span>
+<span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-597">597</a></span>
+<span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-598">598</a></span>
+<span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-599">599</a></span>
+<span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-600">600</a></span>
+<span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-601">601</a></span>
+<span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-602">602</a></span>
+<span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-603">603</a></span>
+<span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-604">604</a></span>
 <span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-605">605</a></span>
-<span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-606">606</a></span>
-<span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-607">607</a></span>
-<span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-608">608</a></span>
-<span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-609">609</a></span>
-<span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-610">610</a></span>
-<span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-611">611</a></span>
-<span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-612">612</a></span>
-<span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-613">613</a></span>
-<span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-614">614</a></span>
-<span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-615">615</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-604" name="SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-604"></a><span class="k">def</span><span class="w"> </span><span class="nf">commit</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-<a id="SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-605" name="SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-605"></a><span class="w">    </span><span class="sd">"""Commit the pending models, calls and header values to the checkpoint file.</span>
-<a id="SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-606" name="SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-606"></a>
-<a id="SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-607" name="SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-607"></a><span class="sd">    In memory or in ``mode="read"`` it does nothing.</span>
-<a id="SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-608" name="SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-608"></a>
-<a id="SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-609" name="SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-609"></a><span class="sd">    Raises:</span>
-<a id="SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-610" name="SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-610"></a><span class="sd">        sqlite3.Error: If the commit fails (e.g. the disk is full). The uncommitted changes are</span>
-<a id="SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-611" name="SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-611"></a><span class="sd">            rolled back and the connection is closed; every later call raises</span>
-<a id="SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-612" name="SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-612"></a><span class="sd">            ``RuntimeError``.</span>
-<a id="SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-613" name="SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-613"></a><span class="sd">        RuntimeError: If an earlier commit failed.</span>
-<a id="SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-614" name="SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-614"></a><span class="sd">    """</span>
-<a id="SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-615" name="SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-615"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_commit</span><span class="p">(</span><span class="n">begin</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-606">606</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-595" name="SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-595"></a><span class="k">def</span><span class="w"> </span><span class="nf">commit</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<a id="SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-596" name="SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-596"></a><span class="w">    </span><span class="sd">"""Commit the pending models, calls and header values to the checkpoint file.</span>
+<a id="SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-597" name="SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-597"></a>
+<a id="SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-598" name="SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-598"></a><span class="sd">    In memory or in ``mode="read"`` it does nothing.</span>
+<a id="SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-599" name="SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-599"></a>
+<a id="SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-600" name="SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-600"></a><span class="sd">    Raises:</span>
+<a id="SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-601" name="SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-601"></a><span class="sd">        sqlite3.Error: If the commit fails (e.g. the disk is full). The uncommitted changes are</span>
+<a id="SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-602" name="SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-602"></a><span class="sd">            rolled back and the connection is closed; every later call raises</span>
+<a id="SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-603" name="SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-603"></a><span class="sd">            ``RuntimeError``.</span>
+<a id="SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-604" name="SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-604"></a><span class="sd">        RuntimeError: If an earlier commit failed.</span>
+<a id="SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-605" name="SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-605"></a><span class="sd">    """</span>
+<a id="SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-606" name="SRToolkit.evaluation.model_store.ModelStore.commit--source--__codelineno-0-606"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_commit</span><span class="p">(</span><span class="n">begin</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
@@ -5062,7 +4994,16 @@ raise <code>RuntimeError</code>.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>SRToolkit/evaluation/model_store.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-649">649</a></span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-640">640</a></span>
+<span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-641">641</a></span>
+<span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-642">642</a></span>
+<span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-643">643</a></span>
+<span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-644">644</a></span>
+<span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-645">645</a></span>
+<span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-646">646</a></span>
+<span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-647">647</a></span>
+<span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-648">648</a></span>
+<span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-649">649</a></span>
 <span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-650">650</a></span>
 <span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-651">651</a></span>
 <span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-652">652</a></span>
@@ -5071,34 +5012,25 @@ raise <code>RuntimeError</code>.</p>
 <span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-655">655</a></span>
 <span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-656">656</a></span>
 <span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-657">657</a></span>
-<span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-658">658</a></span>
-<span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-659">659</a></span>
-<span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-660">660</a></span>
-<span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-661">661</a></span>
-<span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-662">662</a></span>
-<span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-663">663</a></span>
-<span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-664">664</a></span>
-<span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-665">665</a></span>
-<span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-666">666</a></span>
-<span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-667">667</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-649" name="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-649"></a><span class="k">def</span><span class="w"> </span><span class="nf">close</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-<a id="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-650" name="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-650"></a><span class="w">    </span><span class="sd">"""Commit and close the database.</span>
-<a id="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-651" name="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-651"></a>
-<a id="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-652" name="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-652"></a><span class="sd">    A checkpoint file is then complete without its ``-wal`` and ``-shm`` files (unless a reader</span>
-<a id="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-653" name="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-653"></a><span class="sd">    still has it open); a database in memory is lost. Afterwards the store and its views can</span>
-<a id="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-654" name="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-654"></a><span class="sd">    no longer be used. Closing again does nothing.</span>
-<a id="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-655" name="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-655"></a>
-<a id="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-656" name="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-656"></a><span class="sd">    Raises:</span>
-<a id="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-657" name="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-657"></a><span class="sd">        sqlite3.Error: If the final commit fails; the store is closed anyway, and later calls</span>
-<a id="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-658" name="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-658"></a><span class="sd">            raise ``RuntimeError``.</span>
-<a id="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-659" name="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-659"></a><span class="sd">    """</span>
-<a id="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-660" name="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-660"></a>    <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_closed</span><span class="p">:</span>
-<a id="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-661" name="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-661"></a>        <span class="k">return</span>
-<a id="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-662" name="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-662"></a>    <span class="k">try</span><span class="p">:</span>
-<a id="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-663" name="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-663"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">_commit</span><span class="p">(</span><span class="n">begin</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
-<a id="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-664" name="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-664"></a>    <span class="k">finally</span><span class="p">:</span>
-<a id="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-665" name="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-665"></a>        <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">_closed</span><span class="p">:</span>
-<a id="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-666" name="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-666"></a>            <span class="bp">self</span><span class="o">.</span><span class="n">_con</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
-<a id="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-667" name="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-667"></a>            <span class="bp">self</span><span class="o">.</span><span class="n">_closed</span> <span class="o">=</span> <span class="kc">True</span>
+<span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-658">658</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-640" name="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-640"></a><span class="k">def</span><span class="w"> </span><span class="nf">close</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<a id="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-641" name="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-641"></a><span class="w">    </span><span class="sd">"""Commit and close the database.</span>
+<a id="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-642" name="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-642"></a>
+<a id="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-643" name="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-643"></a><span class="sd">    A checkpoint file is then complete without its ``-wal`` and ``-shm`` files (unless a reader</span>
+<a id="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-644" name="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-644"></a><span class="sd">    still has it open); a database in memory is lost. Afterwards the store and its views can</span>
+<a id="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-645" name="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-645"></a><span class="sd">    no longer be used. Closing again does nothing.</span>
+<a id="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-646" name="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-646"></a>
+<a id="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-647" name="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-647"></a><span class="sd">    Raises:</span>
+<a id="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-648" name="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-648"></a><span class="sd">        sqlite3.Error: If the final commit fails; the store is closed anyway, and later calls</span>
+<a id="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-649" name="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-649"></a><span class="sd">            raise ``RuntimeError``.</span>
+<a id="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-650" name="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-650"></a><span class="sd">    """</span>
+<a id="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-651" name="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-651"></a>    <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_closed</span><span class="p">:</span>
+<a id="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-652" name="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-652"></a>        <span class="k">return</span>
+<a id="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-653" name="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-653"></a>    <span class="k">try</span><span class="p">:</span>
+<a id="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-654" name="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-654"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">_commit</span><span class="p">(</span><span class="n">begin</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+<a id="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-655" name="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-655"></a>    <span class="k">finally</span><span class="p">:</span>
+<a id="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-656" name="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-656"></a>        <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">_closed</span><span class="p">:</span>
+<a id="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-657" name="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-657"></a>            <span class="bp">self</span><span class="o">.</span><span class="n">_con</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+<a id="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-658" name="SRToolkit.evaluation.model_store.ModelStore.close--source--__codelineno-0-658"></a>            <span class="bp">self</span><span class="o">.</span><span class="n">_closed</span> <span class="o">=</span> <span class="kc">True</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
@@ -5167,9 +5099,9 @@ list) and iteration. Equal to any list or tuple with equal models in the same or
 
                   <details class="mkdocstrings-source">
                     <summary>Source code in <code>SRToolkit/evaluation/model_store.py</code></summary>
-                    <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelsView--source--__codelineno-0-691">691</a></span>
-<span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelsView--source--__codelineno-0-692">692</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.evaluation.model_store.ModelsView--source--__codelineno-0-691" name="SRToolkit.evaluation.model_store.ModelsView--source--__codelineno-0-691"></a><span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">store</span><span class="p">:</span> <span class="n">ModelStore</span><span class="p">):</span>
-<a id="SRToolkit.evaluation.model_store.ModelsView--source--__codelineno-0-692" name="SRToolkit.evaluation.model_store.ModelsView--source--__codelineno-0-692"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_store</span> <span class="o">=</span> <span class="n">store</span>
+                    <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelsView--source--__codelineno-0-682">682</a></span>
+<span class="normal"><a href="#SRToolkit.evaluation.model_store.ModelsView--source--__codelineno-0-683">683</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.evaluation.model_store.ModelsView--source--__codelineno-0-682" name="SRToolkit.evaluation.model_store.ModelsView--source--__codelineno-0-682"></a><span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">store</span><span class="p">:</span> <span class="n">ModelStore</span><span class="p">):</span>
+<a id="SRToolkit.evaluation.model_store.ModelsView--source--__codelineno-0-683" name="SRToolkit.evaluation.model_store.ModelsView--source--__codelineno-0-683"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_store</span> <span class="o">=</span> <span class="n">store</span>
 </code></pre></div></td></tr></table></div>
                   </details>
 
@@ -5235,9 +5167,9 @@ iteration. Equal to any list or tuple with the same indices in the same order, e
 
                   <details class="mkdocstrings-source">
                     <summary>Source code in <code>SRToolkit/evaluation/model_store.py</code></summary>
-                    <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.evaluation.model_store.TraceView--source--__codelineno-0-691">691</a></span>
-<span class="normal"><a href="#SRToolkit.evaluation.model_store.TraceView--source--__codelineno-0-692">692</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.evaluation.model_store.TraceView--source--__codelineno-0-691" name="SRToolkit.evaluation.model_store.TraceView--source--__codelineno-0-691"></a><span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">store</span><span class="p">:</span> <span class="n">ModelStore</span><span class="p">):</span>
-<a id="SRToolkit.evaluation.model_store.TraceView--source--__codelineno-0-692" name="SRToolkit.evaluation.model_store.TraceView--source--__codelineno-0-692"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_store</span> <span class="o">=</span> <span class="n">store</span>
+                    <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.evaluation.model_store.TraceView--source--__codelineno-0-682">682</a></span>
+<span class="normal"><a href="#SRToolkit.evaluation.model_store.TraceView--source--__codelineno-0-683">683</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.evaluation.model_store.TraceView--source--__codelineno-0-682" name="SRToolkit.evaluation.model_store.TraceView--source--__codelineno-0-682"></a><span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">store</span><span class="p">:</span> <span class="n">ModelStore</span><span class="p">):</span>
+<a id="SRToolkit.evaluation.model_store.TraceView--source--__codelineno-0-683" name="SRToolkit.evaluation.model_store.TraceView--source--__codelineno-0-683"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_store</span> <span class="o">=</span> <span class="n">store</span>
 </code></pre></div></td></tr></table></div>
                   </details>
 
