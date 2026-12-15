@@ -1,22 +1,21 @@
-"""Symbolic Regression Toolkit
+"""A toolkit for symbolic regression (equation discovery).
 
-This package provides a Python-based toolkit for equation discovery/symbolic regression.
+Load a benchmark from [dataset][SRToolkit.dataset], run an approach from
+[approaches][SRToolkit.approaches], and inspect the [Results][SRToolkit.evaluation.results.Results];
+the [quickstart](../guides/quickstart.md) shows the whole loop.
 
 Modules:
-    dataset: The module containing classes for working with Datasets and Benchmarks.
-    utils: The module contains utility classes and functions.
-    evaluation: The module contains classes and functions for estimating parameters and evaluating Symbolic Regression models.
-    approaches: The module containing SR approach implementations and configurations.
-    experiments: The module containing the job-based experiment runner for multi-dataset, multi-approach experiments.
-    bundle: Tools for packing, installing, loading, and sharing user-defined bundles.
-    share: Save a dataset, benchmark or experiment grid as one archive and load it elsewhere.
-
-The dataset cache management utilities (list, gc, dataset_path, refresh) live in
-[data_cache][SRToolkit.dataset.data_cache].
+    dataset: [Datasets, benchmarks][SRToolkit.dataset] and the dataset cache
+        ([data_cache][SRToolkit.dataset.data_cache]).
+    approaches: [Built-in approaches][SRToolkit.approaches] and the base class for new ones.
+    evaluation: [Scoring candidate expressions][SRToolkit.evaluation] and collecting results.
+    experiments: [Grids of experiments][SRToolkit.experiments], run locally or on a cluster.
+    utils: [Building blocks][SRToolkit.utils]: expressions, symbol libraries, grammars, measures.
+    bundle: [Packing and installing][SRToolkit.bundle] user-defined code as bundles.
+    share: [Saving][SRToolkit.share] a dataset, benchmark or experiment grid as one archive.
 """
 
-from . import approaches, bundle, dataset, evaluation, experiments, utils
-from . import share as share  # public submodule: SRToolkit.share.save / load
+from . import approaches, bundle, dataset, evaluation, experiments, share, utils
 from .bundle._store import enable_bundle_imports as _enable_bundle_imports
 
 _enable_bundle_imports()  # installed bundles import as srtk_bundles.*
@@ -27,6 +26,4 @@ __author__ = "Sebastian Mežnar, Jure Brence"
 __credits__ = "Jožef Stefan Institute"
 
 
-__all__ = (
-    utils.__all__ + evaluation.__all__ + dataset.__all__ + approaches.__all__ + experiments.__all__ + bundle.__all__
-)
+__all__ = ["approaches", "bundle", "dataset", "evaluation", "experiments", "share", "utils"]

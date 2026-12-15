@@ -1,20 +1,18 @@
-"""Utilities for expression representation, compilation, generation, and evaluation.
+"""Expressions and the tools around them: grammars, constraints, units, measures, settings, and result types.
 
 Modules:
     symbol_library: The [SymbolLibrary][SRToolkit.utils.symbol_library.SymbolLibrary] class — manages the token vocabulary and
         token properties.
     expression_tree: The [Node][SRToolkit.utils.expression_tree.Node] binary-tree representation and conversion utilities
         for expressions.
-    expression: The [Expression][SRToolkit.utils.expression.Expression] class, an expression with its
-        free-constant specs, accepted besides token lists, and the canonical form of constants.
+    expression: [Expression][SRToolkit.utils.expression.Expression]: an expression with its
+        free-constant specs.
     expression_compiler: Compiles token-list or tree expressions into executable Python
         callables.
     expression_simplifier: Algebraic simplification and constant folding with e-graphs, and the rewrite rules.
-    expression_constraints: Constraints on candidate expressions, checked before scoring (on the
-        expression) or after (on the fitted model), and enforced by the evaluator (required) or
-        recorded (advisory) —
+    expression_constraints: Constraints on candidate expressions:
         [ExpressionConstraint][SRToolkit.utils.expression_constraints.ExpressionConstraint] and
-        the built-in constraints.
+        the built-in ones.
     expression_generator: Monte-Carlo sampling of expressions from a grammar or symbol library.
     grammar: CFG/PCFG representation, constraint protocol, and stateful derivation —
         [Rule][SRToolkit.utils.grammar.grammar.Rule],
@@ -31,6 +29,9 @@ Modules:
         [from_json_safe][SRToolkit.utils.serialization.from_json_safe]).
     settings: The settings of a run, as named sections —
         [Settings][SRToolkit.utils.settings.Settings] and the built-in sections.
+    types: Shared result types ([EvalResult][SRToolkit.utils.types.EvalResult],
+        [ModelResult][SRToolkit.utils.types.ModelResult], [RunSummary][SRToolkit.utils.types.RunSummary],
+        [Status][SRToolkit.utils.types.Status]) and the symbol-type constants.
     units: Physical units ([Unit][SRToolkit.utils.units.Unit]) and how symbols combine them
         ([UnitRule][SRToolkit.utils.units.UnitRule]).
 """
@@ -68,6 +69,7 @@ from .free_constants import Constant, uniform_default
 from .grammar import (
     AncestorInfo,
     Derivation,
+    DerivationError,
     DimensionalConsistency,
     ExpansionContext,
     Grammar,
@@ -121,6 +123,7 @@ from .types import (
     CheckResult,
     EvalResult,
     ModelResult,
+    RunSummary,
     Status,
 )
 from .units import Unit, UnitRule
@@ -131,6 +134,7 @@ __all__ = [
     "ParseTree",
     "ParseTreeNode",
     "Derivation",
+    "DerivationError",
     "GrammarConstraint",
     "ExpansionContext",
     "AncestorInfo",
@@ -203,6 +207,7 @@ __all__ = [
     "VALID_SYMBOL_TYPES",
     "EvalResult",
     "ModelResult",
+    "RunSummary",
     "Status",
     "STATUSES",
     "to_json_safe",

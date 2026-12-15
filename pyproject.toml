@@ -5,12 +5,15 @@ build-backend = "setuptools.build_meta"
 [tool.setuptools.packages.find]
 include = ["SRToolkit*"]
 
+[tool.setuptools.dynamic]
+version = {attr = "SRToolkit.__version__"}
+
 [tool.setuptools.package-data]
 SRToolkit = ["py.typed", "utils/_eval_cython.pyx"]
 
 [project]
 name = "symbolic-regression-toolkit"
-version = "1.6.0"
+dynamic = ["version"]
 description = "Symbolic Regression/Equation Discovery Toolkit"
 readme = "README.md"
 requires-python = ">=3.10"

@@ -2,14 +2,15 @@
 
 Modules:
     approach: [Approach][SRToolkit.approaches.approach.Approach] — abstract base class
-        for all SR approaches, and [Candidate][SRToolkit.approaches.approach.Candidate].
+        for all SR approaches, [Candidate][SRToolkit.approaches.approach.Candidate], and
+        [check_dependencies][SRToolkit.approaches.approach.check_dependencies], which an approach
+        calls to fail early when its optional dependencies are missing.
     ProGED: [ProGED][SRToolkit.approaches.ProGED.ProGED] — probabilistic grammar-based equation
         discovery by Brence et al.
     EDHiE: [EDHiE][SRToolkit.approaches.EDHiE.EDHiE] — equation discovery with hierarchical
-        variational autoencoders by Mežnar et al. Requires PyTorch and pymoo, which are imported
-        only when ``EDHiE`` is first accessed, so ``import SRToolkit`` stays light. Without them,
-        ``EDHiE`` still imports but raises an ``ImportError`` naming the ``approaches`` extra when
-        instantiated.
+        variational autoencoders by Mežnar et al. Requires PyTorch and pymoo
+        (``pip install 'symbolic-regression-toolkit[approaches]'``); without them, ``EDHiE`` raises
+        an ``ImportError`` when instantiated.
 """
 
 import importlib as _importlib
@@ -61,15 +62,10 @@ def __getattr__(name: str) -> Any:
 
 
 class _ApproachesPackage(_types.ModuleType):
-    """Package module type that keeps ``EDHiE`` bound to the class, not to its submodule.
-
-    Importing the submodule ``SRToolkit.approaches.EDHiE`` (e.g. when a saved config is resolved by
-    its import path) makes Python set the package attribute ``EDHiE`` to that submodule, which would
-    shadow the class. Ignoring that assignment lets the module-level ``__getattr__``
-    resolve ``EDHiE`` to the class instead.
-    """
+    """Package module type that keeps ``EDHiE`` bound to the class when its submodule is imported."""
 
     def __setattr__(self, name: str, value: Any) -> None:
+        # Importing SRToolkit.approaches.EDHiE sets the package attribute to the submodule; ignore it.
         if name in _LAZY_EDHIE and isinstance(value, _types.ModuleType):
             return
         super().__setattr__(name, value)

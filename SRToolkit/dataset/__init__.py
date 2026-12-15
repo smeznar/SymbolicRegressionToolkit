@@ -16,18 +16,18 @@ Modules:
     nguyen: [Nguyen][SRToolkit.dataset.nguyen.Nguyen] — 10-equation polynomial/trig benchmark.
     srsd_feynman: [SRSD_Feynman][SRToolkit.dataset.srsd_feynman.SRSD_Feynman] — 120-equation
         SRSD physics benchmark with per-variable sampling strategies.
-    sampling: [LogUniformSampling][SRToolkit.dataset.sampling.LogUniformSampling],
+    sampling: [Sampler][SRToolkit.dataset.sampling.Sampler] and the variable samplers
         [UniformSampling][SRToolkit.dataset.sampling.UniformSampling],
-        [IntegerUniformSampling][SRToolkit.dataset.sampling.IntegerUniformSampling] — variable
-        samplers with serialisation support.
-    data_source: [DataSource][SRToolkit.dataset.data_source.DataSource] and its concrete
-        types [UrlSource][SRToolkit.dataset.data_source.UrlSource] and
-        [SampleSource][SRToolkit.dataset.data_source.SampleSource] — describe where a
-        dataset's cached data originates.
+        [LogUniformSampling][SRToolkit.dataset.sampling.LogUniformSampling] and
+        [IntegerUniformSampling][SRToolkit.dataset.sampling.IntegerUniformSampling].
+    data_source: [DataSource][SRToolkit.dataset.data_source.DataSource] and its concrete types
+        [UrlSource][SRToolkit.dataset.data_source.UrlSource],
+        [SampleSource][SRToolkit.dataset.data_source.SampleSource] and
+        [FallbackSource][SRToolkit.dataset.data_source.FallbackSource] — where a dataset's cached
+        data comes from.
     data_split: [DataSplit][SRToolkit.dataset.data_split.DataSplit] — named arrays (e.g. a
         dataset's held-out test data) with an optional data source.
-    data_cache: dataset cache management — list, gc, remove, dataset_path —
-        plus the materialisation engine used internally by the dataset machinery.
+    data_cache: dataset cache management — list, gc, remove, dataset_path.
 """
 
 from . import data_cache

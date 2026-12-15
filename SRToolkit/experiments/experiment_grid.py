@@ -19,7 +19,8 @@
 On a cluster, ``grid.save_commands("commands.txt")`` writes one command per job (and a
 ``prepare_commands.txt`` to run first if some approaches must adapt); run the lines with any
 scheduler, then check ``grid.progress()`` and load the results as above. The same steps are
-available from the shell: ``python -m SRToolkit.experiments run_job|adapt|commands|progress``.
+available from the [command line][SRToolkit.experiments.__main__]:
+``python -m SRToolkit.experiments run_job|adapt|commands|progress``.
 
 **Job files.** Each job keeps its files in one directory (in a grid,
 ``results_dir/{dataset}/{approach}/``):
