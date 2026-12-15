@@ -13,10 +13,10 @@
       
       
       
-        <link rel="prev" href="../expression-manipulation/">
+        <link rel="prev" href="../quickstart/">
       
       
-        <link rel="next" href="../experiments/">
+        <link rel="next" href="../analysing-results/">
       
       
         
@@ -56,6 +56,8 @@
       <link rel="stylesheet" href="../../assets/_mkdocstrings.css">
     
       <link rel="stylesheet" href="../../stylesheets/extra.css">
+    
+      <link rel="stylesheet" href="../../assets/external/unpkg.com/katex@0.16.22/dist/katex.min.css">
     
     <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
@@ -282,6 +284,28 @@
     
     
       <li class="md-tabs__item">
+        <a href="../../concepts/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Concepts
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
         <a href="../../references/" class="md-tabs__link">
           
   
@@ -436,6 +460,14 @@
       
         
       
+        
+      
+        
+      
+        
+      
+        
+      
     
     
     
@@ -506,34 +538,6 @@
     
   
     Quickstart
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../expression-manipulation/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Expression Manipulation
   
 
     
@@ -625,10 +629,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#listing-and-creating-datasets" class="md-nav__link">
+  <a href="#choosing-a-task" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Listing and creating datasets
+        Choosing a task
       
     </span>
   </a>
@@ -636,10 +640,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#evaluating-an-approach" class="md-nav__link">
+  <a href="#running-an-approach" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Evaluating an approach
+        Running an approach
       
     </span>
   </a>
@@ -647,10 +651,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#resampling-data" class="md-nav__link">
+  <a href="#watching-and-stopping-a-run" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Resampling data
+        Watching and stopping a run
       
     </span>
   </a>
@@ -658,30 +662,24 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#using-callbacks" class="md-nav__link">
+  <a href="#checkpoints-surviving-crashes-and-extending-runs" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Using callbacks
-      
-    </span>
-  </a>
-  
-    <nav class="md-nav" aria-label="Using callbacks">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#writing-a-custom-callback" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Writing a custom callback
+        Checkpoints: surviving crashes and extending runs
       
     </span>
   </a>
   
 </li>
-        
-      </ul>
-    </nav>
+      
+        <li class="md-nav__item">
+  <a href="#next-steps" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Next steps
+      
+    </span>
+  </a>
   
 </li>
       
@@ -701,14 +699,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../experiments/" class="md-nav__link">
+      <a href="../analysing-results/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Running Experiments
+    Analysing Results
   
 
     
@@ -729,14 +727,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../custom-approach/" class="md-nav__link">
+      <a href="../experiments/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Implementing a Custom Approach
+    Running Experiments
   
 
     
@@ -785,6 +783,62 @@
   
   
     <li class="md-nav__item">
+      <a href="../describing-a-task/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Describing a Task
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../custom-approach/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Implementing a Custom Approach
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../grammars/" class="md-nav__link">
         
   
@@ -813,6 +867,90 @@
   
   
     <li class="md-nav__item">
+      <a href="../extending/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Extending SRToolkit
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../expression-manipulation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Expression Manipulation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../fitting-and-comparing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Fitting and Comparing Expressions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../sharing/" class="md-nav__link">
         
   
@@ -820,7 +958,709 @@
   <span class="md-ellipsis">
     
   
-    Sharing Custom Implementations
+    Sharing Tasks, Grids and Code
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../concepts/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Concepts
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_3" id="__nav_3_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Concepts
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/datasets/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Datasets
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/background-knowledge/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Background knowledge
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/data/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Samplers, data sources and the cache
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/benchmarks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Benchmarks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/evaluator/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The evaluator
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/ranking-and-settings/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Ranking and settings
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/constants/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Free constants and fitting
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/results/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Results
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/callbacks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Callbacks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/approaches/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Approaches
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/experiments/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Experiment grids
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/expressions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Symbols and expressions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/compile-and-simplify/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Compiling and simplifying
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/expression-constraints/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Expression constraints
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/units/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Units
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/measures/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Measures
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/grammars/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Grammars
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/grammar-constraints/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Grammar constraints
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/sharing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Sharing archives
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/bundles/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Bundles
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/serialization/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Saving values
   
 
     
@@ -877,7 +1717,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -899,14 +1739,14 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_3" id="__nav_3_label" tabindex="0">
+              <label class="md-nav__link " for="__nav_4" id="__nav_4_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -970,7 +1810,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_2" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_2" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -992,14 +1832,14 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_3_2" id="__nav_3_2_label" tabindex="0">
+              <label class="md-nav__link " for="__nav_4_2" id="__nav_4_2_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_2_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3_2">
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_2">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1405,7 +2245,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_2_15" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_2_15" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -1427,14 +2267,14 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_3_2_15" id="__nav_3_2_15_label" tabindex="0">
+              <label class="md-nav__link " for="__nav_4_2_15" id="__nav_4_2_15_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_3_2_15_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3_2_15">
+        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_4_2_15_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_2_15">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1584,7 +2424,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_3" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_3" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -1606,14 +2446,14 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_3_3" id="__nav_3_3_label" tabindex="0">
+              <label class="md-nav__link " for="__nav_4_3" id="__nav_4_3_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_3_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3_3">
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_3">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1873,7 +2713,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_4" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_4" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -1895,14 +2735,14 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_3_4" id="__nav_3_4_label" tabindex="0">
+              <label class="md-nav__link " for="__nav_4_4" id="__nav_4_4_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_4_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3_4">
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_4">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -2232,7 +3072,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_5" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_5" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -2254,14 +3094,14 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_3_5" id="__nav_3_5_label" tabindex="0">
+              <label class="md-nav__link " for="__nav_4_5" id="__nav_4_5_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_5_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3_5">
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_5">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -2393,7 +3233,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_6" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_6" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -2415,14 +3255,14 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_3_6" id="__nav_3_6_label" tabindex="0">
+              <label class="md-nav__link " for="__nav_4_6" id="__nav_4_6_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_6_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3_6">
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_6">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -2522,10 +3362,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_7" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_7" >
         
           
-          <label class="md-nav__link" for="__nav_3_7" id="__nav_3_7_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_4_7" id="__nav_4_7_label" tabindex="0">
             
   
   
@@ -2543,8 +3383,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_7_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3_7">
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_7">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -2717,10 +3557,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#listing-and-creating-datasets" class="md-nav__link">
+  <a href="#choosing-a-task" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Listing and creating datasets
+        Choosing a task
       
     </span>
   </a>
@@ -2728,10 +3568,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#evaluating-an-approach" class="md-nav__link">
+  <a href="#running-an-approach" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Evaluating an approach
+        Running an approach
       
     </span>
   </a>
@@ -2739,10 +3579,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#resampling-data" class="md-nav__link">
+  <a href="#watching-and-stopping-a-run" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Resampling data
+        Watching and stopping a run
       
     </span>
   </a>
@@ -2750,30 +3590,24 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#using-callbacks" class="md-nav__link">
+  <a href="#checkpoints-surviving-crashes-and-extending-runs" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Using callbacks
-      
-    </span>
-  </a>
-  
-    <nav class="md-nav" aria-label="Using callbacks">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#writing-a-custom-callback" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Writing a custom callback
+        Checkpoints: surviving crashes and extending runs
       
     </span>
   </a>
   
 </li>
-        
-      </ul>
-    </nav>
+      
+        <li class="md-nav__item">
+  <a href="#next-steps" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Next steps
+      
+    </span>
+  </a>
   
 </li>
       
@@ -2803,98 +3637,156 @@
 
 
 <h1 id="benchmarking-sr-approaches">Benchmarking SR Approaches</h1>
+<p>This guide runs an approach on the built-in benchmarks: choosing a task, setting the budget,
+watching a run, and keeping runs safe with checkpoints. To read the results, see
+<a href="../analysing-results/">Analysing Results</a>; to run many datasets and approaches at once, see
+<a href="../experiments/">Running Experiments</a>.</p>
 <h2 id="loading-a-benchmark">Loading a benchmark</h2>
-<p>SRToolkit ships with three benchmark collections. Data is downloaded or generated automatically on first use.</p>
+<p>SRToolkit ships with three benchmarks. Their data is fetched on first use and kept in the
+<a href="../../concepts/data/">data cache</a>, so later runs start at once.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.dataset</span><span class="w"> </span><span class="kn">import</span> <span class="n">Feynman</span><span class="p">,</span> <span class="n">Nguyen</span><span class="p">,</span> <span class="n">SRSD_Feynman</span>
 <a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>
-<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="n">bm</span> <span class="o">=</span> <span class="n">Feynman</span><span class="p">()</span>       <span class="c1"># 100 physics equations, downloads ~35 MB on first use</span>
-<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="n">bm</span> <span class="o">=</span> <span class="n">Nguyen</span><span class="p">()</span>        <span class="c1"># 10 polynomial / trig expressions</span>
-<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="n">bm</span> <span class="o">=</span> <span class="n">SRSD_Feynman</span><span class="p">()</span>  <span class="c1"># 120 physics equations with per-variable sampling</span>
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="n">nguyen</span> <span class="o">=</span> <span class="n">Nguyen</span><span class="p">()</span>          <span class="c1"># 10 polynomial and trigonometric equations</span>
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="n">feynman</span> <span class="o">=</span> <span class="n">Feynman</span><span class="p">()</span>        <span class="c1"># 100 physics equations, ~35 MB on first use</span>
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="n">srsd</span> <span class="o">=</span> <span class="n">SRSD_Feynman</span><span class="p">()</span>      <span class="c1"># 120 physics equations with realistic input ranges, ~37 MB on first use</span>
 </code></pre></div>
-<h2 id="listing-and-creating-datasets">Listing and creating datasets</h2>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="c1"># Print a summary table of all datasets</span>
-<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="n">bm</span><span class="o">.</span><span class="n">list_datasets</span><span class="p">()</span>
-<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>
-<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="c1"># Filter by number of variables</span>
-<a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="n">names</span> <span class="o">=</span> <span class="n">bm</span><span class="o">.</span><span class="n">list_datasets</span><span class="p">(</span><span class="n">num_variables</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">verbose</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
-<a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a>
-<a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a><span class="c1"># Create a Dataset ready for evaluation</span>
-<a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a><span class="n">dataset</span> <span class="o">=</span> <span class="n">bm</span><span class="o">.</span><span class="n">create_dataset</span><span class="p">(</span><span class="n">names</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span>
-<a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a>
-<a id="__codelineno-1-10" name="__codelineno-1-10" href="#__codelineno-1-10"></a><span class="nb">print</span><span class="p">(</span><span class="n">dataset</span><span class="o">.</span><span class="n">X</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span>          <span class="c1"># (n_samples, n_variables)</span>
-<a id="__codelineno-1-11" name="__codelineno-1-11" href="#__codelineno-1-11"></a><span class="nb">print</span><span class="p">(</span><span class="n">dataset</span><span class="o">.</span><span class="n">y</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span>          <span class="c1"># (n_samples,)</span>
-<a id="__codelineno-1-12" name="__codelineno-1-12" href="#__codelineno-1-12"></a><span class="nb">print</span><span class="p">(</span><span class="n">dataset</span><span class="o">.</span><span class="n">original_equation</span><span class="p">)</span>
+<h2 id="choosing-a-task">Choosing a task</h2>
+<p><code>list_datasets</code> prints the tasks of a benchmark and returns their names; <code>create_dataset</code> builds
+one as a <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Dataset&lt;/span&gt;" href="../../references/dataset/dataset/#SRToolkit.dataset.dataset.Dataset">Dataset</a>:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="nb">print</span><span class="p">(</span><span class="n">nguyen</span><span class="o">.</span><span class="n">list_datasets</span><span class="p">(</span><span class="n">num_variables</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">verbose</span><span class="o">=</span><span class="kc">False</span><span class="p">))</span>
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="n">dataset</span> <span class="o">=</span> <span class="n">nguyen</span><span class="o">.</span><span class="n">create_dataset</span><span class="p">(</span><span class="s2">"NG-5"</span><span class="p">)</span>
+<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="nb">print</span><span class="p">(</span><span class="n">dataset</span><span class="o">.</span><span class="n">X</span><span class="o">.</span><span class="n">shape</span><span class="p">,</span> <span class="n">dataset</span><span class="o">.</span><span class="n">y</span><span class="o">.</span><span class="n">shape</span><span class="p">,</span> <span class="n">dataset</span><span class="o">.</span><span class="n">original_equation</span><span class="p">)</span>
+<a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="nb">print</span><span class="p">(</span><span class="n">dataset</span><span class="o">.</span><span class="n">describe</span><span class="p">())</span>
 </code></pre></div>
-<h2 id="evaluating-an-approach">Evaluating an approach</h2>
-<p>Pass any <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Approach&lt;/span&gt;" href="../../references/approaches/approach/#SRToolkit.approaches.approach.Approach">Approach</a> to <code>dataset.evaluate_approach()</code>:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.approaches</span><span class="w"> </span><span class="kn">import</span> <span class="n">ProGED</span>
-<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>
-<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="n">model</span> <span class="o">=</span> <span class="n">ProGED</span><span class="p">()</span>
-<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>
-<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="c1"># Run 5 independent experiments and keep the top 20 expressions each</span>
-<a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="n">results</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">evaluate_approach</span><span class="p">(</span><span class="n">model</span><span class="p">,</span> <span class="n">num_experiments</span><span class="o">=</span><span class="mi">5</span><span class="p">,</span> <span class="n">top_k</span><span class="o">=</span><span class="mi">20</span><span class="p">,</span> <span class="n">initial_seed</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>['NG-9', 'NG-10']
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>(10000, 1) (10000,) y = sin(x^2)*cos(x)-1
+<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>Symbols: +, -, *, /, sqrt, sin, cos, exp, log, ^2, ^3, X_0
+<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>Input distribution:
+<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a>  X_0: uniform on [-20, 20]
+<a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a>Enforced constraints (expressions that break them are rejected):
+<a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a>  - at most 8 free constants
 </code></pre></div>
-<p><code>results</code> is an <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Results&lt;/span&gt;" href="../../references/evaluation/results/#SRToolkit.evaluation.results.Results">Results</a> object. Inspect individual runs:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="n">results</span><span class="p">:</span>
-<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>    <span class="nb">print</span><span class="p">(</span><span class="n">r</span><span class="o">.</span><span class="n">dataset_name</span><span class="p">,</span> <span class="n">r</span><span class="o">.</span><span class="n">approach_name</span><span class="p">,</span> <span class="n">r</span><span class="o">.</span><span class="n">best_expr</span><span class="p">,</span> <span class="n">r</span><span class="o">.</span><span class="n">min_error</span><span class="p">,</span> <span class="n">r</span><span class="o">.</span><span class="n">success</span><span class="p">)</span>
+<p><code>describe()</code> is what an approach may know about the task, without the answer; <code>print(dataset)</code>
+adds the answer and how expressions are scored. Both are shown in <a href="../../concepts/datasets/">Datasets</a>.</p>
+<p>To run on fresh data from the same input distribution, pass <code>n_samples</code> (and a <code>seed</code>). The
+stored data is not changed:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="n">small</span> <span class="o">=</span> <span class="n">nguyen</span><span class="o">.</span><span class="n">create_dataset</span><span class="p">(</span><span class="s2">"NG-5"</span><span class="p">,</span> <span class="n">n_samples</span><span class="o">=</span><span class="mi">500</span><span class="p">,</span> <span class="n">seed</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="nb">print</span><span class="p">(</span><span class="n">small</span><span class="o">.</span><span class="n">X</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span>
 </code></pre></div>
-<h2 id="resampling-data">Resampling data</h2>
-<p>Pass <code>n_samples</code> (and optionally <code>seed</code>) to <code>create_dataset()</code> to draw a fresh sample using the same distribution as the original data:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="n">bm</span> <span class="o">=</span> <span class="n">Feynman</span><span class="p">()</span>
-<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>
-<a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="n">ds</span> <span class="o">=</span> <span class="n">bm</span><span class="o">.</span><span class="n">create_dataset</span><span class="p">(</span><span class="s2">"I.16.6"</span><span class="p">,</span> <span class="n">n_samples</span><span class="o">=</span><span class="mi">500</span><span class="p">,</span> <span class="n">seed</span><span class="o">=</span><span class="mi">42</span><span class="p">)</span>
-<a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="n">X</span><span class="p">,</span> <span class="n">y</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">X</span><span class="p">,</span> <span class="n">ds</span><span class="o">.</span><span class="n">y</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>(500, 1)
 </code></pre></div>
-<p>The cache is not modified — only the returned <code>Dataset</code> instance contains the new data.</p>
-<p>For SRSD_Feynman, this uses the per-variable sampling objects (log-uniform, linear, integer) defined for each equation.</p>
-<h2 id="using-callbacks">Using callbacks</h2>
-<p>Callbacks attach to the evaluator and fire events during search. Pass them to <code>evaluate_approach()</code>:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.evaluation.callbacks</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
-<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>    <span class="n">EarlyStoppingCallback</span><span class="p">,</span>
-<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>    <span class="n">LoggingCallback</span><span class="p">,</span>
-<a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a>    <span class="n">ProgressBarCallback</span><span class="p">,</span>
-<a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a><span class="p">)</span>
-<a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a>
-<a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a><span class="n">results</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">evaluate_approach</span><span class="p">(</span>
-<a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a>    <span class="n">model</span><span class="p">,</span>
-<a id="__codelineno-5-9" name="__codelineno-5-9" href="#__codelineno-5-9"></a>    <span class="n">num_experiments</span><span class="o">=</span><span class="mi">5</span><span class="p">,</span>
-<a id="__codelineno-5-10" name="__codelineno-5-10" href="#__codelineno-5-10"></a>    <span class="n">callbacks</span><span class="o">=</span><span class="p">[</span>
-<a id="__codelineno-5-11" name="__codelineno-5-11" href="#__codelineno-5-11"></a>        <span class="n">ProgressBarCallback</span><span class="p">(),</span>
-<a id="__codelineno-5-12" name="__codelineno-5-12" href="#__codelineno-5-12"></a>        <span class="n">EarlyStoppingCallback</span><span class="p">(</span><span class="n">threshold</span><span class="o">=</span><span class="mf">1e-6</span><span class="p">),</span>
-<a id="__codelineno-5-13" name="__codelineno-5-13" href="#__codelineno-5-13"></a>        <span class="n">LoggingCallback</span><span class="p">(</span><span class="n">log_file</span><span class="o">=</span><span class="s2">"logs/</span><span class="si">{dataset_name}</span><span class="s2">_</span><span class="si">{seed}</span><span class="s2">.log"</span><span class="p">),</span>
-<a id="__codelineno-5-14" name="__codelineno-5-14" href="#__codelineno-5-14"></a>    <span class="p">],</span>
-<a id="__codelineno-5-15" name="__codelineno-5-15" href="#__codelineno-5-15"></a><span class="p">)</span>
+<h2 id="running-an-approach">Running an approach</h2>
+<p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;evaluate_approach&lt;/span&gt;" href="../../references/dataset/dataset/#SRToolkit.dataset.dataset.Dataset.evaluate_approach">evaluate_approach</a> runs independent
+experiments, seeded <code>initial_seed</code>, <code>initial_seed + 1</code>, ... Each one stops when an expression's
+error falls below the dataset's <code>success_threshold</code> or the budget <code>max_evaluations</code> runs out
+(100 000 for Nguyen):</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.approaches</span><span class="w"> </span><span class="kn">import</span> <span class="n">ProGED</span>
+<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>
+<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="n">dataset</span><span class="o">.</span><span class="n">max_evaluations</span> <span class="o">=</span> <span class="mi">2000</span>
+<a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="n">results</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">evaluate_approach</span><span class="p">(</span><span class="n">ProGED</span><span class="p">(),</span> <span class="n">num_experiments</span><span class="o">=</span><span class="mi">5</span><span class="p">,</span> <span class="n">initial_seed</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">top_k</span><span class="o">=</span><span class="mi">20</span><span class="p">)</span>
+</code></pre></div>
+<p><code>top_k</code> is the number of best expressions kept per experiment. Every evaluated expression is kept
+too (<code>keep_all_models=True</code>), which the analysis methods use; pass <code>keep_all_models=False</code> for
+long runs that would not fit in memory.</p>
+<h2 id="watching-and-stopping-a-run">Watching and stopping a run</h2>
+<p>Callbacks receive an event for each evaluated expression and each new best one, and can stop the
+run. Pass them to <code>evaluate_approach</code>:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">timedelta</span>
+<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>
+<a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.evaluation.callbacks</span><span class="w"> </span><span class="kn">import</span> <span class="n">LoggingCallback</span><span class="p">,</span> <span class="n">ProgressBarCallback</span><span class="p">,</span> <span class="n">TimeLimitCallback</span>
+<a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a>
+<a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a><span class="n">results</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">evaluate_approach</span><span class="p">(</span>
+<a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a>    <span class="n">ProGED</span><span class="p">(),</span>
+<a id="__codelineno-6-7" name="__codelineno-6-7" href="#__codelineno-6-7"></a>    <span class="n">num_experiments</span><span class="o">=</span><span class="mi">5</span><span class="p">,</span>
+<a id="__codelineno-6-8" name="__codelineno-6-8" href="#__codelineno-6-8"></a>    <span class="n">callbacks</span><span class="o">=</span><span class="p">[</span>
+<a id="__codelineno-6-9" name="__codelineno-6-9" href="#__codelineno-6-9"></a>        <span class="n">ProgressBarCallback</span><span class="p">(),</span>
+<a id="__codelineno-6-10" name="__codelineno-6-10" href="#__codelineno-6-10"></a>        <span class="n">TimeLimitCallback</span><span class="p">(</span><span class="n">timedelta</span><span class="p">(</span><span class="n">minutes</span><span class="o">=</span><span class="mi">10</span><span class="p">)),</span>
+<a id="__codelineno-6-11" name="__codelineno-6-11" href="#__codelineno-6-11"></a>        <span class="n">LoggingCallback</span><span class="p">(</span><span class="s2">"logs/</span><span class="si">{dataset_name}</span><span class="s2">_</span><span class="si">{seed}</span><span class="s2">.log"</span><span class="p">),</span>
+<a id="__codelineno-6-12" name="__codelineno-6-12" href="#__codelineno-6-12"></a>    <span class="p">],</span>
+<a id="__codelineno-6-13" name="__codelineno-6-13" href="#__codelineno-6-13"></a><span class="p">)</span>
 </code></pre></div>
 <table>
 <thead>
 <tr>
 <th>Callback</th>
-<th>Behaviour</th>
+<th>What it does</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td><code>ProgressBarCallback</code></td>
-<td>tqdm progress bar updated after each evaluation</td>
+<td><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ProgressBarCallback&lt;/span&gt;" href="../../references/evaluation/callbacks/#SRToolkit.evaluation.callbacks.ProgressBarCallback">ProgressBarCallback</a></td>
+<td>shows a progress bar over the budget</td>
 </tr>
 <tr>
-<td><code>EarlyStoppingCallback(threshold)</code></td>
-<td>stops the search once error drops below <code>threshold</code> (the evaluator already stops at the dataset's <code>success_threshold</code>)</td>
+<td><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;TimeLimitCallback&lt;/span&gt;" href="../../references/evaluation/callbacks/#SRToolkit.evaluation.callbacks.TimeLimitCallback">TimeLimitCallback</a></td>
+<td>stops each experiment after a time limit</td>
 </tr>
 <tr>
-<td><code>LoggingCallback(log_file)</code></td>
-<td>appends each new best expression to a file or stdout</td>
+<td><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;EarlyStoppingCallback&lt;/span&gt;" href="../../references/evaluation/callbacks/#SRToolkit.evaluation.callbacks.EarlyStoppingCallback">EarlyStoppingCallback</a></td>
+<td>stops at a threshold or budget of its own, below the dataset's</td>
+</tr>
+<tr>
+<td><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;LoggingCallback&lt;/span&gt;" href="../../references/evaluation/callbacks/#SRToolkit.evaluation.callbacks.LoggingCallback">LoggingCallback</a></td>
+<td>writes each new best expression to a file or the terminal</td>
 </tr>
 </tbody>
 </table>
-<h3 id="writing-a-custom-callback">Writing a custom callback</h3>
-<p>Subclass <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Callback&lt;/span&gt;" href="../../references/evaluation/callbacks/#SRToolkit.evaluation.callbacks.Callback">Callback</a> and override only the events you need. Return a reason (a string) from <code>on_expr_evaluated</code>, <code>on_best_expression</code> or <code>on_skip</code> (fired for each expression the approach skips without evaluating) to stop the search early; it is saved in the results as <code>stop_reason</code>.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.evaluation.callbacks</span><span class="w"> </span><span class="kn">import</span> <span class="n">Callback</span><span class="p">,</span> <span class="n">BestExpressionFound</span>
-<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>
-<a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="k">class</span><span class="w"> </span><span class="nc">PrintEveryImprovement</span><span class="p">(</span><span class="n">Callback</span><span class="p">):</span>
-<a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a>    <span class="k">def</span><span class="w"> </span><span class="nf">on_best_expression</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">event</span><span class="p">:</span> <span class="n">BestExpressionFound</span><span class="p">):</span>
-<a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a>        <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"  [</span><span class="si">{</span><span class="n">event</span><span class="o">.</span><span class="n">evaluation_number</span><span class="si">}</span><span class="s2">] </span><span class="si">{</span><span class="n">event</span><span class="o">.</span><span class="n">expression</span><span class="si">}</span><span class="s2">  error=</span><span class="si">{</span><span class="n">event</span><span class="o">.</span><span class="n">error</span><span class="si">:</span><span class="s2">.4g</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<p>For anything else, subclass <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Callback&lt;/span&gt;" href="../../references/evaluation/callbacks/#SRToolkit.evaluation.callbacks.Callback">Callback</a> and override the
+events you need. This one prints every improvement:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.evaluation.callbacks</span><span class="w"> </span><span class="kn">import</span> <span class="n">BestExpressionFound</span><span class="p">,</span> <span class="n">Callback</span>
+<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>
+<a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a>
+<a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a><span class="k">class</span><span class="w"> </span><span class="nc">PrintEveryImprovement</span><span class="p">(</span><span class="n">Callback</span><span class="p">):</span>
+<a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a>    <span class="k">def</span><span class="w"> </span><span class="nf">on_best_expression</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">event</span><span class="p">:</span> <span class="n">BestExpressionFound</span><span class="p">):</span>
+<a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a>        <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"  [</span><span class="si">{</span><span class="n">event</span><span class="o">.</span><span class="n">evaluation_number</span><span class="si">}</span><span class="s2">] </span><span class="si">{</span><span class="n">event</span><span class="o">.</span><span class="n">expression</span><span class="si">}</span><span class="s2">  error=</span><span class="si">{</span><span class="n">event</span><span class="o">.</span><span class="n">error</span><span class="si">:</span><span class="s2">.3g</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<a id="__codelineno-7-7" name="__codelineno-7-7" href="#__codelineno-7-7"></a>
+<a id="__codelineno-7-8" name="__codelineno-7-8" href="#__codelineno-7-8"></a>
+<a id="__codelineno-7-9" name="__codelineno-7-9" href="#__codelineno-7-9"></a><span class="n">results</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">evaluate_approach</span><span class="p">(</span>
+<a id="__codelineno-7-10" name="__codelineno-7-10" href="#__codelineno-7-10"></a>    <span class="n">ProGED</span><span class="p">(),</span> <span class="n">num_experiments</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">initial_seed</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">verbose</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">callbacks</span><span class="o">=</span><span class="p">[</span><span class="n">PrintEveryImprovement</span><span class="p">()]</span>
+<a id="__codelineno-7-11" name="__codelineno-7-11" href="#__codelineno-7-11"></a><span class="p">)</span>
 </code></pre></div>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>  [1] X_0  error=11.7
+<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>  [2] X_0/X_0  error=2.04
+<a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a>  [11] X_0-X_0  error=1.1
+<a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a>  [39] X_0-X_0/X_0-X_0  error=0.49
+</code></pre></div>
+<p>To stop the run, return a reason (a string) from <code>on_expr_evaluated</code>, <code>on_best_expression</code> or
+<code>on_skip</code>; it is saved as the result's <code>stop_reason</code>. The events and their order are described in
+<a href="../../concepts/callbacks/">Callbacks</a>.</p>
+<h2 id="checkpoints-surviving-crashes-and-extending-runs">Checkpoints: surviving crashes and extending runs</h2>
+<p>With <code>checkpoint_dir</code>, each experiment writes what it evaluates to a file as it goes, at
+<code>checkpoint_dir/{dataset}/{approach}/exp_{seed}.sqlite</code>:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="n">results</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">evaluate_approach</span><span class="p">(</span>
+<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>    <span class="n">ProGED</span><span class="p">(),</span> <span class="n">num_experiments</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">initial_seed</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">checkpoint_dir</span><span class="o">=</span><span class="s2">"runs"</span><span class="p">,</span> <span class="n">keep_checkpoint</span><span class="o">=</span><span class="kc">True</span>
+<a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a><span class="p">)</span>
+</code></pre></div>
+<ul>
+<li><strong>Interrupted or crashed run:</strong> call <code>evaluate_approach</code> again with the same arguments and
+  <code>resume=True</code>. Finished experiments are read back, an interrupted one continues from its last
+  snapshot (taken every 5 minutes, <code>snapshot_interval</code>), and the rest run. Ctrl-C stops a run
+  cleanly and keeps its checkpoints.</li>
+<li><strong>Results from a checkpoint alone</strong>, e.g. of a run that was killed:
+  <code>Results.from_checkpoint("runs/NG-5/ProGED/exp_0.sqlite")</code>.</li>
+<li><strong>A larger budget afterwards:</strong> with <code>keep_checkpoint=True</code>, the checkpoints of finished
+  experiments are kept, and <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;extend_run&lt;/span&gt;" href="../../references/dataset/dataset/#SRToolkit.dataset.dataset.Dataset.extend_run">extend_run</a> continues
+  one with new limits. The result is the same as a run that had them from the start:</li>
+</ul>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="n">path</span> <span class="o">=</span> <span class="n">results</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">checkpoint</span><span class="p">[</span><span class="s2">"path"</span><span class="p">]</span>
+<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a><span class="n">extended</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">extend_run</span><span class="p">(</span><span class="n">ProGED</span><span class="p">(),</span> <span class="n">path</span><span class="p">,</span> <span class="n">max_evaluations</span><span class="o">=</span><span class="mi">4000</span><span class="p">)</span>
+<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a><span class="nb">print</span><span class="p">(</span><span class="n">results</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">evaluation_calls</span><span class="p">,</span> <span class="s2">"-&gt;"</span><span class="p">,</span> <span class="n">extended</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">evaluation_calls</span><span class="p">)</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>2000 -&gt; 4000
+</code></pre></div>
+<p>Resuming and extending continue from a snapshot, which needs an approach with the step interface
+(as ProGED has; see <a href="../../concepts/approaches/">Approaches</a>). What a resume must match, and why, is
+in <a href="../../concepts/evaluator/">The evaluator</a>.</p>
+<h2 id="next-steps">Next steps</h2>
+<ul>
+<li>Read, compare and post-process what the runs found: <a href="../analysing-results/">Analysing Results</a>.</li>
+<li>Run every dataset of a benchmark with several approaches and seeds, locally or on a cluster:
+  <a href="../experiments/">Running Experiments</a>.</li>
+</ul>
 
 
 
@@ -2933,7 +3825,7 @@
       <nav class="md-footer__inner md-grid" aria-label="Footer" >
         
           
-          <a href="../expression-manipulation/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Expression Manipulation">
+          <a href="../quickstart/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Quickstart">
             <div class="md-footer__button md-icon">
               
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
@@ -2943,20 +3835,20 @@
                 Previous
               </span>
               <div class="md-ellipsis">
-                Expression Manipulation
+                Quickstart
               </div>
             </div>
           </a>
         
         
           
-          <a href="../experiments/" class="md-footer__link md-footer__link--next" aria-label="Next: Running Experiments">
+          <a href="../analysing-results/" class="md-footer__link md-footer__link--next" aria-label="Next: Analysing Results">
             <div class="md-footer__title">
               <span class="md-footer__direction">
                 Next
               </span>
               <div class="md-ellipsis">
-                Running Experiments
+                Analysing Results
               </div>
             </div>
             <div class="md-footer__button md-icon">
@@ -3022,6 +3914,12 @@
     
     
       <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+        <script src="../../javascripts/katex.js"></script>
+      
+        <script src="../../assets/external/unpkg.com/katex@0.16.22/dist/katex.min.js"></script>
+      
+        <script src="../../assets/external/unpkg.com/katex@0.16.22/dist/contrib/auto-render.min.js"></script>
       
         <script src="../../assets/external/unpkg.com/mermaid@11/dist/mermaid.min.js"></script>
       

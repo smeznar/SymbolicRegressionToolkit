@@ -13,10 +13,10 @@
       
       
       
-        <link rel="prev" href="../benchmarking/">
+        <link rel="prev" href="../analysing-results/">
       
       
-        <link rel="next" href="../custom-approach/">
+        <link rel="next" href="../custom-dataset/">
       
       
         
@@ -56,6 +56,8 @@
       <link rel="stylesheet" href="../../assets/_mkdocstrings.css">
     
       <link rel="stylesheet" href="../../stylesheets/extra.css">
+    
+      <link rel="stylesheet" href="../../assets/external/unpkg.com/katex@0.16.22/dist/katex.min.css">
     
     <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
@@ -282,6 +284,28 @@
     
     
       <li class="md-tabs__item">
+        <a href="../../concepts/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Concepts
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
         <a href="../../references/" class="md-tabs__link">
           
   
@@ -436,6 +460,14 @@
       
         
       
+        
+      
+        
+      
+        
+      
+        
+      
     
     
     
@@ -526,14 +558,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../expression-manipulation/" class="md-nav__link">
+      <a href="../benchmarking/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Expression Manipulation
+    Benchmarking SR Approaches
   
 
     
@@ -554,14 +586,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../benchmarking/" class="md-nav__link">
+      <a href="../analysing-results/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Benchmarking SR Approaches
+    Analysing Results
   
 
     
@@ -642,10 +674,10 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#setting-up-an-experimentgrid" class="md-nav__link">
+  <a href="#setting-up-a-grid" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Setting up an ExperimentGrid
+        Setting up a grid
       
     </span>
   </a>
@@ -653,10 +685,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#adapting-models" class="md-nav__link">
+  <a href="#running-jobs-and-tracking-progress" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Adapting models
+        Running jobs and tracking progress
       
     </span>
   </a>
@@ -664,10 +696,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#running-jobs-locally" class="md-nav__link">
+  <a href="#interrupted-crashed-and-repeated-jobs" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Running jobs locally
+        Interrupted, crashed and repeated jobs
       
     </span>
   </a>
@@ -675,10 +707,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#generating-commands-for-parallel-execution" class="md-nav__link">
+  <a href="#approaches-that-adapt-once" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Generating commands for parallel execution
+        Approaches that adapt once
       
     </span>
   </a>
@@ -686,10 +718,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#tracking-progress" class="md-nav__link">
+  <a href="#running-on-a-cluster" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Tracking progress
+        Running on a cluster
       
     </span>
   </a>
@@ -697,21 +729,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#loading-results" class="md-nav__link">
+  <a href="#saving-and-sharing-a-grid" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Loading results
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#saving-loading-and-sharing-a-grid" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Saving, loading, and sharing a grid
+        Saving and sharing a grid
       
     </span>
   </a>
@@ -734,14 +755,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../custom-approach/" class="md-nav__link">
+      <a href="../custom-dataset/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Implementing a Custom Approach
+    Creating a Custom Dataset
   
 
     
@@ -762,14 +783,42 @@
   
   
     <li class="md-nav__item">
-      <a href="../custom-dataset/" class="md-nav__link">
+      <a href="../describing-a-task/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-    Creating a Custom Dataset
+    Describing a Task
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../custom-approach/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Implementing a Custom Approach
   
 
     
@@ -818,6 +867,90 @@
   
   
     <li class="md-nav__item">
+      <a href="../extending/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Extending SRToolkit
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../expression-manipulation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Expression Manipulation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../fitting-and-comparing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Fitting and Comparing Expressions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../sharing/" class="md-nav__link">
         
   
@@ -825,7 +958,709 @@
   <span class="md-ellipsis">
     
   
-    Sharing Custom Implementations
+    Sharing Tasks, Grids and Code
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../concepts/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Concepts
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_3" id="__nav_3_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Concepts
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/datasets/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Datasets
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/background-knowledge/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Background knowledge
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/data/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Samplers, data sources and the cache
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/benchmarks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Benchmarks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/evaluator/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The evaluator
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/ranking-and-settings/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Ranking and settings
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/constants/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Free constants and fitting
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/results/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Results
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/callbacks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Callbacks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/approaches/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Approaches
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/experiments/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Experiment grids
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/expressions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Symbols and expressions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/compile-and-simplify/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Compiling and simplifying
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/expression-constraints/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Expression constraints
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/units/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Units
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/measures/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Measures
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/grammars/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Grammars
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/grammar-constraints/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Grammar constraints
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/sharing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Sharing archives
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/bundles/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Bundles
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/serialization/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Saving values
   
 
     
@@ -882,7 +1717,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -904,14 +1739,14 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_3" id="__nav_3_label" tabindex="0">
+              <label class="md-nav__link " for="__nav_4" id="__nav_4_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -975,7 +1810,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_2" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_2" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -997,14 +1832,14 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_3_2" id="__nav_3_2_label" tabindex="0">
+              <label class="md-nav__link " for="__nav_4_2" id="__nav_4_2_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_2_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3_2">
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_2">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1410,7 +2245,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_2_15" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_2_15" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -1432,14 +2267,14 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_3_2_15" id="__nav_3_2_15_label" tabindex="0">
+              <label class="md-nav__link " for="__nav_4_2_15" id="__nav_4_2_15_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_3_2_15_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3_2_15">
+        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_4_2_15_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_2_15">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1589,7 +2424,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_3" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_3" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -1611,14 +2446,14 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_3_3" id="__nav_3_3_label" tabindex="0">
+              <label class="md-nav__link " for="__nav_4_3" id="__nav_4_3_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_3_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3_3">
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_3">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1878,7 +2713,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_4" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_4" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -1900,14 +2735,14 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_3_4" id="__nav_3_4_label" tabindex="0">
+              <label class="md-nav__link " for="__nav_4_4" id="__nav_4_4_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_4_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3_4">
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_4">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -2237,7 +3072,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_5" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_5" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -2259,14 +3094,14 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_3_5" id="__nav_3_5_label" tabindex="0">
+              <label class="md-nav__link " for="__nav_4_5" id="__nav_4_5_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_5_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3_5">
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_5">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -2398,7 +3233,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_6" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_6" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -2420,14 +3255,14 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_3_6" id="__nav_3_6_label" tabindex="0">
+              <label class="md-nav__link " for="__nav_4_6" id="__nav_4_6_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_6_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3_6">
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_6">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -2527,10 +3362,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_7" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_7" >
         
           
-          <label class="md-nav__link" for="__nav_3_7" id="__nav_3_7_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_4_7" id="__nav_4_7_label" tabindex="0">
             
   
   
@@ -2548,8 +3383,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_7_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3_7">
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_7">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -2711,10 +3546,10 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#setting-up-an-experimentgrid" class="md-nav__link">
+  <a href="#setting-up-a-grid" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Setting up an ExperimentGrid
+        Setting up a grid
       
     </span>
   </a>
@@ -2722,10 +3557,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#adapting-models" class="md-nav__link">
+  <a href="#running-jobs-and-tracking-progress" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Adapting models
+        Running jobs and tracking progress
       
     </span>
   </a>
@@ -2733,10 +3568,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#running-jobs-locally" class="md-nav__link">
+  <a href="#interrupted-crashed-and-repeated-jobs" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Running jobs locally
+        Interrupted, crashed and repeated jobs
       
     </span>
   </a>
@@ -2744,10 +3579,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#generating-commands-for-parallel-execution" class="md-nav__link">
+  <a href="#approaches-that-adapt-once" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Generating commands for parallel execution
+        Approaches that adapt once
       
     </span>
   </a>
@@ -2755,10 +3590,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#tracking-progress" class="md-nav__link">
+  <a href="#running-on-a-cluster" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Tracking progress
+        Running on a cluster
       
     </span>
   </a>
@@ -2766,21 +3601,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#loading-results" class="md-nav__link">
+  <a href="#saving-and-sharing-a-grid" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Loading results
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#saving-loading-and-sharing-a-grid" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Saving, loading, and sharing a grid
+        Saving and sharing a grid
       
     </span>
   </a>
@@ -2813,142 +3637,143 @@
 
 
 <h1 id="running-experiments">Running Experiments</h1>
-<p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ExperimentGrid&lt;/span&gt;" href="../../references/experiments/experiment_grid/#SRToolkit.experiments.experiment_grid.ExperimentGrid">ExperimentGrid</a> manages the cross-product of datasets × approaches × seeds. Jobs can run locally or be dispatched to an HPC cluster, and results are automatically resumed if a run is interrupted.</p>
-<h2 id="setting-up-an-experimentgrid">Setting up an ExperimentGrid</h2>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.dataset</span><span class="w"> </span><span class="kn">import</span> <span class="n">Feynman</span>
-<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.approaches</span><span class="w"> </span><span class="kn">import</span> <span class="n">EDHiE</span><span class="p">,</span> <span class="n">ProGED</span>
+<p>An <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ExperimentGrid&lt;/span&gt;" href="../../references/experiments/experiment_grid/#SRToolkit.experiments.experiment_grid.ExperimentGrid">ExperimentGrid</a> runs every
+combination of datasets × approaches × seeds. Each combination is a job with its own result
+file, so a grid can run in one process, in parallel on a cluster, or a bit at a time: finished
+jobs are never run again, and interrupted ones resume.</p>
+<h2 id="setting-up-a-grid">Setting up a grid</h2>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.approaches</span><span class="w"> </span><span class="kn">import</span> <span class="n">ProGED</span>
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.dataset</span><span class="w"> </span><span class="kn">import</span> <span class="n">Nguyen</span>
 <a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.experiments</span><span class="w"> </span><span class="kn">import</span> <span class="n">ExperimentGrid</span>
 <a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>
-<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="n">bm</span> <span class="o">=</span> <span class="n">Feynman</span><span class="p">()</span>
-<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="n">datasets</span> <span class="o">=</span> <span class="p">[</span><span class="n">bm</span><span class="o">.</span><span class="n">create_dataset</span><span class="p">(</span><span class="n">n</span><span class="p">)</span> <span class="k">for</span> <span class="n">n</span> <span class="ow">in</span> <span class="n">bm</span><span class="o">.</span><span class="n">list_datasets</span><span class="p">(</span><span class="n">num_variables</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">verbose</span><span class="o">=</span><span class="kc">False</span><span class="p">)[:</span><span class="mi">4</span><span class="p">]]</span>
-<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>
-<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a><span class="c1"># EDHiE's training depends on the symbol library, reference grammar and required constraints;</span>
-<a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a><span class="c1"># these datasets share all three, so map each to a shared weights file</span>
-<a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a><span class="n">adapted_states</span> <span class="o">=</span> <span class="p">{</span>
-<a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>    <span class="s2">"EDHiE"</span><span class="p">:</span> <span class="p">{</span><span class="n">ds</span><span class="o">.</span><span class="n">dataset_name</span><span class="p">:</span> <span class="s2">"edhie_2v.pt"</span> <span class="k">for</span> <span class="n">ds</span> <span class="ow">in</span> <span class="n">datasets</span><span class="p">}</span>
-<a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a><span class="p">}</span>
-<a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a>
-<a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a><span class="n">grid</span> <span class="o">=</span> <span class="n">ExperimentGrid</span><span class="p">(</span>
-<a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a>    <span class="n">datasets</span><span class="o">=</span><span class="n">datasets</span><span class="p">,</span>
-<a id="__codelineno-0-16" name="__codelineno-0-16" href="#__codelineno-0-16"></a>    <span class="n">approaches</span><span class="o">=</span><span class="p">[</span><span class="n">ProGED</span><span class="p">(),</span> <span class="n">EDHiE</span><span class="p">()],</span>
-<a id="__codelineno-0-17" name="__codelineno-0-17" href="#__codelineno-0-17"></a>    <span class="n">num_experiments</span><span class="o">=</span><span class="mi">5</span><span class="p">,</span>
-<a id="__codelineno-0-18" name="__codelineno-0-18" href="#__codelineno-0-18"></a>    <span class="n">results_dir</span><span class="o">=</span><span class="s2">"results/feynman_run"</span><span class="p">,</span>
-<a id="__codelineno-0-19" name="__codelineno-0-19" href="#__codelineno-0-19"></a>    <span class="n">initial_seed</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span>
-<a id="__codelineno-0-20" name="__codelineno-0-20" href="#__codelineno-0-20"></a>    <span class="n">adapted_states</span><span class="o">=</span><span class="n">adapted_states</span><span class="p">,</span>
-<a id="__codelineno-0-21" name="__codelineno-0-21" href="#__codelineno-0-21"></a><span class="p">)</span>
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="n">nguyen</span> <span class="o">=</span> <span class="n">Nguyen</span><span class="p">()</span>
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="n">datasets</span> <span class="o">=</span> <span class="p">[</span><span class="n">nguyen</span><span class="o">.</span><span class="n">create_dataset</span><span class="p">(</span><span class="n">name</span><span class="p">)</span> <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="p">[</span><span class="s2">"NG-1"</span><span class="p">,</span> <span class="s2">"NG-8"</span><span class="p">]]</span>
+<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="k">for</span> <span class="n">dataset</span> <span class="ow">in</span> <span class="n">datasets</span><span class="p">:</span>
+<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>    <span class="n">dataset</span><span class="o">.</span><span class="n">max_evaluations</span> <span class="o">=</span> <span class="mi">2000</span>
+<a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>
+<a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a><span class="n">grid</span> <span class="o">=</span> <span class="n">ExperimentGrid</span><span class="p">(</span>
+<a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>    <span class="n">datasets</span><span class="o">=</span><span class="n">datasets</span><span class="p">,</span>
+<a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a>    <span class="n">approaches</span><span class="o">=</span><span class="p">[</span><span class="n">ProGED</span><span class="p">(),</span> <span class="n">ProGED</span><span class="p">(</span><span class="n">skip_evaluated</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"ProGED-noskip"</span><span class="p">)],</span>
+<a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a>    <span class="n">num_experiments</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span>
+<a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a>    <span class="n">results_dir</span><span class="o">=</span><span class="s2">"runs/nguyen"</span><span class="p">,</span>
+<a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a><span class="p">)</span>
 </code></pre></div>
-<p>Results land at <code>results_dir/{dataset}/{approach}/exp_{seed}.json</code>. Re-running never overwrites completed jobs.</p>
-<h2 id="adapting-models">Adapting models</h2>
-<p>For approaches with <code>adaptation_scope="once"</code> (like EDHiE), the state must be adapted once per (approach, dataset) pair before the experiments run. For a local run, call <code>adapt_if_missing()</code> — it adapts every pair whose state file is absent and saves it to the path given in <code>adapted_states</code>:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="n">grid</span><span class="o">.</span><span class="n">adapt_if_missing</span><span class="p">()</span>
+<p><code>datasets</code> also takes a whole benchmark (<code>datasets=Nguyen()</code>). The approaches of a grid need
+different names, so two variants of one approach are told apart by <code>name</code>. Seeds run from
+<code>initial_seed</code> (default 0). <code>callbacks</code>, <code>top_k</code>, <code>keep_all_models</code> and the checkpoint options of
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;evaluate_approach&lt;/span&gt;" href="../../references/dataset/dataset/#SRToolkit.dataset.dataset.Dataset.evaluate_approach">evaluate_approach</a> apply to every job.</p>
+<h2 id="running-jobs-and-tracking-progress">Running jobs and tracking progress</h2>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="k">for</span> <span class="n">job</span> <span class="ow">in</span> <span class="n">grid</span><span class="o">.</span><span class="n">create_jobs</span><span class="p">():</span>  <span class="c1"># jobs that are not done yet</span>
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>    <span class="n">job</span><span class="o">.</span><span class="n">run</span><span class="p">()</span>
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>
+<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="n">grid</span><span class="o">.</span><span class="n">progress</span><span class="p">()</span>
 </code></pre></div>
-<p>When several datasets share one <code>state_path</code> (as in the EDHiE example above, where adaptation is per symbol space rather than per dataset), that path is adapted <strong>once</strong> — on the first dataset listed for it — and the remaining datasets reuse the result. An informational warning lists the shared paths so an accidental collision is easy to spot; if adaptation should differ per dataset, give each dataset a distinct <code>state_path</code>.</p>
-<p>For a cluster run you don't need this: <code>save_commands</code> emits one parallel-safe adapt command per pair into a separate prepare file (see below).</p>
-<h2 id="running-jobs-locally">Running jobs locally</h2>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="k">for</span> <span class="n">job</span> <span class="ow">in</span> <span class="n">grid</span><span class="o">.</span><span class="n">create_jobs</span><span class="p">():</span>   <span class="c1"># skips already-completed jobs by default</span>
-<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>    <span class="n">job</span><span class="o">.</span><span class="n">run</span><span class="p">()</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>Dataset           ProGED  ProGED-noskip
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>---------------------------------------
+<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>NG-1                 2/2            2/2
+<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>NG-8                 2/2            2/2
 </code></pre></div>
-<h2 id="generating-commands-for-parallel-execution">Generating commands for parallel execution</h2>
-<p>For larger experiments, write a commands file and run it with GNU Parallel or a SLURM array:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="n">grid</span><span class="o">.</span><span class="n">save_commands</span><span class="p">(</span><span class="s2">"results/feynman_run/commands.sh"</span><span class="p">)</span>
+<p><code>progress()</code> also lists jobs that are running, were interrupted or crashed.
+<code>load_results</code> returns the <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Results&lt;/span&gt;" href="../../references/evaluation/results/#SRToolkit.evaluation.results.Results">Results</a> of one dataset and
+approach (see <a href="../analysing-results/">Analysing Results</a>):</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="k">for</span> <span class="n">result</span> <span class="ow">in</span> <span class="n">grid</span><span class="o">.</span><span class="n">load_results</span><span class="p">(</span><span class="s2">"NG-8"</span><span class="p">,</span> <span class="s2">"ProGED"</span><span class="p">):</span>
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>    <span class="nb">print</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">best_expr</span><span class="p">,</span> <span class="n">result</span><span class="o">.</span><span class="n">min_error</span><span class="p">,</span> <span class="n">result</span><span class="o">.</span><span class="n">success</span><span class="p">)</span>
 </code></pre></div>
-<p><code>save_commands</code> writes the grid to <code>results_dir/grid.json</code> and <strong>materialises every
-dataset's data into the cache once, in this process</strong> — so data is fetched a single time
-on the machine writing the commands (typically the only node with network access on a
-cluster), and the parallel workers only read it. It then emits one self-contained CLI call
-per job, each referencing that single file plus the identifiers needed to rebuild the job:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>python<span class="w"> </span>-m<span class="w"> </span>SRToolkit.experiments<span class="w"> </span>run_job<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="w">    </span>--grid<span class="w"> </span>results/feynman_run/grid.json<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="w">    </span>--dataset<span class="w"> </span>I.12.1<span class="w"> </span>--approach<span class="w"> </span>ProGED<span class="w"> </span>--seed<span class="w"> </span><span class="m">0</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>X_0/sqrt(X_0)/X_0*X_0 9.14321669947941e-16 True
+<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>sqrt(X_0) 0.0 True
 </code></pre></div>
-<p>If any <code>adaptation_scope="once"</code> approach still needs state, a sibling <code>prepare_commands.sh</code>
-is written too, with one independent adapt command per (approach, dataset) pair. <strong>Run the
-prepare file to completion first, then the experiments file</strong> — a platform-agnostic two
-phases, no scheduler-specific dependencies needed:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>cat<span class="w"> </span>results/feynman_run/prepare_commands.sh<span class="w"> </span><span class="p">|</span><span class="w"> </span>parallel<span class="w"> </span>-j<span class="w"> </span><span class="m">8</span><span class="w">   </span><span class="c1"># only if it exists</span>
-<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>cat<span class="w"> </span>results/feynman_run/commands.sh<span class="w">        </span><span class="p">|</span><span class="w"> </span>parallel<span class="w"> </span>-j<span class="w"> </span><span class="m">8</span>
-</code></pre></div>
-<p>Or submit each phase to SLURM (the second array depending on the first):</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>sbatch<span class="w"> </span>--array<span class="o">=</span><span class="m">1</span>-<span class="k">$(</span>wc<span class="w"> </span>-l<span class="w"> </span>&lt;<span class="w"> </span>commands.sh<span class="k">)</span><span class="w"> </span>run_array.sh
-</code></pre></div>
-<h2 id="tracking-progress">Tracking progress</h2>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="n">grid</span><span class="o">.</span><span class="n">progress</span><span class="p">()</span>
-</code></pre></div>
-<p>Prints a dataset × approach table showing <code>done/total</code> completed experiments:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>Dataset        ProGED    EDHiE
-<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>-----------   -------   ------
-<a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a>I.12.1           5/5      3/5
-<a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a>I.12.2           2/5      0/5
-</code></pre></div>
-<p>On a cluster you can print the same table from the shell without opening Python:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>python<span class="w"> </span>-m<span class="w"> </span>SRToolkit.experiments<span class="w"> </span>progress<span class="w"> </span>--grid<span class="w"> </span>results/feynman_run/grid.json
-</code></pre></div>
-<h2 id="loading-results">Loading results</h2>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="n">results</span> <span class="o">=</span> <span class="n">grid</span><span class="o">.</span><span class="n">load_results</span><span class="p">(</span><span class="s2">"I.12.1"</span><span class="p">,</span> <span class="s2">"ProGED"</span><span class="p">)</span>
-<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a>
-<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a><span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="n">results</span><span class="p">:</span>
-<a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a>    <span class="nb">print</span><span class="p">(</span><span class="n">r</span><span class="o">.</span><span class="n">best_expr</span><span class="p">,</span> <span class="n">r</span><span class="o">.</span><span class="n">min_error</span><span class="p">,</span> <span class="n">r</span><span class="o">.</span><span class="n">success</span><span class="p">)</span>
-</code></pre></div>
-<h2 id="saving-loading-and-sharing-a-grid">Saving, loading, and sharing a grid</h2>
-<p>A grid serialises three different ways, each for a different audience:</p>
+<h2 id="interrupted-crashed-and-repeated-jobs">Interrupted, crashed and repeated jobs</h2>
+<p>Each job keeps its files in <code>results_dir/{dataset}/{approach}/</code>:</p>
 <table>
 <thead>
 <tr>
-<th>Goal</th>
-<th>Call</th>
-<th>Produces</th>
+<th>File</th>
+<th>Meaning</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>Resume your own run in place</td>
-<td><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;save&lt;/span&gt;" href="../../references/experiments/experiment_grid/#SRToolkit.experiments.experiment_grid.ExperimentGrid.save">save</a> / <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;from_dict&lt;/span&gt;
-
-
-  &lt;span class=&quot;doc doc-labels&quot;&gt;
-      &lt;small class=&quot;doc doc-label doc-label-classmethod&quot;&gt;&lt;code&gt;classmethod&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt;" href="../../references/experiments/experiment_grid/#SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict">from_dict</a></td>
-<td>one <code>results_dir/grid.json</code> (recipe + local <code>adapted_states</code>)</td>
+<td><code>exp_{seed}.json</code></td>
+<td>the result; the job is done</td>
 </tr>
 <tr>
-<td>Hand someone the recipe</td>
-<td><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;to_dict&lt;/span&gt;" href="../../references/experiments/experiment_grid/#SRToolkit.experiments.experiment_grid.ExperimentGrid.to_dict">to_dict</a> / <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;from_dict&lt;/span&gt;
-
-
-  &lt;span class=&quot;doc doc-labels&quot;&gt;
-      &lt;small class=&quot;doc doc-label doc-label-classmethod&quot;&gt;&lt;code&gt;classmethod&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt;" href="../../references/experiments/experiment_grid/#SRToolkit.experiments.experiment_grid.ExperimentGrid.from_dict">from_dict</a></td>
-<td>one JSON dict, no local paths</td>
+<td><code>exp_{seed}.sqlite</code></td>
+<td>the checkpoint, while the job is unfinished</td>
 </tr>
 <tr>
-<td>Hand someone everything</td>
-<td><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;save&lt;/span&gt;" href="../../references/share/#SRToolkit.share.save">share.save</a> / <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;load&lt;/span&gt;" href="../../references/share/#SRToolkit.share.load">share.load</a></td>
-<td>one <code>.zip</code>: recipe, data, custom code and, optionally, results</td>
+<td><code>exp_{seed}.lock</code></td>
+<td>the job is running, so no second process runs it</td>
 </tr>
 </tbody>
 </table>
-<p><code>save()</code> writes a single file and <code>from_dict</code> reads it back, with <code>results_dir</code> set to
-wherever the file currently lives, so a run directory can be moved or mounted elsewhere and
-still resumes correctly:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="n">grid</span><span class="o">.</span><span class="n">save</span><span class="p">()</span>                                   <span class="c1"># → results/feynman_run/grid.json</span>
-<a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a><span class="n">grid</span> <span class="o">=</span> <span class="n">ExperimentGrid</span><span class="o">.</span><span class="n">from_dict</span><span class="p">(</span><span class="s2">"results/feynman_run/grid.json"</span><span class="p">)</span>
+<p><code>job.status</code> reads them: <code>"done"</code>, <code>"running"</code>, <code>"not started"</code>, <code>"interrupted"</code> (stopped by
+Ctrl-C or SIGTERM) or <code>"crashed"</code>. Running an interrupted or crashed job again resumes it from its
+checkpoint; nothing else is needed after a crash, a timeout or a killed process. To run a done
+job again from scratch, use <code>job.run(rerun=True)</code>.</p>
+<p>To give finished jobs a larger budget later, create the grid with <code>keep_checkpoint=True</code> and
+extend them: <code>job.extend(max_evaluations=50_000)</code> continues the run where it stopped, as
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;extend_run&lt;/span&gt;" href="../../references/dataset/dataset/#SRToolkit.dataset.dataset.Dataset.extend_run">Dataset.extend_run</a> does.</p>
+<h2 id="approaches-that-adapt-once">Approaches that adapt once</h2>
+<p>Some approaches learn something from the task before they search. EDHiE, for example, trains a
+model on the symbol library (it needs <code>pip install 'symbolic-regression-toolkit[approaches]'</code>).
+Give each (approach, dataset) pair a state file, and adapt the missing ones before running:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.approaches</span><span class="w"> </span><span class="kn">import</span> <span class="n">EDHiE</span>
+<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.dataset</span><span class="w"> </span><span class="kn">import</span> <span class="n">Feynman</span>
+<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>
+<a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="n">feynman</span> <span class="o">=</span> <span class="n">Feynman</span><span class="p">()</span>
+<a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a><span class="n">datasets</span> <span class="o">=</span> <span class="p">[</span><span class="n">feynman</span><span class="o">.</span><span class="n">create_dataset</span><span class="p">(</span><span class="n">n</span><span class="p">)</span> <span class="k">for</span> <span class="n">n</span> <span class="ow">in</span> <span class="n">feynman</span><span class="o">.</span><span class="n">list_datasets</span><span class="p">(</span><span class="n">num_variables</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">verbose</span><span class="o">=</span><span class="kc">False</span><span class="p">)[:</span><span class="mi">4</span><span class="p">]]</span>
+<a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a>
+<a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a><span class="n">grid</span> <span class="o">=</span> <span class="n">ExperimentGrid</span><span class="p">(</span>
+<a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a>    <span class="n">datasets</span><span class="o">=</span><span class="n">datasets</span><span class="p">,</span>
+<a id="__codelineno-5-9" name="__codelineno-5-9" href="#__codelineno-5-9"></a>    <span class="n">approaches</span><span class="o">=</span><span class="p">[</span><span class="n">ProGED</span><span class="p">(),</span> <span class="n">EDHiE</span><span class="p">()],</span>
+<a id="__codelineno-5-10" name="__codelineno-5-10" href="#__codelineno-5-10"></a>    <span class="n">num_experiments</span><span class="o">=</span><span class="mi">5</span><span class="p">,</span>
+<a id="__codelineno-5-11" name="__codelineno-5-11" href="#__codelineno-5-11"></a>    <span class="n">results_dir</span><span class="o">=</span><span class="s2">"runs/feynman"</span><span class="p">,</span>
+<a id="__codelineno-5-12" name="__codelineno-5-12" href="#__codelineno-5-12"></a>    <span class="c1"># these datasets share their symbols, grammar and constraints, so they share one trained model</span>
+<a id="__codelineno-5-13" name="__codelineno-5-13" href="#__codelineno-5-13"></a>    <span class="n">adapted_states</span><span class="o">=</span><span class="p">{</span><span class="s2">"EDHiE"</span><span class="p">:</span> <span class="p">{</span><span class="n">ds</span><span class="o">.</span><span class="n">dataset_name</span><span class="p">:</span> <span class="s2">"runs/feynman/edhie_2v.pt"</span> <span class="k">for</span> <span class="n">ds</span> <span class="ow">in</span> <span class="n">datasets</span><span class="p">}},</span>
+<a id="__codelineno-5-14" name="__codelineno-5-14" href="#__codelineno-5-14"></a><span class="p">)</span>
+<a id="__codelineno-5-15" name="__codelineno-5-15" href="#__codelineno-5-15"></a><span class="n">grid</span><span class="o">.</span><span class="n">adapt_if_missing</span><span class="p">()</span>
 </code></pre></div>
-<p>To share the <em>setup</em> without your machine-local paths or results, pass the
-<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;to_dict&lt;/span&gt;" href="../../references/experiments/experiment_grid/#SRToolkit.experiments.experiment_grid.ExperimentGrid.to_dict">to_dict</a> recipe (a plain dict). The recipient
-needs the same datasets reachable (downloaded, regenerated from a seed, or already cached) and
-any custom <code>.srtk</code> bundles installed.</p>
-<p>To share <em>everything</em> in one file, use <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;save&lt;/span&gt;" href="../../references/share/#SRToolkit.share.save">share.save</a>:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit</span><span class="w"> </span><span class="kn">import</span> <span class="n">share</span>
-<a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a>
-<a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a><span class="n">share</span><span class="o">.</span><span class="n">save</span><span class="p">(</span><span class="n">grid</span><span class="p">,</span> <span class="s2">"share/feynman_run.zip"</span><span class="p">,</span> <span class="n">results</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>   <span class="c1"># results=True also ships finished runs</span>
+<p>A state file shared by several datasets is adapted once, on the first of them, with a warning that
+lists the shared files. <code>grid.adapt_one("EDHiE", name, force=True)</code> adapts one pair again.</p>
+<h2 id="running-on-a-cluster">Running on a cluster</h2>
+<p><code>save_commands</code> writes the grid to <code>results_dir/grid.json</code>, fetches every dataset into the
+cache (so workers without network access only read it), and writes one command per job that is not
+done:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="n">grid</span><span class="o">.</span><span class="n">save_commands</span><span class="p">(</span><span class="s2">"runs/feynman/commands.txt"</span><span class="p">)</span>
 </code></pre></div>
-<p>It ships the datasets' data and the installed bundles that hold the grid's custom classes (pass
-others with <code>bundles=[...]</code>). The recipient loads it in one call; <code>install_bundles=True</code>
-installs the shipped code, and <code>results_dir</code> defaults to the archive name minus <code>.zip</code>:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a><span class="n">grid</span> <span class="o">=</span> <span class="n">share</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="s2">"share/feynman_run.zip"</span><span class="p">,</span> <span class="n">install_bundles</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">results_dir</span><span class="o">=</span><span class="s2">"my_results"</span><span class="p">)</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>python<span class="w"> </span>-m<span class="w"> </span>SRToolkit.experiments<span class="w"> </span>run_job<span class="w"> </span>--grid<span class="w"> </span>/home/me/runs/feynman/grid.json<span class="w"> </span>--dataset<span class="w"> </span>I.12.1<span class="w"> </span>--approach<span class="w"> </span>ProGED<span class="w"> </span>--seed<span class="w"> </span><span class="m">0</span>
 </code></pre></div>
-<p>See <a href="../sharing/#sharing-a-complete-experiment">Sharing Custom Implementations</a> for how this
-fits the code / config / data sharing model.</p>
+<p>If some pairs still need adapting, it also writes <code>prepare_commands.txt</code>, which must finish
+before the jobs start. Run the lines with any tool, e.g. GNU Parallel:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>parallel<span class="w"> </span>-j<span class="w"> </span><span class="m">8</span><span class="w"> </span>&lt;<span class="w"> </span>runs/feynman/prepare_commands.txt<span class="w">  </span><span class="c1"># only if it exists</span>
+<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>parallel<span class="w"> </span>-j<span class="w"> </span><span class="m">8</span><span class="w"> </span>&lt;<span class="w"> </span>runs/feynman/commands.txt
+</code></pre></div>
+<p>or as SLURM job arrays. This script runs the <code>$SLURM_ARRAY_TASK_ID</code>-th command of a file (the
+files start with a <code>#</code> comment line, which it skips):</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="ch">#!/bin/bash</span>
+<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="c1">#SBATCH --time=04:00:00 --mem=4G</span>
+<a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a>grep<span class="w"> </span>-v<span class="w"> </span><span class="s1">'^#'</span><span class="w"> </span><span class="s2">"</span><span class="nv">$1</span><span class="s2">"</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>sed<span class="w"> </span>-n<span class="w"> </span><span class="s2">"</span><span class="si">${</span><span class="nv">SLURM_ARRAY_TASK_ID</span><span class="si">}</span><span class="s2">p"</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>bash
+</code></pre></div>
+<p>Save it as <code>run_line.sh</code>, then submit the prepare file and the jobs, the second waiting for the
+first:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="nb">cd</span><span class="w"> </span>runs/feynman
+<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a><span class="nv">prep</span><span class="o">=</span><span class="k">$(</span>sbatch<span class="w"> </span>--parsable<span class="w"> </span>--array<span class="o">=</span><span class="m">1</span>-<span class="k">$(</span>grep<span class="w"> </span>-vc<span class="w"> </span><span class="s1">'^#'</span><span class="w"> </span>prepare_commands.txt<span class="k">)</span><span class="w"> </span>run_line.sh<span class="w"> </span>prepare_commands.txt<span class="k">)</span>
+<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a>sbatch<span class="w"> </span>--dependency<span class="o">=</span>afterok:<span class="nv">$prep</span><span class="w"> </span>--array<span class="o">=</span><span class="m">1</span>-<span class="k">$(</span>grep<span class="w"> </span>-vc<span class="w"> </span><span class="s1">'^#'</span><span class="w"> </span>commands.txt<span class="k">)</span><span class="w"> </span>run_line.sh<span class="w"> </span>commands.txt
+</code></pre></div>
+<p>Without a prepare file, submit only the second line, without <code>--dependency</code>.</p>
+<p>The same steps are available from the shell, for a saved grid:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>python<span class="w"> </span>-m<span class="w"> </span>SRToolkit.experiments<span class="w"> </span>commands<span class="w"> </span>--grid<span class="w"> </span>runs/feynman/grid.json<span class="w"> </span>--out<span class="w"> </span>runs/feynman/commands.txt
+<a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a>python<span class="w"> </span>-m<span class="w"> </span>SRToolkit.experiments<span class="w"> </span>adapt<span class="w"> </span>--grid<span class="w"> </span>runs/feynman/grid.json
+<a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a>python<span class="w"> </span>-m<span class="w"> </span>SRToolkit.experiments<span class="w"> </span>progress<span class="w"> </span>--grid<span class="w"> </span>runs/feynman/grid.json
+</code></pre></div>
+<p>A job that was cut off by the scheduler resumes when its line runs again: regenerate the file
+with <code>commands</code> (it lists unfinished jobs only) and submit it again. All options are in the
+<a href="../../references/experiments/cli/">command line reference</a>.</p>
+<h2 id="saving-and-sharing-a-grid">Saving and sharing a grid</h2>
+<p><code>grid.save()</code> writes <code>results_dir/grid.json</code>, and <code>ExperimentGrid.from_dict("runs/feynman/grid.json")</code>
+reads it back, with <code>results_dir</code> set to wherever the file now is. To hand a grid to someone else,
+with its data, custom code and (optionally) results, use
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;save&lt;/span&gt;" href="../../references/share/#SRToolkit.share.save">share.save</a>; see <a href="../sharing/">Sharing</a>.</p>
 
 
 
@@ -2987,7 +3812,7 @@ fits the code / config / data sharing model.</p>
       <nav class="md-footer__inner md-grid" aria-label="Footer" >
         
           
-          <a href="../benchmarking/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Benchmarking SR Approaches">
+          <a href="../analysing-results/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Analysing Results">
             <div class="md-footer__button md-icon">
               
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
@@ -2997,20 +3822,20 @@ fits the code / config / data sharing model.</p>
                 Previous
               </span>
               <div class="md-ellipsis">
-                Benchmarking SR Approaches
+                Analysing Results
               </div>
             </div>
           </a>
         
         
           
-          <a href="../custom-approach/" class="md-footer__link md-footer__link--next" aria-label="Next: Implementing a Custom Approach">
+          <a href="../custom-dataset/" class="md-footer__link md-footer__link--next" aria-label="Next: Creating a Custom Dataset">
             <div class="md-footer__title">
               <span class="md-footer__direction">
                 Next
               </span>
               <div class="md-ellipsis">
-                Implementing a Custom Approach
+                Creating a Custom Dataset
               </div>
             </div>
             <div class="md-footer__button md-icon">
@@ -3076,6 +3901,12 @@ fits the code / config / data sharing model.</p>
     
     
       <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+        <script src="../../javascripts/katex.js"></script>
+      
+        <script src="../../assets/external/unpkg.com/katex@0.16.22/dist/katex.min.js"></script>
+      
+        <script src="../../assets/external/unpkg.com/katex@0.16.22/dist/contrib/auto-render.min.js"></script>
       
         <script src="../../assets/external/unpkg.com/mermaid@11/dist/mermaid.min.js"></script>
       
