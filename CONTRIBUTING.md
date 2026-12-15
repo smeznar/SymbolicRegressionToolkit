@@ -126,12 +126,12 @@ def rmse(predict: PredictFn, X: np.ndarray, y: np.ndarray) -> float:
     """
 ```
 
-**Checking a module strictly** (the project config still ignores some docstring rules codebase-wide while modules are being reviewed):
+**Checking docstrings**: `ruff check` enforces the docstring rules (the project config enables the `D` rules and the `DOC` rules for undocumented returns, yields and exceptions), and `mkdocs build` fails on any warning, such as a broken cross-reference:
 
 ```bash
-ruff check SRToolkit/path/to/module.py --isolated --preview --select D,DOC --config 'lint.pydocstyle.convention="google"'
+ruff check SRToolkit/path/to/module.py
 pytest --doctest-modules SRToolkit/path/to/module.py
-mkdocs build --strict
+mkdocs build
 ```
 
 ## Writing tests
@@ -165,10 +165,11 @@ Tests check what the code is **supposed** to do, not what it currently does. The
   One behaviour per bullet, at most about 80 characters, ending with `→` and the tests that check it, without the `test_` prefix: ``→ `add_symbol_invalid_raises` ``, or one case: ``→ `add_symbol_invalid_raises[bad-type]` ``. `python scripts/test_view.py` checks every map (each test referenced, each reference real, each public function with a section) and writes copies to `notes/test_maps/` that add to each heading the dates its code and newest test last changed, with ⚠ when the code changed after its tests.
 
   A test without one of these reasons does not belong. Implied behaviour that a typical user should rely on explicitly belongs in the docstring; rare details stay in the tests. Use the strongest one or two oracles per behaviour, parametrized tables for edge cases and invalid inputs, and one `xfail` per distinct bug. Tests that kill no mutant the others miss, and are not the only test for their reason, should be merged or deleted.
-- Coverage finds untested code; mutation testing shows whether tested code is actually checked. Always run mutmut with a worker cap and a memory limit, because each worker imports the full scientific stack:
+- Coverage finds untested code; mutation testing shows whether tested code is actually checked. Always run mutmut on one module, with a worker cap, a memory limit for the whole run and one per process: each worker imports the full scientific stack, and a mutant of a stopping condition can grow without bound (a plain 8 GB cap still froze a laptop). With `ulimit -v`, such a mutant crashes alone and counts as killed:
 
   ```bash
-  systemd-run --user --scope -p MemoryMax=8G -p MemorySwapMax=0 mutmut run --max-children 4 "SRToolkit.utils.measures*"
+  systemd-run --user --scope -p MemoryMax=5G -p MemorySwapMax=0 -p CPUQuota=400% \
+      bash -c 'ulimit -v 2000000; exec nice -n 10 mutmut run --max-children 2 "SRToolkit.utils.measures*"'
   ```
 
   Construct the object inside the test when its constructor logic is under test: mutmut imports the test module once, so objects built in a `parametrize` list exist before a mutant is switched on, and constructor mutants look like survivors.

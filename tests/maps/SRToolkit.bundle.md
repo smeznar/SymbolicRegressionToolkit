@@ -99,6 +99,7 @@ itself, which runs at `import SRToolkit` before any test (its effect is checked)
 - A nested dict with its own `_bundle` is left for its own from_dict. → `bind_config_skips_nested_bundle_dict`
 - Version: explicit, else the config's for that bundle, else the latest. → `bind_config_version_choice`
 - `from_dict` binds a config with `_bundle` automatically. → `from_dict_binds_bundled_config`
+- `Grammar.from_dict` binds a bundled constraint saved with `_bundle`. → `grammar_from_dict_binds_bundled_constraint`
 
 **Guarantees**
 - The input config is not modified. → `bind_config_rewrites_nested_and_strips_keys`
@@ -151,7 +152,7 @@ itself, which runs at `import SRToolkit` before any test (its effect is checked)
 **Raises**
 - ImportError: unimportable path; the message hints at bind_config. → `import_class_errors`
 - TypeError: not a subclass of base, not a class, or base itself. → `import_class_errors`
-- TypeError: Approach.from_dict rejects a class of the wrong kind. → `loaders_reject_wrong_kind`
+- TypeError: Approach.from_dict rejects a class of the wrong kind. (covered) `test_approach.py::TestFromDict::test_errors`
 
 ## bundle_class_index, _repack (internal)
 

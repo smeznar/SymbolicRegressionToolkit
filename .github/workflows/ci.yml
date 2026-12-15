@@ -18,11 +18,14 @@ jobs:
         with:
           python-version: "3.10"
       - name: Install ruff
-        run: pip install ruff
+        # Same version as in .pre-commit-config.yaml.
+        run: pip install ruff==0.15.8
       - name: Check linting
-        run: ruff check SRToolkit/
+        run: ruff check .
       - name: Check formatting
-        run: ruff format --check SRToolkit/
+        run: ruff format --check .
+      - name: Check test maps
+        run: python scripts/test_view.py --out /tmp/test_maps
 
   test:
     runs-on: ubuntu-latest
@@ -47,7 +50,6 @@ jobs:
 
   typecheck:
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -57,3 +59,16 @@ jobs:
         run: pip install ".[dev]"
       - name: Run mypy
         run: mypy SRToolkit/ --ignore-missing-imports
+
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: 3.x
+      - name: Install dependencies
+        run: pip install -r docs/requirements.txt
+      - name: Build docs
+        # strict: true in mkdocs.yml makes any warning fail the build.
+        run: mkdocs build

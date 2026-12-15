@@ -522,7 +522,7 @@ def _infix_to_tree(tokens: list[str], sl: SymbolLibrary) -> Node:
 
     Raises:
         ExpressionParseError: If a token is unknown or the tokens are malformed.
-    """
+    """  # noqa: DOC501 (it raises error(...), an ExpressionParseError)
     expr_str = "".join(tokens)
 
     def error(reason: str) -> ExpressionParseError:

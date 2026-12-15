@@ -101,6 +101,9 @@ def _sample_finite(
     Each redraw draws enough rows for the finite share seen so far, plus 10 %, at most ``_MAX_BATCH``
     and what is left of the ``_MAX_DRAWN * n`` budget.
 
+    Returns:
+        ``(X, y)``: ``n`` input rows and their finite targets.
+
     Raises:
         ValueError: If fewer than ``n`` finite rows are found among ``_MAX_DRAWN * n`` drawn rows.
     """

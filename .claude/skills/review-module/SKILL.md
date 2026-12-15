@@ -68,8 +68,8 @@ the user has to make.
 
 ## Finish
 
-1. Run the gates from the notes (ruff, the strict docstring check, the full suite with coverage, and
-   `mkdocs build --strict` if docstrings changed).
+1. Run the gates from the notes (ruff, which includes the docstring rules, the full suite with coverage,
+   and `mkdocs build` if docstrings changed; it is strict via mkdocs.yml).
 2. Draft `CHANGELOG.md` lines (unreleased section, existing style) for anything a user would notice,
    and show them for approval.
 3. Update `notes/quality_review.md`: tick the module (`[x]`, also for a `[~]` re-review) with a one-line result (tests, bugs fixed, mutation

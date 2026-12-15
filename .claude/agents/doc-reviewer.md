@@ -55,8 +55,8 @@ the user is.** If you describe what the code currently does, its bugs become the
 
 You are given either a **module** (codebase quality review) or a **list of functions, classes or
 methods** in one module (normal development, e.g. what changed in `git diff`). With a list, audit and
-rewrite only those docstrings, plus the module docstring if the change affects what it says. Run the
-strict ruff check on the module, but report only the findings for the named items.
+rewrite only those docstrings, plus the module docstring if the change affects what it says. Run
+`ruff check` on the module, but report only the findings for the named items.
 
 The code may not exist yet: in normal development the docstring is often written first. Then there
 is nothing to compare it against, so audit it for **what a user needs**: the valid inputs (shapes,
@@ -73,9 +73,9 @@ are not gaps.
    that are pedantic relative to it (e.g. validating an input no caller can produce), and prefer the
    behaviour that serves the function's role (e.g. how an error measure should rank models) over
    generic conventions.
-2. Run the strict checks and note their findings:
+2. Run the checks and note their findings:
    ```
-   ruff check <module> --isolated --preview --select D,DOC --config 'lint.pydocstyle.convention="google"'
+   ruff check <module>
    pytest --doctest-modules <module> -p no:cacheprovider -q
    ```
 3. If the handoff file or the caller passes `spec-tester` "Doc clarity" or "Spec gaps" items,
@@ -121,10 +121,10 @@ Apply the audit in the handoff file as amended by the user's decisions there.
   re-export (`SRToolkit.utils.grammar.Grammar.add_rule`): re-export paths to members don't resolve.
 - Run and make pass:
   ```
-  ruff check <module> --isolated --preview --select D,DOC --config 'lint.pydocstyle.convention="google"'
+  ruff check <module>
   ruff format <module>
   pytest --doctest-modules <module> -p no:cacheprovider -q
-  mkdocs build --strict    # only if mkdocs is installed; report if not
+  mkdocs build             # strict via mkdocs.yml; only if mkdocs is installed; report if not
   ```
   If a DOC rule is a false positive (e.g. an exception raised by a callee that is part of the contract),
   explain it rather than contorting the docstring.

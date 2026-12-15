@@ -808,6 +808,9 @@ class _Decoder(nn.Module):
 
         Counts the nodes of each row in ``nodes`` and stops expanding a row once it has more than
         ``max_nodes``, so an untrained decoder cannot build huge trees.
+
+        Returns:
+            The decoded subtrees, one row per row of ``hidden``.
         """
         prediction = F.softmax(self.h2o(hidden), dim=1)
         symbols, left_mask, right_mask = self.sample_symbol(prediction, mask, height)

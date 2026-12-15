@@ -19,8 +19,8 @@ Rules that always apply:
 
 - Explain what you will do and get the user's approval before editing files.
 - Never commit; the user reviews and commits.
-- Run mutmut only through the capped command (`systemd-run --user --scope -p MemoryMax=8G
-  -p MemorySwapMax=0 mutmut run --max-children 4 ...`).
+- Run mutmut only through the capped command from `notes/quality_review.md` (5G scope, CPUQuota,
+  per-process `ulimit -v 2000000`, `--max-children 2`, one module glob); a plain 8G cap froze the machine.
 
 ## 1. Find what changed
 
@@ -73,12 +73,11 @@ or correct it (AskUserQuestion):
 For each touched module:
 ```
 ruff check SRToolkit tests && ruff format --check SRToolkit tests
-ruff check <module> --isolated --preview --select D,DOC --config 'lint.pydocstyle.convention="google"'
+ruff check <module>
 pytest -q -p no:cacheprovider
-mkdocs build --strict        # only if docstrings changed
+mkdocs build                 # strict via mkdocs.yml; only if docstrings changed
 ```
-Report only the strict docstring findings for the changed names; known false positives (exceptions
-raised by a callee or a helper) are fine. Then:
+Report only the docstring findings for the changed names. Then:
 - Suggest `/code-review` on the diff for a bug hunt the tests may not cover.
 - If a user would notice the change (new feature, fix, breaking change), draft a `CHANGELOG.md` line
   under the unreleased section, matching the existing style, and show it for approval.

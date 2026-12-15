@@ -405,6 +405,12 @@ def _as_expression(expr: Any, symbol_library: SymbolLibrary | None = None, name:
     """Return a token list or an [Expression][SRToolkit.utils.expression.Expression] as an ``Expression``.
 
     An ``Expression`` in another library object is rebuilt in ``symbol_library``.
+
+    Returns:
+        ``expr`` itself if it is an ``Expression`` in ``symbol_library``, otherwise a new ``Expression``.
+
+    Raises:
+        TypeError: If ``expr`` is not a token list or an ``Expression`` (e.g. a ``Node``).
     """
     if isinstance(expr, Expression):
         if symbol_library is None or expr.symbol_library is symbol_library:

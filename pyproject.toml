@@ -75,34 +75,41 @@ line-length = 120
 target-version = "py310"
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "NPY201", "D", "UP006", "UP007", "UP035", "UP045"]
+select = ["E", "F", "W", "I", "NPY201", "D", "DOC201", "DOC202", "DOC402", "DOC403", "DOC501", "UP006", "UP007", "UP035", "UP045"]
+# The DOC rules are preview rules; explicit-preview-rules enables only the ones selected by name.
+preview = true
+explicit-preview-rules = true
 ignore = [
     "E501",
-    # Docstring rules not yet satisfied codebase-wide. They are checked strictly per module during
-    # the docstring review (see CONTRIBUTING.md), and each one is removed from this list once the
-    # whole package passes it.
-    "D100", "D101", "D102", "D103", "D104", "D105", "D107",  # missing docstrings
-    "D200",  # one-line docstring should fit on one line
-    "D205",  # blank line between summary and description
-    "D301",  # use r""" if any backslashes in a docstring
-    "D415",  # summary should end with punctuation
+    "D105",  # magic methods (__eq__, __len__, ...) need no docstring
+    "D107",  # __init__ arguments are documented in the class docstring (merge_init_into_class)
 ]
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"
 
+[tool.ruff.lint.pydoclint]
+# Private helpers may have a one-line docstring (CONTRIBUTING.md, "Writing docstrings").
+ignore-one-line-docstrings = true
+
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["D"]
-"scripts/**" = ["D"]
-"examples/**" = ["D"]
-"docs/**" = ["D"]
-"setup.py" = ["D"]
+"tests/**" = ["D", "DOC"]
+"scripts/**" = ["D", "DOC"]
+"examples/**" = ["D", "DOC"]
+"docs/**" = ["D", "DOC"]
+"setup.py" = ["D", "DOC"]
+# Overridden constraint methods inherit their docstrings from GrammarConstraint.
+"SRToolkit/utils/grammar/constraints.py" = ["D102"]
 
 [tool.mypy]
 ignore_missing_imports = true
 
 [tool.coverage.run]
 source = ["SRToolkit"]
+branch = true
+
+[tool.coverage.report]
+fail_under = 98
 
 [tool.mutmut]
 # Run per module, e.g.: mutmut run "SRToolkit.utils.measures*"

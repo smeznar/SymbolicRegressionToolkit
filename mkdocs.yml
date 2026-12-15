@@ -9,6 +9,9 @@ repo_name: smeznar/SymbolicRegressionToolkit
 repo_url: https://github.com/smeznar/SymbolicRegressionToolkit
 edit_uri: edit/master/docs/
 
+# Fail the build (and mike deploy) on any warning, e.g. a broken cross-reference.
+strict: true
+
 # Private material (paper, reviews, slides); gitignored, but would otherwise be copied into site/.
 exclude_docs: |
   other/

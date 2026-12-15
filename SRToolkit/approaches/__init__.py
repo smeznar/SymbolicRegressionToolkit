@@ -21,7 +21,8 @@ from typing import Any
 from .approach import Approach, Candidate, check_dependencies
 from .ProGED import ProGED
 
-__all__ = ["Approach", "Candidate", "ProGED", "EDHiE", "check_dependencies"]
+# EDHiE is defined lazily by __getattr__ below.
+__all__ = ["Approach", "Candidate", "ProGED", "EDHiE", "check_dependencies"]  # noqa: F822
 
 _LAZY_EDHIE = ("EDHiE",)
 _INSTALL_HINT = (
