@@ -3891,6 +3891,7 @@
 - Regression metrics require <code>predict(X)</code> and <code>y</code> to be 1-D of length <code>len(X)</code> (a <code>(n, 1)</code> target was silently broadcast to <code>(n, n)</code>). <code>r2</code> and <code>nrmse</code> with constant targets return finite or infinite values instead of <code>nan</code>. <code>REGRESSION_METRICS</code> is read-only.
 - <code>enable_bundle_imports</code> is private (<code>import SRToolkit</code> already enables bundle imports).
 - SciPy 1.15 or newer is required.
+- New dependency <code>egglog</code> (for the simplifier). It has no prebuilt package for Python 3.10 and 3.14 on macOS, or Python 3.14 on Windows and ARM Linux; there pip compiles it, which needs Rust (<a href="https://rustup.rs">rustup.rs</a>).
 - Seeded numbers differ slightly from 1.x: constant fits are seeded per expression, BED and generated data use their own random generators, EDHiE's crossover changed, and the Cython extension is built without <code>-ffast-math</code>.</p>
 <h4 id="new-features">New features</h4>
 <ul>

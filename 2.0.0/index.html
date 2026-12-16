@@ -3895,6 +3895,9 @@ budgets and scoring, or use the expression tools on their own.</p>
 <p>EDHiE needs PyTorch and pymoo: <code>pip install 'symbolic-regression-toolkit[approaches]'</code>. The
 development version: <code>pip install git+https://github.com/smeznar/SymbolicRegressionToolkit</code>.
 SRToolkit needs Python 3.10 or newer.</p>
+<p>The simplifier depends on egglog, which has no prebuilt package for Python 3.10 and 3.14 on
+macOS, or Python 3.14 on Windows and ARM Linux. There pip compiles it from source, which needs a
+Rust compiler (<a href="https://rustup.rs">rustup.rs</a>). Alternatively, use Python 3.11–3.13.</p>
 <h2 id="example">Example</h2>
 <p>Run ProGED three times on the first Nguyen task:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.approaches</span><span class="w"> </span><span class="kn">import</span> <span class="n">ProGED</span>
