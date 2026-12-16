@@ -68,7 +68,7 @@ from .bundle._store import enable_bundle_imports as _enable_bundle_imports
 
 _enable_bundle_imports()  # installed bundles import as srtk_bundles.*
 
-__version__ = "1.6.0"
+__version__ = "2.0.0"
 __license__ = "GPL-3.0 License"
 __author__ = "Sebastian Mežnar, Jure Brence"
 __credits__ = "Jožef Stefan Institute"
