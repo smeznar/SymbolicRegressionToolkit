@@ -12,6 +12,8 @@
         <meta name="author" content="Sebastian Mežnar">
       
       
+        <link rel="canonical" href="https://smeznar.github.io/SymbolicRegressionToolkit/latest/latest/guides/tutorial/">
+      
       
         <link rel="prev" href="../quickstart/">
       
@@ -65,7 +67,20 @@
 
     
     
-  </head>
+  
+<meta property="og:type" content="website" />
+<meta property="og:title" content="Tutorial: A Small Study - Symbolic Regression Toolkit" />
+<meta property="og:description" content="Toolkit for equation discovery/symbolic regression that includes parameter estimation, performance evaluation, and expression compilation." />
+<meta property="og:image" content="https://smeznar.github.io/SymbolicRegressionToolkit/latest/latest/assets/images/social/guides/tutorial.png" />
+<meta property="og:image:type" content="image/png" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta property="og:url" content="https://smeznar.github.io/SymbolicRegressionToolkit/latest/latest/guides/tutorial/" />
+<meta property="twitter:card" content="summary_large_image" />
+<meta property="twitter:title" content="Tutorial: A Small Study - Symbolic Regression Toolkit" />
+<meta property="twitter:description" content="Toolkit for equation discovery/symbolic regression that includes parameter estimation, performance evaluation, and expression compilation." />
+<meta property="twitter:image" content="https://smeznar.github.io/SymbolicRegressionToolkit/latest/latest/assets/images/social/guides/tutorial.png" />
+</head>
   
   
     
@@ -631,10 +646,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#2-a-first-run" class="md-nav__link">
+  <a href="#2-write-a-baseline" class="md-nav__link">
     <span class="md-ellipsis">
       
-        2. A first run
+        2. Write a baseline
       
     </span>
   </a>
@@ -642,10 +657,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#3-use-what-you-know" class="md-nav__link">
+  <a href="#3-run-a-built-in-approach" class="md-nav__link">
     <span class="md-ellipsis">
       
-        3. Use what you know
+        3. Run a built-in approach
       
     </span>
   </a>
@@ -653,10 +668,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#4-compare-the-two-setups" class="md-nav__link">
+  <a href="#4-compare-the-approaches" class="md-nav__link">
     <span class="md-ellipsis">
       
-        4. Compare the two setups
+        4. Compare the approaches
       
     </span>
   </a>
@@ -3598,10 +3613,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#2-a-first-run" class="md-nav__link">
+  <a href="#2-write-a-baseline" class="md-nav__link">
     <span class="md-ellipsis">
       
-        2. A first run
+        2. Write a baseline
       
     </span>
   </a>
@@ -3609,10 +3624,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#3-use-what-you-know" class="md-nav__link">
+  <a href="#3-run-a-built-in-approach" class="md-nav__link">
     <span class="md-ellipsis">
       
-        3. Use what you know
+        3. Run a built-in approach
       
     </span>
   </a>
@@ -3620,10 +3635,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#4-compare-the-two-setups" class="md-nav__link">
+  <a href="#4-compare-the-approaches" class="md-nav__link">
     <span class="md-ellipsis">
       
-        4. Compare the two setups
+        4. Compare the approaches
       
     </span>
   </a>
@@ -3689,10 +3704,13 @@
 
 
 <h1 id="tutorial-a-small-study">Tutorial: A Small Study</h1>
-<p>This tutorial goes through a whole study on one task: define it, run an approach, use what is known
-about the task to do better, compare the two setups properly, and hand the study to someone else.
-Each step is short and links to the guide that covers it in full. Everything runs locally in a minute
-or two; no download is needed.</p>
+<p>Results of symbolic regression approaches are often hard to compare: each paper uses its own
+data, symbols, budget and way of fitting constants. In SRToolkit, all of these belong to the
+<strong>task</strong>, and every approach run on a task gets exactly the same conditions. This tutorial goes
+through a small study that way: define a task, write a simple approach of your own, compare it with
+a built-in one, check the models, and hand the study to someone else.</p>
+<p>Each step is short and links to the guide that covers it in full. Everything runs locally in a
+minute or two; no download is needed.</p>
 <p>The task: the period <span class="arithmatex">\(T\)</span> of a pendulum of length <span class="arithmatex">\(L\)</span>, measured on planets with different
 gravitational accelerations <span class="arithmatex">\(g\)</span>. The law to find is <span class="arithmatex">\(T = 2\pi\sqrt{L/g}\)</span>.</p>
 <h2 id="1-define-the-task">1. Define the task</h2>
@@ -3703,30 +3721,54 @@ gravitational accelerations <span class="arithmatex">\(g\)</span>. The law to fi
       &lt;small class=&quot;doc doc-label doc-label-classmethod&quot;&gt;&lt;code&gt;classmethod&lt;/code&gt;&lt;/small&gt;
   &lt;/span&gt;" href="../../references/dataset/dataset/#SRToolkit.dataset.dataset.Dataset.from_samplers">Dataset.from_samplers</a> samples the inputs and
 computes the target from a formula; the formula is hidden from the approaches. The rest describes
-the task: what the variables are, their units, and a hint that the answer should be dimensionally
-consistent. <code>n_test</code> keeps 200 extra points aside to check the models on later.</p>
+the task:</p>
+<ul>
+<li><code>symbol_library</code>: the symbols expressions may use, and <code>max_evaluations</code>, the budget of one run
+  (the number of expressions an approach may evaluate);</li>
+<li>what the variables are and their units, with a hint that the answer should be dimensionally
+  consistent;</li>
+<li>a second hint, as a <code>reference_grammar</code>: a guess at the form of the answer. Dimensional analysis
+  suggests that the period scales like <span class="arithmatex">\(\sqrt{L/g}\)</span>, so the grammar keeps every symbol but makes
+  <code>*</code>, <code>/</code> and <code>sqrt</code> more likely and <code>+</code>, <code>-</code>, <code>sin</code> and <code>exp</code> less likely. A guess can be wrong,
+  which is why it is a hint and not a rule;</li>
+<li><code>n_test</code>: 200 extra points kept aside to check the models on later.</li>
+</ul>
+<p>The grammar has the structure of the one SRToolkit builds from the symbols
+(<code>Grammar.from_symbol_library(library)</code>), with other probabilities in brackets: <code>E</code> is a sum, <code>F</code>
+a product, <code>T</code> a factor, <code>R</code> a function application. <a href="../grammars/">Grammar-Guided Generation</a>
+explains the format.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.dataset</span><span class="w"> </span><span class="kn">import</span> <span class="n">Dataset</span><span class="p">,</span> <span class="n">VariableInfo</span>
 <a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.dataset.sampling</span><span class="w"> </span><span class="kn">import</span> <span class="n">UniformSampling</span>
 <a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">SymbolLibrary</span>
 <a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">units</span> <span class="k">as</span> <span class="n">u</span>
 <a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.utils.expression_constraints</span><span class="w"> </span><span class="kn">import</span> <span class="n">ConsistentUnits</span>
-<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>
-<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="n">library</span> <span class="o">=</span> <span class="n">SymbolLibrary</span><span class="o">.</span><span class="n">from_symbol_list</span><span class="p">([</span><span class="s2">"+"</span><span class="p">,</span> <span class="s2">"-"</span><span class="p">,</span> <span class="s2">"*"</span><span class="p">,</span> <span class="s2">"/"</span><span class="p">,</span> <span class="s2">"^2"</span><span class="p">,</span> <span class="s2">"sqrt"</span><span class="p">,</span> <span class="s2">"exp"</span><span class="p">,</span> <span class="s2">"sin"</span><span class="p">,</span> <span class="s2">"C"</span><span class="p">],</span> <span class="n">num_variables</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
-<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>
-<a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a><span class="n">task</span> <span class="o">=</span> <span class="n">Dataset</span><span class="o">.</span><span class="n">from_samplers</span><span class="p">(</span>
-<a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>    <span class="p">[</span><span class="s2">"6.283"</span><span class="p">,</span> <span class="s2">"*"</span><span class="p">,</span> <span class="s2">"sqrt"</span><span class="p">,</span> <span class="s2">"("</span><span class="p">,</span> <span class="s2">"X_0"</span><span class="p">,</span> <span class="s2">"/"</span><span class="p">,</span> <span class="s2">"X_1"</span><span class="p">,</span> <span class="s2">")"</span><span class="p">],</span>  <span class="c1"># 2*pi*sqrt(L/g)</span>
-<a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>    <span class="p">[</span><span class="n">UniformSampling</span><span class="p">(</span><span class="mf">0.1</span><span class="p">,</span> <span class="mi">2</span><span class="p">),</span> <span class="n">UniformSampling</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">25</span><span class="p">)],</span>
-<a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a>    <span class="n">symbol_library</span><span class="o">=</span><span class="n">library</span><span class="p">,</span> <span class="n">n_samples</span><span class="o">=</span><span class="mi">300</span><span class="p">,</span> <span class="n">n_test</span><span class="o">=</span><span class="mi">200</span><span class="p">,</span> <span class="n">seed</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">max_evaluations</span><span class="o">=</span><span class="mi">2000</span><span class="p">,</span>
-<a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a>    <span class="n">dataset_name</span><span class="o">=</span><span class="s2">"pendulum"</span><span class="p">,</span> <span class="n">benchmark</span><span class="o">=</span><span class="s2">"tutorial"</span><span class="p">,</span> <span class="n">version</span><span class="o">=</span><span class="s2">"1.0.0"</span><span class="p">,</span>
-<a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a>    <span class="n">description</span><span class="o">=</span><span class="s2">"Period of small swings of a pendulum, measured on several planets."</span><span class="p">,</span>
-<a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a>    <span class="n">variables</span><span class="o">=</span><span class="p">{</span>
-<a id="__codelineno-0-16" name="__codelineno-0-16" href="#__codelineno-0-16"></a>        <span class="s2">"X_0"</span><span class="p">:</span> <span class="n">VariableInfo</span><span class="p">(</span><span class="s2">"L"</span><span class="p">,</span> <span class="s2">"length of the pendulum"</span><span class="p">,</span> <span class="n">u</span><span class="o">.</span><span class="n">m</span><span class="p">),</span>
-<a id="__codelineno-0-17" name="__codelineno-0-17" href="#__codelineno-0-17"></a>        <span class="s2">"X_1"</span><span class="p">:</span> <span class="n">VariableInfo</span><span class="p">(</span><span class="s2">"g"</span><span class="p">,</span> <span class="s2">"gravitational acceleration"</span><span class="p">,</span> <span class="n">u</span><span class="o">.</span><span class="n">m</span> <span class="o">/</span> <span class="n">u</span><span class="o">.</span><span class="n">s</span><span class="o">**</span><span class="mi">2</span><span class="p">),</span>
-<a id="__codelineno-0-18" name="__codelineno-0-18" href="#__codelineno-0-18"></a>    <span class="p">},</span>
-<a id="__codelineno-0-19" name="__codelineno-0-19" href="#__codelineno-0-19"></a>    <span class="n">target</span><span class="o">=</span><span class="n">VariableInfo</span><span class="p">(</span><span class="s2">"T"</span><span class="p">,</span> <span class="s2">"period"</span><span class="p">,</span> <span class="n">u</span><span class="o">.</span><span class="n">s</span><span class="p">),</span>
-<a id="__codelineno-0-20" name="__codelineno-0-20" href="#__codelineno-0-20"></a>    <span class="n">advisory_constraints</span><span class="o">=</span><span class="p">[</span><span class="n">ConsistentUnits</span><span class="p">({</span><span class="s2">"X_0"</span><span class="p">:</span> <span class="n">u</span><span class="o">.</span><span class="n">m</span><span class="p">,</span> <span class="s2">"X_1"</span><span class="p">:</span> <span class="n">u</span><span class="o">.</span><span class="n">m</span> <span class="o">/</span> <span class="n">u</span><span class="o">.</span><span class="n">s</span><span class="o">**</span><span class="mi">2</span><span class="p">},</span> <span class="n">u</span><span class="o">.</span><span class="n">s</span><span class="p">)],</span>
-<a id="__codelineno-0-21" name="__codelineno-0-21" href="#__codelineno-0-21"></a><span class="p">)</span>
-<a id="__codelineno-0-22" name="__codelineno-0-22" href="#__codelineno-0-22"></a><span class="nb">print</span><span class="p">(</span><span class="n">task</span><span class="o">.</span><span class="n">describe</span><span class="p">())</span>
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.utils.grammar</span><span class="w"> </span><span class="kn">import</span> <span class="n">Grammar</span>
+<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>
+<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a><span class="n">library</span> <span class="o">=</span> <span class="n">SymbolLibrary</span><span class="o">.</span><span class="n">from_symbol_list</span><span class="p">([</span><span class="s2">"+"</span><span class="p">,</span> <span class="s2">"-"</span><span class="p">,</span> <span class="s2">"*"</span><span class="p">,</span> <span class="s2">"/"</span><span class="p">,</span> <span class="s2">"^2"</span><span class="p">,</span> <span class="s2">"sqrt"</span><span class="p">,</span> <span class="s2">"exp"</span><span class="p">,</span> <span class="s2">"sin"</span><span class="p">,</span> <span class="s2">"C"</span><span class="p">],</span> <span class="n">num_variables</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
+<a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a><span class="n">likely_form</span> <span class="o">=</span> <span class="n">Grammar</span><span class="o">.</span><span class="n">from_grammar_string</span><span class="p">(</span><span class="s2">"""</span>
+<a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a><span class="s2">E -&gt; E '+' F [0.05] | E '-' F [0.05] | F [0.9]</span>
+<a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a><span class="s2">F -&gt; F '*' T [0.25] | F '/' T [0.25] | T [0.5]</span>
+<a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a><span class="s2">T -&gt; R [0.3] | K [0.2] | V [0.5]</span>
+<a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a><span class="s2">K -&gt; 'C' [1.0]</span>
+<a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a><span class="s2">R -&gt; 'sqrt' '(' E ')' [0.6] | 'sin' '(' E ')' [0.05] | 'exp' '(' E ')' [0.05] | '(' E ')' '^2' [0.05] | '(' E ')' [0.25]</span>
+<a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a><span class="s2">V -&gt; 'X_0' [0.5] | 'X_1' [0.5]</span>
+<a id="__codelineno-0-16" name="__codelineno-0-16" href="#__codelineno-0-16"></a><span class="s2">"""</span><span class="p">,</span> <span class="n">start</span><span class="o">=</span><span class="s2">"E"</span><span class="p">)</span>
+<a id="__codelineno-0-17" name="__codelineno-0-17" href="#__codelineno-0-17"></a>
+<a id="__codelineno-0-18" name="__codelineno-0-18" href="#__codelineno-0-18"></a><span class="n">task</span> <span class="o">=</span> <span class="n">Dataset</span><span class="o">.</span><span class="n">from_samplers</span><span class="p">(</span>
+<a id="__codelineno-0-19" name="__codelineno-0-19" href="#__codelineno-0-19"></a>    <span class="p">[</span><span class="s2">"6.283"</span><span class="p">,</span> <span class="s2">"*"</span><span class="p">,</span> <span class="s2">"sqrt"</span><span class="p">,</span> <span class="s2">"("</span><span class="p">,</span> <span class="s2">"X_0"</span><span class="p">,</span> <span class="s2">"/"</span><span class="p">,</span> <span class="s2">"X_1"</span><span class="p">,</span> <span class="s2">")"</span><span class="p">],</span>  <span class="c1"># 2*pi*sqrt(L/g)</span>
+<a id="__codelineno-0-20" name="__codelineno-0-20" href="#__codelineno-0-20"></a>    <span class="p">[</span><span class="n">UniformSampling</span><span class="p">(</span><span class="mf">0.1</span><span class="p">,</span> <span class="mi">2</span><span class="p">),</span> <span class="n">UniformSampling</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">25</span><span class="p">)],</span>
+<a id="__codelineno-0-21" name="__codelineno-0-21" href="#__codelineno-0-21"></a>    <span class="n">symbol_library</span><span class="o">=</span><span class="n">library</span><span class="p">,</span> <span class="n">n_samples</span><span class="o">=</span><span class="mi">300</span><span class="p">,</span> <span class="n">n_test</span><span class="o">=</span><span class="mi">200</span><span class="p">,</span> <span class="n">seed</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">max_evaluations</span><span class="o">=</span><span class="mi">2000</span><span class="p">,</span>
+<a id="__codelineno-0-22" name="__codelineno-0-22" href="#__codelineno-0-22"></a>    <span class="n">dataset_name</span><span class="o">=</span><span class="s2">"pendulum"</span><span class="p">,</span> <span class="n">benchmark</span><span class="o">=</span><span class="s2">"tutorial"</span><span class="p">,</span> <span class="n">version</span><span class="o">=</span><span class="s2">"1.0.0"</span><span class="p">,</span>
+<a id="__codelineno-0-23" name="__codelineno-0-23" href="#__codelineno-0-23"></a>    <span class="n">description</span><span class="o">=</span><span class="s2">"Period of small swings of a pendulum, measured on several planets."</span><span class="p">,</span>
+<a id="__codelineno-0-24" name="__codelineno-0-24" href="#__codelineno-0-24"></a>    <span class="n">variables</span><span class="o">=</span><span class="p">{</span>
+<a id="__codelineno-0-25" name="__codelineno-0-25" href="#__codelineno-0-25"></a>        <span class="s2">"X_0"</span><span class="p">:</span> <span class="n">VariableInfo</span><span class="p">(</span><span class="s2">"L"</span><span class="p">,</span> <span class="s2">"length of the pendulum"</span><span class="p">,</span> <span class="n">u</span><span class="o">.</span><span class="n">m</span><span class="p">),</span>
+<a id="__codelineno-0-26" name="__codelineno-0-26" href="#__codelineno-0-26"></a>        <span class="s2">"X_1"</span><span class="p">:</span> <span class="n">VariableInfo</span><span class="p">(</span><span class="s2">"g"</span><span class="p">,</span> <span class="s2">"gravitational acceleration"</span><span class="p">,</span> <span class="n">u</span><span class="o">.</span><span class="n">m</span> <span class="o">/</span> <span class="n">u</span><span class="o">.</span><span class="n">s</span><span class="o">**</span><span class="mi">2</span><span class="p">),</span>
+<a id="__codelineno-0-27" name="__codelineno-0-27" href="#__codelineno-0-27"></a>    <span class="p">},</span>
+<a id="__codelineno-0-28" name="__codelineno-0-28" href="#__codelineno-0-28"></a>    <span class="n">target</span><span class="o">=</span><span class="n">VariableInfo</span><span class="p">(</span><span class="s2">"T"</span><span class="p">,</span> <span class="s2">"period"</span><span class="p">,</span> <span class="n">u</span><span class="o">.</span><span class="n">s</span><span class="p">),</span>
+<a id="__codelineno-0-29" name="__codelineno-0-29" href="#__codelineno-0-29"></a>    <span class="n">advisory_constraints</span><span class="o">=</span><span class="p">[</span><span class="n">ConsistentUnits</span><span class="p">({</span><span class="s2">"X_0"</span><span class="p">:</span> <span class="n">u</span><span class="o">.</span><span class="n">m</span><span class="p">,</span> <span class="s2">"X_1"</span><span class="p">:</span> <span class="n">u</span><span class="o">.</span><span class="n">m</span> <span class="o">/</span> <span class="n">u</span><span class="o">.</span><span class="n">s</span><span class="o">**</span><span class="mi">2</span><span class="p">},</span> <span class="n">u</span><span class="o">.</span><span class="n">s</span><span class="p">)],</span>
+<a id="__codelineno-0-30" name="__codelineno-0-30" href="#__codelineno-0-30"></a>    <span class="n">reference_grammar</span><span class="o">=</span><span class="n">likely_form</span><span class="p">,</span>
+<a id="__codelineno-0-31" name="__codelineno-0-31" href="#__codelineno-0-31"></a><span class="p">)</span>
+<a id="__codelineno-0-32" name="__codelineno-0-32" href="#__codelineno-0-32"></a><span class="nb">print</span><span class="p">(</span><span class="n">task</span><span class="o">.</span><span class="n">describe</span><span class="p">())</span>
 </code></pre></div>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>Task: Period of small swings of a pendulum, measured on several planets.
 <a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>Target: T: period [s]
@@ -3742,111 +3784,160 @@ consistent. <code>n_test</code> keeps 200 extra points aside to check the models
 <a id="__codelineno-1-12" name="__codelineno-1-12" href="#__codelineno-1-12"></a>  - at most 8 free constants
 <a id="__codelineno-1-13" name="__codelineno-1-13" href="#__codelineno-1-13"></a>Hints (advisory, may be ignored):
 <a id="__codelineno-1-14" name="__codelineno-1-14" href="#__codelineno-1-14"></a>  - dimensionally consistent, with unit s
+<a id="__codelineno-1-15" name="__codelineno-1-15" href="#__codelineno-1-15"></a>Reference grammar: given
 </code></pre></div>
-<p><code>max_evaluations=2000</code> is the budget of one run: the number of expressions an approach may
-evaluate. More: <a href="../custom-dataset/">Creating a Custom Dataset</a>,
-<a href="../describing-a-task/">Describing a Task</a>.</p>
-<h2 id="2-a-first-run">2. A first run</h2>
-<p>ProGED samples expressions from a grammar built from the task's symbols, fits their constants
-and keeps the best. Two runs, with seeds 0 and 1:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.approaches</span><span class="w"> </span><span class="kn">import</span> <span class="n">ProGED</span>
-<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>
-<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="n">results</span> <span class="o">=</span> <span class="n">task</span><span class="o">.</span><span class="n">evaluate_approach</span><span class="p">(</span><span class="n">ProGED</span><span class="p">(),</span> <span class="n">num_experiments</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">initial_seed</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">verbose</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
-<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="k">for</span> <span class="n">result</span> <span class="ow">in</span> <span class="n">results</span><span class="p">:</span>
-<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a>    <span class="n">best</span> <span class="o">=</span> <span class="n">result</span><span class="o">.</span><span class="n">top_models</span><span class="p">(</span><span class="mi">1</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span>
-<a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a>    <span class="nb">print</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">best_expr</span><span class="p">,</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">result</span><span class="o">.</span><span class="n">min_error</span><span class="si">:</span><span class="s2">.2g</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span> <span class="p">[</span><span class="n">v</span><span class="o">.</span><span class="n">message</span> <span class="k">for</span> <span class="n">v</span> <span class="ow">in</span> <span class="n">best</span><span class="o">.</span><span class="n">advisory_violations</span><span class="p">])</span>
+<p>Hints are knowledge an approach <em>may</em> use; using them well is part of what makes an approach good.
+More: <a href="../custom-dataset/">Creating a Custom Dataset</a>, <a href="../describing-a-task/">Describing a Task</a>.</p>
+<h2 id="2-write-a-baseline">2. Write a baseline</h2>
+<p>An approach gets the run's <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Evaluator&lt;/span&gt;" href="../../references/evaluation/evaluator/#SRToolkit.evaluation.evaluator.Evaluator">Evaluator</a>, proposes
+expressions to it, and stops when it says so. The evaluator fits the constants, scores each
+expression, and counts the budget, the same way for every approach. A baseline that samples
+random expressions from all of the task's symbols and ignores the hints takes a few lines. Put it
+in its own file, <code>baseline.py</code>, so that grids and archives can import it later:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="c1"># baseline.py</span>
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>
+<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.approaches</span><span class="w"> </span><span class="kn">import</span> <span class="n">Approach</span>
+<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.utils.grammar</span><span class="w"> </span><span class="kn">import</span> <span class="n">Grammar</span>
+<a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a>
+<a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a>
+<a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a><span class="k">class</span><span class="w"> </span><span class="nc">RandomSearch</span><span class="p">(</span><span class="n">Approach</span><span class="p">):</span>
+<a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a><span class="w">    </span><span class="sd">"""Samples expressions from all the task's symbols, ignoring the hints."""</span>
+<a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a>
+<a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a>    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"RandomSearch"</span><span class="p">):</span>
+<a id="__codelineno-2-12" name="__codelineno-2-12" href="#__codelineno-2-12"></a>        <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="n">name</span><span class="p">)</span>
+<a id="__codelineno-2-13" name="__codelineno-2-13" href="#__codelineno-2-13"></a>
+<a id="__codelineno-2-14" name="__codelineno-2-14" href="#__codelineno-2-14"></a>    <span class="k">def</span><span class="w"> </span><span class="nf">search</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">evaluator</span><span class="p">,</span> <span class="n">seed</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+<a id="__codelineno-2-15" name="__codelineno-2-15" href="#__codelineno-2-15"></a>        <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">seed</span><span class="p">(</span><span class="n">seed</span><span class="p">)</span>  <span class="c1"># the grammar samples with NumPy's global generator</span>
+<a id="__codelineno-2-16" name="__codelineno-2-16" href="#__codelineno-2-16"></a>        <span class="n">grammar</span> <span class="o">=</span> <span class="n">Grammar</span><span class="o">.</span><span class="n">from_symbol_library</span><span class="p">(</span><span class="n">evaluator</span><span class="o">.</span><span class="n">background_knowledge</span><span class="o">.</span><span class="n">symbol_library</span><span class="p">)</span>
+<a id="__codelineno-2-17" name="__codelineno-2-17" href="#__codelineno-2-17"></a>        <span class="k">while</span> <span class="ow">not</span> <span class="n">evaluator</span><span class="o">.</span><span class="n">should_stop</span><span class="p">:</span>
+<a id="__codelineno-2-18" name="__codelineno-2-18" href="#__codelineno-2-18"></a>            <span class="n">expr</span> <span class="o">=</span> <span class="n">grammar</span><span class="o">.</span><span class="n">generate_one</span><span class="p">()</span>
+<a id="__codelineno-2-19" name="__codelineno-2-19" href="#__codelineno-2-19"></a>            <span class="k">if</span> <span class="n">expr</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>  <span class="c1"># the grammar gave up on this sample</span>
+<a id="__codelineno-2-20" name="__codelineno-2-20" href="#__codelineno-2-20"></a>                <span class="n">evaluator</span><span class="o">.</span><span class="n">count_skip</span><span class="p">(</span><span class="s2">"not_expression"</span><span class="p">)</span>
+<a id="__codelineno-2-21" name="__codelineno-2-21" href="#__codelineno-2-21"></a>            <span class="k">elif</span> <span class="n">evaluator</span><span class="o">.</span><span class="n">get_model</span><span class="p">(</span><span class="n">expr</span><span class="p">)</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>  <span class="c1"># evaluated before</span>
+<a id="__codelineno-2-22" name="__codelineno-2-22" href="#__codelineno-2-22"></a>                <span class="n">evaluator</span><span class="o">.</span><span class="n">count_skip</span><span class="p">(</span><span class="s2">"evaluated"</span><span class="p">)</span>
+<a id="__codelineno-2-23" name="__codelineno-2-23" href="#__codelineno-2-23"></a>            <span class="k">else</span><span class="p">:</span>
+<a id="__codelineno-2-24" name="__codelineno-2-24" href="#__codelineno-2-24"></a>                <span class="n">evaluator</span><span class="o">.</span><span class="n">evaluate_expr</span><span class="p">(</span><span class="n">expr</span><span class="p">)</span>
 </code></pre></div>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>X_0-exp(C*X_1)*C+(X_0/(C))/C 0.36 ['exp(C*X_1): argument has unit m s^-2']
-<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>C+X_0/(C/X_1-C/X_1*X_1)^2/X_1 0.18 ['C/X_1-C/X_1*X_1: operands have units m^-1 s^2 and 1']
+<p>The baseline builds its grammar at the start of every run, which is cheap here. An approach that
+prepares something costly for a task, such as a trained model, does it once in <code>adapt</code>; see
+<a href="../custom-approach/#adapting-before-the-search">Adapting before the search</a>.</p>
+<p>Two runs, with seeds 0 and 1:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">baseline</span><span class="w"> </span><span class="kn">import</span> <span class="n">RandomSearch</span>
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>
+<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="n">results</span> <span class="o">=</span> <span class="n">task</span><span class="o">.</span><span class="n">evaluate_approach</span><span class="p">(</span><span class="n">RandomSearch</span><span class="p">(),</span> <span class="n">num_experiments</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">initial_seed</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">verbose</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+<a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="k">for</span> <span class="n">result</span> <span class="ow">in</span> <span class="n">results</span><span class="p">:</span>
+<a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a>    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">result</span><span class="o">.</span><span class="n">best_expr</span><span class="si">}</span><span class="s2">  (error </span><span class="si">{</span><span class="n">result</span><span class="o">.</span><span class="n">min_error</span><span class="si">:</span><span class="s2">.2g</span><span class="si">}</span><span class="s2">)"</span><span class="p">)</span>
+<a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a>    <span class="k">for</span> <span class="n">violation</span> <span class="ow">in</span> <span class="n">result</span><span class="o">.</span><span class="n">top_models</span><span class="p">(</span><span class="mi">1</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">advisory_violations</span><span class="p">:</span>
+<a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a>        <span class="nb">print</span><span class="p">(</span><span class="s2">"  breaks a hint:"</span><span class="p">,</span> <span class="n">violation</span><span class="o">.</span><span class="n">message</span><span class="p">)</span>
 </code></pre></div>
-<p>Neither run found the law: the best expressions have an RMSE of 0.2 to 0.4 s, and the unit hint
-shows they make no physical sense. Nine symbols allow far too many expressions for 2000
-evaluations. More: <a href="../benchmarking/">Benchmarking SR Approaches</a>.</p>
-<h2 id="3-use-what-you-know">3. Use what you know</h2>
-<p>The units already say a lot: from a length in m and an acceleration in m/s², the only way to make
-seconds is <span class="arithmatex">\(\sqrt{L/g}\)</span>, times a number. So a grammar with just <code>*</code>, <code>/</code>, <code>sqrt</code> and a constant
-should be enough. ProGED takes it as <code>grammar</code>; <code>name</code> tells this setup apart from the first:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="n">small</span> <span class="o">=</span> <span class="n">ProGED</span><span class="p">(</span><span class="n">grammar</span><span class="o">=</span><span class="n">SymbolLibrary</span><span class="o">.</span><span class="n">from_symbol_list</span><span class="p">([</span><span class="s2">"*"</span><span class="p">,</span> <span class="s2">"/"</span><span class="p">,</span> <span class="s2">"sqrt"</span><span class="p">,</span> <span class="s2">"C"</span><span class="p">],</span> <span class="n">num_variables</span><span class="o">=</span><span class="mi">2</span><span class="p">),</span> <span class="n">name</span><span class="o">=</span><span class="s2">"ProGED-small"</span><span class="p">)</span>
-<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>
-<a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="n">results</span> <span class="o">=</span> <span class="n">task</span><span class="o">.</span><span class="n">evaluate_approach</span><span class="p">(</span>
-<a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a>    <span class="n">small</span><span class="p">,</span> <span class="n">num_experiments</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">initial_seed</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">verbose</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">checkpoint_dir</span><span class="o">=</span><span class="s2">"runs"</span><span class="p">,</span> <span class="n">keep_checkpoint</span><span class="o">=</span><span class="kc">True</span>
-<a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="p">)</span>
-<a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a><span class="k">for</span> <span class="n">result</span> <span class="ow">in</span> <span class="n">results</span><span class="p">:</span>
-<a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a>    <span class="nb">print</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">best_expr</span><span class="p">,</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">result</span><span class="o">.</span><span class="n">min_error</span><span class="si">:</span><span class="s2">.2g</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span> <span class="n">result</span><span class="o">.</span><span class="n">success</span><span class="p">,</span> <span class="n">result</span><span class="o">.</span><span class="n">evaluation_calls</span><span class="p">)</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>X_0-exp(C*X_1)*C+(X_0/(C))/C  (error 0.36)
+<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>  breaks a hint: exp(C*X_1): argument has unit m s^-2
+<a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>C+X_0/(C/X_1-C/X_1*X_1)^2/X_1  (error 0.18)
+<a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a>  breaks a hint: C/X_1-C/X_1*X_1: operands have units m^-1 s^2 and 1
 </code></pre></div>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>sqrt(X_0*C/C*X_0/X_1/X_0) 0.39 False 2000
-<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>sqrt(X_0/X_0/X_0)*X_0/C/sqrt(X_1) 5.9e-08 True 758
+<p>Neither run found the law: the best expressions miss by 0.2 to 0.4 s, and the unit hint shows
+they make no physical sense. Nine symbols allow far too many expressions for 2000 evaluations.
+More: <a href="../custom-approach/">Implementing a Custom Approach</a>.</p>
+<h2 id="3-run-a-built-in-approach">3. Run a built-in approach</h2>
+<p>ProGED also samples from a grammar, but when the task has a reference grammar, it uses that one:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.approaches</span><span class="w"> </span><span class="kn">import</span> <span class="n">ProGED</span>
+<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>
+<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="n">results</span> <span class="o">=</span> <span class="n">task</span><span class="o">.</span><span class="n">evaluate_approach</span><span class="p">(</span>
+<a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a>    <span class="n">ProGED</span><span class="p">(),</span> <span class="n">num_experiments</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">initial_seed</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">verbose</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">checkpoint_dir</span><span class="o">=</span><span class="s2">"runs"</span><span class="p">,</span> <span class="n">keep_checkpoint</span><span class="o">=</span><span class="kc">True</span>
+<a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a><span class="p">)</span>
+<a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a><span class="k">for</span> <span class="n">result</span> <span class="ow">in</span> <span class="n">results</span><span class="p">:</span>
+<a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a>    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">result</span><span class="o">.</span><span class="n">best_expr</span><span class="si">}</span><span class="s2">  (error </span><span class="si">{</span><span class="n">result</span><span class="o">.</span><span class="n">min_error</span><span class="si">:</span><span class="s2">.2g</span><span class="si">}</span><span class="s2">, </span><span class="si">{</span><span class="n">result</span><span class="o">.</span><span class="n">evaluation_calls</span><span class="si">}</span><span class="s2"> evaluations)"</span><span class="p">)</span>
 </code></pre></div>
-<p>The second run found the law after 758 evaluations and stopped (<code>success</code> means the error fell
-below the task's threshold). The first ran out of budget. Because it was run with a checkpoint,
-it can be continued with a larger budget instead of started again:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="n">extended</span> <span class="o">=</span> <span class="n">task</span><span class="o">.</span><span class="n">extend_run</span><span class="p">(</span><span class="n">small</span><span class="p">,</span> <span class="n">results</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">checkpoint</span><span class="p">[</span><span class="s2">"path"</span><span class="p">],</span> <span class="n">max_evaluations</span><span class="o">=</span><span class="mi">6000</span><span class="p">)</span>
-<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="nb">print</span><span class="p">(</span><span class="n">extended</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">best_expr</span><span class="p">,</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">extended</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">min_error</span><span class="si">:</span><span class="s2">.2g</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span> <span class="n">extended</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">success</span><span class="p">,</span> <span class="n">extended</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">evaluation_calls</span><span class="p">)</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>(C/X_1*X_1)/(X_1/C)/sqrt(X_1/X_0*sqrt(X_0))/C*X_1  (error 0.3, 2000 evaluations)
+<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>sqrt(sqrt(C/X_0)/X_1/exp((C)*sqrt(sqrt((sqrt(exp(X_0))))))*X_0)  (error 0.097, 2000 evaluations)
 </code></pre></div>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>(X_0*C/X_1*X_0*sqrt(C*(X_1)/X_0)/X_0/C) 6e-09 True 2215
+<p>Both runs used up their budget without reaching the task's success threshold, but
+they came closer than the baseline, with <span class="arithmatex">\(\sqrt{L/g}\)</span>-like parts. Because the runs had a
+checkpoint, one can be continued with a larger budget instead of started again:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="n">extended</span> <span class="o">=</span> <span class="n">task</span><span class="o">.</span><span class="n">extend_run</span><span class="p">(</span><span class="n">ProGED</span><span class="p">(),</span> <span class="n">results</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">checkpoint</span><span class="p">[</span><span class="s2">"path"</span><span class="p">],</span> <span class="n">max_evaluations</span><span class="o">=</span><span class="mi">6000</span><span class="p">)</span>
+<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="n">result</span> <span class="o">=</span> <span class="n">extended</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+<a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a><span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">result</span><span class="o">.</span><span class="n">best_expr</span><span class="si">}</span><span class="s2">  (error </span><span class="si">{</span><span class="n">result</span><span class="o">.</span><span class="n">min_error</span><span class="si">:</span><span class="s2">.2g</span><span class="si">}</span><span class="s2">, </span><span class="si">{</span><span class="n">result</span><span class="o">.</span><span class="n">evaluation_calls</span><span class="si">}</span><span class="s2"> evaluations, success: </span><span class="si">{</span><span class="n">result</span><span class="o">.</span><span class="n">success</span><span class="si">}</span><span class="s2">)"</span><span class="p">)</span>
 </code></pre></div>
-<p>More: <a href="../benchmarking/#checkpoints-surviving-crashes-and-extending-runs">checkpoints</a>,
+<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>(C/(X_0/X_0*sqrt(X_1/X_0)/C))  (error 2.6e-09, 3767 evaluations, success: True)
+</code></pre></div>
+<p>It found the law after 3767 evaluations and stopped: <code>success</code> means the error fell below the
+task's threshold.</p>
+<p>A larger budget is a different condition, though: to compare approaches, keep the task's
+<code>max_evaluations</code>. More: <a href="../benchmarking/">Benchmarking SR Approaches</a>,
 <a href="../grammars/">Grammar-Guided Generation</a>.</p>
-<h2 id="4-compare-the-two-setups">4. Compare the two setups</h2>
+<h2 id="4-compare-the-approaches">4. Compare the approaches</h2>
 <p>Two runs each say little. An <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ExperimentGrid&lt;/span&gt;" href="../../references/experiments/experiment_grid/#SRToolkit.experiments.experiment_grid.ExperimentGrid">ExperimentGrid</a>
-runs every combination of datasets, approaches and seeds as separate jobs, each saved to its own
-file, so the comparison can be stopped and resumed, or spread over a cluster:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.experiments</span><span class="w"> </span><span class="kn">import</span> <span class="n">ExperimentGrid</span>
-<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>
-<a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a><span class="n">grid</span> <span class="o">=</span> <span class="n">ExperimentGrid</span><span class="p">(</span><span class="n">datasets</span><span class="o">=</span><span class="p">[</span><span class="n">task</span><span class="p">],</span> <span class="n">approaches</span><span class="o">=</span><span class="p">[</span><span class="n">ProGED</span><span class="p">(),</span> <span class="n">small</span><span class="p">],</span> <span class="n">num_experiments</span><span class="o">=</span><span class="mi">5</span><span class="p">,</span> <span class="n">results_dir</span><span class="o">=</span><span class="s2">"runs/pendulum"</span><span class="p">)</span>
-<a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a><span class="k">for</span> <span class="n">job</span> <span class="ow">in</span> <span class="n">grid</span><span class="o">.</span><span class="n">create_jobs</span><span class="p">():</span>
-<a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a>    <span class="n">job</span><span class="o">.</span><span class="n">run</span><span class="p">()</span>
-<a id="__codelineno-8-6" name="__codelineno-8-6" href="#__codelineno-8-6"></a><span class="n">grid</span><span class="o">.</span><span class="n">progress</span><span class="p">()</span>
-<a id="__codelineno-8-7" name="__codelineno-8-7" href="#__codelineno-8-7"></a>
-<a id="__codelineno-8-8" name="__codelineno-8-8" href="#__codelineno-8-8"></a><span class="k">for</span> <span class="n">approach</span> <span class="ow">in</span> <span class="p">[</span><span class="s2">"ProGED"</span><span class="p">,</span> <span class="s2">"ProGED-small"</span><span class="p">]:</span>
-<a id="__codelineno-8-9" name="__codelineno-8-9" href="#__codelineno-8-9"></a>    <span class="n">results</span> <span class="o">=</span> <span class="n">grid</span><span class="o">.</span><span class="n">load_results</span><span class="p">(</span><span class="s2">"pendulum"</span><span class="p">,</span> <span class="n">approach</span><span class="p">)</span>
-<a id="__codelineno-8-10" name="__codelineno-8-10" href="#__codelineno-8-10"></a>    <span class="nb">print</span><span class="p">(</span><span class="n">approach</span><span class="p">,</span> <span class="nb">sum</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">success</span> <span class="k">for</span> <span class="n">result</span> <span class="ow">in</span> <span class="n">results</span><span class="p">),</span> <span class="s2">"of"</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">results</span><span class="p">),</span> <span class="s2">"found the law"</span><span class="p">)</span>
+runs every combination of datasets, approaches and seeds as a separate job, saved to its own file,
+so a comparison can be stopped and resumed, or spread over a cluster:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.experiments</span><span class="w"> </span><span class="kn">import</span> <span class="n">ExperimentGrid</span>
+<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>
+<a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a><span class="n">baseline</span><span class="p">,</span> <span class="n">proged</span> <span class="o">=</span> <span class="n">RandomSearch</span><span class="p">(),</span> <span class="n">ProGED</span><span class="p">()</span>
+<a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a><span class="n">grid</span> <span class="o">=</span> <span class="n">ExperimentGrid</span><span class="p">(</span><span class="n">datasets</span><span class="o">=</span><span class="p">[</span><span class="n">task</span><span class="p">],</span> <span class="n">approaches</span><span class="o">=</span><span class="p">[</span><span class="n">baseline</span><span class="p">,</span> <span class="n">proged</span><span class="p">],</span> <span class="n">num_experiments</span><span class="o">=</span><span class="mi">5</span><span class="p">,</span> <span class="n">results_dir</span><span class="o">=</span><span class="s2">"runs/pendulum"</span><span class="p">)</span>
+<a id="__codelineno-9-5" name="__codelineno-9-5" href="#__codelineno-9-5"></a><span class="k">for</span> <span class="n">job</span> <span class="ow">in</span> <span class="n">grid</span><span class="o">.</span><span class="n">create_jobs</span><span class="p">():</span>
+<a id="__codelineno-9-6" name="__codelineno-9-6" href="#__codelineno-9-6"></a>    <span class="n">job</span><span class="o">.</span><span class="n">run</span><span class="p">()</span>
+<a id="__codelineno-9-7" name="__codelineno-9-7" href="#__codelineno-9-7"></a><span class="n">grid</span><span class="o">.</span><span class="n">progress</span><span class="p">()</span>
+<a id="__codelineno-9-8" name="__codelineno-9-8" href="#__codelineno-9-8"></a>
+<a id="__codelineno-9-9" name="__codelineno-9-9" href="#__codelineno-9-9"></a><span class="nb">print</span><span class="p">()</span>
+<a id="__codelineno-9-10" name="__codelineno-9-10" href="#__codelineno-9-10"></a>
+<a id="__codelineno-9-11" name="__codelineno-9-11" href="#__codelineno-9-11"></a><span class="k">for</span> <span class="n">approach</span> <span class="ow">in</span> <span class="p">[</span><span class="n">baseline</span><span class="p">,</span> <span class="n">proged</span><span class="p">]:</span>
+<a id="__codelineno-9-12" name="__codelineno-9-12" href="#__codelineno-9-12"></a>    <span class="n">results</span> <span class="o">=</span> <span class="n">grid</span><span class="o">.</span><span class="n">load_results</span><span class="p">(</span><span class="s2">"pendulum"</span><span class="p">,</span> <span class="n">approach</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>
+<a id="__codelineno-9-13" name="__codelineno-9-13" href="#__codelineno-9-13"></a>    <span class="nb">print</span><span class="p">(</span><span class="n">approach</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="nb">sum</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">success</span> <span class="k">for</span> <span class="n">result</span> <span class="ow">in</span> <span class="n">results</span><span class="p">),</span> <span class="s2">"of"</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">results</span><span class="p">),</span> <span class="s2">"found the law"</span><span class="p">)</span>
 </code></pre></div>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>Dataset           ProGED  ProGED-small
-<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>--------------------------------------
-<a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a>pendulum             5/5           5/5
-<a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a>ProGED 1 of 5 found the law
-<a id="__codelineno-9-5" name="__codelineno-9-5" href="#__codelineno-9-5"></a>ProGED-small 4 of 5 found the law
+<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>Dataset     RandomSearch        ProGED
+<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a>--------------------------------------
+<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a>pendulum             5/5           5/5
+<a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a>
+<a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a>RandomSearch 1 of 5 found the law
+<a id="__codelineno-10-6" name="__codelineno-10-6" href="#__codelineno-10-6"></a>ProGED 3 of 5 found the law
 </code></pre></div>
-<p>More: <a href="../experiments/">Running Experiments</a>.</p>
+<p>Both approaches had the same data, symbols, budget and constant fitting, so the difference comes
+from the approaches themselves, here mostly from ProGED using the hint. More: <a href="../experiments/">Running Experiments</a>.</p>
 <h2 id="5-check-the-models">5. Check the models</h2>
 <p>A small error on the data a model was fitted to is not the whole story. Augmenters add
 information to finished results; here a simpler form of each best expression and its <span class="arithmatex">\(R^2\)</span> on the
 200 held-out points:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.evaluation.result_augmentation</span><span class="w"> </span><span class="kn">import</span> <span class="n">ExpressionSimplifier</span><span class="p">,</span> <span class="n">HoldoutMetric</span>
-<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a>
-<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a><span class="n">results</span> <span class="o">=</span> <span class="n">grid</span><span class="o">.</span><span class="n">load_results</span><span class="p">(</span><span class="s2">"pendulum"</span><span class="p">,</span> <span class="s2">"ProGED-small"</span><span class="p">)</span>
-<a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a><span class="n">results</span><span class="o">.</span><span class="n">augment</span><span class="p">([</span>
-<a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a>    <span class="n">ExpressionSimplifier</span><span class="p">(</span><span class="n">task</span><span class="o">.</span><span class="n">symbol_library</span><span class="p">),</span>
-<a id="__codelineno-10-6" name="__codelineno-10-6" href="#__codelineno-10-6"></a>    <span class="n">HoldoutMetric</span><span class="p">(</span><span class="n">task</span><span class="o">.</span><span class="n">test</span><span class="p">,</span> <span class="n">metric</span><span class="o">=</span><span class="s2">"r2"</span><span class="p">,</span> <span class="n">background_knowledge</span><span class="o">=</span><span class="n">task</span><span class="o">.</span><span class="n">background_knowledge</span><span class="p">),</span>
-<a id="__codelineno-10-7" name="__codelineno-10-7" href="#__codelineno-10-7"></a><span class="p">])</span>
-<a id="__codelineno-10-8" name="__codelineno-10-8" href="#__codelineno-10-8"></a><span class="k">for</span> <span class="n">result</span> <span class="ow">in</span> <span class="n">results</span><span class="p">:</span>
-<a id="__codelineno-10-9" name="__codelineno-10-9" href="#__codelineno-10-9"></a>    <span class="nb">print</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">augmentations</span><span class="p">[</span><span class="s2">"ExpressionSimplifier"</span><span class="p">][</span><span class="s2">"simplified_best_expr"</span><span class="p">],</span>
-<a id="__codelineno-10-10" name="__codelineno-10-10" href="#__codelineno-10-10"></a>          <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">result</span><span class="o">.</span><span class="n">augmentations</span><span class="p">[</span><span class="s1">'HoldoutMetric'</span><span class="p">][</span><span class="s1">'best_value'</span><span class="p">]</span><span class="si">:</span><span class="s2">.4f</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.evaluation.result_augmentation</span><span class="w"> </span><span class="kn">import</span> <span class="n">ExpressionSimplifier</span><span class="p">,</span> <span class="n">HoldoutMetric</span>
+<a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a>
+<a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a><span class="n">results</span> <span class="o">=</span> <span class="n">grid</span><span class="o">.</span><span class="n">load_results</span><span class="p">(</span><span class="s2">"pendulum"</span><span class="p">,</span> <span class="n">proged</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>
+<a id="__codelineno-11-4" name="__codelineno-11-4" href="#__codelineno-11-4"></a><span class="n">results</span><span class="o">.</span><span class="n">augment</span><span class="p">([</span>
+<a id="__codelineno-11-5" name="__codelineno-11-5" href="#__codelineno-11-5"></a>    <span class="n">ExpressionSimplifier</span><span class="p">(</span><span class="n">task</span><span class="o">.</span><span class="n">symbol_library</span><span class="p">),</span>
+<a id="__codelineno-11-6" name="__codelineno-11-6" href="#__codelineno-11-6"></a>    <span class="n">HoldoutMetric</span><span class="p">(</span><span class="n">task</span><span class="o">.</span><span class="n">test</span><span class="p">,</span> <span class="n">metric</span><span class="o">=</span><span class="s2">"r2"</span><span class="p">,</span> <span class="n">background_knowledge</span><span class="o">=</span><span class="n">task</span><span class="o">.</span><span class="n">background_knowledge</span><span class="p">),</span>
+<a id="__codelineno-11-7" name="__codelineno-11-7" href="#__codelineno-11-7"></a><span class="p">])</span>
+<a id="__codelineno-11-8" name="__codelineno-11-8" href="#__codelineno-11-8"></a><span class="k">for</span> <span class="n">result</span> <span class="ow">in</span> <span class="n">results</span><span class="p">:</span>
+<a id="__codelineno-11-9" name="__codelineno-11-9" href="#__codelineno-11-9"></a>    <span class="n">simplified</span> <span class="o">=</span> <span class="n">result</span><span class="o">.</span><span class="n">augmentations</span><span class="p">[</span><span class="s2">"ExpressionSimplifier"</span><span class="p">][</span><span class="s2">"simplified_best_expr"</span><span class="p">]</span>
+<a id="__codelineno-11-10" name="__codelineno-11-10" href="#__codelineno-11-10"></a>    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">simplified</span><span class="si">}</span><span class="s2">  (held-out R² </span><span class="si">{</span><span class="n">result</span><span class="o">.</span><span class="n">augmentations</span><span class="p">[</span><span class="s1">'HoldoutMetric'</span><span class="p">][</span><span class="s1">'best_value'</span><span class="p">]</span><span class="si">:</span><span class="s2">.4f</span><span class="si">}</span><span class="s2">)"</span><span class="p">)</span>
 </code></pre></div>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>sqrt(X_0*(C/C/X_1)) 0.8713
-<a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a>X_0/C*sqrt(1/X_0/X_1) 1.0000
-<a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a>C/C*C*(C/sqrt(X_1/X_0)/C) 1.0000
-<a id="__codelineno-11-4" name="__codelineno-11-4" href="#__codelineno-11-4"></a>sqrt(X_0*X_1)/X_1*(C/C) 1.0000
-<a id="__codelineno-11-5" name="__codelineno-11-5" href="#__codelineno-11-5"></a>C*sqrt(X_1*X_0)/(X_1*C) 1.0000
+<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>C*C/C/sqrt(X_1/X_0*sqrt(X_0))  (held-out R² 0.9211)
+<a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a>sqrt(sqrt(C/X_0)/X_1/exp(C*sqrt(sqrt(sqrt(exp(X_0)))))*X_0)  (held-out R² 0.9938)
+<a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a>C*sqrt(X_1/(X_1*C)^2/X_0)*X_0  (held-out R² 1.0000)
+<a id="__codelineno-12-4" name="__codelineno-12-4" href="#__codelineno-12-4"></a>C/X_1/C*sqrt(X_0/C*X_1*C)  (held-out R² 1.0000)
+<a id="__codelineno-12-5" name="__codelineno-12-5" href="#__codelineno-12-5"></a>X_0^2/X_1/sqrt((X_0/(C*C))^2*X_0/X_1)  (held-out R² 1.0000)
 </code></pre></div>
-<p>The four runs that found the law predict the held-out points perfectly; the first, which did
-not, explains 87 % of their variance. Simplifying keeps every fitted constant, so a <code>C/C</code> stays: two
-fitted parameters that stand for one number, such as the <span class="arithmatex">\(2\pi\)</span> of the law. More: <a href="../analysing-results/">Analysing Results</a>,
+<p>The three runs that found the law predict the held-out points perfectly. The other two explain
+92 % and 99.4 % of their variance, although the second looks nothing like the law: a good fit
+is not the same as the right equation. Simplifying keeps every fitted constant, so <code>C*C/C</code> stays:
+three fitted parameters that stand for one number, such as the <span class="arithmatex">\(2\pi\)</span> of the law. More:
+<a href="../analysing-results/">Analysing Results</a>,
 <a href="../expression-manipulation/#rewriting-constants">Expression Manipulation</a>.</p>
 <h2 id="6-share-the-study">6. Share the study</h2>
-<p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;save&lt;/span&gt;" href="../../references/share/#SRToolkit.share.save">share.save</a> writes the grid into one archive: the task, its data, both
-approach setups and, with <code>results=True</code>, the finished runs:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit</span><span class="w"> </span><span class="kn">import</span> <span class="n">share</span>
-<a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a>
-<a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a><span class="n">share</span><span class="o">.</span><span class="n">save</span><span class="p">(</span><span class="n">grid</span><span class="p">,</span> <span class="s2">"pendulum.zip"</span><span class="p">,</span> <span class="n">results</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;save&lt;/span&gt;" href="../../references/share/#SRToolkit.share.save">share.save</a> writes the grid into one archive: the task, its data, the
+approaches and, with <code>results=True</code>, the finished runs. Your baseline is code, so it travels as a
+bundle, packed from <code>baseline.py</code>:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit</span><span class="w"> </span><span class="kn">import</span> <span class="n">share</span>
+<a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.bundle</span><span class="w"> </span><span class="kn">import</span> <span class="n">pack</span>
+<a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a>
+<a id="__codelineno-13-4" name="__codelineno-13-4" href="#__codelineno-13-4"></a><span class="n">pack</span><span class="p">(</span><span class="n">files</span><span class="o">=</span><span class="p">[</span><span class="s2">"baseline.py"</span><span class="p">],</span> <span class="n">out_path</span><span class="o">=</span><span class="s2">"baseline.srtk"</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"pendulum-baseline"</span><span class="p">,</span> <span class="n">version</span><span class="o">=</span><span class="s2">"0.1.0"</span><span class="p">)</span>
+<a id="__codelineno-13-5" name="__codelineno-13-5" href="#__codelineno-13-5"></a><span class="n">share</span><span class="o">.</span><span class="n">save</span><span class="p">(</span><span class="n">grid</span><span class="p">,</span> <span class="s2">"pendulum.zip"</span><span class="p">,</span> <span class="n">bundles</span><span class="o">=</span><span class="p">[</span><span class="s2">"baseline.srtk"</span><span class="p">],</span> <span class="n">results</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 </code></pre></div>
-<p>A colleague loads it with <code>share.load("pendulum.zip")</code>, checks the results, and can rerun or extend
-any job. More: <a href="../sharing/">Sharing Tasks, Grids and Code</a>.</p>
+<p>A colleague loads it with <code>share.load("pendulum.zip", install_bundles=True)</code>, checks the
+results, and can rerun any job or add an approach of their own under the same conditions. More:
+<a href="../sharing/">Sharing Tasks, Grids and Code</a>.</p>
 <h2 id="where-to-go-next">Where to go next</h2>
 <ul>
 <li>Run the built-in benchmarks: <a href="../benchmarking/">Benchmarking SR Approaches</a>.</li>
-<li>Bring your own method: <a href="../custom-approach/">Implementing a Custom Approach</a>.</li>
+<li>A step-by-step approach that can be checkpointed and extended:
+  <a href="../custom-approach/">Implementing a Custom Approach</a>.</li>
 <li>The ideas behind the classes: <a href="../../concepts/">Concepts</a>.</li>
 </ul>
 
@@ -3982,8 +4073,6 @@ any job. More: <a href="../sharing/">Sharing Tasks, Grids and Code</a>.</p>
         <script src="../../assets/external/unpkg.com/katex@0.16.22/dist/katex.min.js"></script>
       
         <script src="../../assets/external/unpkg.com/katex@0.16.22/dist/contrib/auto-render.min.js"></script>
-      
-        <script src="../../assets/external/unpkg.com/mermaid@11/dist/mermaid.min.js"></script>
       
     
   </body>

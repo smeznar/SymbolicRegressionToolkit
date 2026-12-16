@@ -12,6 +12,8 @@
         <meta name="author" content="Sebastian Mežnar">
       
       
+        <link rel="canonical" href="https://smeznar.github.io/SymbolicRegressionToolkit/latest/latest/guides/experiments/">
+      
       
         <link rel="prev" href="../analysing-results/">
       
@@ -65,7 +67,20 @@
 
     
     
-  </head>
+  
+<meta property="og:type" content="website" />
+<meta property="og:title" content="Running Experiments - Symbolic Regression Toolkit" />
+<meta property="og:description" content="Toolkit for equation discovery/symbolic regression that includes parameter estimation, performance evaluation, and expression compilation." />
+<meta property="og:image" content="https://smeznar.github.io/SymbolicRegressionToolkit/latest/latest/assets/images/social/guides/experiments.png" />
+<meta property="og:image:type" content="image/png" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta property="og:url" content="https://smeznar.github.io/SymbolicRegressionToolkit/latest/latest/guides/experiments/" />
+<meta property="twitter:card" content="summary_large_image" />
+<meta property="twitter:title" content="Running Experiments - Symbolic Regression Toolkit" />
+<meta property="twitter:description" content="Toolkit for equation discovery/symbolic regression that includes parameter estimation, performance evaluation, and expression compilation." />
+<meta property="twitter:image" content="https://smeznar.github.io/SymbolicRegressionToolkit/latest/latest/assets/images/social/guides/experiments.png" />
+</head>
   
   
     
@@ -763,6 +778,17 @@
     <span class="md-ellipsis">
       
         Saving and sharing a grid
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#next-steps" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Next steps
       
     </span>
   </a>
@@ -3641,6 +3667,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#next-steps" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Next steps
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -3681,12 +3718,13 @@ jobs are never run again, and interrupted ones resume.</p>
 <a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="k">for</span> <span class="n">dataset</span> <span class="ow">in</span> <span class="n">datasets</span><span class="p">:</span>
 <a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>    <span class="n">dataset</span><span class="o">.</span><span class="n">max_evaluations</span> <span class="o">=</span> <span class="mi">2000</span>
 <a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>
-<a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a><span class="n">grid</span> <span class="o">=</span> <span class="n">ExperimentGrid</span><span class="p">(</span>
-<a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>    <span class="n">datasets</span><span class="o">=</span><span class="n">datasets</span><span class="p">,</span>
-<a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a>    <span class="n">approaches</span><span class="o">=</span><span class="p">[</span><span class="n">ProGED</span><span class="p">(),</span> <span class="n">ProGED</span><span class="p">(</span><span class="n">skip_evaluated</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"ProGED-noskip"</span><span class="p">)],</span>
-<a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a>    <span class="n">num_experiments</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span>
-<a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a>    <span class="n">results_dir</span><span class="o">=</span><span class="s2">"runs/nguyen"</span><span class="p">,</span>
-<a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a><span class="p">)</span>
+<a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a><span class="n">proged</span><span class="p">,</span> <span class="n">noskip</span> <span class="o">=</span> <span class="n">ProGED</span><span class="p">(),</span> <span class="n">ProGED</span><span class="p">(</span><span class="n">skip_evaluated</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"ProGED-noskip"</span><span class="p">)</span>
+<a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a><span class="n">grid</span> <span class="o">=</span> <span class="n">ExperimentGrid</span><span class="p">(</span>
+<a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a>    <span class="n">datasets</span><span class="o">=</span><span class="n">datasets</span><span class="p">,</span>
+<a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a>    <span class="n">approaches</span><span class="o">=</span><span class="p">[</span><span class="n">proged</span><span class="p">,</span> <span class="n">noskip</span><span class="p">],</span>
+<a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a>    <span class="n">num_experiments</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span>
+<a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a>    <span class="n">results_dir</span><span class="o">=</span><span class="s2">"runs/nguyen"</span><span class="p">,</span>
+<a id="__codelineno-0-16" name="__codelineno-0-16" href="#__codelineno-0-16"></a><span class="p">)</span>
 </code></pre></div>
 <p><code>datasets</code> also takes a whole benchmark (<code>datasets=Nguyen()</code>). The approaches of a grid need
 different names, so two variants of one approach are told apart by <code>name</code>. Seeds run from
@@ -3706,7 +3744,7 @@ different names, so two variants of one approach are told apart by <code>name</c
 <p><code>progress()</code> also lists jobs that are running, were interrupted or crashed.
 <code>load_results</code> returns the <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Results&lt;/span&gt;" href="../../references/evaluation/results/#SRToolkit.evaluation.results.Results">Results</a> of one dataset and
 approach (see <a href="../analysing-results/">Analysing Results</a>):</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="k">for</span> <span class="n">result</span> <span class="ow">in</span> <span class="n">grid</span><span class="o">.</span><span class="n">load_results</span><span class="p">(</span><span class="s2">"NG-8"</span><span class="p">,</span> <span class="s2">"ProGED"</span><span class="p">):</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="k">for</span> <span class="n">result</span> <span class="ow">in</span> <span class="n">grid</span><span class="o">.</span><span class="n">load_results</span><span class="p">(</span><span class="s2">"NG-8"</span><span class="p">,</span> <span class="n">proged</span><span class="o">.</span><span class="n">name</span><span class="p">):</span>
 <a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>    <span class="nb">print</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">best_expr</span><span class="p">,</span> <span class="n">result</span><span class="o">.</span><span class="n">min_error</span><span class="p">,</span> <span class="n">result</span><span class="o">.</span><span class="n">success</span><span class="p">)</span>
 </code></pre></div>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>X_0/sqrt(X_0)/X_0*X_0 9.14321669947941e-16 True
@@ -3753,18 +3791,19 @@ Give each (approach, dataset) pair a state file, and adapt the missing ones befo
 <a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="n">feynman</span> <span class="o">=</span> <span class="n">Feynman</span><span class="p">()</span>
 <a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a><span class="n">datasets</span> <span class="o">=</span> <span class="p">[</span><span class="n">feynman</span><span class="o">.</span><span class="n">create_dataset</span><span class="p">(</span><span class="n">n</span><span class="p">)</span> <span class="k">for</span> <span class="n">n</span> <span class="ow">in</span> <span class="n">feynman</span><span class="o">.</span><span class="n">list_datasets</span><span class="p">(</span><span class="n">num_variables</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">verbose</span><span class="o">=</span><span class="kc">False</span><span class="p">)[:</span><span class="mi">4</span><span class="p">]]</span>
 <a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a>
-<a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a><span class="n">grid</span> <span class="o">=</span> <span class="n">ExperimentGrid</span><span class="p">(</span>
-<a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a>    <span class="n">datasets</span><span class="o">=</span><span class="n">datasets</span><span class="p">,</span>
-<a id="__codelineno-5-9" name="__codelineno-5-9" href="#__codelineno-5-9"></a>    <span class="n">approaches</span><span class="o">=</span><span class="p">[</span><span class="n">ProGED</span><span class="p">(),</span> <span class="n">EDHiE</span><span class="p">()],</span>
-<a id="__codelineno-5-10" name="__codelineno-5-10" href="#__codelineno-5-10"></a>    <span class="n">num_experiments</span><span class="o">=</span><span class="mi">5</span><span class="p">,</span>
-<a id="__codelineno-5-11" name="__codelineno-5-11" href="#__codelineno-5-11"></a>    <span class="n">results_dir</span><span class="o">=</span><span class="s2">"runs/feynman"</span><span class="p">,</span>
-<a id="__codelineno-5-12" name="__codelineno-5-12" href="#__codelineno-5-12"></a>    <span class="c1"># these datasets share their symbols, grammar and constraints, so they share one trained model</span>
-<a id="__codelineno-5-13" name="__codelineno-5-13" href="#__codelineno-5-13"></a>    <span class="n">adapted_states</span><span class="o">=</span><span class="p">{</span><span class="s2">"EDHiE"</span><span class="p">:</span> <span class="p">{</span><span class="n">ds</span><span class="o">.</span><span class="n">dataset_name</span><span class="p">:</span> <span class="s2">"runs/feynman/edhie_2v.pt"</span> <span class="k">for</span> <span class="n">ds</span> <span class="ow">in</span> <span class="n">datasets</span><span class="p">}},</span>
-<a id="__codelineno-5-14" name="__codelineno-5-14" href="#__codelineno-5-14"></a><span class="p">)</span>
-<a id="__codelineno-5-15" name="__codelineno-5-15" href="#__codelineno-5-15"></a><span class="n">grid</span><span class="o">.</span><span class="n">adapt_if_missing</span><span class="p">()</span>
+<a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a><span class="n">edhie</span> <span class="o">=</span> <span class="n">EDHiE</span><span class="p">()</span>
+<a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a><span class="n">grid</span> <span class="o">=</span> <span class="n">ExperimentGrid</span><span class="p">(</span>
+<a id="__codelineno-5-9" name="__codelineno-5-9" href="#__codelineno-5-9"></a>    <span class="n">datasets</span><span class="o">=</span><span class="n">datasets</span><span class="p">,</span>
+<a id="__codelineno-5-10" name="__codelineno-5-10" href="#__codelineno-5-10"></a>    <span class="n">approaches</span><span class="o">=</span><span class="p">[</span><span class="n">ProGED</span><span class="p">(),</span> <span class="n">edhie</span><span class="p">],</span>
+<a id="__codelineno-5-11" name="__codelineno-5-11" href="#__codelineno-5-11"></a>    <span class="n">num_experiments</span><span class="o">=</span><span class="mi">5</span><span class="p">,</span>
+<a id="__codelineno-5-12" name="__codelineno-5-12" href="#__codelineno-5-12"></a>    <span class="n">results_dir</span><span class="o">=</span><span class="s2">"runs/feynman"</span><span class="p">,</span>
+<a id="__codelineno-5-13" name="__codelineno-5-13" href="#__codelineno-5-13"></a>    <span class="c1"># these datasets share their symbols, grammar and constraints, so they share one trained model</span>
+<a id="__codelineno-5-14" name="__codelineno-5-14" href="#__codelineno-5-14"></a>    <span class="n">adapted_states</span><span class="o">=</span><span class="p">{</span><span class="n">edhie</span><span class="o">.</span><span class="n">name</span><span class="p">:</span> <span class="p">{</span><span class="n">ds</span><span class="o">.</span><span class="n">dataset_name</span><span class="p">:</span> <span class="s2">"runs/feynman/edhie_2v.pt"</span> <span class="k">for</span> <span class="n">ds</span> <span class="ow">in</span> <span class="n">datasets</span><span class="p">}},</span>
+<a id="__codelineno-5-15" name="__codelineno-5-15" href="#__codelineno-5-15"></a><span class="p">)</span>
+<a id="__codelineno-5-16" name="__codelineno-5-16" href="#__codelineno-5-16"></a><span class="n">grid</span><span class="o">.</span><span class="n">adapt_if_missing</span><span class="p">()</span>
 </code></pre></div>
 <p>A state file shared by several datasets is adapted once, on the first of them, with a warning that
-lists the shared files. <code>grid.adapt_one("EDHiE", name, force=True)</code> adapts one pair again.</p>
+lists the shared files. <code>grid.adapt_one(edhie.name, name, force=True)</code> adapts one pair again.</p>
 <h2 id="running-on-a-cluster">Running on a cluster</h2>
 <p><code>save_commands</code> writes the grid to <code>results_dir/grid.json</code>, fetches every dataset into the
 cache (so workers without network access only read it), and writes one command per job that is not
@@ -3804,6 +3843,10 @@ with <code>commands</code> (it lists unfinished jobs only) and submit it again. 
 reads it back, with <code>results_dir</code> set to wherever the file now is. To hand a grid to someone else,
 with its data, custom code and (optionally) results, use
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;save&lt;/span&gt;" href="../../references/share/#SRToolkit.share.save">share.save</a>; see <a href="../sharing/">Sharing</a>.</p>
+<h2 id="next-steps">Next steps</h2>
+<ul>
+<li>Complete script: <a href="https://github.com/smeznar/SymbolicRegressionToolkit/blob/master/examples/experiments.py"><code>examples/experiments.py</code></a>.</li>
+</ul>
 
 
 
@@ -3937,8 +3980,6 @@ with its data, custom code and (optionally) results, use
         <script src="../../assets/external/unpkg.com/katex@0.16.22/dist/katex.min.js"></script>
       
         <script src="../../assets/external/unpkg.com/katex@0.16.22/dist/contrib/auto-render.min.js"></script>
-      
-        <script src="../../assets/external/unpkg.com/mermaid@11/dist/mermaid.min.js"></script>
       
     
   </body>

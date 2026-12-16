@@ -1,5 +1,5 @@
 # Pinned so docs builds are reproducible; a local env with the same versions shows the same warnings.
-mkdocs-material==9.8.2
+mkdocs-material[imaging]==9.8.2  # imaging: social cards
 mkdocstrings==1.0.8
 mkdocstrings-python==2.0.11
 griffelib==2.4.1
