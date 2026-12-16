@@ -29,13 +29,18 @@ jobs:
           path: .cache
           restore-keys: |
             mkdocs-material-
+      - name: Install Cairo (social cards)
+        run: sudo apt-get update && sudo apt-get install -y libcairo2-dev libfreetype6-dev libffi-dev libjpeg-dev libpng-dev libz-dev
       - run: pip install -r docs/requirements.txt
       - name: Deploy latest (branch push)
         if: github.ref_type == 'branch'
+        env:
+          SITE_URL: https://smeznar.github.io/SymbolicRegressionToolkit/latest/
         run: mike deploy --push --update-aliases latest
       - name: Deploy version (tag push)
         if: github.ref_type == 'tag'
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
+          export SITE_URL="https://smeznar.github.io/SymbolicRegressionToolkit/$VERSION/"
           mike deploy --push --update-aliases "$VERSION" stable
           mike set-default --push stable

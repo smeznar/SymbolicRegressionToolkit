@@ -56,6 +56,8 @@ The main arguments:
 | `ranking_function` | how expressions are scored: `"rmse"` (default) or `"bed"` |
 | `success_threshold` | error below which an expression counts as found. The default `1e-7` suits exact data; with noisy data, set it near the noise level, as here |
 | `max_evaluations` | the budget of each run; negative (default) for none |
+| `max_constants` | most free constants an expression may have; expressions with more are rejected. Default 8 (the "at most 8 free constants" above); negative for no limit |
+| `max_expr_length` | most tokens an expression may have; default and negative: no limit |
 | `seed` | the default seed of runs on this dataset |
 
 The dataset is ready to run, e.g. `dataset.evaluate_approach(ProGED())` (see
@@ -196,3 +198,4 @@ no longer matches; `dataset.refresh()` regenerates it.
 
 - Units, hints and constant priors that approaches can use: [Describing a Task](describing-a-task.md).
 - Hand the benchmark, with its data and code, to someone else: [Sharing](sharing.md).
+- Complete script: [`examples/custom_dataset.py`](https://github.com/smeznar/SymbolicRegressionToolkit/blob/master/examples/custom_dataset.py).

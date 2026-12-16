@@ -1,74 +1,95 @@
+"""A custom approach written as a search loop: random search over a grammar, and a variant that adapts once.
+
+The runnable version of the first half of the "Implementing a Custom Approach" guide
+(docs/guides/custom-approach.md); custom_approach_step_interface.py is the second half. Writes the adapted grammar
+and the grid results to examples/out/.
+"""
+
+import json
+from pathlib import Path
+
 import numpy as np
 
 from SRToolkit.approaches import Approach, ProGED
-from SRToolkit.dataset import Feynman
+from SRToolkit.dataset import Nguyen
 from SRToolkit.experiments import ExperimentGrid
-from SRToolkit.utils import generate_n_expressions
+from SRToolkit.utils.grammar import Grammar
+
+OUT = Path(__file__).parent / "out"
+OUT.mkdir(exist_ok=True)
 
 
-# ------------------------------------- Defining a custom approach -------------------------------------------
-# A new SR approach is created by subclassing Approach and implementing the search method. The search method
-# receives an Evaluator and submits candidate expressions to it via evaluate_expr until the evaluator
-# signals that the budget is exhausted or the success threshold has been reached (evaluator.should_stop).
-# Here we implement the simplest possible approach: random search, which samples expressions from a
-# probabilistic grammar automatically derived from the dataset's symbol library.
+# ----------------------------------------------------- A search loop --------------------------------------------
+# search submits expressions to the evaluator until it says to stop (budget used up, or success). The evaluator
+# fits the constants, scores the expression and keeps the results.
 class RandomSearch(Approach):
-    def __init__(self):
-        # The name identifies the approach in result files and progress tables. Hyperparameters would be
-        # constructor parameters, each stored on an attribute of the same name (self.batch_size = batch_size):
-        # Approach.to_dict saves them and Approach.from_dict rebuilds the approach from them, which
-        # ExperimentGrid uses to run jobs (also from the CLI or on HPC). RandomSearch has none.
-        super().__init__("RandomSearch")
+    def __init__(self, name: str = "RandomSearch"):
+        super().__init__(name)
 
     def search(self, evaluator, seed=None):
-        if seed is not None:
-            np.random.seed(seed)
-
-        # Generate candidate expressions in batches and submit them to the evaluator. The evaluator fits
-        # free constants, computes the error, caches duplicates, and flips should_stop when the evaluation
-        # budget is exhausted or an expression reaches the success threshold. An approach that gives up early
-        # (e.g. its search space is exhausted) calls evaluator.stop("reason"), which is saved in the results.
+        np.random.seed(seed)  # the grammar samples with NumPy's global generator
+        grammar = evaluator.background_knowledge.sampling_grammar()  # the task's grammar, or a generic one
         while not evaluator.should_stop:
-            expressions = generate_n_expressions(evaluator.symbol_library, 100, verbose=False)
-            for expression in expressions:
-                evaluator.evaluate_expr(expression)
+            expr = grammar.generate_one()
+            if expr is None:  # the grammar gave up on this sample
+                evaluator.count_skip("not_expression")
+            elif evaluator.get_model(expr) is not None:  # tried before: skip it, but count it
+                evaluator.count_skip("evaluated")
+            else:
+                evaluator.evaluate_expr(expr)
 
 
-if __name__ == "__main__":
-    # ------------------------------------ Running it on a benchmark ---------------------------------------
-    # The ExperimentGrid creates one job per (dataset, approach, seed) combination. Passing Feynman() runs
-    # the approach on all 100 datasets of the Feynman benchmark with 10 independent seeds each. Dataset
-    # files are downloaded and cached automatically on first use.
-    # Note: the full grid (100 datasets x 10 seeds) takes a long time to run sequentially. To try things
-    # out, pass a few datasets instead, e.g. datasets=[Feynman().create_dataset("I.6.2a")].
-    # Passing multiple approaches benchmarks them under identical conditions: same data, same
-    # evaluation budget, same parameter estimation, same seeds. For approaches that require an
-    # adaptation step before search (e.g. EDHiE), see experiments_and_ExperimentGrid_example.py.
-    dataset = Feynman().create_dataset("I.6.2a")
-    dataset.max_evaluations = 10000
+dataset = Nguyen().create_dataset("NG-8")  # y = sqrt(x)
+dataset.max_evaluations = 2000
+results = dataset.evaluate_approach(RandomSearch(), num_experiments=3, initial_seed=0, verbose=False)
+for result in results:
+    print(result.best_expr, result.evaluation_calls, result.skips)
 
-    grid = ExperimentGrid(
-        datasets=dataset,
-        approaches=[RandomSearch(), ProGED()],
-        num_experiments=3,
-        results_dir="results/",
-    )
 
-    # Option 1: run all jobs sequentially in this process. Jobs that already have results are skipped,
-    # so the run can be interrupted and resumed.
-    all_jobs = grid.create_jobs()
-    for i, job in enumerate(all_jobs):
-        print(f"Running experiment {i}/{len(all_jobs)} - {job.approach_name}: {job.dataset_name}")
-        job.run()
+# ----------------------------------------------- Adapting before the search -------------------------------------
+# An approach can learn from the task once, before its runs, and save what it learned to a file.
+class GrammarSearch(Approach):
+    def __init__(self, name: str = "GrammarSearch"):
+        super().__init__(name)
 
-    # Option 2: instead of running jobs in-process, generate one CLI command per job for parallel
-    # execution, e.g. with GNU Parallel (cat commands.sh | parallel -j 4) or a SLURM array.
-    # grid.save_commands("commands.sh")
+    @property
+    def adaptation_scope(self):
+        return "once"
 
-    # Show a summary table of completed experiments and inspect the results of one (dataset, approach)
-    # pair. load_results merges the per-seed result files into a single Results object.
-    grid.progress()
-    results = grid.load_results("I.6.2a", "RandomSearch")
-    results.print_results()
-    results = grid.load_results("I.6.2a", "ProGED")
-    results.print_results()
+    def adapt(self, X, background_knowledge, required_constraints):
+        self._grammar = background_knowledge.sampling_grammar()
+
+    def save_adapted_state(self, path):
+        with open(path, "w") as f:
+            json.dump(self._grammar.to_dict(), f)
+
+    def load_adapted_state(self, path):
+        with open(path) as f:
+            self._grammar = Grammar.from_dict(json.load(f))
+
+    def search(self, evaluator, seed=None):
+        np.random.seed(seed)
+        while not evaluator.should_stop:
+            expr = self._grammar.generate_one()
+            if expr is not None:
+                evaluator.evaluate_expr(expr)
+
+
+# The first call adapts and writes the file; later calls load it.
+dataset.max_evaluations = 500
+results = dataset.evaluate_approach(
+    GrammarSearch(), num_experiments=2, adaptation_path=str(OUT / "ng8_grammar.json"), verbose=False
+)
+print("\nGrammarSearch:", [result.best_expr for result in results])
+
+# ------------------------------------------------- Comparing in a grid ------------------------------------------
+# A grid runs the approaches under the same conditions: same data, budget, fitting and seeds. It rebuilds each
+# approach from its to_dict, so constructor arguments must be stored on attributes of the same name. RandomSearch is
+# defined in this script (__main__.RandomSearch), which works in this process; for jobs started from the command line
+# or on a cluster, define it in a module.
+grid = ExperimentGrid(
+    datasets=dataset, approaches=[RandomSearch(), ProGED()], num_experiments=3, results_dir=str(OUT / "random_search")
+)
+for job in grid.create_jobs():  # finished jobs are not run again
+    job.run()
+grid.progress()

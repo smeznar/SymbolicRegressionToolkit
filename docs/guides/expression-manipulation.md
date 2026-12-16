@@ -269,3 +269,7 @@ print(generate_n_expressions(SymbolLibrary.from_symbol_list(["+", "*", "sin", "C
 ```text
 [['X_0'], ['X_0', '*', 'X_0'], ['X_0', '+', 'X_0', '+', '(', 'C', ')', '*', 'X_0']]
 ```
+
+## Next steps
+
+- Complete script: [`examples/expression_manipulation.py`](https://github.com/smeznar/SymbolicRegressionToolkit/blob/master/examples/expression_manipulation.py).

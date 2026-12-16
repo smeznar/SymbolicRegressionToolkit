@@ -91,77 +91,97 @@ With the step interface, the framework runs the loop and the approach writes thr
 
 Because the state passes through the framework between two steps, it can be saved: a stopped run
 continues from its last snapshot and finds the same expressions as a run that never stopped. This
-approach grows an expression one operator at a time, keeping an extension when it lowers the
-error:
+approach grows an expression from the task's symbols. It starts from a random term (an operand, or
+a function of one) and, at each step, tries appending an operator and another term. It keeps the
+best extension if it at least halves the error, and starts again from a new term after `patience`
+steps without such progress:
 
 ```python
 from dataclasses import dataclass
 
 from SRToolkit.approaches import Candidate
+from SRToolkit.utils import FN_POSTFIX
 
 
 @dataclass
 class GrowState:
     rng: np.random.Generator
-    best_expr: list[str] | None = None
-    best_error: float = np.inf
+    expr: list[str] | None = None  # the expression being grown; None: start a new one
+    error: float = np.inf
+    steps_without_progress: int = 0
 
 
 class Grow(Approach):
-    def __init__(self, batch_size: int = 4, name: str = "Grow"):
+    def __init__(self, batch_size: int = 8, patience: int = 3, name: str = "Grow"):
         super().__init__(name)
         self.batch_size = batch_size
+        self.patience = patience
 
     def start(self, evaluator, seed=None):
         return GrowState(rng=np.random.default_rng(seed))
 
     def ask(self, evaluator, state):
         library = evaluator.symbol_library
-        operands = library.get_symbols_of_type("var") + library.get_symbols_of_type("const")
-        if state.best_expr is None:  # first step: each operand on its own
-            return [[operand] for operand in operands]
-        extensions = [[op, operand] for op in ["+", "-", "*", "/"] for operand in operands]
-        chosen = state.rng.choice(len(extensions), size=self.batch_size, replace=False)
+        operands = [[s] for s in library.get_symbols_of_type("var") + library.get_symbols_of_type("const")]
+        terms = list(operands)
+        for fn in library.get_symbols_of_type("fn"):
+            postfix = library.symbols[fn].precedence == FN_POSTFIX  # e.g. ^2, written after its operand
+            terms += [[*x, fn] if postfix else [fn, "(", *x, ")"] for x in operands]
+        if state.expr is None:
+            options = terms
+        else:
+            options = [state.expr + [op, *term] for op in library.get_symbols_of_type("op") for term in terms]
+        chosen = state.rng.choice(len(options), size=min(self.batch_size, len(options)), replace=False)
         candidates = []
         for i in chosen:
-            expr = state.best_expr + extensions[i]
-            seen = evaluator.get_model(expr) is not None
-            candidates.append(Candidate(expr, skip="evaluated") if seen else expr)
+            seen = evaluator.get_model(options[i]) is not None
+            candidates.append(Candidate(options[i], skip="evaluated") if seen else options[i])
         return candidates
 
     def tell(self, evaluator, state, candidates, results):
-        for result in results:
-            if result is not None and result.error < state.best_error:
-                state.best_expr, state.best_error = result.expr, result.error
+        better = [result for result in results if result is not None and result.error < state.error / 2]
+        if better:
+            best = min(better, key=lambda result: result.error)
+            state.expr, state.error, state.steps_without_progress = best.expr, best.error, 0
+        else:
+            state.steps_without_progress += 1
+            if state.steps_without_progress == self.patience:  # stuck: start again
+                state.expr, state.error, state.steps_without_progress = None, np.inf, 0
 ```
 
-`ask` marks extensions it tried before as skips with
+`ask` marks expressions it tried before as skips with
 [Candidate][SRToolkit.approaches.approach.Candidate]: they are not evaluated again, and `tell`
 gets their earlier result. It runs like any approach; here on a task made from a formula,
-$y = 0.5\, x_0 x_1^2$:
+$y = 0.5\, x_0 x_1^2$, with a few symbols:
 
 ```python
 from SRToolkit.dataset import Dataset
 from SRToolkit.dataset.sampling import UniformSampling
+from SRToolkit.utils import SymbolLibrary
 
 dataset = Dataset.from_samplers(
     ["0.5", "*", "X_0", "*", "X_1", "^2"],
     [UniformSampling(1, 5), UniformSampling(1, 5)],
+    symbol_library=SymbolLibrary.from_symbol_list(["+", "-", "*", "/", "^2", "sqrt", "sin", "C"], num_variables=2),
     n_samples=200, seed=0, max_evaluations=300,
 )
-results = dataset.evaluate_approach(Grow(), num_experiments=3, initial_seed=0, verbose=False)
+results = dataset.evaluate_approach(Grow(), num_experiments=5, initial_seed=0, verbose=False)
 for result in results:
-    print(result.best_expr, result.evaluation_calls, result.stop_reason)
+    print(f"{result.best_expr}  ({result.evaluation_calls} evaluations, stopped by {result.stop_reason})")
 ```
 
 ```text
-C*X_1*X_1*X_0 15 success_threshold
-C/C*X_1*X_0-X_0-X_0/C+C/X_1/X_1/C 69 max_consecutive_skips
-C*X_1*X_0*X_1 15 success_threshold
+C*X_1^2*X_0  (151 evaluations, stopped by success_threshold)
+C+X_1^2*sqrt(X_0)+X_0  (300 evaluations, stopped by max_evaluations)
+C*X_1^2*X_0  (262 evaluations, stopped by success_threshold)
+C+X_1^2*sqrt(X_0)-sin(X_0)  (300 evaluations, stopped by max_evaluations)
+C*X_1^2*X_0  (258 evaluations, stopped by success_threshold)
 ```
 
-Two runs find the formula, with `C` fitted to 0.5. The second one grows into a dead end where every
-extension was tried before, so it only proposes skips until the skip limit ends it.
+Three runs find the formula, with `C` fitted to 0.5. The other two use up the budget on
+expressions that fit roughly. A greedy search like this needs both rules: accepting any small
+improvement makes it append term after term that each lower the error a little, and without
+restarts it stays at the first dead end.
 
 Keep everything the run learns in the state, not on the approach object, and draw random numbers
 from a generator in the state: then a resumed run equals an uninterrupted one. `ask` must not call
@@ -244,20 +264,34 @@ The first call adapts and writes `grammar.json`; later calls load it. Write exac
 
 ## Hyperparameters and saving
 
-Grids save each approach and rebuild it in the process that runs the job, so an approach must be
-rebuildable from its constructor arguments:
+A grid saves each approach as a small dictionary and rebuilds it from that in the process that
+runs the job, possibly on another machine. The dictionary holds the class's import path and the
+constructor arguments:
 
-- take each hyperparameter, and `name`, as a constructor parameter and store it unchanged on an
-  attribute of the same name (`self.batch_size = batch_size`), as `Grow` does;
-- keep derived and learned things on other attributes (`self._grammar`).
+```python
+config = Grow(batch_size=16, name="Grow-16").to_dict()
+print(config)
+print(Approach.from_dict(config).batch_size)
+```
 
-That is all [to_dict][SRToolkit.approaches.approach.Approach.to_dict] and
-[from_dict][SRToolkit.approaches.approach.Approach.from_dict] need. The approach's class is saved
-by its import path, so for grids run from the command line or on a cluster, define it in a module
-(`my_package/grow.py`), not in the script that builds the grid (whose classes are named
-`__main__.Grow`). Taking `name` as a parameter lets one grid run two variants:
-`Grow(batch_size=8, name="Grow-8")`. When a hyperparameter is an object such as a `Grammar`,
-override `from_dict`, as shown in [Approaches](../concepts/approaches.md).
+```text
+{'name': 'Grow-16', 'approach_class': '__main__.Grow', 'batch_size': 16, 'patience': 3}
+16
+```
+
+For this to work, an approach follows two rules:
+
+1. **Store each constructor argument unchanged, on an attribute of the same name**
+   (`self.batch_size = batch_size`): `to_dict` reads the attributes named like the parameters.
+   Keep what is computed from them or learned on other attributes (`self._grammar`).
+2. **Define the class in a module** (`grow.py`), not in the script that runs it or in a notebook.
+   Here, `Grow` was defined in the script, so its path is `__main__.Grow`: that works within this
+   process, but a job started from the command line or on a cluster cannot import it.
+
+`name` is a constructor argument too, so one grid can run two variants of an approach, e.g.
+`Grow()` and `Grow(batch_size=16, name="Grow-16")`. A hyperparameter that is an object, such as a
+`Grammar`, is saved with its own `to_dict`; to rebuild it, override `from_dict`, as shown in
+[Approaches](../concepts/approaches.md).
 
 ## Optional dependencies
 

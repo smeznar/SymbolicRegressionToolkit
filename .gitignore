@@ -137,7 +137,6 @@ dmypy.json
 .zed/settings.json
 data/example_ds/*
 docs/other/*
-examples/commands.sh
 
 # Personal notes and reference documents (not part of the package)
 notes/
@@ -147,11 +146,7 @@ scratch/
 
 # Local experiment output and example scratch files
 /results/
-examples/results/
-examples/my_benchmark.json
-examples/shared_demo.json
-examples/shared_demo.zip
-examples/single_eq.zip
+examples/out/
 
 # Claude Code worktrees / mutation testing artefacts
 .claude/worktrees/

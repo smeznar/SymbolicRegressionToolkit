@@ -21,9 +21,10 @@ datasets = [nguyen.create_dataset(name) for name in ["NG-1", "NG-8"]]
 for dataset in datasets:
     dataset.max_evaluations = 2000
 
+proged, noskip = ProGED(), ProGED(skip_evaluated=False, name="ProGED-noskip")
 grid = ExperimentGrid(
     datasets=datasets,
-    approaches=[ProGED(), ProGED(skip_evaluated=False, name="ProGED-noskip")],
+    approaches=[proged, noskip],
     num_experiments=2,
     results_dir="runs/nguyen",
 )
@@ -55,7 +56,7 @@ NG-8                 2/2            2/2
 approach (see [Analysing Results](analysing-results.md)):
 
 ```python
-for result in grid.load_results("NG-8", "ProGED"):
+for result in grid.load_results("NG-8", proged.name):
     print(result.best_expr, result.min_error, result.success)
 ```
 
@@ -96,19 +97,20 @@ from SRToolkit.dataset import Feynman
 feynman = Feynman()
 datasets = [feynman.create_dataset(n) for n in feynman.list_datasets(num_variables=2, verbose=False)[:4]]
 
+edhie = EDHiE()
 grid = ExperimentGrid(
     datasets=datasets,
-    approaches=[ProGED(), EDHiE()],
+    approaches=[ProGED(), edhie],
     num_experiments=5,
     results_dir="runs/feynman",
     # these datasets share their symbols, grammar and constraints, so they share one trained model
-    adapted_states={"EDHiE": {ds.dataset_name: "runs/feynman/edhie_2v.pt" for ds in datasets}},
+    adapted_states={edhie.name: {ds.dataset_name: "runs/feynman/edhie_2v.pt" for ds in datasets}},
 )
 grid.adapt_if_missing()
 ```
 
 A state file shared by several datasets is adapted once, on the first of them, with a warning that
-lists the shared files. `grid.adapt_one("EDHiE", name, force=True)` adapts one pair again.
+lists the shared files. `grid.adapt_one(edhie.name, name, force=True)` adapts one pair again.
 
 ## Running on a cluster
 
@@ -170,3 +172,7 @@ with `commands` (it lists unfinished jobs only) and submit it again. All options
 reads it back, with `results_dir` set to wherever the file now is. To hand a grid to someone else,
 with its data, custom code and (optionally) results, use
 [share.save][SRToolkit.share.save]; see [Sharing](sharing.md).
+
+## Next steps
+
+- Complete script: [`examples/experiments.py`](https://github.com/smeznar/SymbolicRegressionToolkit/blob/master/examples/experiments.py).

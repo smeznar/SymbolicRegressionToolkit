@@ -13,27 +13,106 @@
 <!-- --8<-- [start:body] -->
 ## What is SRToolkit?
 
-The **SRToolkit** is a **comprehensive Python toolkit** designed to accelerate research and development in
-**Symbolic Regression (SR)** / **Equation Discovery (ED)**. It provides a robust, easy-to-use framework for
-**benchmarking, rapid prototyping, and mathematical expression manipulation**.
+SRToolkit is shared infrastructure for **symbolic regression** (SR) and **equation discovery**
+research: benchmarks, a common way to evaluate approaches, tools for working with expressions, and
+reproducible experiments. Write an approach once and compare it with others on the same tasks,
+budgets and scoring, or use the expression tools on their own.
 
-## Core Features
+## Features
 
-SRToolkit provides a straightforward interface for:
+- **Benchmarks:** Nguyen, Feynman and SRSD-Feynman built in, or your own tasks from data or from a
+  formula, grouped into versioned benchmarks.
+- **Evaluation:** every approach gets the same budget, constant fitting and scoring (RMSE or
+  BED), with callbacks, checkpoints, and runs that can be resumed or extended.
+- **Background knowledge:** variables with physical units, required and advisory constraints,
+  priors on constants, and a text description of the task for LLM-based approaches.
+- **Approaches:** a small interface, as one `search` method or step by step; ProGED and EDHiE
+  are included.
+- **Experiments:** grids of datasets × approaches × seeds, run locally or on a cluster from the
+  command line, resumed after crashes.
+- **Results:** top models, Pareto fronts, anytime curves, held-out scores and other post-hoc
+  analysis.
+- **Expressions:** parse, compile to fast NumPy functions, simplify with e-graphs, render as
+  LaTeX, fit constants, compare (edit distance, BED), and generate from grammars.
+- **Sharing:** one archive with a task or a whole study, its data and your custom code.
 
-* **Implementing** new Symbolic Regression approaches and evaluating their performance against other approaches.
+## Installation
 
-* **Benchmarking** Symbolic Regression approaches using built-in benchmarks (currently **Feynman** and **Nguyen**) or **custom data**.
+```bash
+pip install symbolic-regression-toolkit
+```
 
-* **Experiment organization** and postprocessing of results.
+EDHiE needs PyTorch and pymoo: `pip install 'symbolic-regression-toolkit[approaches]'`. The
+development version: `pip install git+https://github.com/smeznar/SymbolicRegressionToolkit`.
+SRToolkit needs Python 3.10 or newer.
 
-* **Converting expressions** into **expression trees** or **fast, callable NumPy functions**.
+## Example
 
-* **Generating random expressions** by defining the symbol space or a grammar.
+Run ProGED three times on the first Nguyen task:
 
-* **Estimating constant parameters** of expressions against real-world data.
+```python
+from SRToolkit.approaches import ProGED
+from SRToolkit.dataset import Nguyen
+from SRToolkit.utils import simplify
 
-* **Comparing** and **measuring the distance** between expressions.
+dataset = Nguyen().create_dataset("NG-1")  # y = x + x^2 + x^3
+dataset.max_evaluations = 5000  # budget: expressions evaluated per run
+
+results = dataset.evaluate_approach(ProGED(), num_experiments=3, initial_seed=0)
+
+for result in results:
+    best = simplify(result.top_models()[0].expr, dataset.symbol_library)
+    print(f"{best}  error={result.min_error:.1e}  success={result.success}")
+```
+
+```text
+X_0+X_0^2+X_0^3  error=3.4e-13  success=True
+X_0+(X_0^2+X_0^3)  error=3.2e-13  success=True
+X_0^2+X_0+X_0^3  error=3.4e-13  success=True
+```
+
+The [Quickstart](https://smeznar.github.io/SymbolicRegressionToolkit/latest/guides/quickstart/) explains each line, and the
+[Tutorial](https://smeznar.github.io/SymbolicRegressionToolkit/latest/guides/tutorial/) follows a whole study from your own task to shared results.
+
+## Built in
+
+| | Name | Reference |
+|---|---|---|
+| Benchmark | Nguyen (10 tasks) | Uy et al., *Genetic Programming and Evolvable Machines*, 2011 |
+| Benchmark | Feynman (100 tasks) | Udrescu and Tegmark, *Science Advances*, 2020 |
+| Benchmark | SRSD-Feynman (120 tasks) | Matsubara et al., *Journal of Data-centric Machine Learning Research*, 2024 |
+| Approach | ProGED: probabilistic grammars | Brence et al., *Knowledge-Based Systems*, 2021 |
+| Approach | EDHiE: search in a learned latent space | Mežnar et al., *Machine Learning*, 2023 |
+
+BibTeX entries are on the [Citations page](https://smeznar.github.io/SymbolicRegressionToolkit/latest/citations/).
+
+## Documentation
+
+[smeznar.github.io/SymbolicRegressionToolkit](https://smeznar.github.io/SymbolicRegressionToolkit/)
+
+- [Guides](https://smeznar.github.io/SymbolicRegressionToolkit/latest/guides/), grouped by what you want to do: compare approaches, bring your own task,
+  write an approach, work with expressions, share your work.
+- [Concepts](https://smeznar.github.io/SymbolicRegressionToolkit/latest/concepts/): the ideas behind the classes.
+- [API reference](https://smeznar.github.io/SymbolicRegressionToolkit/latest/references/), starting from an overview of which function to use for what.
+
+## What's next
+
+**Next release**
+
+- A success criterion relative to the scale of the data (RMSE divided by the spread of `y`), so
+  that success means the same on every task; the built-in benchmarks will switch to it.
+
+**Version 2.1**
+
+- Pluggable constant fitting: swap the optimiser for your own.
+- A simpler interface for approaches that propose all their candidates at once.
+- More built-in approaches.
+- Visualisations of results and of comparisons between approaches.
+
+**Version 2.2 and later**
+
+- Differential equations (ODEs, and later PDEs), likely in version 2.2.
+- More reporting metrics, such as symbolic recovery and complexity.
 
 ## Citing SRToolkit
 
@@ -56,138 +135,11 @@ If you use SRToolkit in your research, please cite:
 
 See the [Citations page](https://smeznar.github.io/SymbolicRegressionToolkit/latest/citations/#cite-using-srtoolkit) for BibTeX entries. Using SRToolkit in your work? Open an issue or a PR to have it listed.
 
-## Installation
+## Contributing
 
-To install the latest stable release of the package, run the following command in your terminal:
-```
-pip install symbolic-regression-toolkit
-```
-
-Some built-in approaches (currently **EDHiE**) require extra dependencies (**PyTorch** and **pymoo**).
-To install them alongside the package, use the `approaches` extra:
-```
-pip install 'symbolic-regression-toolkit[approaches]'
-```
-
-Alternatively, you can install the latest build directly from the repository with the command (Recommended):
-
-```
-pip install git+https://github.com/smeznar/SymbolicRegressionToolkit
-```
-
-## Examples
-
-### 1. Expression Manipulation (The Toolkit Core)
-
-SRToolkit offers fundamental utilities for working with mathematical expressions as tokens, trees, and executable code—the building blocks for any SR approach.
-
-```python
-import numpy as np
-from SRToolkit.utils import Expression, compile_expr, tokens_to_tree, SymbolLibrary
-
-# Create an executable function from the expression
-expr = compile_expr(["X_0", "+", "X_1", "*", "C"])
-
-# Calculate the output at two points (1, 2) and (2, 5) with C=3
-data_points = np.array([[1, 2], [2, 5]])
-constants = [3]
-output = expr(data_points, constants)
-# Variable "output" should now contain np.array([7, 17])
-
-# Use a SymbolLibrary as a context manager to avoid passing it to every call
-with SymbolLibrary.default_symbols(num_variables=2) as sl:
-    # Create an expression tree from the token list
-    expr_tree = tokens_to_tree(["X_0", "+", "X_1", "*", "C"])
-
-    # Transform the expression into a list of symbols in postfix notation
-    postfix_expr = expr_tree.to_list(notation="postfix")
-
-    # Create a LaTeX string of the expression for clear presentation
-    expr_latex = Expression(["X_0", "+", "X_1", "*", "C"]).to_latex()
-```
-
-### 2. Benchmarking and Evaluation (The Main Use Case)
-
-The primary advantage of SRToolkit is its robust benchmarking framework, allowing you to quickly evaluate and compare different Symbolic Regression approaches.
-
-```python
-from SRToolkit.approaches import EDHiE, ProGED
-from SRToolkit.dataset import Feynman
-from SRToolkit.evaluation import LoggingCallback
-from SRToolkit.experiments import ExperimentGrid
-
-# Load the Feynman benchmark and pick two 2-variable datasets to run on.
-bm = Feynman()
-ds_names = bm.list_datasets(num_variables=2, verbose=False)
-dataset1 = bm.create_dataset(ds_names[0])
-dataset2 = bm.create_dataset(ds_names[1])
-
-# Define the SR approaches to benchmark.
-# EDHiE requires a pre-trained/adapted model state; ProGED needs no time consuming adaptation.
-edhie = EDHiE()
-proged = ProGED()
-
-# Map each (approach, dataset) pair to a file where the adapted model state will
-# be saved. Both datasets reuse the same file here because they share the same
-# number of variables, so one adapted state covers both.
-adapted_states = {edhie.name: {ds_names[0]: "edhie_2v.pt", ds_names[1]: "edhie_2v.pt"}}
-
-# Build the experiment grid: every combination of approach × dataset will be run
-# num_experiments times (with different random seeds). Results are written under
-# results_dir, specifically to "results_dir/{dataset}/{approach}/exp_{seed}.json".
-eg = ExperimentGrid(
-    approaches=[proged, edhie],
-    datasets=[dataset1, dataset2],
-    num_experiments=2,
-    results_dir="results",
-    adapted_states=adapted_states,
-)
-
-# Write a shell script of CLI commands that can be executed in parallel, e.g.:
-#   cat commands.sh | parallel -j 4
-eg.save_commands("commands.sh")
-
-# Run adaptation for any approach/dataset pair whose adapted state file is missing.
-# This is a no-op if all state files already exist.
-eg.adapt_if_missing()
-
-# Collect all pending jobs (skip any whose result file already exists on disk).
-jobs = eg.create_jobs(skip_completed=True)
-
-# Run each job sequentially in this process. To parallelize, use the generated
-# commands.sh instead.
-for job in jobs:
-    job.run()
-
-# See how many jobs are completed
-eg.progress()
-
-```
-
-Additional examples can be found in the `examples` folder or in the official documentation.
-
-## Roadmap 🗺️
-
-In future releases, our primary focus will:
-
-* **Expanded Library of Approaches:** Add more Symbolic Regression approaches to the toolkit.
-
-* **Result Visualization:** Implement a robust visualization and result aggregation framework for SR results.
-
-* **Advanced Expressions (Distant Plan):** Implement support for different types of expressions, such as **ODEs and PDEs**.
-
-## Contributing 🤝
-
-We welcome contributions! Whether you're adding a new benchmark, implementing an SR approach, fixing a bug, or improving the documentation, please feel free to
-open a issue on the Github page or submit a **Pull Request (PR)** with a clear description of your changes.
-
-We are especially looking for contributions of:
-
-* New **Benchmarks** and **Datasets**.
-
-* Implementations of additional **Symbolic Regression Approaches** (once the core framework for comparison is finalized).
-
-Instructions on how to contribute can be found in the [Contribution Guide](https://github.com/smeznar/SymbolicRegressionToolkit/blob/master/CONTRIBUTING.md).
+Contributions are welcome: benchmarks and datasets, approaches, bug fixes and documentation. Open
+an issue or a pull request; the [contribution guide](https://github.com/smeznar/SymbolicRegressionToolkit/blob/master/CONTRIBUTING.md)
+explains the workflow. SRToolkit is released under the GPL-3.0 licence.
 
 ## Acknowledgements
 

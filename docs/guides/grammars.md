@@ -463,3 +463,7 @@ class DepthLimitForE(GrammarConstraint):
         n = sum(1 for s in rule.rhs if s in slot.nonterminals)
         return [slot.local - 1] * n, global_
 ```
+
+## Next steps
+
+- Complete script: [`examples/grammars.py`](https://github.com/smeznar/SymbolicRegressionToolkit/blob/master/examples/grammars.py).

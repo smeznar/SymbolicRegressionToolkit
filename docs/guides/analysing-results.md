@@ -168,3 +168,4 @@ results. By default an augmenter covers the best expression and the top models (
 
 - Results of a whole grid of datasets and approaches:
   [Running Experiments](experiments.md).
+- Complete script: [`examples/analysing_results.py`](https://github.com/smeznar/SymbolicRegressionToolkit/blob/master/examples/analysing_results.py).

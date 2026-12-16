@@ -4,6 +4,10 @@ site_author: Sebastian Mežnar
 site_description: >-
   Toolkit for equation discovery/symbolic regression that includes parameter estimation, performance evaluation, and expression compilation.
 
+# Social cards link to their images through site_url. mike puts each version in its own folder,
+# so docs.yml sets SITE_URL per deploy.
+site_url: !ENV [SITE_URL, "https://smeznar.github.io/SymbolicRegressionToolkit/"]
+
 # Repository
 repo_name: smeznar/SymbolicRegressionToolkit
 repo_url: https://github.com/smeznar/SymbolicRegressionToolkit
@@ -91,6 +95,12 @@ plugins:
   # third-party requests. CI only (GitHub Actions sets CI=true): local builds stay offline-friendly.
   - privacy:
       enabled: !ENV [CI, false]
+  # Social preview cards (og:image) for link previews. CI only: needs the Cairo libraries.
+  - social:
+      enabled: !ENV [CI, false]
+      cards_layout_options:
+        background_color: "#162e45" # --md-primary-fg-color in extra.css
+        logo: docs/assets/imgs/logo-card.png # square: the header logo is cropped in the card's square slot
   - autorefs
   - mkdocstrings:
       handlers:

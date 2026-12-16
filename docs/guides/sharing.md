@@ -134,3 +134,8 @@ uninstall("my-extensions", version="0.1.0")
 
 The [bundle reference][SRToolkit.bundle] and the [share reference][SRToolkit.share] describe the
 file formats.
+
+## Next steps
+
+- Complete script: [`examples/sharing.py`](https://github.com/smeznar/SymbolicRegressionToolkit/blob/master/examples/sharing.py), with the shared code in
+  [`examples/my_extensions.py`](https://github.com/smeznar/SymbolicRegressionToolkit/blob/master/examples/my_extensions.py).

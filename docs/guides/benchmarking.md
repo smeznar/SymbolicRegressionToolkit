@@ -76,7 +76,7 @@ results = dataset.evaluate_approach(ProGED(), num_experiments=5, initial_seed=0,
 
 `top_k` is the number of best expressions kept per experiment. Every evaluated expression is kept
 too (`keep_all_models=True`), which the analysis methods use; pass `keep_all_models=False` for
-long runs that would not fit in memory.
+long runs (several days) that would not fit in memory.
 
 ## Watching and stopping a run
 
@@ -174,3 +174,4 @@ in [The evaluator](../concepts/evaluator.md).
 - Read, compare and post-process what the runs found: [Analysing Results](analysing-results.md).
 - Run every dataset of a benchmark with several approaches and seeds, locally or on a cluster:
   [Running Experiments](experiments.md).
+- Complete script: [`examples/benchmarking.py`](https://github.com/smeznar/SymbolicRegressionToolkit/blob/master/examples/benchmarking.py).

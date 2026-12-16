@@ -47,21 +47,29 @@ pip install symbolic-regression-toolkit
 
     [:octicons-arrow-right-24: Quickstart](guides/quickstart.md)
 
+-   :material-school-outline:{ .lg .middle } **Tutorial**
+
+    ---
+
+    A whole study on one task: run, improve with background knowledge, compare, share.
+
+    [:octicons-arrow-right-24: Tutorial](guides/tutorial.md)
+
 -   :material-chart-box-outline:{ .lg .middle } **Benchmark approaches**
 
     ---
 
-    Evaluate SR approaches on Feynman, Nguyen and SRSD, or on your own data.
+    Evaluate SR approaches on Nguyen, Feynman and SRSD-Feynman, with checkpoints and grids.
 
     [:octicons-arrow-right-24: Benchmarking](guides/benchmarking.md)
 
--   :material-function-variant:{ .lg .middle } **Work with expressions**
+-   :material-database-plus-outline:{ .lg .middle } **Bring your own task**
 
     ---
 
-    Parse, compile, simplify and compare expressions, and fit their constants.
+    Make tasks from your data or a formula, with units, constraints and priors.
 
-    [:octicons-arrow-right-24: Expressions](guides/expression-manipulation.md)
+    [:octicons-arrow-right-24: Custom dataset](guides/custom-dataset.md)
 
 -   :material-puzzle-outline:{ .lg .middle } **Bring your own approach**
 
@@ -71,7 +79,31 @@ pip install symbolic-regression-toolkit
 
     [:octicons-arrow-right-24: Custom approach](guides/custom-approach.md)
 
+-   :material-file-tree-outline:{ .lg .middle } **Grammars**
+
+    ---
+
+    Generate expressions from grammars, with constraints on their structure.
+
+    [:octicons-arrow-right-24: Grammars](guides/grammars.md)
+
+-   :material-function-variant:{ .lg .middle } **Work with expressions**
+
+    ---
+
+    Parse, compile, simplify and compare expressions, and fit their constants.
+
+    [:octicons-arrow-right-24: Expressions](guides/expression-manipulation.md)
+
+-   :material-share-variant-outline:{ .lg .middle } **Share your work**
+
+    ---
+
+    One archive with a task or a whole study, its data and your custom code.
+
+    [:octicons-arrow-right-24: Sharing](guides/sharing.md)
+
 </div>
 
-<!-- The README's title, logo, badges and "Documentation:" self-link are replaced by the hero. -->
+<!-- The README's title, logo and badges are replaced by the hero; its body follows. -->
 --8<-- "README.md:body"

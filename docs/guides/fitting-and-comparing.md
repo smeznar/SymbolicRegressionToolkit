@@ -138,3 +138,4 @@ fitting them, so it can compare candidate structures before any fit. Ranking a s
 
 - Write, parse and rewrite expressions: [Expression Manipulation](expression-manipulation.md).
 - How the evaluator uses fitting during a run: [The evaluator](../concepts/evaluator.md).
+- Complete script: [`examples/fitting_and_comparing.py`](https://github.com/smeznar/SymbolicRegressionToolkit/blob/master/examples/fitting_and_comparing.py).
