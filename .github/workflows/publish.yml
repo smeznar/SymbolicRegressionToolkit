@@ -23,6 +23,9 @@ jobs:
           CIBW_SKIP: "*-musllinux_* *-win32 *-manylinux_i686 *t-*"
           # Fail the build instead of shipping a wheel without the Cython extension
           CIBW_ENVIRONMENT: "SRTOOLKIT_REQUIRE_CYTHON=1"
+          # egglog 11.x has no macOS wheels for cp310/cp314, and Rust on the arm64 runner
+          # can't build it for x86_64 under Rosetta, so these two wheels are built but not tested
+          CIBW_TEST_SKIP: "cp310-macosx_x86_64 cp314-macosx_x86_64"
           CIBW_TEST_COMMAND: >-
             python -c "from SRToolkit.utils.expression_compiler import CYTHON_AVAILABLE; assert CYTHON_AVAILABLE"
           CIBW_ARCHS_LINUX: "x86_64"

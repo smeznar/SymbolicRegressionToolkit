@@ -46,6 +46,10 @@ EDHiE needs PyTorch and pymoo: `pip install 'symbolic-regression-toolkit[approac
 development version: `pip install git+https://github.com/smeznar/SymbolicRegressionToolkit`.
 SRToolkit needs Python 3.10 or newer.
 
+The simplifier depends on egglog, which has no prebuilt package for Python 3.10 and 3.14 on
+macOS, or Python 3.14 on Windows and ARM Linux. There pip compiles it from source, which needs a
+Rust compiler ([rustup.rs](https://rustup.rs)). Alternatively, use Python 3.11–3.13.
+
 ## Example
 
 Run ProGED three times on the first Nguyen task:

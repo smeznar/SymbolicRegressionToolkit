@@ -62,6 +62,7 @@ This is a major release: the core classes are renamed (`SR_evaluator` → `Evalu
 - Regression metrics require `predict(X)` and `y` to be 1-D of length `len(X)` (a `(n, 1)` target was silently broadcast to `(n, n)`). `r2` and `nrmse` with constant targets return finite or infinite values instead of `nan`. `REGRESSION_METRICS` is read-only.
 - `enable_bundle_imports` is private (`import SRToolkit` already enables bundle imports).
 - SciPy 1.15 or newer is required.
+- New dependency `egglog` (for the simplifier). It has no prebuilt package for Python 3.10 and 3.14 on macOS, or Python 3.14 on Windows and ARM Linux; there pip compiles it, which needs Rust ([rustup.rs](https://rustup.rs)).
 - Seeded numbers differ slightly from 1.x: constant fits are seeded per expression, BED and generated data use their own random generators, EDHiE's crossover changed, and the Cython extension is built without `-ffast-math`.
 
 #### New features

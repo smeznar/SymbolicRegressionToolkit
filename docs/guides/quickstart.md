@@ -30,6 +30,11 @@ title: Quickstart
     pip install 'symbolic-regression-toolkit[approaches]'
     ```
 
+!!! note "Python 3.10 and 3.14 on macOS, 3.14 on Windows and ARM Linux"
+    SRToolkit's simplifier depends on egglog, which has no prebuilt package for these
+    platforms, so pip compiles it from source. Install a Rust compiler first
+    ([rustup.rs](https://rustup.rs)), or use Python 3.11–3.13.
+
 ## Your first run
 
 Run ProGED, a grammar-based approach that ships with SRToolkit, on the first task of the
