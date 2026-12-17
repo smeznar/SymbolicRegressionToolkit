@@ -101,11 +101,6 @@ BibTeX entries are on the [Citations page](https://smeznar.github.io/SymbolicReg
 
 ## What's next
 
-**Next release**
-
-- A success criterion relative to the scale of the data (RMSE divided by the spread of `y`), so
-  that success means the same on every task; the built-in benchmarks will switch to it.
-
 **Version 2.1**
 
 - Pluggable constant fitting: swap the optimiser for your own.
