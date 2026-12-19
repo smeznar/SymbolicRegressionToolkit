@@ -3945,6 +3945,7 @@
 <li><code>Dataset.resample_test(n, samplers=..., seed=...)</code> returns a copy with a new test split, e.g. drawn from wider ranges for an extrapolation test; the copy is named after its data (<code>&lt;name&gt;_test_&lt;hash&gt;</code>). <code>Dataset.from_samplers(..., test_samplers=...)</code> draws the test split from other samplers in one call, and <code>Dataset.resample</code> takes <code>samplers=</code>.</li>
 <li>A <code>(low, high)</code> pair stands for <code>UniformSampling(low, high)</code> wherever samplers are taken, e.g. <code>Dataset.from_samplers(ground_truth, [(0, 5), (1, 6)])</code>.</li>
 <li><strong>Noise.</strong> <code>Dataset.with_noise(level, kind="gaussian", seed=...)</code> returns a copy with noise on the targets <code>y</code> the search runs on (standard deviation <code>level * std(y)</code>; <code>kind</code> is <code>"gaussian"</code>, <code>"uniform"</code> or <code>"laplace"</code>, or <code>"srbench"</code>: Gaussian scaled by <code>sqrt(mean(y**2))</code> as in SRBench); <code>X</code> and the test split stay clean. A seeded copy is rebuilt from the base data (<code>NoisySource</code>) instead of stored. <code>ExperimentGrid(..., noise_levels=[0, 0.01, 0.1], noise_kinds=["gaussian"])</code> makes noise an axis of the grid: each job adds its noise with its own seed, results go to <code>{dataset}_{kind}{level}/</code>, and <code>build_job</code>, <code>load_results</code> and <code>run_job</code> (<code>--noise</code>, <code>--noise-kind</code>) take the condition.</li>
+<li><code>EvalResult.best_expression</code> gives the best model as an <code>Expression</code> with its constant specs, ready for <code>simplify(result.best_expression)</code>. Results carry their <code>symbol_library</code>, which <code>get_results</code> and <code>Results.from_checkpoint</code> set and which is saved with the result.</li>
 </ul>
 <h4 id="changed">Changed</h4>
 <ul>
@@ -3953,6 +3954,7 @@
 <li>Saving never replaces cached data: <code>Dataset.to_dict</code> (and so <code>ExperimentGrid.add_dataset</code> and <code>share.save</code>) and <code>Benchmark.add_dataset</code> raise <code>ValueError</code> when the data cache holds other data under the dataset's name, and write nothing. Rename the dataset, or delete the cached data with <code>data_cache.remove</code>.</li>
 <li><code>Benchmark.create_dataset(name, n_samples=...)</code> names the result <code>&lt;name&gt;_&lt;hash&gt;</code>, so its data and results stay apart from the stored data.</li>
 <li><code>ExperimentGrid.add_dataset(benchmark)</code> adds nothing if one of its datasets fails.</li>
+<li><code>ExpressionToLatex</code> and <code>ExpressionSimplifier</code> default to <code>symbol_library=None</code>, which uses each result's own library. Results are saved as format 5; format-4 results from 2.0 still load, without a library. SRToolkit 2.0 cannot read format 5.</li>
 </ul>
 <h4 id="fixed">Fixed</h4>
 <ul>
