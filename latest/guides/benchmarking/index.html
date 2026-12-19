@@ -3715,7 +3715,8 @@ one as a <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-s
 <p><code>describe()</code> is what an approach may know about the task, without the answer; <code>print(dataset)</code>
 adds the answer and how expressions are scored. Both are shown in <a href="../../concepts/datasets/">Datasets</a>.</p>
 <p>To run on fresh data from the same input distribution, pass <code>n_samples</code> (and a <code>seed</code>). The
-stored data is not changed:</p>
+stored data is not changed: the new dataset is named <code>NG-5_&lt;hash&gt;</code>, after the data it holds, so
+its cached data and results stay apart from those of <code>NG-5</code>:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="n">small</span> <span class="o">=</span> <span class="n">nguyen</span><span class="o">.</span><span class="n">create_dataset</span><span class="p">(</span><span class="s2">"NG-5"</span><span class="p">,</span> <span class="n">n_samples</span><span class="o">=</span><span class="mi">500</span><span class="p">,</span> <span class="n">seed</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
 <a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="nb">print</span><span class="p">(</span><span class="n">small</span><span class="o">.</span><span class="n">X</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span>
 </code></pre></div>

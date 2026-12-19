@@ -3683,6 +3683,16 @@ constant (<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-
 <li><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;IntegerUniformSampling&lt;/span&gt;" href="../../references/dataset/sampling/#SRToolkit.dataset.sampling.IntegerUniformSampling">IntegerUniformSampling</a>: uniform on a range
   of integers, e.g. counts or quantum numbers.</li>
 </ul>
+<p>Wherever input samplers are taken (datasets, benchmarks, the <code>Evaluator</code>), a <code>(low, high)</code>
+pair (tuple or list) may stand for <code>UniformSampling(low, high)</code>, e.g.
+<code>Dataset.from_samplers(ground_truth, [(0, 5), (1, 6)])</code> (see
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;from_samplers&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-classmethod&quot;&gt;&lt;code&gt;classmethod&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt;" href="../../references/dataset/dataset/#SRToolkit.dataset.dataset.Dataset.from_samplers">Dataset.from_samplers</a>); it is stored as that
+sampler. A constant's <code>prior</code> must be a Sampler.</p>
 <p>With <code>mirror=True</code> each also samples the negated interval, each half with probability ½:
 <code>UniformSampling(1, 5, mirror=True)</code> draws from <code>[-5, -1] ∪ [1, 5]</code>. The log-uniform and
 mirrored sampling follow the SRSD benchmark (<a class="autorefs autorefs-internal" title="SRSD Feynman" href="../../citations/#cite-srsd-feynman">Matsubara et al., 2024</a>;
@@ -3770,7 +3780,8 @@ matter where the data originated.</p>
 <li><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;UrlSource&lt;/span&gt;" href="../../references/dataset/data_source/#SRToolkit.dataset.data_source.UrlSource">UrlSource</a>: download a <code>.zip</code> from a URL
   and extract it into the cache.</li>
 <li><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SampleSource&lt;/span&gt;" href="../../references/dataset/data_source/#SRToolkit.dataset.data_source.SampleSource">SampleSource</a>: generate the data by
-  drawing <code>n_samples</code> points from the dataset's <code>samplers</code>.</li>
+  drawing <code>n_samples</code> points from the dataset's <code>samplers</code> (or the source's own, e.g. for an
+  extrapolation test split).</li>
 <li><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;FallbackSource&lt;/span&gt;" href="../../references/dataset/data_source/#SRToolkit.dataset.data_source.FallbackSource">FallbackSource</a>: try several sources in
   order. The built-in benchmarks use <code>[UrlSource, SampleSource]</code>; because the chain is
   saved in the dataset config, any machine loading it downloads the canonical data first

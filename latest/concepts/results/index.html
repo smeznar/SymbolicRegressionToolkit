@@ -3804,7 +3804,9 @@ stores its data under its <code>name</code> in the <code>augmentations</code> of
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;print_results&lt;/span&gt;" href="../../references/evaluation/results/#SRToolkit.evaluation.results.Results.print_results">print_results</a> shows it. If <code>name</code> is
 already used on the result or on a model in scope, the data goes under the first of <code>name_1</code>,
 <code>name_2</code>, ... that is free on all of them, so applying an augmenter again keeps the earlier entry.
-<code>scope</code> is one of:</p>
+The name is chosen per result: if only some results of a <code>Results</code> already use it, one
+<code>augment</code> call stores the data under different names in different results. Give the augmenter
+its own <code>name</code> to avoid that. <code>scope</code> is one of:</p>
 <ul>
 <li><code>"best"</code>: only the best expression.</li>
 <li><code>"top"</code>: the best expression and each of the result's top models.</li>

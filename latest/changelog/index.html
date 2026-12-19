@@ -3513,6 +3513,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#fixed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Fixed
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -3733,6 +3744,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#fixed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Fixed
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -3920,11 +3942,20 @@
 <li><strong>Automatic test scoring.</strong> Every finished run of a dataset with a test split is scored on it (<code>evaluate_approach</code>, <code>extend_run</code>, grid jobs), under <code>test_&lt;metric&gt;</code> (e.g. <code>test_rmse</code>). The new <code>holdout</code> settings section (<code>HoldoutSettings</code>: <code>enabled</code>, <code>metric</code>, <code>scope</code>) configures it; by default the metric follows the ranking and the Pareto front is scored. Changing the section does not block resuming a run. <code>Dataset.holdout_metric(...)</code> builds the same <code>HoldoutMetric</code> to score results again, e.g. with another metric or a refit.</li>
 <li>Augmenters take <code>scope="pareto"</code>, the models on <code>EvalResult.pareto_front()</code>.</li>
 <li><code>HoldoutMetric</code> records which data it scored (<code>data_hash</code>, <code>data_rows</code>).</li>
+<li><code>Dataset.resample_test(n, samplers=..., seed=...)</code> returns a copy with a new test split, e.g. drawn from wider ranges for an extrapolation test; the copy is named after its data (<code>&lt;name&gt;_test_&lt;hash&gt;</code>). <code>Dataset.from_samplers(..., test_samplers=...)</code> draws the test split from other samplers in one call, and <code>Dataset.resample</code> takes <code>samplers=</code>.</li>
+<li>A <code>(low, high)</code> pair stands for <code>UniformSampling(low, high)</code> wherever samplers are taken, e.g. <code>Dataset.from_samplers(ground_truth, [(0, 5), (1, 6)])</code>.</li>
 </ul>
 <h4 id="changed">Changed</h4>
 <ul>
 <li>An augmenter applied again stores its data under one new name (<code>name_1</code>, …) on the result and all its models in scope, so the names match.</li>
 <li>On a result that keeps only its top models, a model that is both a top model and on the front gets an augmenter's data on both copies.</li>
+<li>Saving never replaces cached data: <code>Dataset.to_dict</code> (and so <code>ExperimentGrid.add_dataset</code> and <code>share.save</code>) and <code>Benchmark.add_dataset</code> raise <code>ValueError</code> when the data cache holds other data under the dataset's name, and write nothing. Rename the dataset, or delete the cached data with <code>data_cache.remove</code>.</li>
+<li><code>Benchmark.create_dataset(name, n_samples=...)</code> names the result <code>&lt;name&gt;_&lt;hash&gt;</code>, so its data and results stay apart from the stored data.</li>
+<li><code>ExperimentGrid.add_dataset(benchmark)</code> adds nothing if one of its datasets fails.</li>
+</ul>
+<h4 id="fixed">Fixed</h4>
+<ul>
+<li>A dataset from <code>Benchmark.create_dataset(name, n_samples=..., seed=...)</code> reloaded with the stored data instead of the drawn data (e.g. in grid jobs) when the stored data was cached. Re-saving after <code>Dataset.resample_inplace(n, seed=...)</code> had the same problem; it now raises.</li>
 </ul>
 <h3 id="symbolicregressiontoolkit-200-2026-12-16">SymbolicRegressionToolkit-2.0.0 (2026-12-16)</h3>
 <p>SRToolkit 2.0 reworks most of the toolkit around reproducible, resumable experiments. Runs can be checkpointed, interrupted, resumed, and extended with a larger budget. Datasets carry background knowledge (variable descriptions, physical units, constraints, a reference grammar) and held-out test data. Expressions gain per-constant specs, constraints and a new e-graph simplifier. A dataset, benchmark or experiment grid can be shared as one <code>.zip</code> with its data and custom code.</p>
