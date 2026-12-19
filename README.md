@@ -101,12 +101,19 @@ BibTeX entries are on the [Citations page](https://smeznar.github.io/SymbolicReg
 
 ## What's next
 
-**Version 2.1**
+**Version 2.1** is in development. The development version (the latest commit on GitHub) already
+has the ticked items:
 
-- Pluggable constant fitting: swap the optimiser for your own.
-- A simpler interface for approaches that propose all their candidates at once.
-- More built-in approaches.
-- Visualisations of results and of comparisons between approaches.
+```bash
+pip install git+https://github.com/smeznar/SymbolicRegressionToolkit
+```
+
+- [x] Runs are scored on the test split automatically; augmenters take a `"pareto"` scope.
+- [x] Resample the test data with different samplers, e.g. wider ranges to test extrapolation.
+- [ ] Pluggable constant fitting: swap the optimiser for your own.
+- [ ] A simpler interface for approaches that propose all their candidates at once.
+- [ ] More built-in approaches.
+- [ ] Visualisations of results and of comparisons between approaches.
 
 **Version 2.2 and later**
 
