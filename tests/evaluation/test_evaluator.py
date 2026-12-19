@@ -3085,6 +3085,8 @@ class TestCheckpoints:
                 {"ranking_function": _NO_THRESHOLD_RANKING},
                 None,
             ),
+            # The holdout section only scores the test split after the run, so it is no change.
+            ({}, {"settings": Settings(holdout={"enabled": False, "metric": "r2", "scope": "top"})}, None),
         ],
         ids=[
             "X",
@@ -3126,6 +3128,7 @@ class TestCheckpoints:
             "ok-gt-list-as-expression",
             "ok-samplers-sequence-as-mapping",
             "ok-no-threshold",
+            "ok-holdout-section",
         ],
     )
     def test_resume_compares_the_fingerprint(self, tmp_path, started, resumed, match):

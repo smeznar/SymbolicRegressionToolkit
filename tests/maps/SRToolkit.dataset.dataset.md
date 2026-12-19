@@ -73,6 +73,14 @@ tests in test_ranking.py and test_parameter_estimator.py), BED point selection (
 - Events carry names, the evaluator's threshold, budget, seed and "<dataset>_<approach>_<seed>". → `experiment_events_describe_the_run`
 - By default one verbose experiment runs; verbose prints one line each. → `verbose_prints_per_experiment`
 - snapshot_interval (default 300 s) reaches the evaluator. → `snapshot_interval_reaches_evaluator`
+- Each finished run is scored on the test split before on_experiment_end; earlier
+  entries of results= are left alone. → `finished_runs_scored_before_experiment_end`
+- No test split or holdout disabled: no score, no warning. → `not_scored_without_test_split_or_when_disabled`
+- An interrupted run is not scored. → `interrupted_run_not_scored`
+- A finished checkpoint read on resume is scored (no callbacks). → `resumed_finished_checkpoint_scored`
+- Scoring that cannot be set up warns ("'<name>' ... not scored") and the run goes on.
+  → `unscorable_setup_warns_and_run_continues`
+- holdout_metric(seed=run seed) reproduces the automatic score. → `automatic_score_reproduced_with_run_seed`
 
 **Edge cases**
 - Ctrl-C during adaptation, or without checkpoint_dir, propagates. → `uncaught_signals_propagate`
@@ -92,6 +100,7 @@ tests in test_ranking.py and test_parameter_estimator.py), BED point selection (
 - A longer TimeLimitCallback counts on from the saved time. → `longer_time_limit_counts_from_saved_time`
 - The approach adapts first; callbacks get experiment events and the id. → `extension_adapts_and_reports_events`
 - keep_all_models=False keeps the top_k models. → `extension_keeps_top_k_models`
+- A finished extension is scored on the test split under the plain name. → `finished_extension_scored`
 
 **Edge cases**
 - An int threshold of the first run is not seen as a change. → `limits_after_extension[int-threshold]`
@@ -131,6 +140,23 @@ tests in test_ranking.py and test_parameter_estimator.py), BED point selection (
 
 **Raises**
 - ValueError / ImportError / FileExistsError / FileNotFoundError for the documented cases. → `create_evaluator_invalid_raises`
+
+## Dataset.holdout_metric
+
+**Behaviour**
+- RMSE ranking: "rmse" with the search's constants, named test_rmse. → `rmse_ranking_scores_with_search_constants`
+- refit_constants fits on the test split; settings= is used for the fit. → `refit_fits_on_test_split_with_given_settings`
+- name None gives test_<metric>, with _refit when refitted. → `default_name`
+- metric/scope None come from the dataset's settings.holdout. → `unset_arguments_follow_dataset_holdout_section`
+- BED: set up on the test rows, without samplers or bed_gt (decided); no test y needed.
+  → `bed_scores_on_test_rows_only`
+- The fixed ranking seed applies unless settings set one; seed matters under resample, and
+  seed None is the dataset seed. → `seed_rule_for_holdout_ranking`
+- The dataset's background knowledge is used: a symbol only its library defines is scored (RMSE
+  and BED). → `scores_with_dataset_symbol_library`
+
+**Raises**
+- ValueError: no test split, unknown metric/scope, no test y for rmse, refit with BED. → `invalid_use_raises`
 
 ## Dataset.describe, Dataset.priors, Dataset.__str__
 

@@ -68,6 +68,8 @@ the `stacklevel` of warnings; the column padding of `progress`; the indentation 
 - An approach that cannot continue from a snapshot restarts with a UserWarning. → `unresumable_job_restarts_with_warning`
 - A stopped run keeps checkpoint and lock file and saves no result. → `unfinished_run_keeps_checkpoint_and_lock_file`
 - keep_checkpoint keeps one compacted file that the result refers to. → `kept_checkpoint_is_referenced_by_result`
+- The saved result carries the test-split score (also from a finished checkpoint);
+  the dataset dict's holdout section applies. → `saved_result_has_test_score`
 
 **Guarantees**
 - A failing rerun changes no file and searches nothing (locked, compact top_k < 1, failing setup).

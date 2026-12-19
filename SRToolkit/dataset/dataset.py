@@ -5,8 +5,9 @@
 ## Data
 
 The data lives in [DataSplit][SRToolkit.dataset.data_split.DataSplit]s: the train split (``X`` /
-``y``, the data the search runs on), an optional held-out ``test`` split, and optional ``aux_data``
-splits for the user's own measures. A split either holds arrays given directly or regenerates them
+``y``, the data the search runs on), an optional held-out ``test`` split (every finished run is
+scored on it; see [holdout_metric][SRToolkit.dataset.dataset.Dataset.holdout_metric]), and optional
+``aux_data`` splits for the user's own measures. A split either holds arrays given directly or regenerates them
 from a [DataSource][SRToolkit.dataset.data_source.DataSource]; the
 [data cache][SRToolkit.dataset.data_cache] stores them between runs.
 
@@ -49,6 +50,7 @@ releases, with the same objective; saving the result writes format 5.
 """
 
 import copy
+import dataclasses
 import json
 import numbers
 import os
@@ -78,7 +80,8 @@ from SRToolkit.evaluation.model_store import (
     _remove_checkpoint,
     _run_finished,
 )
-from SRToolkit.evaluation.ranking import build_ranking
+from SRToolkit.evaluation.ranking import RankingFunction, RMSERanking, build_ranking
+from SRToolkit.evaluation.result_augmentation import HoldoutMetric
 from SRToolkit.evaluation.results import Results
 from SRToolkit.utils import SymbolLibrary
 from SRToolkit.utils.expression import Expression
@@ -230,8 +233,9 @@ class Dataset:
         benchmark: Benchmark name, e.g. ``"feynman"``. Required by
             [to_dict][SRToolkit.dataset.dataset.Dataset.to_dict].
         version: Version string, e.g. ``"1.0.0"``. Required by ``to_dict``.
-        test_X: Held-out inputs the search never sees, e.g. for
-            [HoldoutMetric][SRToolkit.evaluation.result_augmentation.HoldoutMetric].
+        test_X: Held-out inputs the search never sees. Every finished run is scored on them as
+            ``settings.holdout`` says (see
+            [holdout_metric][SRToolkit.dataset.dataset.Dataset.holdout_metric]).
         test_y: Held-out targets for ``test_X``.
         aux_data: Extra data for your own measures, as ``{key: {array_name: array}}`` or
             ``{key: DataSplit}``. Saved with the dataset; nothing in the toolkit reads it.
@@ -573,7 +577,10 @@ class Dataset:
         [create_evaluator][SRToolkit.dataset.dataset.Dataset.create_evaluator]. Experiment ``i``
         (from 0) is seeded with ``seed + i``, where ``seed`` is ``initial_seed`` or the dataset seed
         (unseeded if both are ``None``). Approaches with ``adaptation_scope="once"`` adapt before the
-        first experiment, those with ``"experiment"`` before each one.
+        first experiment, those with ``"experiment"`` before each one. Each finished experiment is
+        scored on the test split, if the dataset has one, as ``settings.holdout`` says and before
+        the callbacks' ``on_experiment_end`` (see
+        [holdout_metric][SRToolkit.dataset.dataset.Dataset.holdout_metric]).
 
         With ``checkpoint_dir``, each experiment writes its models and trace to
         ``checkpoint_dir/{dataset_name}/{approach_name}/exp_{seed}.sqlite`` (the layout of an
@@ -671,6 +678,7 @@ class Dataset:
                         if verbose:
                             print(f"Experiment {experiment + 1}/{num_experiments}: read from its checkpoint")
                         results += Results.from_checkpoint(checkpoint, approach.name, top_k, keep_all_models)
+                        self._score_test(results, seed)
                         referring.append(results.results[-1])
                         continue
                     if approach.supports_steps:
@@ -720,6 +728,8 @@ class Dataset:
                 evaluator.close()
 
             result = results.results[-1]
+            if evaluator.stop_reason != "interrupted":
+                self._score_test(results, seed)
             # A callback sees the reference only if the file is sure to stay; it is added afterwards otherwise,
             # since the file remains until the call ends (and is deleted then, see below).
             if reference is not None and (keep_checkpoint or evaluator.stop_reason == "interrupted"):
@@ -770,7 +780,8 @@ class Dataset:
         [evaluate_approach][SRToolkit.dataset.dataset.Dataset.evaluate_approach], the approach
         adapts first, the callbacks get ``on_experiment_start`` and ``on_experiment_end``, and
         Ctrl-C stops the run cleanly; call ``extend_run`` again with ``None`` limits to continue an
-        interrupted extension. When the run ends, the checkpoint is compacted into one file.
+        interrupted extension. A finished extension is scored on the test split as in
+        ``evaluate_approach``. When the run ends, the checkpoint is compacted into one file.
 
         The checkpoint must come from this dataset (the same settings apart from the limits). The
         approach is not checked, so pass the run's approach.
@@ -937,6 +948,8 @@ class Dataset:
             _compact_checkpoint(checkpoint)
         result = results.results[-1]
         result.checkpoint = reference
+        if not interrupted:
+            self._score_test(results, seed)
         if callbacks is not None:
             callbacks.on_experiment_end(event, result)
         if interrupted:
@@ -1005,9 +1018,8 @@ class Dataset:
         - otherwise the dataset seed (``0`` if ``None``), so every run is scored by the same
           objective (the same BED points and the same starting point for each fit).
 
-        To score held-out data as the search did, pass the returned evaluator's ``settings`` and
-        ``background_knowledge`` to
-        [HoldoutMetric][SRToolkit.evaluation.result_augmentation.HoldoutMetric].
+        To score the test split as the search did, use
+        [holdout_metric][SRToolkit.dataset.dataset.Dataset.holdout_metric].
 
         Args:
             metadata: Metadata to attach to the evaluator, to which ``dataset_name`` and
@@ -1046,10 +1058,7 @@ class Dataset:
         metadata["dataset_name"] = self.dataset_name
 
         # The limits are already in required_constraints; -1 adds none of the evaluator's own.
-        evaluator = {"max_constants": -1, "max_expr_length": -1}
-        # Fix the ranking's randomness per dataset, unless it is resampled each run.
-        if not self.ranking_resample and self.settings.evaluator.ranking_seed is None:
-            evaluator["ranking_seed"] = self.seed if self.seed is not None else 0
+        evaluator = {"max_constants": -1, "max_expr_length": -1, **self._fixed_ranking_seed(self.settings)}
         bk = self.background_knowledge
         return Evaluator(
             X=self.X,
@@ -1076,6 +1085,119 @@ class Dataset:
             resume=resume,
             snapshot_interval=snapshot_interval,
         )
+
+    def _fixed_ranking_seed(self, settings: Settings) -> dict[str, int]:
+        # The ranking_seed every run of this dataset is scored with, as an update of settings'
+        # evaluator section: the dataset seed (0 if None), unless the objective is resampled each run
+        # or settings set one.
+        if self.ranking_resample or settings.evaluator.ranking_seed is not None:
+            return {}
+        return {"ranking_seed": self.seed if self.seed is not None else 0}
+
+    def holdout_metric(
+        self,
+        *,
+        metric: str | None = None,
+        scope: str | None = None,
+        refit_constants: bool = False,
+        settings: Settings | None = None,
+        seed: int | None = None,
+        name: str | None = None,
+    ) -> HoldoutMetric:
+        """Return a [HoldoutMetric][SRToolkit.evaluation.result_augmentation.HoldoutMetric] that scores the test split as the search did.
+
+        Runs of this dataset are scored with it automatically (see
+        [HoldoutSettings][SRToolkit.utils.settings.HoldoutSettings]); call it to score results
+        again, e.g. with another metric or after the test split changed. ``metric`` and ``scope``
+        left ``None`` take their value from the dataset's ``settings.holdout``. With no ``metric``
+        there either, the metric follows the dataset's ranking:
+
+        - RMSE: ``"rmse"`` with the constants fitted during the search.
+        - Any other ranking (e.g. BED): the ranking, set up on the test split's rows (so the test
+          split needs ``y`` only if the ranking does).
+
+        Args:
+            metric: A built-in metric name (``"rmse"``, ``"r2"``, ``"nrmse"``, ``"mae"``,
+                ``"mse"``); ``None`` takes ``settings.holdout.metric``.
+            scope: ``"best"``, ``"top"``, ``"pareto"`` or ``"all"``; ``None`` takes
+                ``settings.holdout.scope`` (default ``"pareto"``).
+            refit_constants: Fit every model's constants on the test split instead of using
+                those from the search; only with a built-in metric. The score then shows how well
+                the expression's form fits the test data, not how well the model generalises.
+                Default ``False``.
+            settings: [Settings][SRToolkit.utils.settings.Settings] for the fits and the ranking
+                setup in place of the dataset's, e.g. a larger fitting budget for a refit; the
+                dataset's ranking seed still applies unless they set one. ``None`` uses the
+                dataset's.
+            seed: Seed of the fits, and of the ranking setup if the ranking is resampled per run;
+                ``None`` uses the dataset seed. Automatic scoring passes the run's seed: pass it
+                too to reproduce that score.
+            name: Key of the scores in ``augmentations``; ``None`` gives ``test_<metric>``, with
+                ``_refit`` appended when constants are refitted (e.g. ``test_rmse``, ``test_bed``).
+
+        Returns:
+            A ``HoldoutMetric`` named ``name``, to pass to
+            [Results.augment][SRToolkit.evaluation.results.Results.augment].
+
+        Raises:
+            ValueError: If the dataset has no test split, an argument is not one of its values,
+                the metric needs targets and the test split has none, or ``refit_constants`` is
+                set while the metric follows a ranking other than RMSE.
+
+        See Also:
+            - [HoldoutSettings][SRToolkit.utils.settings.HoldoutSettings]: the defaults and
+              automatic scoring.
+
+        Examples:
+            >>> X = np.array([[1.0], [2.0], [3.0]])
+            >>> dataset = Dataset(X, SymbolLibrary.default_symbols(1), y=2 * X[:, 0],
+            ...     test_X=np.array([[4.0], [5.0]]), test_y=np.array([8.0, 10.0]), max_evaluations=1)
+            >>> evaluator = dataset.create_evaluator()
+            >>> _ = evaluator.evaluate_expr(["C", "*", "X_0"])
+            >>> results = evaluator.get_results()
+            >>> results.augment(dataset.holdout_metric(metric="r2"))
+            >>> results[0].augmentations["test_r2"]["best_value"]
+            1.0
+        """
+        if self.test is None:
+            raise ValueError(f"[Dataset.holdout_metric] Dataset {self.dataset_name!r} has no test split.")
+        given = {"metric": metric, "scope": scope}
+        options = self.settings.replace(holdout={k: v for k, v in given.items() if v is not None}).holdout
+        background_knowledge = self.background_knowledge
+        settings = self.settings if settings is None else settings
+        settings = settings.replace(evaluator=self._fixed_ranking_seed(settings))
+        ranking = build_ranking(self.ranking_function)
+        if options.metric is not None or type(ranking) is RMSERanking:
+            scorer: str | RankingFunction = options.metric or "rmse"
+            label = scorer
+        else:
+            # Points from the samplers or a precomputed bed_gt would not be the test split's rows.
+            scorer, label = ranking, ranking.name
+            background_knowledge = dataclasses.replace(background_knowledge, samplers=None)
+            settings = settings.replace(bed={"bed_gt": None})
+        return HoldoutMetric(
+            self.test,
+            metric=scorer,
+            scope=options.scope,
+            ground_truth=self.ground_truth,
+            background_knowledge=background_knowledge,
+            settings=settings,
+            seed=self.seed if seed is None else seed,
+            refit_constants=refit_constants,
+            name=name if name is not None else f"test_{label}" + ("_refit" if refit_constants else ""),
+        )
+
+    def _score_test(self, results: Results, seed: int | None) -> None:
+        # Score the last result of a finished run on the test split as settings.holdout says;
+        # nothing without a test split or with scoring disabled.
+        if self.test is None or not self.settings.holdout.enabled:
+            return
+        # A failure (e.g. a metric that needs targets on a test split without y, or scope "all" on a
+        # result that keeps only its top models) must not lose the finished run.
+        try:
+            self.holdout_metric(seed=seed).write_results(results.results[-1])
+        except Exception as e:
+            warnings.warn(f"[Dataset] The test split of {self.dataset_name!r} is not scored: {e}", UserWarning)
 
     def describe(self) -> str:
         """Return the task as text for people and LLM prompts, without the answer.

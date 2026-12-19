@@ -1,3 +1,14 @@
+### SymbolicRegressionToolkit-2.1.0
+
+#### Added
+- **Automatic test scoring.** Every finished run of a dataset with a test split is scored on it (`evaluate_approach`, `extend_run`, grid jobs), under `test_<metric>` (e.g. `test_rmse`). The new `holdout` settings section (`HoldoutSettings`: `enabled`, `metric`, `scope`) configures it; by default the metric follows the ranking and the Pareto front is scored. Changing the section does not block resuming a run. `Dataset.holdout_metric(...)` builds the same `HoldoutMetric` to score results again, e.g. with another metric or a refit.
+- Augmenters take `scope="pareto"`, the models on `EvalResult.pareto_front()`.
+- `HoldoutMetric` records which data it scored (`data_hash`, `data_rows`).
+
+#### Changed
+- An augmenter applied again stores its data under one new name (`name_1`, …) on the result and all its models in scope, so the names match.
+- On a result that keeps only its top models, a model that is both a top model and on the front gets an augmenter's data on both copies.
+
 ### SymbolicRegressionToolkit-2.0.0 (2026-12-16)
 
 SRToolkit 2.0 reworks most of the toolkit around reproducible, resumable experiments. Runs can be checkpointed, interrupted, resumed, and extended with a larger budget. Datasets carry background knowledge (variable descriptions, physical units, constraints, a reference grammar) and held-out test data. Expressions gain per-constant specs, constraints and a new e-graph simplifier. A dataset, benchmark or experiment grid can be shared as one `.zip` with its data and custom code.

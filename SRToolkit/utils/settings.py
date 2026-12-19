@@ -12,6 +12,7 @@ its class attribute ``name`` is its key in ``Settings``. The built-in sections a
 | ``minimize`` | [MinimizeSettings][SRToolkit.utils.settings.MinimizeSettings] | the parameter estimator's optimizer |
 | ``rmse`` | [RMSESettings][SRToolkit.utils.settings.RMSESettings] | RMSE ranking |
 | ``bed`` | [BEDSettings][SRToolkit.utils.settings.BEDSettings] | BED ranking |
+| ``holdout`` | [HoldoutSettings][SRToolkit.utils.settings.HoldoutSettings] | scoring of a dataset's test split after each finished run |
 
 A section that is not given holds its defaults, so ``Settings()`` is the default run. Each
 component reads its own section and ignores the others, so one ``Settings`` can configure several
@@ -61,6 +62,7 @@ import numpy as np
 
 from SRToolkit.bundle._relocate import _auto_bind, _import_class
 from SRToolkit.utils.expression_simplifier import DefaultRules, SimplificationRules, _check_fold_mode
+from SRToolkit.utils.measures import REGRESSION_METRICS
 from SRToolkit.utils.serialization import from_json_safe, to_json_safe
 
 _S = TypeVar("_S", bound="SettingsSection")
@@ -430,12 +432,61 @@ class BEDSettings(SettingsSection):
             object.__setattr__(self, "bed_gt", bed_gt)
 
 
+@dataclass(frozen=True, eq=False)
+class HoldoutSettings(SettingsSection):
+    """How a dataset's test split is scored after each finished run.
+
+    [Dataset.evaluate_approach][SRToolkit.dataset.dataset.Dataset.evaluate_approach],
+    [Dataset.extend_run][SRToolkit.dataset.dataset.Dataset.extend_run] and the jobs of an
+    [ExperimentGrid][SRToolkit.experiments.experiment_grid.ExperimentGrid] add the score to every
+    finished run of a dataset with a ``test`` split, with the
+    [HoldoutMetric][SRToolkit.evaluation.result_augmentation.HoldoutMetric] that
+    [Dataset.holdout_metric][SRToolkit.dataset.dataset.Dataset.holdout_metric] builds. Automatic
+    scoring never refits constants. If the score cannot be set up (e.g. the metric needs targets
+    and the test split has none), the run warns (``UserWarning``) and stays unscored. Changing this
+    section does not block resuming or extending a run.
+
+    Attributes:
+        enabled: Score the test split after each finished run. Default ``True``.
+        metric: A built-in metric name (``"rmse"``, ``"r2"``, ``"nrmse"``, ``"mae"``, ``"mse"``),
+            or ``None`` to follow the dataset's ranking (see
+            [Dataset.holdout_metric][SRToolkit.dataset.dataset.Dataset.holdout_metric]). Default
+            ``None``.
+        scope: Which models get a value: ``"best"``, ``"top"``, ``"pareto"`` or ``"all"`` (see
+            [result_augmentation][SRToolkit.evaluation.result_augmentation]). Default
+            ``"pareto"``.
+
+    Raises:
+        TypeError: If ``enabled`` is not a bool, or ``metric`` / ``scope`` is not a string
+            (``metric`` may be ``None``).
+        ValueError: If ``metric`` or ``scope`` is not one of its values.
+
+    See Also:
+        - [Dataset.holdout_metric][SRToolkit.dataset.dataset.Dataset.holdout_metric]: score a
+          result by hand with other options.
+    """
+
+    name: ClassVar[str] = "holdout"
+
+    enabled: bool = True
+    metric: str | None = None
+    scope: str = "pareto"
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.enabled, bool):
+            raise TypeError(f"[Settings] holdout.enabled must be a bool, got {self.enabled!r}.")
+        if self.metric is not None:
+            _check_choice(self.metric, tuple(REGRESSION_METRICS), "holdout.metric")
+        _check_choice(self.scope, ("best", "top", "pareto", "all"), "holdout.scope")
+
+
 _BUILT_IN: dict[str, type[SettingsSection]] = {
     "evaluator": EvaluatorSettings,
     "estimation": EstimationSettings,
     "minimize": MinimizeSettings,
     "rmse": RMSESettings,
     "bed": BEDSettings,
+    "holdout": HoldoutSettings,
 }
 
 
@@ -478,6 +529,7 @@ class Settings:
         minimize: [MinimizeSettings][SRToolkit.utils.settings.MinimizeSettings] or a dict.
         rmse: [RMSESettings][SRToolkit.utils.settings.RMSESettings] or a dict.
         bed: [BEDSettings][SRToolkit.utils.settings.BEDSettings] or a dict.
+        holdout: [HoldoutSettings][SRToolkit.utils.settings.HoldoutSettings] or a dict.
         **custom: Custom sections, each an instance of its class under its ``name``.
 
     Raises:
@@ -501,6 +553,7 @@ class Settings:
         minimize: MinimizeSettings | Mapping[str, Any] | None = None,
         rmse: RMSESettings | Mapping[str, Any] | None = None,
         bed: BEDSettings | Mapping[str, Any] | None = None,
+        holdout: HoldoutSettings | Mapping[str, Any] | None = None,
         **custom: SettingsSection,
     ) -> None:
         given = {
@@ -509,6 +562,7 @@ class Settings:
             "minimize": minimize,
             "rmse": rmse,
             "bed": bed,
+            "holdout": holdout,
             **custom,
         }
         sections = {name: _as_section(name, value, None) for name, value in given.items() if value is not None}
@@ -543,6 +597,11 @@ class Settings:
     def bed(self) -> BEDSettings:
         """The ``bed`` section."""
         return self._sections["bed"]  # type: ignore[return-value]
+
+    @property
+    def holdout(self) -> HoldoutSettings:
+        """The ``holdout`` section."""
+        return self._sections["holdout"]  # type: ignore[return-value]
 
     def get(self, cls: type[_S]) -> _S:
         """Return the section stored under ``cls.name``, or ``cls()`` (its defaults) if there is none.

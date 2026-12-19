@@ -1,3 +1,4 @@
+import copy
 import dataclasses
 import functools
 import json
@@ -183,6 +184,40 @@ class TestAllAugmenters:
 
     @pytest.mark.parametrize("aug", list(_AUGMENTERS))
     @pytest.mark.parametrize(
+        "scope, top_annotated, front_annotated",
+        [("top", [True, True], [False, True]), ("pareto", [True, False], [True, True])],
+        ids=["top", "pareto"],
+    )
+    def test_compact_result_annotates_copies_in_scope(self, aug, scope, top_annotated, front_annotated):
+        """Compact result: both copies of a scoped model get data, others none. (clause)"""
+        # Top models [best (0.1), X_0*X_0+X_1 (0.2)]; front, shortest first, [X_0 (0.5), best].
+        full = EvalResult(
+            all_models=[_best_fit(), ModelResult(["X_0", "*", "X_0", "+", "X_1"], 0.2), ModelResult(["X_0"], 0.5)],
+            trace=[0, 1, 2],
+            approach_name="",
+            top_k=2,
+        )
+        top = full.top_models()
+        summary = RunSummary(
+            num_evaluated=3,
+            evaluation_calls=3,
+            incumbents=[(1, 0, top[0])],
+            status_counts=full.status_counts(),
+            call_status_counts=full.status_counts(per="call"),
+            # As after saving and loading: the front holds its own copies.
+            pareto_front=copy.deepcopy(full.pareto_front()),
+        )
+        result = dataclasses.replace(full, all_models=top, trace=[], summary=summary)
+        augmenter = _AUGMENTERS[aug](scope=scope)
+        augmenter.write_results(result)
+        kept, front = result.top_models(), result.pareto_front()
+        assert kept[0] is not front[1]
+        assert [augmenter.name in m.augmentations for m in kept] == top_annotated
+        assert [augmenter.name in m.augmentations for m in front] == front_annotated
+        assert kept[0].augmentations[augmenter.name] == front[1].augmentations[augmenter.name]
+
+    @pytest.mark.parametrize("aug", list(_AUGMENTERS))
+    @pytest.mark.parametrize(
         "scope, annotated",
         [("best", [False, False, False]), ("top", [True, True, False]), ("all", [True, True, True])],
         ids=["best", "top", "all"],
@@ -216,6 +251,58 @@ class TestAllAugmenters:
         assert result.augmentations["custom"]["_type"].endswith(type(augmenter).__name__)
         assert result.all_models[0].augmentations["custom"]["_type"].endswith(type(augmenter).__name__)
         assert _MODEL_KEY[aug] in result.all_models[0].augmentations["custom"]
+
+    @pytest.mark.parametrize("aug", list(_AUGMENTERS))
+    def test_pareto_scope_annotates_front_models(self, aug):
+        """scope="pareto" annotates the result and the front's models. (clause)"""
+        # Front, shortest first: X_0 (0.5), then the best 5-token model (0.1); the other one
+        # (5 tokens, 0.2) is a top model but not on the front.
+        result = EvalResult(
+            all_models=[
+                _best_fit(),
+                ModelResult(["X_0", "*", "X_0", "+", "X_1"], 0.2),
+                ModelResult(["X_0"], 0.5),
+            ],
+            trace=[0, 1, 2],
+            approach_name="",
+            top_k=2,
+        )
+        augmenter = _AUGMENTERS[aug](scope="pareto")
+        augmenter.write_results(result)
+        assert _BEST_KEY[aug] in result.augmentations[augmenter.name]
+        assert [augmenter.name in m.augmentations for m in result.all_models] == [True, False, True]
+
+    @pytest.mark.parametrize("aug", list(_AUGMENTERS))
+    def test_reapplying_uses_next_free_name(self, aug):
+        """Applying again adds name_1, name_2 and keeps earlier entries. (clause)"""
+        result = _three_models()
+        _AUGMENTERS[aug](scope="top", name="n").write_results(result)
+        first = copy.deepcopy((result.augmentations["n"], result.all_models[0].augmentations["n"]))
+        _AUGMENTERS[aug](scope="top", name="n").write_results(result)
+        _AUGMENTERS[aug](scope="top", name="n").write_results(result)
+        assert set(result.augmentations) == {"n", "n_1", "n_2"}
+        assert [set(m.augmentations) for m in result.all_models] == [{"n", "n_1", "n_2"}] * 2 + [set()]
+        assert (result.augmentations["n"], result.all_models[0].augmentations["n"]) == first
+
+    @pytest.mark.parametrize("aug", list(_AUGMENTERS))
+    @pytest.mark.parametrize(
+        "taken_on, scope, result_keys, model_keys",
+        [
+            ("result", "top", {"X", "X_1"}, [{"X_1"}, {"X_1"}, set()]),
+            (1, "top", {"X_1"}, [{"X_1"}, {"X", "X_1"}, set()]),
+            (0, "best", {"X"}, [{"X"}, set(), set()]),
+        ],
+        ids=["taken-on-result", "taken-on-in-scope-model", "taken-on-model-with-scope-best"],
+    )
+    def test_free_name_shared_by_result_and_models(self, aug, taken_on, scope, result_keys, model_keys):
+        """One name free on the result and in-scope models is used by all. (clause)"""
+        result = _three_models()
+        owner = result if taken_on == "result" else result.all_models[taken_on]
+        owner.augmentations["X"] = {"old": 1}
+        _AUGMENTERS[aug](scope=scope, name="X").write_results(result)
+        assert set(result.augmentations) == result_keys
+        assert [set(m.augmentations) for m in result.all_models] == model_keys
+        assert owner.augmentations["X"] == {"old": 1}
 
     @pytest.mark.parametrize(
         "aug, kwargs",
@@ -453,7 +540,7 @@ class TestExpressionSimplifier:
     )
     def test_simplifies_with_model_specs_library_and_rules(self, model, library, kwargs, expected):
         """Uses the model's free_constants, its own library and rules. (clause)"""
-        result = _result_of(model)
+        result = _result_of(copy.deepcopy(model))  # parameters are shared by every run of the test
         ExpressionSimplifier(library, scope="all", **kwargs).write_results(result)
         assert result.all_models[0].augmentations["ExpressionSimplifier"]["simplified_expr"] == expected
 
@@ -631,7 +718,8 @@ class TestHoldoutMetric:
     )
     def test_refit_fits_constants_on_holdout(self, model, refit, expected):
         """refit_constants fits C on held-out data (as does a missing one). (clause)"""
-        result = _holdout([model], data=(_XH, 3 * _XH[:, 1] - _XH[:, 0]), refit_constants=refit)
+        # parameters are shared by every run of the test
+        result = _holdout([copy.deepcopy(model)], data=(_XH, 3 * _XH[:, 1] - _XH[:, 0]), refit_constants=refit)
         assert _value(result) == pytest.approx(expected, abs=1e-6)
         assert result.augmentations["HoldoutMetric"]["refit_constants"] is refit
         assert result.all_models[0].augmentations["HoldoutMetric"]["refit_constants"] is refit
@@ -753,8 +841,34 @@ class TestHoldoutMetric:
         # The custom library maps X_0 to column 1, so only its reading gives a perfect fit.
         library = SymbolLibrary.default_symbols(2)
         library.add_symbol("X_0", "var", 1000, "X[:, 1]", "X_{0}")
-        result = _holdout([model], data=(_XH, y), background_knowledge=BackgroundKnowledge(library))
+        # parameters are shared by every run of the test
+        result = _holdout([copy.deepcopy(model)], data=(_XH, y), background_knowledge=BackgroundKnowledge(library))
         assert _value(result) == pytest.approx(0.0, abs=1e-6)
+
+    @pytest.mark.parametrize(
+        "metric, other_data, same, rows",
+        [
+            ("rmse", (_XH.copy(), _Y_OFF.copy()), True, 3),
+            ("rmse", DataSplit(arrays={"X": _XH, "y": _Y_OFF}), True, 3),
+            ("rmse", (_XH + 1.0, _Y_OFF), False, 3),
+            ("rmse", (_XH, _Y_OFF + 1.0), False, 3),
+            ("rmse", (_XH[:2], _Y_OFF[:2]), False, 2),
+            ("rmse", (_XH.astype(np.float32), _Y_OFF), False, 3),
+            (_SetupRecorder(), (_XH, _Y_OFF + 1.0), False, 3),
+        ],
+        ids=["same-copy", "as-datasplit", "x-changed", "y-changed", "fewer-rows", "float32", "y-changed-ranking"],
+    )
+    def test_records_rows_and_hash_of_held_out_data(self, metric, other_data, same, rows):
+        """data_hash/data_rows on the result tell held-out data apart. (clause)"""
+        # Decided: the hash covers y whenever the data has one, also for a ranking that ignores
+        # it; it depends on dtype (float32 differs from float64).
+        base = _holdout([_best_fit()], metric=metric).augmentations["HoldoutMetric"]
+        other = _holdout([_best_fit()], metric=metric, data=other_data)
+        entry = other.augmentations["HoldoutMetric"]
+        assert base["data_rows"] == 3
+        assert entry["data_rows"] == rows
+        assert (entry["data_hash"] == base["data_hash"]) is same
+        assert not {"data_hash", "data_rows"} & set(other.all_models[0].augmentations["HoldoutMetric"])
 
     def test_accepts_data_split(self):
         """A DataSplit is accepted like an (X, y) tuple. (boundary)"""

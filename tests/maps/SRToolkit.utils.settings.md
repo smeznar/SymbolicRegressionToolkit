@@ -60,10 +60,23 @@ parameter estimator and BED ranking do with these settings is tested in those mo
 - Only `-1` meant "every row of X"; now any negative value does. → `any_negative_num_points_sampled_is_accepted`
 - A non-numeric `bed_gt` was accepted; it now raises TypeError. → `rejects_non_numeric_bed_gt`
 
-## Settings, Settings.evaluator, Settings.estimation, Settings.minimize, Settings.rmse, Settings.bed, Settings.__eq__, Settings.__repr__, Settings.__reduce__, Settings.__setattr__
+## HoldoutSettings
+
+**Behaviour**
+- Defaults `enabled=True`, `metric=None`, `scope="pareto"`; name "holdout".
+  → `sections_have_documented_defaults[HoldoutSettings-scope-pareto]`, `builtin_section_names[holdout]`
+- Every listed metric, scope and enabled value is kept. → `accepts_every_listed_value`
+
+**Raises**
+- TypeError: non-bool `enabled`, non-str `metric` / `scope`. → `invalid_values_raise[enabled-int]`, `invalid_values_raise[scope-none]`
+- ValueError: unknown metric or scope; a ranking name (`"bed"`) is rejected (decided).
+  → `invalid_values_raise[metric-unknown]`, `invalid_values_raise[metric-bed]`
+
+## Settings, Settings.evaluator, Settings.estimation, Settings.minimize, Settings.rmse, Settings.bed, Settings.holdout, Settings.__eq__, Settings.__repr__, Settings.__reduce__, Settings.__setattr__
 
 **Behaviour**
 - A section is the given instance, a dict over defaults, or the defaults. → `section_properties_return_given_or_default`
+- `holdout=` as a dict over the defaults. → `section_properties_return_given_or_default[holdout_dict]`
 - `repr` shows only the changed fields of changed sections. → `repr_shows_only_changed_sections`
 - Equal iff their `to_dict` forms are equal. → `settings_equality`
 

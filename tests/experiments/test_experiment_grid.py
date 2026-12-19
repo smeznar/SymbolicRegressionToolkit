@@ -38,6 +38,7 @@ from SRToolkit.evaluation.results import Results
 from SRToolkit.experiments import ExperimentGrid, ExperimentInfo, ExperimentJob
 from SRToolkit.utils import SymbolLibrary
 from SRToolkit.utils.expression_constraints import MaxConstants, MaxTokens, MaxTreeDepth
+from SRToolkit.utils.settings import Settings
 
 
 class _OnceProGED(ProGED):
@@ -708,6 +709,34 @@ class TestJobRun:
         assert (approach.seeds, _result(tmp_path / "r.json")) == ([], _result(tmp_path / "fresh.json"))
         saved = Results.load(str(tmp_path / "r.json"))[0]
         assert (saved.checkpoint, (tmp_path / "r.sqlite").exists()) == (None, False)  # deleted, as when uninterrupted
+
+    @pytest.mark.parametrize(
+        "case, scored",
+        [("fresh", True), ("finished-checkpoint", True), ("disabled-via-dict", False)],
+        ids=["fresh", "finished-checkpoint", "disabled-via-dict"],
+    )
+    def test_saved_result_has_test_score(self, tmp_path, monkeypatch, case, scored):
+        """The saved result carries the test-split score, as settings.holdout says. (clause)"""
+        isolate_cache(monkeypatch, tmp_path)
+
+        def dataset(**holdout):
+            return Dataset.from_samplers(
+                ground_truth=["X_0", "*", "X_0"], samplers=[UniformSampling(0.5, 5.0)], n_samples=16, n_test=8,
+                seed=1, dataset_name="ds1", benchmark="unit_test", version="1.0.0",
+                settings=Settings(holdout=holdout),
+            )  # fmt: skip
+
+        if case == "finished-checkpoint":  # an unscored finished run, killed while saving its result
+            _job(tmp_path, ScriptedApproach(), dataset(enabled=False).to_dict(), keep_checkpoint=True).run()
+            os.remove(tmp_path / "r.json")
+        given = dataset(enabled=False).to_dict() if case == "disabled-via-dict" else dataset()
+        _job(tmp_path, ScriptedApproach(), given).run()
+        saved = Results.load(str(tmp_path / "r.json"))[0]
+        assert ("test_rmse" in saved.augmentations) is scored
+        if scored:
+            dataset().holdout_metric(seed=7, name="by_hand").write_results(saved)
+            expected = saved.augmentations["by_hand"]["best_value"]
+            assert saved.augmentations["test_rmse"]["best_value"] == pytest.approx(expected)
 
     @pytest.mark.parametrize(
         "removed, rerun",

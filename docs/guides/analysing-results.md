@@ -160,8 +160,11 @@ Holdout r2 (best): 0.47015945143841986
 
 The data is stored in each result's `augmentations`, by augmenter name, and saved with the
 results. By default an augmenter covers the best expression and the top models (`scope="top"`);
-`scope="all"` covers every evaluated model. A dataset with a held-out split has it as
-`dataset.test`, which `HoldoutMetric` takes directly. For an augmenter of your own, see
+`scope="pareto"` covers the models on the Pareto front and `scope="all"` every evaluated model. A
+dataset with a test split scores every finished run on it automatically, under `test_<metric>`
+(see [HoldoutSettings][SRToolkit.utils.settings.HoldoutSettings]);
+[dataset.holdout_metric][SRToolkit.dataset.dataset.Dataset.holdout_metric] builds a
+`HoldoutMetric` to score results again with other options. For an augmenter of your own, see
 [Results](../concepts/results.md).
 
 ## Next steps

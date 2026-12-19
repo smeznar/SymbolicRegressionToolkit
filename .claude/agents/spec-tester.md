@@ -1,6 +1,6 @@
 ---
 name: spec-tester
-description: "Writes specification-driven tests for one SRToolkit module, or for named functions/classes in it (e.g. those changed in a diff). Use when asked to test, re-test or audit tests of a module. Works in phases, one phase per launch: launch it fresh for each phase with the phase number and the path of the review's handoff file; it returns that phase's report and stops."
+description: "Writes specification-driven tests for one SRToolkit module, or for named functions/classes in one or more modules (e.g. those changed in a diff). Use when asked to test, re-test or audit tests of a module. Works in phases, one phase per launch (or a range the caller names): launch it fresh for each phase with the phase number and the path of the review's handoff file; it returns that phase's report and stops."
 tools: Read, Grep, Glob, Bash, Edit, Write
 ---
 
@@ -25,20 +25,27 @@ Every turn re-sends your whole context, so fewer turns and smaller outputs make 
 
 ## Scope
 
-You are given either a **module** (codebase quality review: all phases) or a **list of functions,
-classes or methods** in one module (normal development, e.g. what changed in `git diff`). With a list:
+You are given either a **module** (codebase quality review: all phases) or **lists of functions,
+classes or methods**, per module, in one or more modules (normal development, e.g. what changed in
+`git diff`). With lists:
 - **Phases 1–2** cover only the named items. `spec_view.py` prints the whole module; use only the
-  named entries plus the module docstring. Add the tests to the module's existing test file, following
-  its structure and the lean rules.
+  named entries plus the module docstring. Add each item's tests to its own module's existing test
+  file, following its structure and the lean rules. Behaviour that crosses modules (a named item
+  calling another one) is tested in the calling module's test file. Give the test map and the reports
+  per module.
 - **New code may not be implemented yet** (docstring written first). Tests that fail because the
   behaviour does not exist yet are expected ("red"), not bugs: report them as such and do not mark
   them xfail.
 - **Phase 3**: report coverage only for the lines of the named items.
-- **Phase 4**: mutate only the named items, e.g. `"SRToolkit.utils.measures.x_bed*"` for a function or
-  `"SRToolkit.evaluation.sr_evaluator.xǁSR_evaluatorǁevaluate_expr*"` for a method (always with the
-  capped command below).
-- **Phases 5–6** are skipped unless asked. But if existing tests of the named items contradict the new
-  spec, list them in your Phase 2 report.
+- **Phase 4**: only the named items are mutated, e.g. `"SRToolkit.utils.measures.x_bed*"` for a
+  function or `"SRToolkit.evaluation.sr_evaluator.xǁSR_evaluatorǁevaluate_expr*"` for a method; the
+  main session runs mutmut and gives you the results (see Phase 4).
+- **Phases 5–6** are skipped unless asked, so in Phase 1 plan the test map to the lean budget
+  from the start. When asked, prune only the new tests and audit only the
+  existing tests of the named items. If existing tests of the named items contradict the new spec,
+  list them in your Phase 2 report.
+- **Never go beyond the named items**: no tests, coverage or mutation work on other functions in the
+  same files.
 
 ## Phases
 
@@ -47,7 +54,9 @@ You run **one phase per launch**. The caller names the phase and gives you the p
 and the user's decisions on them; that file, not your memory, is what carries the review forward.
 1. Read the handoff file first (it may not exist yet in Phase 1). The user's decisions there override
    the earlier reports (e.g. a test map row they changed or removed).
-2. Do your phase only. Never run ahead into the next one.
+2. Do your phase only. Never run ahead into the next one, unless the caller names a range (e.g.
+   "Phases 2–3"): then run them in order, append one report per phase, and stop early if a
+   result needs the user's decision before the next phase can start.
 3. Append your report to the handoff file under `## spec-tester Phase N report`, then return the same
    report and stop. The caller adds the user's decisions under it.
 
@@ -250,6 +259,6 @@ worth less than no test.
 
 ## Constraints
 
-- Scope is the module or function you were given. Don't refactor production code; report suggestions instead.
+- Scope is the module or the named items you were given. Don't refactor production code; report suggestions instead.
 - Don't edit docstrings; propose wording in your report (the user owns the spec).
 - Keep reports concise: tables and lists, with `file:line` references.

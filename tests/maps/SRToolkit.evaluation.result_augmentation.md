@@ -13,6 +13,11 @@ words a user needs. (wording)
 - Data is stored under the given name, tagged with the class. → `data_stored_under_name`
 - A result without models gets an entry without the best key. → `result_without_models_gets_entry_without_best_key`
 - scope "all" on a compact result raises, nothing is written. → `scope_all_on_compact_result_raises`
+- scope "pareto" annotates the result and the models on the front. → `pareto_scope_annotates_front_models`
+- On a compact result, both copies of a model in scope (top list and front) get the data, the
+  models only in the other list none. → `compact_result_annotates_copies_in_scope`
+- Applying again adds name_1, name_2 and keeps earlier entries. → `reapplying_uses_next_free_name`
+- One name free on the result and in-scope models is used by all of them. → `free_name_shared_by_result_and_models`
 
 **Guarantees**
 - A JSON round trip of to_dict/from_dict keeps every public setting and writes the same data. → `round_trip_writes_same_data`
@@ -86,6 +91,8 @@ words a user needs. (wording)
 - Fits keep each model's own specs. → `fits_use_each_models_specs`, `ranking_metric_gets_each_models_specs`
 - A model the search could not score gets nan, no warning. → `unscorable_model_gets_nan_without_warning`
 - A model failing on held-out data gets nan and a warning. → `failure_on_holdout_gets_nan_and_warns`
+- data_hash and data_rows on the result tell held-out data apart; the hash covers y for
+  every metric and depends on dtype (decided). → `records_rows_and_hash_of_held_out_data`
 
 **Edge cases**
 - A constant-free model is evaluated as is. → `constant_free_model_scored_directly`

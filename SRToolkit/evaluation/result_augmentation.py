@@ -11,10 +11,18 @@ Apply augmenters with [Results.augment][SRToolkit.evaluation.results.Results.aug
 stores its data under its ``name`` in the ``augmentations`` of the
 [EvalResult][SRToolkit.utils.types.EvalResult] (data on the best expression) and of each
 [ModelResult][SRToolkit.utils.types.ModelResult] in its ``scope``;
-[print_results][SRToolkit.evaluation.results.Results.print_results] shows it. ``scope`` is one of:
+[print_results][SRToolkit.evaluation.results.Results.print_results] shows it. If ``name`` is
+already used on the result or on a model in scope, the data goes under the first of ``name_1``,
+``name_2``, ... that is free on all of them, so applying an augmenter again keeps the earlier entry.
+``scope`` is one of:
 
 - ``"best"``: only the best expression.
 - ``"top"``: the best expression and each of the result's top models.
+- ``"pareto"``: the best expression and each model on the result's
+  [pareto_front][SRToolkit.utils.types.EvalResult.pareto_front].
+
+On a result that keeps only its top models, a model that is both among them and on the front gets
+the data in both places, whichever of the two scopes is used.
 - ``"all"``: the best expression and every evaluated model. The result must keep all its models
   (a search run with ``keep_all_models=True``); otherwise ``write_results`` raises ``ValueError``.
 
@@ -41,15 +49,17 @@ and loaded with the results (``to_dict`` / ``from_dict``); a ``HoldoutMetric`` o
 
 Fits and ranking setups follow the augmenter's ``background_knowledge`` and ``settings``, not the
 search's: e.g. a constant without a spec takes the background knowledge's ``default_constant``,
-not [EvalResult.default_constant][SRToolkit.utils.types.EvalResult]. To score as the search did,
-pass the ones of the search's evaluator (as
-[Dataset.create_evaluator][SRToolkit.dataset.dataset.Dataset.create_evaluator] builds them).
-Models the search could not score (a [status][SRToolkit.utils.types.Status] other than ``"ok"``)
-get ``nan``; a model that fails on the held-out data (an error, or a value that is not finite)
-gets ``nan`` and a warning.
+not [EvalResult.default_constant][SRToolkit.utils.types.EvalResult]. To score a dataset's test
+split as its search did, use
+[Dataset.holdout_metric][SRToolkit.dataset.dataset.Dataset.holdout_metric]; a dataset with a
+``test`` split is also scored automatically (see
+[HoldoutSettings][SRToolkit.utils.settings.HoldoutSettings]). Models the search could not score
+(a [status][SRToolkit.utils.types.Status] other than ``"ok"``) get ``nan``; a model that fails on
+the held-out data (an error, or a value that is not finite) gets ``nan`` and a warning.
 """
 
 import copy
+import hashlib
 import numbers
 import os
 import warnings
@@ -76,9 +86,9 @@ if TYPE_CHECKING:
 
 
 def _check_scope(scope: str, owner: str) -> str:
-    # Returns scope if it is "best", "top" or "all"; ValueError naming owner otherwise.
-    if scope not in ("best", "top", "all"):
-        raise ValueError(f"[{owner}] Invalid scope: {scope!r}. Must be one of 'best', 'top', 'all'.")
+    # Returns scope if it is "best", "top", "pareto" or "all"; ValueError naming owner otherwise.
+    if scope not in ("best", "top", "pareto", "all"):
+        raise ValueError(f"[{owner}] Invalid scope: {scope!r}. Must be one of 'best', 'top', 'pareto', 'all'.")
     return scope
 
 
@@ -91,7 +101,26 @@ def _scoped_models(results: EvalResult, scope: str, owner: str) -> list[ModelRes
                 "(keep_all_models=False)."
             )
         return results.all_models
-    return results.top_models() if scope == "top" else []
+    if scope == "best":
+        return []
+    models = results.pareto_front() if scope == "pareto" else results.top_models()
+    if results.summary is not None:
+        # A compact result holds its top models and its front as separate copies: a model in both
+        # gets the data on both.
+        keys = {_model_key(model) for model in models}
+        others = results.top_models() if scope == "pareto" else results.pareto_front()
+        models = models + [m for m in others if _model_key(m) in keys and all(m is not x for x in models)]
+    return models
+
+
+def _free_name(name: str, results: EvalResult, models: list[ModelResult]) -> str:
+    # The first of name, name_1, name_2, ... that neither results nor any of models uses, so an
+    # augmenter stores its data under one name everywhere.
+    taken = set(results.augmentations).union(*(model.augmentations for model in models))
+    resolved, counter = name, 1
+    while resolved in taken:
+        resolved, counter = f"{name}_{counter}", counter + 1
+    return resolved
 
 
 def _model_key(model: ModelResult) -> tuple[tuple[str, ...], str]:
@@ -104,14 +133,14 @@ class ExpressionToLatex(ResultAugmenter):
 
     Args:
         symbol_library: Symbol library of the expressions; its LaTeX templates are used.
-        scope: Which expressions to convert: ``"best"``, ``"top"`` or ``"all"`` (see
+        scope: Which expressions to convert: ``"best"``, ``"top"``, ``"pareto"`` or ``"all"`` (see
             [result_augmentation][SRToolkit.evaluation.result_augmentation]).
         verbose: Warn when an expression cannot be converted. Otherwise its LaTeX is left out
             silently.
         name: Key under which the data is stored in ``augmentations``.
 
     Raises:
-        ValueError: If ``scope`` is not ``"best"``, ``"top"`` or ``"all"``.
+        ValueError: If ``scope`` is not one of its values.
 
     See Also:
         - [Expression.to_latex][SRToolkit.utils.expression.Expression.to_latex]: LaTeX of a single
@@ -153,13 +182,14 @@ class ExpressionToLatex(ResultAugmenter):
             ValueError: If ``scope`` is ``"all"`` and *results* does not keep all its models.
         """
         scoped = _scoped_models(results, self.scope, type(self).__name__)
+        name = _free_name(self.name, results, scoped)
         best = results.top_models(1)
         best_latex = self._latex(best[0]) if best else None
-        results.add_augmentation(self.name, {} if best_latex is None else {"best_expr_latex": best_latex}, self._type)
+        results.add_augmentation(name, {} if best_latex is None else {"best_expr_latex": best_latex}, self._type)
         for model in scoped:
             latex = self._latex(model)
             if latex is not None:
-                model.add_augmentation(self.name, {"expr_latex": latex}, self._type)
+                model.add_augmentation(name, {"expr_latex": latex}, self._type)
 
     @classmethod
     def format_eval_result(cls, data: dict[str, Any]) -> str:
@@ -240,7 +270,7 @@ class ExpressionSimplifier(ResultAugmenter):
     Args:
         symbol_library: Symbol library of the expressions. It also decides which of the
             [DefaultRules][SRToolkit.utils.expression_simplifier.DefaultRules] apply.
-        scope: Which expressions to simplify: ``"best"``, ``"top"`` or ``"all"`` (see
+        scope: Which expressions to simplify: ``"best"``, ``"top"``, ``"pareto"`` or ``"all"`` (see
             [result_augmentation][SRToolkit.evaluation.result_augmentation]).
         verbose: Warn when an expression cannot be simplified. Otherwise its simplified form is
             left out silently.
@@ -354,12 +384,13 @@ class ExpressionSimplifier(ResultAugmenter):
                 return {}
             return {key: simplified, "folded": True} if self.fold not in (None, "none") else {key: simplified}
 
+        name = _free_name(self.name, results, scoped)
         best = results.top_models(1)
-        results.add_augmentation(self.name, entry(best[0], "simplified_best_expr") if best else {}, self._type)
+        results.add_augmentation(name, entry(best[0], "simplified_best_expr") if best else {}, self._type)
         for model in scoped:
             data = entry(model, "simplified_expr")
             if data:
-                model.add_augmentation(self.name, data, self._type)
+                model.add_augmentation(name, data, self._type)
 
     @classmethod
     def format_eval_result(cls, data: dict[str, Any]) -> str:
@@ -467,7 +498,7 @@ class HoldoutMetric(ResultAugmenter):
             a callable ``metric(predict, X, y) -> float``, or a ``RankingFunction``. ``"r2"`` is
             stored as is (higher is better, unlike the others). A metric that needs targets (a
             name, a callable, or a ranking with ``needs_targets``) needs ``data`` with ``y``.
-        scope: Which models to score: ``"best"``, ``"top"`` or ``"all"`` (see
+        scope: Which models to score: ``"best"``, ``"top"``, ``"pareto"`` or ``"all"`` (see
             [result_augmentation][SRToolkit.evaluation.result_augmentation]).
         ground_truth: Ground-truth expression, as a token list or an
             [Expression][SRToolkit.utils.expression.Expression] with its specs, for a
@@ -491,8 +522,8 @@ class HoldoutMetric(ResultAugmenter):
             ``settings`` has the wrong type; the message names it.
 
     See Also:
-        - [Dataset.create_evaluator][SRToolkit.dataset.dataset.Dataset.create_evaluator]: settings
-          and background knowledge to score as the search did.
+        - [Dataset.holdout_metric][SRToolkit.dataset.dataset.Dataset.holdout_metric]: a
+          HoldoutMetric that scores a dataset's test split as its search did.
         - [RankingFunction][SRToolkit.evaluation.ranking.RankingFunction]: rankings usable as
           ``metric``.
 
@@ -559,6 +590,12 @@ class HoldoutMetric(ResultAugmenter):
             )
         if self._y is not None and len(self._y) != len(self._X):
             raise ValueError(f"[HoldoutMetric] data: X has {len(self._X)} rows but y has {len(self._y)} values.")
+        digest = hashlib.blake2b(digest_size=8)
+        for array in (self._X, self._y):
+            if array is not None:
+                array = np.ascontiguousarray(array)
+                digest.update(f"{array.dtype}|{array.shape}|".encode() + array.tobytes())
+        self._data_hash = digest.hexdigest()
 
         if isinstance(metric, RankingFunction):
             self._metric_label = metric.name
@@ -654,10 +691,12 @@ class HoldoutMetric(ResultAugmenter):
     def write_results(self, results: EvalResult) -> None:
         """Write the held-out metric into *results* and its models.
 
-        Stores the keys ``best_value``, ``metric`` and ``refit_constants`` on the
-        [EvalResult][SRToolkit.utils.types.EvalResult] and ``value``, ``metric`` and
-        ``refit_constants`` on each model in ``scope``. A value is ``nan`` for a model the search
-        could not score (no warning) or that fails on the held-out data (with a warning).
+        Stores the keys ``best_value``, ``metric``, ``refit_constants``, ``data_hash`` and
+        ``data_rows`` on the [EvalResult][SRToolkit.utils.types.EvalResult] and ``value``,
+        ``metric`` and ``refit_constants`` on each model in ``scope``. ``data_hash`` (a short hash
+        of the held-out arrays) and ``data_rows`` tell scores on different held-out data apart. A
+        value is ``nan`` for a model the search could not score (no warning) or that fails on the
+        held-out data (with a warning).
         ``"metric"`` is the ``metric`` string, the ranking's ``name``, or the callable's
         ``__name__`` (``"custom"`` if it has none).
 
@@ -678,13 +717,14 @@ class HoldoutMetric(ResultAugmenter):
                 values[key] = self._value(model)
             return values[key]
 
+        name = _free_name(self.name, results, scoped)
         labels = {"metric": self._metric_label, "refit_constants": self.refit_constants}
+        # Which held-out data was scored, so entries from different data can be told apart.
+        data = {"data_hash": self._data_hash, "data_rows": len(self._X), **labels}
         best = results.top_models(1)
-        results.add_augmentation(
-            self.name, {"best_value": value(best[0]), **labels} if best else dict(labels), self._type
-        )
+        results.add_augmentation(name, {"best_value": value(best[0]), **data} if best else data, self._type)
         for model in scoped:
-            model.add_augmentation(self.name, {"value": value(model), **labels}, self._type)
+            model.add_augmentation(name, {"value": value(model), **labels}, self._type)
 
     @classmethod
     def format_eval_result(cls, data: dict[str, Any]) -> str:

@@ -108,8 +108,8 @@ distributions are a subclass of [Sampler][SRToolkit.dataset.sampling.Sampler] aw
 A dataset can carry data the search never sees:
 
 - **a test split**, `test_X` and `test_y` (or `n_test` with `from_samplers`). It is available as
-  `dataset.test`, e.g. to score the found models on it with
-  [HoldoutMetric](analysing-results.md#adding-information-after-the-run);
+  `dataset.test`, and every finished run is scored on it automatically (see
+  [Adding information after the run](analysing-results.md#adding-information-after-the-run));
 - **auxiliary splits**, `aux_data={"name": {"X": ..., "y": ...}}`, for measures of your own, e.g.
   measurements under other conditions.
 

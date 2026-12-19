@@ -284,6 +284,51 @@ def _run_dict(result):
     return {**result_dict(result), "checkpoint": None}
 
 
+_TX1, _TY1 = np.array([[4.0], [5.0]]), np.array([8.0, 11.0])  # y = 2*X_0 off by [0, 1]
+_TX2, _TY2 = np.array([[1.0, 2.0], [3.0, 4.0]]), np.array([3.0, 7.0])  # y = X_0 + X_1
+
+
+class _Evaluates(Approach):
+    """Evaluates one fixed expression."""
+
+    def __init__(self, expr):
+        super().__init__("evaluates")
+        self.expr = expr
+
+    def search(self, evaluator, seed=None):
+        evaluator.evaluate_expr(self.expr)
+
+
+class _SeesScore(Callback):
+    """Records the augmentation keys each result has at on_experiment_end."""
+
+    def __init__(self):
+        self.seen = []
+
+    def on_experiment_end(self, event, results):
+        self.seen.append(set(results.augmentations))
+
+
+def _t1(**kwargs):
+    """y = 2*X_0 on three rows with the test split (_TX1, _TY1)."""
+    return _ck(test_X=_TX1, test_y=_TY1, **kwargs)
+
+
+def _bed(**kwargs):
+    """BED dataset y = X_0 + X_1 with test inputs _TX2 only (no test y)."""
+    return _ds(ranking_function="bed", test_X=_TX2, seed=0, **kwargs)
+
+
+def _holdout_entry(ds, expr, **kwargs):
+    """Search-evaluate *expr* on *ds*, then score it with ds.holdout_metric(**kwargs)."""
+    se = ds.create_evaluator()
+    se.evaluate_expr(expr)
+    results = se.get_results()
+    augmenter = ds.holdout_metric(**kwargs)
+    results.augment(augmenter)
+    return results[0], augmenter.name
+
+
 def _v3_config():
     return json.loads((_GOLDEN / "config_v3.json").read_text())
 
@@ -855,6 +900,78 @@ class TestEvaluateApproach:
         _ck().evaluate_approach(approach, 1, initial_seed=0, verbose=False, checkpoint_dir=tmp_path, **kwargs)
         assert approach.evaluator.snapshot_interval == expected
 
+    def test_finished_runs_scored_before_experiment_end(self):
+        """Each finished run is scored before on_experiment_end. (clause)"""
+        # X_0 predicts [1, 3] for test y [3, 7]: residuals [2, 4], rmse = sqrt(10).
+        earlier = _ds().evaluate_approach(_Recorder(), 1, verbose=False)
+        seen = _SeesScore()
+        results = _ds(test_X=_TX2, test_y=_TY2).evaluate_approach(
+            _Recorder(), 2, verbose=False, results=earlier, callbacks=seen
+        )
+        scored = [results[1], results[2]]
+        assert [r.augmentations["test_rmse"]["best_value"] for r in scored] == pytest.approx([np.sqrt(10)] * 2)
+        assert [r.all_models[0].augmentations["test_rmse"]["value"] for r in scored] == pytest.approx([np.sqrt(10)] * 2)
+        assert seen.seen == [{"test_rmse"}, {"test_rmse"}]
+        assert results[0].augmentations == {}  # earlier entries of results= are left alone
+
+    @pytest.mark.parametrize(
+        "make",
+        [lambda: _ds(), lambda: _ds(test_X=_TX2, test_y=_TY2, settings=Settings(holdout={"enabled": False}))],
+        ids=["no-test-split", "disabled"],
+    )
+    def test_not_scored_without_test_split_or_when_disabled(self, make):
+        """No test split or enabled=False: no score and no warning. (clause)"""
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            results = make().evaluate_approach(_Recorder(), 1, verbose=False)
+        assert results[0].augmentations == {}
+
+    def test_interrupted_run_not_scored(self, tmp_path):
+        """An interrupted run is not scored. (clause)"""
+        ds = _ds(test_X=_TX2, test_y=_TY2, dataset_name="ds")
+        results = _quiet(
+            ds.evaluate_approach, _Recorder(interrupt_in="search"), 1, initial_seed=0, verbose=False,
+            checkpoint_dir=tmp_path,
+        )  # fmt: skip
+        assert results[0].stop_reason == "interrupted"
+        assert results[0].augmentations == {}
+
+    def test_resumed_finished_checkpoint_scored(self, tmp_path):
+        """A finished checkpoint read on resume is scored. (clause)"""
+        run = dict(initial_seed=0, verbose=False, checkpoint_dir=tmp_path, keep_checkpoint=True)
+        off = Settings(holdout={"enabled": False})
+        _ds(test_X=_TX2, test_y=_TY2, dataset_name="ds", settings=off).evaluate_approach(_Recorder(), 1, **run)
+        again = _ds(test_X=_TX2, test_y=_TY2, dataset_name="ds").evaluate_approach(_Recorder(), 1, resume=True, **run)
+        assert again[0].augmentations["test_rmse"]["best_value"] == pytest.approx(np.sqrt(10))
+
+    @pytest.mark.parametrize(
+        "make, kwargs",
+        [
+            (lambda: _ds(test_X=_TX2, dataset_name="ds"), {}),
+            (
+                lambda: _ds(test_X=_TX2, test_y=_TY2, dataset_name="ds", settings=Settings(holdout={"scope": "all"})),
+                {"keep_all_models": False},
+            ),
+        ],
+        ids=["no-test-y", "scope-all-without-kept-models"],
+    )
+    def test_unscorable_setup_warns_and_run_continues(self, make, kwargs):
+        """Scoring that cannot be set up warns; the run stays unscored. (clause)"""
+        with pytest.warns(UserWarning, match="'ds'.*not scored"):
+            results = make().evaluate_approach(_Recorder(), 1, verbose=False, **kwargs)
+        assert len(results) == 1
+        assert results[0].augmentations == {}
+
+    def test_automatic_score_reproduced_with_run_seed(self):
+        """holdout_metric(seed=run seed) reproduces the automatic score. (clause)"""
+        ds = _bed(ranking_resample=True, success_threshold=-1.0)
+        results = ds.evaluate_approach(_Evaluates(["C", "*", "X_0"]), 2, initial_seed=3, verbose=False)
+        ds.holdout_metric(seed=4, name="same").write_results(results[1])
+        ds.holdout_metric(seed=3, name="other").write_results(results[1])
+        entries = results[1].augmentations
+        assert entries["same"]["best_value"] == pytest.approx(entries["test_bed"]["best_value"])
+        assert entries["other"]["best_value"] != pytest.approx(entries["test_bed"]["best_value"])
+
     @pytest.mark.parametrize(
         "prepare, kwargs, error, match",
         [
@@ -1027,6 +1144,17 @@ class TestExtendRun:
         extended = _quiet(_lim(6).extend_run, SteppedApproach(batch=1), path, max_evaluations=12, top_k=1,
                           keep_all_models=False)[0]  # fmt: skip
         assert extended.all_models == _straight(_lim(12), SteppedApproach(batch=1)).top_models(1)
+
+    def test_finished_extension_scored(self, tmp_path):
+        """A finished extension is scored under the plain name. (clause)"""
+        ds = _t1(max_evaluations=6, success_threshold=-1.0)
+        _, path = _first_run(tmp_path, SteppedApproach(batch=1), ds)
+        extended = _quiet(ds.extend_run, SteppedApproach(batch=1), path, max_evaluations=12)[0]
+        ds.holdout_metric(seed=10, name="by_hand").write_results(extended)
+        assert {"test_rmse", "by_hand"} <= set(extended.augmentations)
+        assert "test_rmse_1" not in extended.augmentations
+        expected = extended.augmentations["by_hand"]["best_value"]
+        assert extended.augmentations["test_rmse"]["best_value"] == pytest.approx(expected)
 
     def test_unsaveable_callback_raises_before_adapting(self, tmp_path):
         """An unsaveable callback raises before the approach adapts. (regression)"""
@@ -1262,6 +1390,129 @@ class TestCreateEvaluator:
             args["checkpoint"].write_text("x")
         with pytest.raises(error, match=match):
             _ds(**kwargs).create_evaluator(**args)
+
+
+# --------------------------------------------------------------------------------------------- #
+# holdout_metric
+# --------------------------------------------------------------------------------------------- #
+class TestHoldoutMetric:
+    def test_rmse_ranking_scores_with_search_constants(self):
+        """RMSE dataset: "rmse" with the search's constants, test_rmse. (clause)"""
+        # C = 2 fitted on train predicts [8, 10] for test y [8, 11]: rmse = sqrt(1/2).
+        result, name = _holdout_entry(_t1(), ["C", "*", "X_0"])
+        entry = result.augmentations[name]
+        assert name == "test_rmse"
+        assert entry["best_value"] == pytest.approx(np.sqrt(0.5))
+        assert (entry["metric"], entry["refit_constants"]) == ("rmse", False)
+
+    def test_refit_fits_on_test_split_with_given_settings(self):
+        """refit_constants fits on the test split, with settings= for the fit. (clause)"""
+        # Least squares on test: C = (4*8 + 5*11)/(16 + 25) = 87/41, residuals [-20/41, 16/41].
+        best = np.sqrt(656 / 3362)
+        result, name = _holdout_entry(_t1(), ["C", "*", "X_0"], refit_constants=True)
+        assert name == "test_rmse_refit"
+        assert result.augmentations[name]["best_value"] == pytest.approx(best, rel=1e-4)
+        no_fit, _ = _holdout_entry(
+            _t1(), ["C", "*", "X_0"], refit_constants=True, settings=Settings(minimize={"max_iter": 0})
+        )
+        assert no_fit.augmentations[name]["best_value"] > best * (1 + 1e-3)
+
+    @pytest.mark.parametrize(
+        "kwargs, expected",
+        [
+            ({}, "test_rmse"),
+            ({"metric": "r2"}, "test_r2"),
+            ({"metric": "mae", "refit_constants": True}, "test_mae_refit"),
+            ({"name": "mine"}, "mine"),
+        ],
+        ids=["default", "r2", "mae-refit", "given"],
+    )
+    def test_default_name(self, kwargs, expected):
+        """name None gives test_<metric>, _refit when refitted. (clause)"""
+        assert _t1().holdout_metric(**kwargs).name == expected
+
+    def test_unset_arguments_follow_dataset_holdout_section(self):
+        """metric/scope None come from the dataset's settings.holdout. (clause)"""
+        # mae of residuals [0, 1] is 0.5; scope "best" leaves the models without an entry.
+        ds = _t1(settings=Settings(holdout={"metric": "mae", "scope": "best"}))
+        result, name = _holdout_entry(ds, ["C", "*", "X_0"], settings=Settings())
+        assert name == "test_mae"
+        assert result.augmentations[name]["best_value"] == pytest.approx(0.5)
+        assert result.all_models[0].augmentations == {}
+
+    @pytest.mark.parametrize(
+        "make, same",
+        [
+            (lambda: _bed(samplers=_samplers()), True),
+            (lambda: _bed(settings=Settings(bed={"bed_gt": np.zeros((6, 32))})), True),
+            (lambda: Dataset(_X2 + 1.0, _lib2(), ranking_function="bed", ground_truth=_GT, test_X=_TX2, seed=0), True),
+            (lambda: _ds(ranking_function="bed", test_X=_TX2 + 1.0, seed=0), False),
+        ],
+        ids=["samplers-added", "bed-gt-set", "train-X-changed", "test-X-changed"],
+    )
+    def test_bed_scores_on_test_rows_only(self, make, same):
+        """BED ranking is set up on the test rows; needs no test y. (clause)"""
+        # Decided: the dataset's samplers and bed.bed_gt are withheld from the held-out setup.
+        base, name = _holdout_entry(_bed(), ["X_0"])
+        other, _ = _holdout_entry(make(), ["X_0"])
+        assert name == "test_bed"
+        value = base.augmentations[name]["best_value"]
+        assert (other.augmentations[name]["best_value"] == pytest.approx(value)) is same
+
+    @pytest.mark.parametrize(
+        "make, kwargs, same",
+        [
+            (_bed, {"seed": 99}, True),
+            (_bed, {"settings": Settings()}, True),
+            (_bed, {"settings": Settings(evaluator={"ranking_seed": 123})}, False),
+            (lambda: _bed(ranking_resample=True), {"seed": 5}, False),
+            (lambda: _ds(ranking_function="bed", test_X=_TX2, seed=7, ranking_resample=True), {"seed": 7}, True),
+        ],
+        ids=[
+            "seed-ignored-when-fixed",
+            "settings-without-seed",
+            "settings-ranking-seed",
+            "resample-seed",
+            "resample-none-is-dataset-seed",
+        ],
+    )
+    def test_seed_rule_for_holdout_ranking(self, make, kwargs, same):
+        """Fixed ranking seed applies unless settings set one; seed under resample. (clause)"""
+        ds = make()
+        base, name = _holdout_entry(ds, ["C", "*", "X_0"])
+        other, _ = _holdout_entry(ds, ["C", "*", "X_0"], **kwargs)
+        value = base.augmentations[name]["best_value"]
+        assert (other.augmentations[name]["best_value"] == pytest.approx(value)) is same
+
+    @pytest.mark.parametrize("ranking, test_y", [("rmse", np.array([40.0, 50.0])), ("bed", None)], ids=["rmse", "bed"])
+    def test_scores_with_dataset_symbol_library(self, ranking, test_y):
+        """A symbol only the dataset's library defines is scored. (clause)"""
+        # u is the literal 10: u*X_0 is the ground truth and fits the test split exactly.
+        lib = SymbolLibrary.default_symbols(1)
+        lib.add_symbol("u", "lit", 5, "10.0")
+        u_x = ["u", "*", "X_0"]
+        ds = Dataset(
+            _X1, lib, y=10 * _X1[:, 0], ground_truth=u_x, ranking_function=ranking, test_X=_TX1, test_y=test_y, seed=0
+        )
+        result, name = _holdout_entry(ds, u_x)
+        assert result.augmentations[name]["best_value"] == pytest.approx(0.0, abs=1e-9)
+
+    @pytest.mark.parametrize(
+        "make, kwargs, match",
+        [
+            (_ck, {}, "test"),
+            (_t1, {"metric": "rsme"}, "metric"),
+            (_t1, {"scope": "every"}, "scope"),
+            (lambda: _ck(test_X=_TX1), {}, r"\by\b|target"),
+            (_bed, {"refit_constants": True}, "refit"),
+        ],
+        ids=["no-test-split", "unknown-metric", "unknown-scope", "rmse-without-test-y", "refit-with-bed-ranking"],
+    )
+    def test_invalid_use_raises(self, make, kwargs, match):
+        """Invalid use raises ValueError naming the problem. (clause)"""
+        ds = make()
+        with pytest.raises(ValueError, match=match):
+            ds.holdout_metric(**kwargs)
 
 
 # --------------------------------------------------------------------------------------------- #

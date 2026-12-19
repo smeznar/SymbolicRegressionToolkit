@@ -213,9 +213,9 @@ it with ``resume=True``. A resume must match the saved run in:
   in any order);
 - ``max_evaluations`` and ``success_threshold``, which only
   [extending the run][SRToolkit.dataset.dataset.Dataset.extend_run] changes;
-- every setting that differs from its default, in every section, whether the ranking reads it or
-  not. Settings are compared by their saved form, so a setting written at its default is the same
-  as one left out.
+- every setting that differs from its default, in every section but ``holdout`` (which only
+  scores the test split after the run), whether the ranking reads it or not. Settings are
+  compared by their saved form, so a setting written at its default is the same as one left out.
 
 Otherwise it raises ``ValueError`` naming what differs (a setting as ``<section>.<field>``).
 ``snapshot_interval`` and the approach are not checked, and other callbacks only warn.
@@ -846,6 +846,8 @@ class Evaluator:
             parts["ground_truth_constants"] = sorted(self.ground_truth.free_constants, key=lambda c: c.label or "")
         # One entry per setting that differs from its default; the limits are in required_constraints.
         for section, fields in self.settings.to_dict()["sections"].items():
+            if section == "holdout":  # scores the test split after the run; the search ignores it
+                continue
             for field, value in fields.items():
                 if field == "section_class":  # a custom section's class path, not a setting
                     continue

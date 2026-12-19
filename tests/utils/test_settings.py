@@ -16,6 +16,7 @@ from SRToolkit.utils.settings import (
     BEDSettings,
     EstimationSettings,
     EvaluatorSettings,
+    HoldoutSettings,
     MinimizeSettings,
     RMSESettings,
     Settings,
@@ -75,6 +76,9 @@ class TestSections:
             (BEDSettings, "num_points_sampled", 64),
             (BEDSettings, "num_consts_sampled", 32),
             (BEDSettings, "bed_gt", None),
+            (HoldoutSettings, "enabled", True),
+            (HoldoutSettings, "metric", None),
+            (HoldoutSettings, "scope", "pareto"),
         ],
         ids=lambda v: v if isinstance(v, str) else None,
     )
@@ -96,8 +100,9 @@ class TestSections:
             (MinimizeSettings, "minimize"),
             (RMSESettings, "rmse"),
             (BEDSettings, "bed"),
+            (HoldoutSettings, "holdout"),
         ],
-        ids=["evaluator", "estimation", "minimize", "rmse", "bed"],
+        ids=["evaluator", "estimation", "minimize", "rmse", "bed", "holdout"],
     )
     def test_builtin_section_names(self, cls, name):
         """Each built-in section's name is its key in Settings. (clause)"""
@@ -530,6 +535,47 @@ class TestBEDSettings:
             BEDSettings(bed_gt=bed_gt)
 
 
+class TestHoldoutSettings:
+    @pytest.mark.parametrize(
+        "field, value",
+        [
+            ("metric", "rmse"),
+            ("metric", "r2"),
+            ("metric", "nrmse"),
+            ("metric", "mae"),
+            ("metric", "mse"),
+            ("metric", None),
+            ("scope", "best"),
+            ("scope", "top"),
+            ("scope", "pareto"),
+            ("scope", "all"),
+            ("enabled", False),
+        ],
+        ids=lambda v: str(v),
+    )
+    def test_accepts_every_listed_value(self, field, value):
+        """Each documented metric, scope and enabled value is kept. (boundary)"""
+        assert getattr(HoldoutSettings(**{field: value}), field) == value
+
+    @pytest.mark.parametrize(
+        "kwargs, exc, match",
+        [
+            ({"enabled": 1}, TypeError, "holdout.enabled"),
+            ({"enabled": "yes"}, TypeError, "holdout.enabled"),
+            ({"metric": 3}, TypeError, "holdout.metric"),
+            ({"scope": None}, TypeError, "holdout.scope"),
+            ({"metric": "unknown"}, ValueError, "holdout.metric"),
+            ({"metric": "bed"}, ValueError, "holdout.metric"),
+            ({"scope": "every"}, ValueError, "holdout.scope"),
+        ],
+        ids=["enabled-int", "enabled-str", "metric-int", "scope-none", "metric-unknown", "metric-bed", "scope-every"],
+    )
+    def test_invalid_values_raise(self, kwargs, exc, match):
+        """Wrong types raise TypeError, unknown values ValueError. (clause)"""
+        with pytest.raises(exc, match=match):
+            HoldoutSettings(**kwargs)
+
+
 # --------------------------------------------------------------------------- #
 # Settings
 # --------------------------------------------------------------------------- #
@@ -542,8 +588,16 @@ class TestSettingsConstruction:
             ({"evaluator": None}, "evaluator", EvaluatorSettings()),
             ({}, "estimation", EstimationSettings()),
             ({"rmse": RMSESettings()}, "rmse", RMSESettings()),
+            ({"holdout": {"metric": "r2"}}, "holdout", HoldoutSettings(metric="r2")),
         ],
-        ids=["dict_over_defaults", "instance_kept", "none_is_default", "absent_is_default", "rmse_given"],
+        ids=[
+            "dict_over_defaults",
+            "instance_kept",
+            "none_is_default",
+            "absent_is_default",
+            "rmse_given",
+            "holdout_dict",
+        ],
     )
     def test_section_properties_return_given_or_default(self, kwargs, section, expected):
         """A section is the given instance, a dict over defaults or defaults. (clause)"""

@@ -231,21 +231,19 @@ from the approaches themselves, here mostly from ProGED using the hint. More: [R
 
 ## 5. Check the models
 
-A small error on the data a model was fitted to is not the whole story. Augmenters add
-information to finished results; here a simpler form of each best expression and its $R^2$ on the
-200 held-out points:
+A small error on the data a model was fitted to is not the whole story. Every run was already
+scored on the 200 held-out points (its RMSE is under `test_rmse`). Augmenters add more information
+to finished results; here a simpler form of each best expression and its $R^2$ on the held-out
+points:
 
 ```python
-from SRToolkit.evaluation.result_augmentation import ExpressionSimplifier, HoldoutMetric
+from SRToolkit.evaluation.result_augmentation import ExpressionSimplifier
 
 results = grid.load_results("pendulum", proged.name)
-results.augment([
-    ExpressionSimplifier(task.symbol_library),
-    HoldoutMetric(task.test, metric="r2", background_knowledge=task.background_knowledge),
-])
+results.augment([ExpressionSimplifier(task.symbol_library), task.holdout_metric(metric="r2")])
 for result in results:
     simplified = result.augmentations["ExpressionSimplifier"]["simplified_best_expr"]
-    print(f"{simplified}  (held-out R² {result.augmentations['HoldoutMetric']['best_value']:.4f})")
+    print(f"{simplified}  (held-out R² {result.augmentations['test_r2']['best_value']:.4f})")
 ```
 
 ```text

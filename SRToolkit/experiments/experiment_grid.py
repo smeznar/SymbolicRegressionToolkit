@@ -357,7 +357,12 @@ class ExperimentJob:
         (``"once"``: with ``info.adapted_state_path``). An unfinished job resumes from its
         checkpoint; an approach whose runs cannot be resumed (see
         [supports_steps][SRToolkit.approaches.approach.Approach.supports_steps]) starts afresh
-        instead, with a ``UserWarning``.
+        instead, with a ``UserWarning``. If the dataset has a test split, a finished run (also one
+        read from a finished checkpoint) is scored on it as the dataset's ``settings.holdout`` says,
+        before its result is saved (see
+        [Dataset.holdout_metric][SRToolkit.dataset.dataset.Dataset.holdout_metric]); a run the job
+        ran is scored before the callbacks' ``on_experiment_end``. A run read from a finished
+        checkpoint gets no callbacks.
 
         A job stopped by Ctrl-C or SIGTERM keeps its checkpoint, saves no result, calls the
         callbacks' ``on_experiment_end`` with its results so far and raises ``KeyboardInterrupt``.
@@ -399,6 +404,7 @@ class ExperimentJob:
                 results = Results.from_checkpoint(
                     self.checkpoint_path, self.approach_name, info.top_k, info.keep_all_models
                 )
+                self._dataset_and_approach()[0]._score_test(results, info.seed)
                 self._save_result(results)
                 return
 
@@ -452,6 +458,8 @@ class ExperimentJob:
                     results.results[-1].checkpoint = _checkpoint_reference(evaluator._store, self.checkpoint_path)
             finally:
                 evaluator.close()
+            if evaluator.stop_reason != "interrupted":
+                dataset._score_test(results, info.seed)
             if dispatcher is not None:
                 dispatcher.on_experiment_end(event, results.results[-1])
             # An interrupted job saves no result: a result marks the job done.
