@@ -183,6 +183,21 @@ class TestBackgroundKnowledgeInit:
         assert BackgroundKnowledge(_lib(), samplers=samplers).samplers == expected
 
     @pytest.mark.parametrize(
+        "samplers, expected",
+        [
+            ([(0, 1), (2, 3)], (UniformSampling(0, 1), UniformSampling(2, 3))),
+            ([[0, 1], UniformSampling(2, 3)], (UniformSampling(0, 1), UniformSampling(2, 3))),
+            ({"X_1": (2, 3), "X_0": UniformSampling(0, 1)}, (UniformSampling(0, 1), UniformSampling(2, 3))),
+            ([(1, 1), (2, 3)], (UniformSampling(1, 1), UniformSampling(2, 3))),
+        ],
+        ids=["tuple-pairs", "list-pair", "mapping-mixed", "point-mass"],
+    )
+    def test_sampler_pairs_become_uniform_sampling(self, samplers, expected):
+        """A (low, high) pair becomes UniformSampling(low, high). (clause)"""
+        # detail (decided): (1, 1), a point mass, is accepted
+        assert BackgroundKnowledge(_lib(), samplers=samplers).samplers == expected
+
+    @pytest.mark.parametrize(
         "bounds", [(0, 1), [0, 1], (np.int64(0), np.int64(1))], ids=["int-tuple", "list", "numpy-int"]
     )
     def test_constant_bounds_become_floats(self, bounds):
@@ -301,6 +316,9 @@ class TestBackgroundKnowledgeInit:
             ({"samplers": {"X_0": _S0}}, r"(?s)(?=.*samplers)(?=.*X_1)"),
             ({"samplers": {"X_0": _S0, "X_1": _S1, "X_9": _S0}}, r"(?s)(?=.*samplers)(?=.*X_9)"),
             ({"samplers": [_S0]}, "samplers"),
+            ({"samplers": [(1, 0), _S1]}, r"samplers' pair \(1, 0\): .*min_value"),
+            ({"samplers": [(0, _INF), _S1]}, "samplers"),
+            ({"samplers": [(float("nan"), 1), _S1]}, "samplers"),
             ({"variables": {"X_9": VariableInfo()}}, "variables"),
             ({"named_constants": {"X_0": VariableInfo()}}, "named_constants"),
             ({"constant_bounds": (1, 1)}, "constant_bounds"),
@@ -317,6 +335,9 @@ class TestBackgroundKnowledgeInit:
             "samplers-missing",
             "samplers-unknown",
             "samplers-short-list",
+            "pair-reversed",
+            "pair-infinite",
+            "pair-nan",
             "variables-unknown-key",
             "named-constants-not-lit",
             "bounds-equal",
@@ -388,9 +409,11 @@ class TestBackgroundKnowledgeInit:
         "kwargs, match",
         [
             ({"samplers": 5}, "samplers"),
-            ({"samplers": [UniformSampling(1, 5), 5]}, "samplers"),
+            ({"samplers": [UniformSampling(1, 5), 5]}, "samplers.*got int"),
             ({"samplers": UniformSampling(1, 5)}, "samplers"),
             ({"samplers": {UniformSampling(1, 5), UniformSampling(2, 3)}}, "samplers"),
+            ({"samplers": [("a", "b"), UniformSampling(2, 3)]}, r"samplers' pair \('a', 'b'\)"),
+            ({"samplers": [(0, 1, 2), UniformSampling(2, 3)]}, "samplers"),
             ({"constraints": "abc"}, "constraints"),
             ({"constraints": [MaxDepth(3)]}, "constraints"),
         ],
@@ -399,6 +422,8 @@ class TestBackgroundKnowledgeInit:
             "sampler-not-sampler",
             "single-sampler",
             "samplers-set",
+            "pair-strings",
+            "pair-three-values",
             "constraints-str",
             "constraint-not-constraint",
         ],

@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import shutil
 import signal
 import sqlite3
@@ -43,6 +44,8 @@ _Y2 = _X2[:, 0] + _X2[:, 1]
 _X1 = np.array([[1.0], [2.0], [3.0]])
 _GT = ["X_0", "+", "X_1"]
 _GOLDEN = Path(__file__).parent / "data" / "v3_cache"
+_OVERWRITE = r"data_cache\.remove"  # the overwrite error names the file and how to replace it
+_WIDE = [(5, 10), (5, 10)]
 
 
 @pytest.fixture(autouse=True)
@@ -1654,6 +1657,42 @@ class TestResample:
         else:
             assert np.isfinite(ds.resample(5, seed=0)[1]).all()
 
+    @pytest.mark.parametrize(
+        "draw",
+        [
+            lambda s: _ds(samplers=s).background_knowledge.to_dict()["samplers"],
+            lambda s: Dataset.from_samplers(_GT, s, n_samples=5, seed=0).X,
+            lambda s: _ds(samplers=[UniformSampling(5, 6), UniformSampling(7, 8)]).resample(5, 0, samplers=s)[0],
+            lambda s: (
+                _ds(samplers=[UniformSampling(5, 6), UniformSampling(7, 8)]).resample_test(5, samplers=s, seed=0).test_X
+            ),
+        ],
+        ids=["init", "from-samplers", "resample", "resample-test"],
+    )
+    def test_sampler_pairs_equal_uniform_sampling(self, draw):
+        """A (low, high) pair acts as UniformSampling(low, high). (clause)"""
+        np.testing.assert_equal(draw([(0, 1), [2, 3]]), draw(_samplers()))
+
+    def test_resample_draws_from_given_samplers(self):
+        """resample(samplers=...) draws from them; the dataset is unchanged. (clause)"""
+        ds = _sampled()
+        X, y = ds.resample(20, seed=0, samplers=[(5, 6), (7, 8)])
+        assert ((5 <= X[:, 0]) & (X[:, 0] <= 6) & (7 <= X[:, 1]) & (X[:, 1] <= 8)).all()
+        np.testing.assert_allclose(y, X[:, 0] + X[:, 1])
+        reference = _ds(samplers=[UniformSampling(5, 6), UniformSampling(7, 8)]).resample(20, seed=0)
+        np.testing.assert_array_equal(X, reference[0])
+        assert ds.samplers == tuple(_samplers())
+
+    @pytest.mark.parametrize(
+        "samplers, error",
+        [([(0, 1)], ValueError), ([(5, 1), (0, 1)], ValueError), (["a", (0, 1)], TypeError)],
+        ids=["wrong-count", "bad-pair", "not-a-sampler"],
+    )
+    def test_resample_invalid_samplers_raise(self, samplers, error):
+        """Invalid samplers raise ValueError / TypeError naming samplers. (clause)"""
+        with pytest.raises(error, match="samplers"):
+            _sampled().resample(5, seed=0, samplers=samplers)
+
     @pytest.mark.parametrize("ranking", ["rmse", "bed"])
     def test_resample_inplace_replaces_data(self, ranking):
         """resample_inplace stores resample(n, seed) and returns self. (clause)"""
@@ -1675,6 +1714,94 @@ class TestResample:
         source = None if ds.data_source is None else ds.data_source.to_dict()
         assert source == (SampleSource(3, 1).to_dict() if seed is not None else None)
         np.testing.assert_array_equal(Dataset.from_dict(ds.to_dict()).X, ds.X)
+
+
+# --------------------------------------------------------------------------------------------- #
+# resample_test
+# --------------------------------------------------------------------------------------------- #
+def _sum_ds(**kwargs):
+    """Seeded y = X_0 + X_1 on [0, 1] x [2, 3]: 10 rows, a test split of 4, saveable."""
+    args = dict(n_samples=10, seed=0, n_test=4, dataset_name="sum", benchmark="b", version="1")
+    args.update(kwargs)
+    return Dataset.from_samplers(_GT, [(0, 1), (2, 3)], **args)
+
+
+class TestResampleTest:
+    def test_resample_test_returns_copy_with_new_test_split(self):
+        """A copy with a test split drawn as by resample; self unchanged. (clause)"""
+        ds = _sum_ds()
+        test_X, files = ds.test_X.copy(), _files(data_cache.data_root())
+        wide = ds.resample_test(samplers=_WIDE, seed=1)
+        assert wide is not ds
+        np.testing.assert_array_equal(wide.test.X, ds.resample(4, 1, samplers=_WIDE)[0])
+        np.testing.assert_allclose(wide.test.y, wide.test.X[:, 0] + wide.test.X[:, 1])
+        np.testing.assert_array_equal(wide.X, ds.X)
+        np.testing.assert_array_equal(wide.y, ds.y)
+        np.testing.assert_array_equal(ds.test_X, test_X)
+        assert (ds.dataset_name, ds.data_source.to_dict()) == ("sum", SampleSource(10, 0).to_dict())
+        assert _files(data_cache.data_root()) == files  # nothing written to disk
+
+    @pytest.mark.parametrize(
+        "ranking, y_of",
+        [("rmse", lambda X: X[:, 0] + X[:, 1]), ("bed", lambda X: None)],
+        ids=["rmse", "bed"],
+    )
+    def test_resample_test_rows_and_targets(self, ranking, y_of):
+        """n rows from the dataset's samplers; y only if the ranking needs it. (clause)"""
+        copy = _sampled(ranking_function=ranking).resample_test(5, seed=0)  # no test split before
+        X = copy.test_X
+        assert X.shape == (5, 2)
+        assert ((0 <= X[:, 0]) & (X[:, 0] <= 1) & (2 <= X[:, 1]) & (X[:, 1] <= 3)).all()
+        np.testing.assert_equal(copy.test_y, y_of(X))
+
+    def test_resample_test_name_identifies_draw(self):
+        """Default name "<name>_test_<hash>": same draw, same name. (clause)"""
+        ds = _sum_ds()
+        a, b, c = ds.resample_test(seed=1), ds.resample_test(seed=1), ds.resample_test(seed=2)
+        assert re.fullmatch(r"sum_test_[0-9a-f]{8}", a.dataset_name)
+        assert a.dataset_name == b.dataset_name != c.dataset_name
+        assert ds.resample_test(seed=1, dataset_name="x").dataset_name == "x"
+        # detail: the hash covers every split of the copy, so other train data gives another name
+        other_train = _sum_ds(n_samples=3, seed=5).resample_test(seed=1)
+        assert other_train.dataset_name != a.dataset_name
+
+    @pytest.mark.parametrize(
+        "seed, test_cached, test_source",
+        [(1, False, lambda: SampleSource(4, 1, _WIDE).to_dict()), (None, True, lambda: None)],
+        ids=["seeded", "unseeded"],
+    )
+    def test_resample_test_saves_and_reloads(self, seed, test_cached, test_source):
+        """The copy saves train and aux under its name and reloads. (clause)"""
+        ds = _sum_ds()
+        ds.aux_data["drawn"] = DataSplit(arrays={"X": ds.resample(3, 7)[0]}, data_source=SampleSource(3, 7))
+        wide = ds.resample_test(samplers=_WIDE, seed=seed)
+        d = wide.to_dict()
+        name = wide.dataset_name
+        # detail: the copy's train and aux splits have no source, so their arrays are saved
+        assert d["data_source"] is None and d["aux"]["drawn"]["data_source"] is None
+        assert data_cache.dataset_path("b", "1", name).exists()
+        assert data_cache.dataset_path("b", "1", f"{name}/aux/drawn").exists()
+        assert data_cache.dataset_path("b", "1", f"{name}/test").exists() is test_cached
+        assert d["test"]["data_source"] == test_source()
+        restored = Dataset.from_dict(d)
+        np.testing.assert_array_equal(restored.X, ds.X)
+        np.testing.assert_array_equal(restored.test_X, wide.test_X)
+        np.testing.assert_array_equal(restored.aux_data["drawn"].X, ds.aux_data["drawn"].X)
+
+    @pytest.mark.parametrize(
+        "make, kwargs, match",
+        [
+            (_sampled, {}, "test"),
+            (_sampled, {"n": 0, "seed": 0}, r"\bn\b"),
+            (_sampled, {"n": 3, "samplers": [(0, 1)]}, "samplers"),
+            (_ds, {"n": 3}, "samplers"),
+        ],
+        ids=["n-none-without-test", "n-zero", "wrong-count-samplers", "no-samplers"],
+    )
+    def test_resample_test_invalid_raises(self, make, kwargs, match):
+        """No test split with n=None, n < 1 or bad samplers raise. (clause)"""
+        with pytest.raises(ValueError, match=match):
+            make().resample_test(**kwargs)
 
 
 # --------------------------------------------------------------------------------------------- #
@@ -1714,6 +1841,29 @@ def _rich():
     )
 
 
+_CLASH = dict(dataset_name="clash", benchmark="b", version="1")
+_REFUSED = r"(?s)(?=.*\[Dataset\.to_dict\])(?=.*data_cache\.remove\('b', '1', 'clash'\))"
+
+
+def _from_samplers(seed):
+    return Dataset.from_samplers(_GT, _samplers(), n_samples=6, seed=seed, **_CLASH)
+
+
+def _with_nan():
+    return Dataset(np.where(_X2 > 0.5, np.nan, _X2), _lib2(), y=_Y2, **_CLASH)
+
+
+def _same_object(make):
+    ds = make()
+    return ds, ds
+
+
+def _with_list_aux():
+    ds = _ds(**_CLASH)
+    ds.aux_data["points"] = DataSplit(arrays={"X": [[1.0, 2.0]]})
+    return ds
+
+
 class TestSerialization:
     @pytest.mark.parametrize(
         "as_path, change",
@@ -1745,6 +1895,85 @@ class TestSerialization:
         ds.to_dict()
         assert not data_cache.dataset_path("b", "1", "src").exists()
         assert data_cache.dataset_path("b", "1", "src/test").exists()
+
+    @pytest.mark.parametrize(
+        "first, second",
+        [
+            (lambda: _ds(**_CLASH), lambda first: Dataset(_X2 + 1, _lib2(), y=_Y2 + 2, **_CLASH)),
+            (lambda: _sampled(**_CLASH), lambda first: first.resample_inplace(3)),
+            (
+                lambda: _sampled(test_X=_X2[:2], test_y=_Y2[:2], **_CLASH),
+                lambda first: _sampled(test_X=_X2[:2] + 5, test_y=_Y2[:2] + 10, **_CLASH),
+            ),
+            (lambda: _from_samplers(0), lambda first: _from_samplers(5)),
+            (lambda: _ds(**_CLASH), lambda first: Dataset(_X2, _lib2(), ranking_function="bed", **_CLASH)),
+            (
+                lambda: _sampled(test_X=_X2[:2], test_y=_Y2[:2], **_CLASH),
+                lambda first: first.resample_test(2, seed=0, dataset_name="clash"),
+            ),
+            (
+                lambda: Dataset(np.arange(6.0).reshape(3, 2), _lib2(), y=np.ones(3), **_CLASH),
+                lambda first: Dataset(
+                    np.arange(6.0, dtype=np.float32).reshape(3, 2), _lib2(), y=np.ones(3, dtype=np.float32), **_CLASH
+                ),
+            ),
+        ],
+        ids=[
+            "other-dataset",
+            "changed-unseeded",
+            "test-split-differs",
+            "sourced-split-differs",
+            "other-array-names",
+            "resample-test-own-name",
+            "other-dtype",
+        ],
+    )
+    def test_to_dict_refuses_other_cached_data(self, first, second):
+        """to_dict never replaces cached data: other data raises. (clause)"""
+        ds = first()
+        X = ds.X.copy()
+        d = ds.to_dict()
+        Dataset.from_dict(d)  # also caches source-backed splits
+        with pytest.raises(ValueError, match=_REFUSED):
+            second(ds).to_dict()
+        np.testing.assert_array_equal(Dataset.from_dict(d).X, X)
+
+    @pytest.mark.parametrize(
+        "make",
+        [
+            lambda: _same_object(lambda: _ds(**_CLASH)),
+            lambda: (_ds(**_CLASH), _ds(**_CLASH)),
+            lambda: (_with_nan(), _with_nan()),
+            lambda: _same_object(_with_list_aux),
+        ],
+        ids=["same-object", "equal-copy", "nan-values", "aux-list-values"],
+    )
+    def test_to_dict_accepts_identical_cached_data(self, make):
+        """Saving the same data again is accepted; NaN equals NaN. (implied)"""
+        # aux-list-values (regression): aux arrays given as lists crashed the second save
+        a, b = make()
+        assert b.to_dict() == a.to_dict()
+
+    @pytest.mark.parametrize(
+        "first, second, missing",
+        [
+            (dict(test_X=_X2[:2], test_y=_Y2[:2]), dict(test_X=_X2[:2] + 5, test_y=_Y2[:2]), "clash"),
+            (
+                dict(test_X=_X2[:2], test_y=_Y2[:2], aux_data={"extra": {"X": np.ones((2, 2))}}),
+                dict(test_X=_X2[:2], test_y=_Y2[:2], aux_data={"extra": {"X": np.zeros((2, 2))}}),
+                "clash/test",
+            ),
+        ],
+        ids=["train-missing-test-differs", "test-missing-aux-differs"],
+    )
+    def test_to_dict_writes_nothing_if_it_raises(self, first, second, missing):
+        """If a later split differs, an earlier missing one is not written. (clause)"""
+        _sampled(**first, **_CLASH).to_dict()
+        path = data_cache.dataset_path("b", "1", missing)
+        path.unlink()
+        with pytest.raises(ValueError, match=_REFUSED):
+            _sampled(**second, **_CLASH).to_dict()
+        assert not path.exists()
 
     @pytest.mark.parametrize(
         "kwargs, match",
@@ -1893,13 +2122,22 @@ class TestSerialization:
         with pytest.raises(ValueError, match="a/b"):
             getattr(ds, method)()
 
+    def test_resample_inplace_then_save_raises(self):
+        """Saving after a seeded resample_inplace refuses the old data. (regression)"""
+        # The old code saved only the new SampleSource, so from_dict reloaded the old cached rows.
+        ds = _sampled(**_CLASH)
+        ds.to_dict()
+        ds.resample_inplace(3, seed=1)
+        with pytest.raises(ValueError, match=_REFUSED):
+            ds.to_dict()
+
 
 # --------------------------------------------------------------------------------------------- #
 # from_samplers
 # --------------------------------------------------------------------------------------------- #
 class TestFromSamplers:
     def test_from_samplers_seeded(self):
-        """Seeded: X = resample(n, seed), test = resample(n_test, seed+1). (clause)"""
+        """Seeded: X = resample(n, seed), test = resample(n_test, seed+1). (detail)"""
         ds = Dataset.from_samplers(_GT, _samplers(), n_samples=100, seed=0, n_test=20)
         np.testing.assert_allclose(ds.y, ds.X[:, 0] + ds.X[:, 1])
         assert ((0 <= ds.X[:, 0]) & (ds.X[:, 0] <= 1) & (2 <= ds.X[:, 1]) & (ds.X[:, 1] <= 3)).all()
@@ -1963,20 +2201,36 @@ class TestFromSamplers:
         bed = Dataset.from_samplers(_GT, _samplers(), n_samples=5, n_test=3, ranking_function="bed")
         assert (bed.y, bed.test_y, bed.test_X.shape) == (None, None, (3, 2))
 
+    def test_from_samplers_test_samplers(self):
+        """test_samplers: test split drawn from them, seed + 1, saved. (clause)"""
+        ds = Dataset.from_samplers(_GT, _samplers(), n_samples=10, seed=0, n_test=4, test_samplers=_WIDE,
+                                   benchmark="b", version="1")  # fmt: skip
+        np.testing.assert_array_equal(ds.X, ds.resample(10, 0)[0])
+        np.testing.assert_array_equal(ds.test_X, ds.resample(4, 1, samplers=_WIDE)[0])  # detail: seed + 1
+        assert ds.test.data_source.to_dict() == SampleSource(4, 1, _WIDE).to_dict()
+        np.testing.assert_array_equal(Dataset.from_dict(ds.to_dict()).test_X, ds.test_X)
+
     @pytest.mark.parametrize(
         "kwargs, match",
         [
             ({"samplers": []}, "samplers"),
             ({"ground_truth": Expression(["C_0", "*", "X_0"], _lib2(), [Constant("C_0", value=1.0)])}, "C_0"),
             ({"max_evaluations": 0}, "max_evaluations"),
+            ({"test_samplers": _WIDE}, "n_test"),
         ],
-        ids=["empty", "unfixed-constant", "zero-budget"],
+        ids=["empty", "unfixed-constant", "zero-budget", "test-samplers-without-n-test"],
     )
     def test_from_samplers_invalid_raises(self, kwargs, match):
         """Empty samplers, uncomputable y or a bad argument raise. (clause)"""
         args = {"ground_truth": _GT, "samplers": _samplers(), **kwargs}
         with pytest.raises(ValueError, match=match):
             Dataset.from_samplers(n_samples=5, seed=0, **args)
+
+    @pytest.mark.parametrize("test_samplers", [[], [(5, 10)]], ids=["empty", "wrong-count"])
+    def test_from_samplers_invalid_test_samplers_raise(self, test_samplers):
+        """Invalid test_samplers raise ValueError naming test_samplers. (implied)"""
+        with pytest.raises(ValueError, match="test_samplers"):
+            Dataset.from_samplers(_GT, _samplers(), n_samples=5, seed=0, n_test=3, test_samplers=test_samplers)
 
     def test_from_samplers_requires_samplers(self):
         """samplers is required: omitting it is a TypeError. (clause)"""
@@ -2008,6 +2262,18 @@ class TestRefresh:
         np.testing.assert_array_equal(np.load(train)["X"], ds.X)
         np.testing.assert_array_equal(np.load(aux)["X"], drawn)  # listed after a source-less split
         assert data_cache.dataset_path("b", "1", "r/aux/extra").exists()
+
+    def test_refresh_checks_source_less_splits_first(self):
+        """Other cached data for a source-less split raises before writing. (clause)"""
+        ds = Dataset.from_samplers(_GT, _samplers(), n_samples=5, seed=0, **_CLASH)
+        ds.aux_data["extra"] = DataSplit(arrays={"X": np.ones((2, 2))})
+        ds.to_dict()
+        train, aux = data_cache.dataset_path("b", "1", "clash"), data_cache.dataset_path("b", "1", "clash/aux/extra")
+        np.savez(train, X=np.zeros((5, 2)), y=np.zeros(5))
+        np.savez(aux, X=np.zeros((2, 2)))
+        with pytest.raises(ValueError, match=r"(?s)(?=.*\[Dataset\.refresh\])(?=.*data_cache\.remove)"):
+            ds.refresh()
+        np.testing.assert_array_equal(np.load(train)["X"], np.zeros((5, 2)))  # not regenerated
 
     @pytest.mark.parametrize(
         "make, match",

@@ -259,6 +259,14 @@ def _array_dataset():
     )
 
 
+def _ow_array(name, offset=0.0):
+    """An array dataset of benchmark "ow_bench" (own names: the data cache is shared)."""
+    X = np.linspace(1.0, 2.0, 8).reshape(-1, 1) + offset
+    return Dataset(
+        X, SymbolLibrary.default_symbols(1), y=X[:, 0] ** 2, dataset_name=name, benchmark="ow_bench", version="1.0.0"
+    )
+
+
 def _in_form(obj, form, path):
     """``obj`` itself, its ``to_dict()``, or the path of a JSON file holding it."""
     if form == "object":
@@ -985,6 +993,25 @@ class TestGridSetup:
             add(grid)
 
     @pytest.mark.parametrize(
+        "datasets, clash, match",
+        [
+            ([make_dataset("ow_b")], lambda: None, "ow_b"),
+            ([make_dataset("ow_x")], lambda: _ow_array("ow_b", offset=5.0).to_dict(), r"data_cache\.remove"),
+        ],
+        ids=["duplicate-name", "other-cached-data"],
+    )
+    def test_add_benchmark_adds_nothing_if_one_raises(self, tmp_path, monkeypatch, datasets, clash, match):
+        """If one dataset of a benchmark raises, none is added. (clause)"""
+        isolate_cache(monkeypatch, tmp_path)
+        grid = make_grid(str(tmp_path / "run"), datasets=datasets, approaches=[ScriptedApproach()])
+        before = _triples(grid)
+        clash()  # cache holds other data under the second dataset's name, or nothing
+        benchmark = Benchmark("ow_bench", datasets=[("ow_a", _ow_array("ow_a")), ("ow_b", _ow_array("ow_b"))])
+        with pytest.raises(ValueError, match=match):
+            grid.add_dataset(benchmark)
+        assert _triples(grid) == before
+
+    @pytest.mark.parametrize(
         "fill, cached",
         [
             (lambda grid, tmp_path: grid.materialize_data(), True),
@@ -1067,10 +1094,11 @@ class TestGridAdapt:
     def test_shared_state_path_adapts_once_with_warning(self, tmp_path):
         """A shared state path adapts on the first dataset and warns. (clause)"""
         state, own = tmp_path / "s.json", tmp_path / "own.json"
-        datasets = [_sized_dataset("ds1", 64), _sized_dataset("ds2", 32), _sized_dataset("ds3", 16)]
-        states = {"ds1": str(state), "ds2": str(state), "ds3": str(own)}
+        # Own names: the session's data cache already holds other data for "ds1" ... "ds3".
+        datasets = [_sized_dataset("shared1", 64), _sized_dataset("shared2", 32), _sized_dataset("shared3", 16)]
+        states = {"shared1": str(state), "shared2": str(state), "shared3": str(own)}
         grid = _recorder_grid(tmp_path, states, datasets=datasets)
-        with pytest.warns(UserWarning, match="ds2"):
+        with pytest.warns(UserWarning, match="shared2"):
             grid.adapt_if_missing()
         assert (_state_content(state), _state_content(own)) == ([64, 1], [16, 1])  # later pairs still adapt
 

@@ -4,10 +4,18 @@
 - **Automatic test scoring.** Every finished run of a dataset with a test split is scored on it (`evaluate_approach`, `extend_run`, grid jobs), under `test_<metric>` (e.g. `test_rmse`). The new `holdout` settings section (`HoldoutSettings`: `enabled`, `metric`, `scope`) configures it; by default the metric follows the ranking and the Pareto front is scored. Changing the section does not block resuming a run. `Dataset.holdout_metric(...)` builds the same `HoldoutMetric` to score results again, e.g. with another metric or a refit.
 - Augmenters take `scope="pareto"`, the models on `EvalResult.pareto_front()`.
 - `HoldoutMetric` records which data it scored (`data_hash`, `data_rows`).
+- `Dataset.resample_test(n, samplers=..., seed=...)` returns a copy with a new test split, e.g. drawn from wider ranges for an extrapolation test; the copy is named after its data (`<name>_test_<hash>`). `Dataset.from_samplers(..., test_samplers=...)` draws the test split from other samplers in one call, and `Dataset.resample` takes `samplers=`.
+- A `(low, high)` pair stands for `UniformSampling(low, high)` wherever samplers are taken, e.g. `Dataset.from_samplers(ground_truth, [(0, 5), (1, 6)])`.
 
 #### Changed
 - An augmenter applied again stores its data under one new name (`name_1`, …) on the result and all its models in scope, so the names match.
 - On a result that keeps only its top models, a model that is both a top model and on the front gets an augmenter's data on both copies.
+- Saving never replaces cached data: `Dataset.to_dict` (and so `ExperimentGrid.add_dataset` and `share.save`) and `Benchmark.add_dataset` raise `ValueError` when the data cache holds other data under the dataset's name, and write nothing. Rename the dataset, or delete the cached data with `data_cache.remove`.
+- `Benchmark.create_dataset(name, n_samples=...)` names the result `<name>_<hash>`, so its data and results stay apart from the stored data.
+- `ExperimentGrid.add_dataset(benchmark)` adds nothing if one of its datasets fails.
+
+#### Fixed
+- A dataset from `Benchmark.create_dataset(name, n_samples=..., seed=...)` reloaded with the stored data instead of the drawn data (e.g. in grid jobs) when the stored data was cached. Re-saving after `Dataset.resample_inplace(n, seed=...)` had the same problem; it now raises.
 
 ### SymbolicRegressionToolkit-2.0.0 (2026-12-16)
 

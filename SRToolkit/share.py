@@ -119,8 +119,10 @@ def save(
     Raises:
         TypeError: If ``obj`` is not a ``Dataset``, ``Benchmark`` or ``ExperimentGrid``.
         ValueError: If ``data`` is not a valid value, ``results`` is set for a non-grid, a dataset
-            has no ``benchmark`` or ``version``, a file in ``bundles`` is not a valid bundle, or
-            ``strict`` is set and a custom class cannot be shipped; the message names it.
+            has no ``benchmark`` or ``version`` or the data cache holds other data under its name
+            (as for [Dataset.to_dict][SRToolkit.dataset.dataset.Dataset.to_dict]), a file in
+            ``bundles`` is not a valid bundle, or ``strict`` is set and a custom class cannot be
+            shipped; the message names it.
         FileNotFoundError: If a dataset held as a config (not a benchmark instance entry) has a
             shipped split without ``data_source`` that is missing from the cache.
 

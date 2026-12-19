@@ -12,6 +12,12 @@ constant ([Constant][SRToolkit.utils.free_constants.Constant]). The built-ins ar
 - [IntegerUniformSampling][SRToolkit.dataset.sampling.IntegerUniformSampling]: uniform on a range
   of integers, e.g. counts or quantum numbers.
 
+Wherever input samplers are taken (datasets, benchmarks, the ``Evaluator``), a ``(low, high)``
+pair (tuple or list) may stand for ``UniformSampling(low, high)``, e.g.
+``Dataset.from_samplers(ground_truth, [(0, 5), (1, 6)])`` (see
+[Dataset.from_samplers][SRToolkit.dataset.dataset.Dataset.from_samplers]); it is stored as that
+sampler. A constant's ``prior`` must be a Sampler.
+
 With ``mirror=True`` each also samples the negated interval, each half with probability ½:
 ``UniformSampling(1, 5, mirror=True)`` draws from ``[-5, -1] ∪ [1, 5]``. The log-uniform and
 mirrored sampling follow the SRSD benchmark ([Matsubara et al., 2024][cite-srsd-feynman];
@@ -376,7 +382,8 @@ class UniformSampling(Sampler):
         mirror: Whether the negated interval is also sampled.
 
     Raises:
-        ValueError: If ``min_value > max_value``, or ``mirror`` is ``True`` and ``min_value < 0``.
+        ValueError: If a bound is not finite, ``min_value > max_value``, or ``mirror`` is ``True``
+            and ``min_value < 0``.
 
     Examples:
         >>> import numpy as np
@@ -562,3 +569,15 @@ class IntegerUniformSampling(Sampler):
             The sampler.
         """
         return cls(d["min_value"], d["max_value"], d["mirror"])
+
+
+def _as_sampler(value: object) -> Sampler:
+    """Return ``value`` if it is a sampler, or ``UniformSampling(low, high)`` for a ``(low, high)`` tuple or list."""
+    if isinstance(value, Sampler):
+        return value
+    if isinstance(value, (tuple, list)) and len(value) == 2:
+        try:
+            return UniformSampling(*value)
+        except (TypeError, ValueError) as e:
+            raise type(e)(f"pair {value!r}: {e}") from None
+    raise TypeError(f"must hold Samplers or (low, high) pairs, got {type(value).__name__}.")

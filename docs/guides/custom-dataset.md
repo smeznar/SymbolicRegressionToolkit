@@ -101,7 +101,8 @@ The dataset remembers how its data was made, so it can be regenerated, and
 
 With $a \ge 0$, `mirror=True` also draws from the negated interval ($[-b, -a] \cup [a, b]$). Other
 distributions are a subclass of [Sampler][SRToolkit.dataset.sampling.Sampler] away (see
-[Samplers, data sources and the cache](../concepts/data.md)).
+[Samplers, data sources and the cache](../concepts/data.md)). A pair `(a, b)` stands for
+`UniformSampling(a, b)`, so `[(0.1, 10), (0, 20)]` gives the samplers above.
 
 ## Held-out and extra data
 
@@ -112,6 +113,24 @@ A dataset can carry data the search never sees:
   [Adding information after the run](analysing-results.md#adding-information-after-the-run));
 - **auxiliary splits**, `aux_data={"name": {"X": ..., "y": ...}}`, for measures of your own, e.g.
   measurements under other conditions.
+
+A test split drawn like the search data shows how well the models interpolate. To see how they
+extrapolate, draw it from other ranges: pass `test_samplers` to `from_samplers`, or call
+[resample_test][SRToolkit.dataset.dataset.Dataset.resample_test] on an existing dataset, which
+returns a copy with a new test split:
+
+```python
+wider = dataset.resample_test(samplers=[(10, 20), (20, 40)], seed=1)
+print(wider.dataset_name, wider.test_X.shape)
+```
+
+```text
+kinetic_energy_test_a47c462a (200, 2)
+```
+
+The copy is named after its data because data cached under a name is never replaced:
+saving a dataset whose data differs from what the cache holds under its name raises. Give
+`dataset_name` to choose the name yourself.
 
 ## A benchmark of your own
 

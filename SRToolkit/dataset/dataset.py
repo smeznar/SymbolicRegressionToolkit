@@ -9,7 +9,15 @@ The data lives in [DataSplit][SRToolkit.dataset.data_split.DataSplit]s: the trai
 scored on it; see [holdout_metric][SRToolkit.dataset.dataset.Dataset.holdout_metric]), and optional
 ``aux_data`` splits for the user's own measures. A split either holds arrays given directly or regenerates them
 from a [DataSource][SRToolkit.dataset.data_source.DataSource]; the
-[data cache][SRToolkit.dataset.data_cache] stores them between runs.
+[data cache][SRToolkit.dataset.data_cache] stores them between runs, keyed by the dataset's name.
+
+Only [to_dict][SRToolkit.dataset.dataset.Dataset.to_dict] (and so
+[ExperimentGrid.add_dataset][SRToolkit.experiments.experiment_grid.ExperimentGrid.add_dataset] and
+[share.save][SRToolkit.share.save]) and [refresh][SRToolkit.dataset.dataset.Dataset.refresh] write
+to the cache, and saving never replaces cached data: newly drawn data needs a new name.
+[resample_test][SRToolkit.dataset.dataset.Dataset.resample_test] (e.g. for an extrapolation test)
+and [Benchmark.create_dataset][SRToolkit.dataset.benchmark.Benchmark.create_dataset] with
+``n_samples`` give one derived from the data.
 
 ## Background knowledge and objective
 
@@ -51,11 +59,12 @@ releases, with the same objective; saving the result writes format 5.
 
 import copy
 import dataclasses
+import hashlib
 import json
 import numbers
 import os
 import warnings
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from contextlib import nullcontext
 from pathlib import Path
 from typing import Any, cast
@@ -186,6 +195,18 @@ def _as_dispatcher(callbacks: Callback | CallbackDispatcher | list[Callback] | N
     return callbacks
 
 
+def _data_hash(dataset: "Dataset") -> str:
+    """Return the first 8 hex digits of the SHA-256 of every split of ``dataset`` (array names, dtypes, shapes, values)."""
+    digest = hashlib.sha256()
+    splits = [("train", dataset._train)] + ([("test", dataset.test)] if dataset.test is not None else [])
+    for role, split in splits + [(f"aux/{key}", split) for key, split in sorted(dataset.aux_data.items())]:
+        for name in sorted(split.arrays):
+            array = np.ascontiguousarray(split.arrays[name])
+            digest.update(f"{role}|{name}|{array.dtype.str}|{array.shape}|".encode())
+            digest.update(array.data)
+    return digest.hexdigest()[:8]
+
+
 def _derive_equation(tokens: list[str], variables: Mapping[str, VariableInfo], target: VariableInfo | None) -> str:
     """Return ``"<target name> = "`` plus ``tokens`` joined, variable tokens replaced by their names.
 
@@ -228,7 +249,8 @@ class Dataset:
         dataset_metadata: Metadata about the dataset artefact (e.g. citation).
         dataset_name: Name of the dataset, also its key in the data cache.
         samplers: Input distribution: one [Sampler][SRToolkit.dataset.sampling.Sampler] per variable,
-            as ``{token: sampler}`` or a list in the library's variable order. Used by
+            as ``{token: sampler}`` or a list in the library's variable order; a ``(low, high)``
+            pair stands for ``UniformSampling(low, high)``. Used by
             [resample][SRToolkit.dataset.dataset.Dataset.resample] and passed to the ranking.
         benchmark: Benchmark name, e.g. ``"feynman"``. Required by
             [to_dict][SRToolkit.dataset.dataset.Dataset.to_dict].
@@ -310,7 +332,7 @@ class Dataset:
         seed: int | None = None,
         dataset_metadata: dict | None = None,
         dataset_name: str = "unnamed",
-        samplers: list[Sampler] | Mapping[str, Sampler] | None = None,
+        samplers: Sequence[Sampler | tuple[float, float]] | Mapping[str, Sampler | tuple[float, float]] | None = None,
         benchmark: str | None = None,
         version: str | None = None,
         test_X: np.ndarray | None = None,
@@ -1266,7 +1288,28 @@ class Dataset:
             text += "\nSee dataset.dataset_metadata for the citation and other metadata."
         return text
 
-    def resample(self, n: int, seed: int | None = None) -> np.ndarray | tuple[np.ndarray, np.ndarray]:
+    def _check_samplers(
+        self,
+        samplers: Sequence[Sampler | tuple[float, float]] | Mapping[str, Sampler | tuple[float, float]],
+        context: str,
+        argument: str = "samplers",
+    ) -> tuple[Sampler, ...]:
+        """Return ``samplers`` checked and ordered as the background knowledge stores them.
+
+        Errors name ``context`` and the ``argument`` the samplers were given as.
+        """
+        try:
+            ordered = dataclasses.replace(self._background_knowledge, samplers=samplers).samplers
+        except (TypeError, ValueError) as e:
+            raise type(e)(f"[{context}] {argument!r} is invalid: {e}") from None
+        return cast(tuple[Sampler, ...], ordered)
+
+    def resample(
+        self,
+        n: int,
+        seed: int | None = None,
+        samplers: Sequence[Sampler | tuple[float, float]] | Mapping[str, Sampler | tuple[float, float]] | None = None,
+    ) -> np.ndarray | tuple[np.ndarray, np.ndarray]:
         """Draw new data from the samplers without changing the dataset.
 
         ``y`` is computed from ``ground_truth`` if the ranking needs targets (``"rmse"``, not ``"bed"``);
@@ -1276,39 +1319,45 @@ class Dataset:
             n: Number of rows, at least 1.
             seed: Seed of a local random generator, so the same seed gives the same data. ``None``
                 gives different data each time. NumPy's global random state is never touched.
+            samplers: Draw from these instead of the dataset's samplers (e.g. a wider range for
+                extrapolation), given as for ``Dataset``; ``None`` uses the dataset's.
 
         Returns:
             ``(X, y)`` with ``y`` of shape ``(n,)`` if the ranking needs targets, otherwise ``X`` of
             shape ``(n, n_variables)``.
 
         Raises:
-            ValueError: If ``n < 1``, the dataset has no samplers, or ``y`` is needed and ``ground_truth`` is
-                ``None`` or has a free constant without a fixed value in its specs, or almost no
-                sampled row has a finite ``y``.
-            TypeError: As for [create_evaluator][SRToolkit.dataset.dataset.Dataset.create_evaluator]
-                with an import-path ``ranking_function``.
+            ValueError: If ``n < 1``, there are no samplers, ``samplers`` is invalid, or ``y`` is
+                needed and cannot be computed (no ground truth, a free constant without a fixed
+                value, or almost no finite ``y``).
+            TypeError: If ``samplers`` holds something other than samplers or pairs, or as for
+                [create_evaluator][SRToolkit.dataset.dataset.Dataset.create_evaluator] with an
+                import-path ``ranking_function``.
             ImportError: As for ``create_evaluator``.
 
         See Also:
+            - [resample_test][SRToolkit.dataset.dataset.Dataset.resample_test]: a copy of the
+              dataset with a new test split.
             - [resample_inplace][SRToolkit.dataset.dataset.Dataset.resample_inplace]: replace the
               dataset's data instead.
         """
         if n < 1:
             raise ValueError(f"[Dataset.resample] n must be at least 1, got {n}.")
-        if self.samplers is None:
+        ordered = self.samplers if samplers is None else self._check_samplers(samplers, "Dataset.resample")
+        if ordered is None:
             raise ValueError(
                 f"[Dataset.resample] Dataset '{self.dataset_name}' has no samplers defined. "
-                "Provide samplers when constructing the dataset."
+                "Provide samplers when constructing the dataset, or pass them to this call."
             )
         rng = np.random.default_rng(seed)
         if not build_ranking(self.ranking_function).needs_targets:
-            return _sample_inputs(self.samplers, n, rng)
+            return _sample_inputs(ordered, n, rng)
         if self.ground_truth is None:
             raise ValueError(f"[Dataset.resample] Dataset '{self.dataset_name}' has no ground truth to compute y from.")
 
         context = f"[Dataset.resample] Dataset '{self.dataset_name}'"
         f, parameters = compile_expr(self.ground_truth), _ground_truth_parameters(self.ground_truth, context)
-        return _sample_finite(self.samplers, n, lambda X: f(X, parameters), context, rng)
+        return _sample_finite(ordered, n, lambda X: f(X, parameters), context, rng)
 
     def resample_inplace(self, n: int, seed: int | None = None) -> "Dataset":
         """Replace ``X`` and ``y`` with data from [resample][SRToolkit.dataset.dataset.Dataset.resample].
@@ -1341,35 +1390,120 @@ class Dataset:
         self.data_source = None if seed is None else SampleSource(n_samples=n, seed=seed)
         return self
 
-    def _persist_to_cache(self) -> None:
-        """Write every split without a ``data_source`` to its file in the data cache."""
+    def resample_test(
+        self,
+        n: int | None = None,
+        *,
+        samplers: Sequence[Sampler | tuple[float, float]] | Mapping[str, Sampler | tuple[float, float]] | None = None,
+        seed: int | None = None,
+        dataset_name: str | None = None,
+    ) -> "Dataset":
+        """Return a copy of the dataset with a new test split drawn from the samplers.
+
+        The test split (replacing the current one, if any) is drawn as by
+        [resample][SRToolkit.dataset.dataset.Dataset.resample], so it has ``y`` only if the ranking
+        needs targets. This dataset is not changed and nothing is written to disk. Saving the copy
+        with ``to_dict`` stores its train (and aux) data under the new name, and its test data too
+        unless ``seed`` is set (then it is regenerated on load).
+
+        Args:
+            n: Rows of the test split; ``None``: as many as the current test split.
+            samplers: Draw from these instead of the dataset's samplers, e.g. a wider range for an
+                extrapolation test: one sampler or ``(low, high)`` pair per variable, as for
+                ``Dataset``.
+            seed: As for ``resample``.
+            dataset_name: Name of the copy, also its key in the data cache and in experiment
+                results; ``None``: ``"<name>_test_<hash>"``, the hash identifying the copy's data
+                (all its splits: the same data gives the same name).
+
+        Returns:
+            The copy.
+
+        Raises:
+            ValueError: If ``n`` is ``None`` and the dataset has no test split, or as for ``resample``.
+            TypeError: As for ``resample``.
+            ImportError: As for ``resample``.
+
+        See Also:
+            - [resample][SRToolkit.dataset.dataset.Dataset.resample]: draw data without making a
+              dataset.
+            - [from_samplers][SRToolkit.dataset.dataset.Dataset.from_samplers]: build a dataset
+              whose test split comes from other samplers (``test_samplers``).
+
+        Examples:
+            >>> ds = Dataset.from_samplers(["X_0", "+", "X_1"], [(0, 5), (0, 5)],
+            ...     n_samples=100, seed=0, n_test=20, dataset_name="sum")
+            >>> wide = ds.resample_test(samplers=[(5, 10), (5, 10)], seed=1)
+            >>> wide.test.X.shape, wide.dataset_name.startswith("sum_test_")
+            ((20, 2), True)
+        """
+        if n is None:
+            if self.test is None:
+                raise ValueError(
+                    f"[Dataset.resample_test] Dataset '{self.dataset_name}' has no test split; give the number of rows n."
+                )
+            n = len(self.test.X)
+        own = None if samplers is None else self._check_samplers(samplers, "Dataset.resample_test")
+        drawn = self.resample(n, seed=seed, samplers=own)
+        arrays = {"X": drawn[0], "y": drawn[1]} if isinstance(drawn, tuple) else {"X": drawn}
+        source = None if seed is None else SampleSource(n_samples=n, seed=seed, samplers=own)
+
+        dataset = copy.copy(self)
+        # The other splits' sources would regenerate them under this dataset's name (a UrlSource
+        # has no file for the copy's name), so the copy keeps their arrays only.
+        dataset._train = DataSplit(dict(self._train.arrays))
+        dataset.aux_data = {key: DataSplit(dict(split.arrays)) for key, split in self.aux_data.items()}
+        dataset.test = DataSplit(arrays, data_source=source)
+        dataset.dataset_name = (
+            f"{self.dataset_name}_test_{_data_hash(dataset)}" if dataset_name is None else dataset_name
+        )
+        return dataset
+
+    def _persist_to_cache(self, context: str, include_sourced: bool = True) -> None:
+        """Write source-less splits missing from the cache, after checking all (sourced ones if ``include_sourced``).
+
+        Raises:
+            ValueError: If the cache holds other data for a checked split (``context`` prefixes the
+                message); nothing is written then.
+        """
         assert self.benchmark is not None and self.version is not None, (
             "_persist_to_cache requires benchmark/version to be set; the caller must validate this."
         )
-
+        to_write = []
         for key, split in self._splits():
-            if split.data_source is not None:
+            if split.data_source is not None and not include_sourced:
                 continue
+            held = data_cache._holds(self.benchmark, self.version, key, split.arrays, context)
+            if not held and split.data_source is None:
+                to_write.append((key, split))
+        for key, split in to_write:
             cache_path = data_cache.dataset_path(self.benchmark, self.version, key)
             cache_path.parent.mkdir(parents=True, exist_ok=True)
-            np.savez(str(cache_path), **split.arrays)  # type: ignore[arg-type]  #
+            np.savez(str(cache_path), **split.arrays)  # type: ignore[arg-type]
 
     def to_dict(self) -> dict:
         """Return a JSON-safe dictionary of this dataset's configuration (format 5).
 
         Arrays are not embedded but live in the [data cache][SRToolkit.dataset.data_cache]: this call
-        writes every split without a ``data_source`` there, so the result reloads with
-        [from_dict][SRToolkit.dataset.dataset.Dataset.from_dict].
+        writes there every split without a ``data_source`` that is not cached yet, so the result
+        reloads with [from_dict][SRToolkit.dataset.dataset.Dataset.from_dict]. It never replaces
+        cached data: every split already in the cache, with or without a source, is compared with
+        it first, and if the cache holds other data (other arrays, dtypes or values, e.g. another
+        dataset's, or this one's before its data changed), it raises and writes nothing.
 
         Returns:
             The format 5 dictionary: the arguments, the background knowledge, the required
             constraints (limits included), the settings and where each split's data comes from.
 
         Raises:
-            ValueError: If ``benchmark`` or ``version`` is ``None``.
+            ValueError: If ``benchmark`` or ``version`` is ``None``, or the data cache holds other
+                data for a split (see above); rename the dataset, or delete the cached data with
+                [data_cache.remove][SRToolkit.dataset.data_cache.remove] if it may be replaced.
 
         See Also:
             - [from_dict][SRToolkit.dataset.dataset.Dataset.from_dict]: load it back.
+            - [refresh][SRToolkit.dataset.dataset.Dataset.refresh]: regenerate and overwrite
+              source-backed data.
             - [share.save][SRToolkit.share.save]: save datasets with their data to one archive.
 
         Examples:
@@ -1383,11 +1517,12 @@ class Dataset:
             raise ValueError("[Dataset.to_dict] 'benchmark' is None. Set self.benchmark before serialising.")
         if self.version is None:
             raise ValueError("[Dataset.to_dict] 'version' is None. Set self.version before serialising.")
+        config = self._config()
+        self._persist_to_cache("Dataset.to_dict")
+        return config
 
-        # Persist any data split whose arrays are the only copy (no data_source) into the
-        # cache so the returned config is reloadable by from_dict. Source-backed splits are
-        # regenerated on load, so _persist_to_cache skips them and this stays side-effect-free.
-        self._persist_to_cache()
+    def _config(self) -> dict:
+        """Return the configuration ``to_dict`` returns, without writing to the data cache."""
 
         # The test and aux splits: which arrays each holds and where it comes from (the train
         # split's source is carried top-level as `data_source`).
@@ -1581,11 +1716,14 @@ class Dataset:
     def from_samplers(
         cls,
         ground_truth: list[str] | Expression,
-        samplers: list[Sampler] | Mapping[str, Sampler],
+        samplers: Sequence[Sampler | tuple[float, float]] | Mapping[str, Sampler | tuple[float, float]],
         symbol_library: SymbolLibrary | None = None,
         n_samples: int = 10000,
         seed: int | None = None,
         n_test: int | None = None,
+        test_samplers: Sequence[Sampler | tuple[float, float]]
+        | Mapping[str, Sampler | tuple[float, float]]
+        | None = None,
         ranking_function: str = "rmse",
         original_equation: str | None = None,
         success_threshold: float | None = None,
@@ -1614,16 +1752,15 @@ class Dataset:
         [resample][SRToolkit.dataset.dataset.Dataset.resample]. With a ``seed``, the data (and the
         test split) gets a [SampleSource][SRToolkit.dataset.data_source.SampleSource] as
         ``data_source``, so ``to_dict`` stores no arrays and
-        [refresh][SRToolkit.dataset.dataset.Dataset.refresh] regenerates identical data (``X``
-        equals ``resample(n_samples, seed)[0]``, the test split ``resample(n_test, seed + 1)[0]``);
-        without one, it has no source and ``to_dict`` stores the arrays.
+        [refresh][SRToolkit.dataset.dataset.Dataset.refresh] regenerates identical data; without
+        one, it has no source and ``to_dict`` stores the arrays.
 
         Args:
             ground_truth: The answer as infix tokens or an
                 [Expression][SRToolkit.utils.expression.Expression] with its specs; if the ranking
                 needs targets, every free constant in it needs a fixed value in its specs.
-            samplers: One [Sampler][SRToolkit.dataset.sampling.Sampler] per variable,
-                as a list in variable order or ``{token: sampler}``.
+            samplers: As for ``Dataset``: one sampler or ``(low, high)`` pair per variable, as a
+                list in variable order or ``{token: sampler}``.
             symbol_library: ``None``: the library of an ``Expression`` ground truth, otherwise
                 [default_symbols][SRToolkit.utils.symbol_library.SymbolLibrary.default_symbols] with
                 one variable per sampler.
@@ -1632,6 +1769,8 @@ class Dataset:
                 stays ``None``: set it, or pass ``initial_seed`` to ``evaluate_approach``, for seeded runs.
             n_test: Rows of a held-out test split drawn the same way with seed ``seed + 1``;
                 ``None`` for no test split.
+            test_samplers: Draw the test split from these instead of ``samplers``, e.g. a wider
+                range for an extrapolation test; given as ``samplers``. Needs ``n_test``.
             ranking_function: As for ``Dataset``; ``y`` is generated only if the ranking needs targets.
             original_equation: As for ``Dataset``.
             success_threshold: As for ``Dataset``.
@@ -1658,8 +1797,9 @@ class Dataset:
             The dataset with freshly generated data.
 
         Raises:
-            ValueError: If ``samplers`` is empty, ``y`` cannot be computed (see ``resample``), or
-                the constructor rejects the arguments.
+            ValueError: If ``samplers`` is empty, ``test_samplers`` is given without ``n_test``,
+                ``y`` cannot be computed (see ``resample``), or the constructor rejects the
+                arguments.
             TypeError: As for the constructor, or as for ``resample``.
             ImportError: As for ``resample``.
             ExpressionParseError: As for the constructor.
@@ -1667,6 +1807,8 @@ class Dataset:
         See Also:
             - [resample][SRToolkit.dataset.dataset.Dataset.resample]: draw more data from the same
               samplers.
+            - [resample_test][SRToolkit.dataset.dataset.Dataset.resample_test]: a new test split for
+              an existing dataset.
 
         Examples:
             >>> from SRToolkit.dataset.sampling import UniformSampling
@@ -1679,6 +1821,8 @@ class Dataset:
         """
         if not samplers:
             raise ValueError("[Dataset.from_samplers] 'samplers' must be non-empty (one sampler per input variable).")
+        if test_samplers is not None and n_test is None:
+            raise ValueError("[Dataset.from_samplers] 'test_samplers' needs 'n_test', the rows of the test split.")
         n_vars = len(samplers)
         if symbol_library is None:
             symbol_library = (
@@ -1720,12 +1864,17 @@ class Dataset:
         # Optional held-out test split: same samplers + ground truth, its own source/seed.
         if n_test is not None:
             test_seed = None if seed is None else seed + 1
-            test_result = dataset.resample(n_test, seed=test_seed)
+            own = (
+                None
+                if test_samplers is None
+                else dataset._check_samplers(test_samplers, "Dataset.from_samplers", "test_samplers")
+            )
+            test_result = dataset.resample(n_test, seed=test_seed, samplers=own)
             if isinstance(test_result, tuple):
                 test_arrays: dict[str, np.ndarray] = {"X": test_result[0], "y": test_result[1]}
             else:
                 test_arrays = {"X": test_result}
-            test_source = None if test_seed is None else SampleSource(n_samples=n_test, seed=test_seed)
+            test_source = None if test_seed is None else SampleSource(n_samples=n_test, seed=test_seed, samplers=own)
             dataset.test = DataSplit(test_arrays, data_source=test_source)
 
         return dataset
@@ -1734,11 +1883,13 @@ class Dataset:
         """Regenerate every split that has a ``data_source`` and reload it.
 
         A seeded source reproduces the same data. The new arrays overwrite the split's files in the
-        data cache; splits without a ``data_source`` are written there too, as by
-        [to_dict][SRToolkit.dataset.dataset.Dataset.to_dict].
+        data cache. Splits without a ``data_source`` are written there as by
+        [to_dict][SRToolkit.dataset.dataset.Dataset.to_dict]: if the cache holds other data for
+        one of them, it raises before anything is regenerated or written.
 
         Raises:
-            ValueError: If ``data_source``, ``benchmark`` or ``version`` is ``None``.
+            ValueError: If ``data_source``, ``benchmark`` or ``version`` is ``None``, or as for
+                ``to_dict``.
         """
         if self.data_source is None:
             raise ValueError(
@@ -1748,7 +1899,8 @@ class Dataset:
         if self.benchmark is None or self.version is None:
             raise ValueError("[Dataset.refresh] Cannot refresh: 'benchmark' or 'version' is None.")
 
-        config = self.to_dict()
+        config = self._config()
+        self._persist_to_cache("Dataset.refresh", include_sourced=False)
         for key, split in self._splits():
             if split.data_source is None:
                 continue

@@ -31,6 +31,7 @@ the file (about 8 s: simplify and the Hypothesis tests dominate).
 - Ranking setup gets ground truth, bk, settings and the seed (ranking_seed wins). → `ranking_setup_gets_task_facts_and_settings`
 - Settings add MaxConstants / MaxTokens first unless off or listed. → `required_constraints_prefix`
 - The background knowledge is built from the arguments. → `background_knowledge_built_from_arguments`
+- samplers takes (low, high) pairs, as BackgroundKnowledge does. → `sampler_pairs_accepted`
 - A constraint set is copied and set up on the evaluator's library. → `constraints_are_set_up_copies`
 
 **Raises**

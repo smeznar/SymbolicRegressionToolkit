@@ -759,6 +759,12 @@ class TestEvaluator:
         with pytest.raises(AttributeError):
             se.background_knowledge = expected
 
+    def test_sampler_pairs_accepted(self):
+        """samplers takes (low, high) pairs, as for BackgroundKnowledge. (clause)"""
+        lib = SymbolLibrary.default_symbols(2)
+        se = Evaluator(_X, _y, symbol_library=lib, samplers={"X_1": (2, 3), "X_0": [0, 1]})
+        assert se.background_knowledge.samplers == (UniformSampling(0, 1), UniformSampling(2, 3))
+
     def test_register_callbacks_adds(self):
         """A callback or dispatcher adds to those registered; None adds none. (clause)"""
         first, second = _Recorder(), _Recorder()

@@ -556,8 +556,10 @@ class Evaluator:
         default_constant: The default spec of free constants, a
             [Constant][SRToolkit.utils.free_constants.Constant] template; a partial one is
             completed from ``constant_bounds``. ``None``: uniform over ``constant_bounds``.
-        samplers: The input distribution, one [Sampler][SRToolkit.dataset.sampling.Sampler] per
-            variable (a sequence, or a mapping by token); BED can draw its points from them.
+        samplers: The input distribution, one [Sampler][SRToolkit.dataset.sampling.Sampler] or
+            ``(low, high)`` pair per variable (a sequence, or a mapping by token), as for
+            [BackgroundKnowledge][SRToolkit.dataset.background_knowledge.BackgroundKnowledge]; BED
+            can draw its points from them.
         settings: The run's [Settings][SRToolkit.utils.settings.Settings]. ``None``: the defaults.
         checkpoint: A file to store the models and trace in (see
             [Checkpoints][SRToolkit.evaluation.evaluator]). ``None`` (default): in memory.
@@ -640,7 +642,7 @@ class Evaluator:
         reference_grammar: Grammar | None = None,
         constant_bounds: tuple[float, float] | None = None,
         default_constant: Constant | None = None,
-        samplers: "Mapping[str, Sampler] | Sequence[Sampler] | None" = None,
+        samplers: "Mapping[str, Sampler | tuple[float, float]] | Sequence[Sampler | tuple[float, float]] | None" = None,
         settings: Settings | None = None,
         checkpoint: str | os.PathLike | None = None,
         resume: bool = False,

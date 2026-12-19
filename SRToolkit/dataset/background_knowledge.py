@@ -51,7 +51,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, cast
 
-from SRToolkit.dataset.sampling import Sampler
+from SRToolkit.dataset.sampling import Sampler, _as_sampler
 from SRToolkit.utils.expression_constraints import ExpressionConstraint, _set_up_copy
 from SRToolkit.utils.free_constants import Constant, _check_default_constant, uniform_default
 from SRToolkit.utils.grammar.grammar import Grammar
@@ -162,8 +162,9 @@ class BackgroundKnowledge:
         symbol_library: The tokens expressions may use.
         samplers: One [Sampler][SRToolkit.dataset.sampling.Sampler] per variable of
             ``symbol_library``, as a mapping ``{token: sampler}`` or a list in the library's
-            variable order (the column order of ``X``). ``None``: the input distribution is not
-            stated, and ``describe`` leaves it out.
+            variable order (the column order of ``X``); a ``(low, high)`` pair stands for
+            ``UniformSampling(low, high)``. ``None``: the input distribution is not stated, and
+            ``describe`` leaves it out.
         constant_bounds: Finite ``(lower, upper)`` with ``lower < upper``. Only builds the
             default spec when ``default_constant`` is ``None``
             ([uniform_default(constant_bounds)][SRToolkit.utils.free_constants.uniform_default]),
@@ -189,7 +190,8 @@ class BackgroundKnowledge:
 
     Raises:
         TypeError: If an argument has the wrong type.
-        ValueError: If ``samplers`` does not give one sampler per variable; a key of
+        ValueError: If ``samplers`` does not give one sampler per variable or has an invalid
+            ``(low, high)`` pair (``low > high`` or a bound that is not finite); a key of
             ``variables`` or ``named_constants`` is not a variable or ``"lit"`` symbol of
             ``symbol_library``; ``constant_bounds`` is not finite with ``lower < upper``;
             ``default_constant`` is not a template (has a ``label``, a ``value`` or
@@ -230,7 +232,7 @@ class BackgroundKnowledge:
     """
 
     symbol_library: SymbolLibrary
-    samplers: Mapping[str, Sampler] | Sequence[Sampler] | None = None
+    samplers: Mapping[str, Sampler | tuple[float, float]] | Sequence[Sampler | tuple[float, float]] | None = None
     constant_bounds: tuple[float, float] = (-5.0, 5.0)
     constraints: Iterable[ExpressionConstraint] = ()
     reference_grammar: Grammar | None = None
@@ -275,12 +277,10 @@ class BackgroundKnowledge:
                     f"[BackgroundKnowledge] 'samplers' must be a mapping from token to Sampler, a list of Samplers "
                     f"or None, got {type(samplers).__name__}."
                 )
-            for sampler in ordered:
-                if not isinstance(sampler, Sampler):
-                    raise TypeError(
-                        f"[BackgroundKnowledge] 'samplers' must hold Sampler objects, got {type(sampler).__name__}."
-                    )
-            object.__setattr__(self, "samplers", tuple(ordered))
+            try:
+                object.__setattr__(self, "samplers", tuple(_as_sampler(s) for s in ordered))
+            except (TypeError, ValueError) as e:
+                raise type(e)(f"[BackgroundKnowledge] 'samplers' {e}") from None
 
         # Constant bounds (two finite reals, lower < upper) and the default spec built on them.
         try:

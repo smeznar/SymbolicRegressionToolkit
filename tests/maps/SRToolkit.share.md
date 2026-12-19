@@ -44,6 +44,7 @@ Tests match the key token a user needs (class, split label, file name, argument)
 - TypeError: object not shareable. → `save_rejects[not_shareable]`
 - ValueError: bad data, results for a non-grid, no benchmark name, bad or missing bundle file, two bundles for one class, the same bundle twice, strict with an uncovered class. → `save_rejects`
 - ValueError: one dataset key saved with different data (train or test split). → `same_dataset_key_with_different_data_raises`
+- ValueError: the cache holds other data under a dataset's name. → `save_rejects[cache_holds_other_data]`
 - FileNotFoundError: a split with no source missing from the cache. → `save_rejects[null_split_missing_from_cache]`
 - The source's own error when data must be generated and fails. → `save_rejects[source_fails]`
 

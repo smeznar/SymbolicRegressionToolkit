@@ -14,7 +14,9 @@ stores its data under its ``name`` in the ``augmentations`` of the
 [print_results][SRToolkit.evaluation.results.Results.print_results] shows it. If ``name`` is
 already used on the result or on a model in scope, the data goes under the first of ``name_1``,
 ``name_2``, ... that is free on all of them, so applying an augmenter again keeps the earlier entry.
-``scope`` is one of:
+The name is chosen per result: if only some results of a ``Results`` already use it, one
+``augment`` call stores the data under different names in different results. Give the augmenter
+its own ``name`` to avoid that. ``scope`` is one of:
 
 - ``"best"``: only the best expression.
 - ``"top"``: the best expression and each of the result's top models.

@@ -49,7 +49,8 @@ Enforced constraints (expressions that break them are rejected):
 adds the answer and how expressions are scored. Both are shown in [Datasets](../concepts/datasets.md).
 
 To run on fresh data from the same input distribution, pass `n_samples` (and a `seed`). The
-stored data is not changed:
+stored data is not changed: the new dataset is named `NG-5_<hash>`, after the data it holds, so
+its cached data and results stay apart from those of `NG-5`:
 
 ```python
 small = nguyen.create_dataset("NG-5", n_samples=500, seed=1)

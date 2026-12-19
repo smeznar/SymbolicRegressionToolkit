@@ -38,6 +38,7 @@ user needs, e.g. `samplers`, `constant_bounds`, `X_9`), including the "got <type
 
 **Behaviour**
 - `samplers` (mapping or list) become a tuple in variable order; `None` stays. → `samplers_become_tuple_in_variable_order`
+- A (low, high) pair, in a list or mapping, becomes UniformSampling. → `sampler_pairs_become_uniform_sampling`
 - `constant_bounds` become a tuple of two floats. → `constant_bounds_become_floats`
 - Unset prior/bounds of `default_constant` come from `uniform_default`. → `default_constant_is_completed`
 - `constant_bounds` does not follow `default_constant.bounds`. → `constant_bounds_unchanged_by_default_constant`
@@ -52,9 +53,12 @@ user needs, e.g. `samplers`, `constant_bounds`, `X_9`), including the "got <type
 
 **Edge cases**
 - A library without variables takes empty samplers. → `zero_variable_library_accepts_empty_samplers`
+- A point-mass pair (1, 1) is accepted. (detail) → `sampler_pairs_become_uniform_sampling[point-mass]`
 
 **Raises**
 - ValueError: samplers, keys, bounds, default spec or grammar tokens invalid. → `invalid_value_raises`
+- ValueError: a reversed, infinite or NaN pair. → `invalid_value_raises[pair-reversed]`, `invalid_value_raises[pair-infinite]`, `invalid_value_raises[pair-nan]`
+- TypeError: a non-numeric pair or one of three values. → `wrong_type_message_names_argument[pair-strings]`, `wrong_type_message_names_argument[pair-three-values]`
 - ValueError: a constraint with tokens not in the library (from its setup). → `constraint_with_unknown_token_raises`
 - TypeError: an argument of the wrong type, naming it. → `wrong_type_raises`
 

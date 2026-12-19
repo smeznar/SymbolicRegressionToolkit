@@ -631,8 +631,10 @@ class ExperimentGrid:
 
     Raises:
         ValueError: If ``num_experiments < 1``, ``keep_all_models`` is ``False`` and
-            ``top_k < 1``, ``snapshot_interval`` is neither positive nor ``None``, or two datasets
-            or two approaches share a name.
+            ``top_k < 1``, ``snapshot_interval`` is neither positive nor ``None``, two datasets or
+            two approaches share a name, a dataset has no ``benchmark`` or ``version``, or the data
+            cache holds other data under a dataset's name (see
+            [Dataset.to_dict][SRToolkit.dataset.dataset.Dataset.to_dict]).
         TypeError: If an element of ``datasets`` is neither a ``Dataset`` nor a ``Benchmark``.
 
     Examples:
@@ -730,7 +732,10 @@ class ExperimentGrid:
                 [Benchmark][SRToolkit.dataset.benchmark.Benchmark] (all its datasets).
 
         Raises:
-            ValueError: If a dataset with the same name is already in the grid.
+            ValueError: If a dataset with the same name is already in the grid, a dataset has no
+                ``benchmark`` or ``version``, or the data cache holds other data under a dataset's
+                name (see [Dataset.to_dict][SRToolkit.dataset.dataset.Dataset.to_dict]). Nothing is
+                added then.
             TypeError: If ``dataset`` is neither a ``Dataset`` nor a ``Benchmark``.
         """
         if isinstance(dataset, Benchmark):
@@ -739,14 +744,15 @@ class ExperimentGrid:
             named = [(dataset.dataset_name, dataset)]
         else:
             raise TypeError(f"[ExperimentGrid] datasets must be a Dataset or Benchmark, got {type(dataset).__name__}.")
-        for name, ds in named:
+        for name, _ in named:
             if name in self.datasets:
                 raise ValueError(
                     f"[ExperimentGrid] Duplicate dataset name '{name}'. "
                     f"Rename one of the datasets before passing it to ExperimentGrid "
                     f"(e.g. set ds.dataset_name = 'new_name')."
                 )
-            self.datasets[name] = ds.to_dict()
+        # Serialise all of them before adding any, so a failing dataset adds nothing.
+        self.datasets.update({name: ds.to_dict() for name, ds in named})
 
     def materialize_data(self) -> None:
         """Fetch every dataset's data into the local cache, so parallel workers only read it.

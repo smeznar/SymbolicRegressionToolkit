@@ -29,12 +29,16 @@ reads a missing one as None). The private entry dict is not tested.
 **Raises**
 - ValueError: re-using a name keeps the first entry's data (also for add_dataset, add_from_samplers). → `add_duplicate_name_raises`
 
+**Regressions**
+- A cached allow_pickle array from old NumPy is not other data. → `add_dataset_ignores_stray_allow_pickle_array`
+
 ## Benchmark.add_dataset
 
 **Behaviour**
 - An (X, y) entry is listed, cached at add and builds the given arrays. → `add_dataset_xy_builds_same_data`
 - A bare X gets y from ground_truth when the ranking needs targets. → `add_dataset_computes_y_from_ground_truth`
-- A later add under the same keys replaces the cached data. → `add_dataset_replaces_cached_data`
+- Re-adding under the same keys: same data ok, other data refused. → `add_dataset_keeps_other_cached_data`
+- (low, high) sampler pairs act as UniformSampling. → `add_accepts_sampler_pairs[add-dataset]`
 - data_source wins over dataset and is used at first build only. → `add_dataset_data_source_is_lazy`
 - A given original_equation is kept; None derives it. → `add_dataset_original_equation`
 - dataset_metadata is benchmark metadata merged under it. → `dataset_metadata_merged_over_benchmark`
@@ -62,6 +66,7 @@ reads a missing one as None). The private entry dict is not tested.
 - A {token: sampler} mapping assigns each sampler to its column. → `add_from_samplers_accepts_sampler_mapping`
 - No library: the Expression's, else default_symbols(n). → `add_from_samplers_default_library`
 - Same arguments and seed give Dataset.from_samplers' X, y and config. → `add_from_samplers_matches_dataset_from_samplers`
+- (low, high) sampler pairs act as UniformSampling. → `add_accepts_sampler_pairs[add-from-samplers]`
 
 **Raises**
 - ValueError: missing samplers, an unfixed constant, 0 evaluations. → `add_from_samplers_invalid_raises`
@@ -71,12 +76,21 @@ reads a missing one as None). The private entry dict is not tested.
 **Behaviour**
 - Each call returns a new Dataset; edits do not leak back. → `create_dataset_returns_independent_copies`
 - n_samples draws seeded fresh rows; the stored data is unchanged. → `create_dataset_n_samples_draws_fresh_rows`
+- n_samples names the result "<name>_<hash>": same seed, same name. → `create_dataset_n_samples_names_by_hash`
+- n_samples keeps the stored test and aux data; the result reloads. → `create_dataset_n_samples_keeps_test_and_aux`
 
 **Raises**
 - ValueError: unknown name, no samplers, n_samples < 1, lost cached data. → `create_dataset_invalid_raises`
 
 **Edge cases**
 - A bad saved config keeps its error type; ValueError names the dataset. → `create_dataset_config_errors`
+- The kept test and aux splits lose their data_source. (detail) → `create_dataset_n_samples_keeps_test_and_aux`
+
+**Regressions**
+- A resampled dataset kept the stored name and reloaded the stored rows. → `create_dataset_resample_reloads_its_own_data`
+
+**Not tested, on purpose**
+- The hash covers only the training split. (decided: fine; the name prefix differs per entry)
 
 ## Benchmark.list_datasets
 
@@ -105,6 +119,7 @@ reads a missing one as None). The private entry dict is not tested.
 **Raises**
 - ValueError: a .zip path points to share.load. → `from_dict_rejects_zip_path`
 - ValueError: a dict without benchmark_name. → `from_dict_missing_benchmark_name_raises`
+- ValueError: an instance's arrays would replace other cached data. → `to_dict_refuses_other_cached_instance_data`
 
 **Regressions**
 - An instance entry's to_dict lacked num_variables, so to_dict changed on a round trip. → `to_dict_from_dict_roundtrip`

@@ -13,7 +13,8 @@ of tasks is cheap to construct and list. There are three ways to add an entry:
   built `Dataset`.
 
 Data lives in the [data cache][SRToolkit.dataset.data_cache], keyed by benchmark name, version and
-dataset name. [to_dict][SRToolkit.dataset.benchmark.Benchmark.to_dict] and
+dataset name; saving never replaces cached data under the same key (rename the dataset instead).
+[to_dict][SRToolkit.dataset.benchmark.Benchmark.to_dict] and
 [from_dict][SRToolkit.dataset.benchmark.Benchmark.from_dict] save and load the configuration only
 (dataset entries of the older formats 2-4 are read);
 [share.save][SRToolkit.share.save] and [share.load][SRToolkit.share.load] bundle it with the data.
@@ -26,7 +27,7 @@ are subclasses.
 import copy
 import json
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, cast
 
@@ -45,18 +46,22 @@ from SRToolkit.utils.symbol_library import SymbolLibrary
 from . import data_cache
 from .background_knowledge import VariableInfo
 from .data_source import DataSource, SampleSource, _config_samplers
-from .dataset import Dataset, _check_xy, _derive_equation, _resolve_task
+from .dataset import Dataset, _check_xy, _data_hash, _derive_equation, _resolve_task
 from .sampling import Sampler
 
 
 def _save_arrays_to_cache(benchmark: str, version: str, name: str, X: np.ndarray, y: np.ndarray | None = None) -> None:
-    """Write ``X`` (and optional ``y``) to the dataset's ``.npz`` in the cache version dir."""
+    """Write ``X`` (and optional ``y``) to the dataset's ``.npz`` in the cache, unless it holds them already.
+
+    Raises:
+        ValueError: If the cache holds other data under ``name``.
+    """
+    arrays = {"X": X} if y is None else {"X": X, "y": y}
+    if data_cache._holds(benchmark, version, name, arrays, "Benchmark.add_dataset"):
+        return
     cache_path = data_cache.dataset_path(benchmark, version, name)
     cache_path.parent.mkdir(parents=True, exist_ok=True)
-    if y is not None:
-        np.savez(str(cache_path), X=X, y=y, allow_pickle=False)
-    else:
-        np.savez(str(cache_path), X=X, allow_pickle=False)
+    np.savez(str(cache_path), **arrays)  # type: ignore[arg-type]
 
 
 def _count_variables(symbol_library: SymbolLibrary) -> int:
@@ -182,7 +187,7 @@ class Benchmark:
         success_threshold: float | None = None,
         seed: int | None = None,
         dataset_metadata: dict | None = None,
-        samplers: list[Sampler] | Mapping[str, Sampler] | None = None,
+        samplers: Sequence[Sampler | tuple[float, float]] | Mapping[str, Sampler | tuple[float, float]] | None = None,
         data_source: DataSource | None = None,
         variables: Mapping[str, VariableInfo] | None = None,
         target: VariableInfo | None = None,
@@ -202,8 +207,8 @@ class Benchmark:
 
         The entry is built by
         [create_dataset][SRToolkit.dataset.benchmark.Benchmark.create_dataset]. Array data given
-        in ``dataset`` is written to the data cache now, replacing any cached data under the same
-        benchmark name, version and dataset name. A ``data_source`` takes precedence over
+        in ``dataset`` is written to the data cache now; if the cache holds other data under this
+        benchmark name, version and dataset name, it raises instead. A ``data_source`` takes precedence over
         ``dataset`` and is only used when the dataset is first built; then nothing is written now.
         Nothing is written if this raises.
 
@@ -226,8 +231,9 @@ class Benchmark:
             seed: Default seed of the dataset's evaluators, experiments and ranking, as for
                 ``Dataset``.
             dataset_metadata: Dataset-level metadata, merged over the benchmark's metadata.
-            samplers: One [Sampler][SRToolkit.dataset.sampling.Sampler] per variable, as for
-                ``Dataset``; needed to resample and by a ``SampleSource`` or ``"bed"`` ranking.
+            samplers: One [Sampler][SRToolkit.dataset.sampling.Sampler] or ``(low, high)`` pair
+                per variable, as for ``Dataset``; needed to resample and by a ``SampleSource`` or
+                ``"bed"`` ranking.
             data_source: Where the data comes from
                 ([UrlSource][SRToolkit.dataset.data_source.UrlSource],
                 [SampleSource][SRToolkit.dataset.data_source.SampleSource], ...).
@@ -254,7 +260,9 @@ class Benchmark:
                 ``ground_truth`` is missing when ``y`` must be computed or a custom ranking
                 requires it;
                 ``y`` must be computed and a free constant of ``ground_truth`` has no fixed value;
-                or another argument is rejected as by ``Dataset`` (the message names it).
+                the data cache holds other data under this name (rename the dataset, or delete it
+                with [data_cache.remove][SRToolkit.dataset.data_cache.remove]); or another
+                argument is rejected as by ``Dataset`` (the message names it).
             TypeError: If ``dataset`` is neither an array nor a tuple, or as for ``Dataset``.
             ImportError: If an import-path ``ranking_function`` cannot be imported.
             ExpressionParseError: If ``ground_truth`` does not parse.
@@ -414,7 +422,7 @@ class Benchmark:
     def add_from_samplers(
         self,
         ground_truth: list[str] | Expression,
-        samplers: list[Sampler] | Mapping[str, Sampler] | None = None,
+        samplers: Sequence[Sampler | tuple[float, float]] | Mapping[str, Sampler | tuple[float, float]] | None = None,
         symbol_library: SymbolLibrary | None = None,
         n_samples: int = 10000,
         seed: int | None = None,
@@ -449,8 +457,8 @@ class Benchmark:
             ground_truth: Ground-truth expression as a token list or an
                 [Expression][SRToolkit.utils.expression.Expression] with its specs; with a ranking
                 that needs targets (``"rmse"``), every free constant needs a fixed value.
-            samplers: One [Sampler][SRToolkit.dataset.sampling.Sampler] per variable, as a list
-                in the library's variable order or a mapping ``{token: sampler}``.
+            samplers: One [Sampler][SRToolkit.dataset.sampling.Sampler] or ``(low, high)`` pair
+                per variable, as for ``Dataset``.
             symbol_library: Token vocabulary. ``None`` uses the library of an ``Expression`` ground
                 truth, and for a token list
                 [default_symbols][SRToolkit.utils.symbol_library.SymbolLibrary.default_symbols]
@@ -558,18 +566,20 @@ class Benchmark:
 
         Args:
             dataset_name: Name of the entry.
-            n_samples: If given, the dataset holds this many rows freshly drawn from its samplers
-                instead of the stored data. The stored data is never changed, but the first resample
-                of an entry may download or generate it and keep it in the cache.
-            seed: Seed of the fresh draw with ``n_samples``; ``None`` gives different data each
-                time.
+            n_samples: If given, draw this many fresh training rows from the entry's samplers
+                instead of using the stored data, which is not changed. The result is named
+                ``"<dataset_name>_<hash>"`` (``<hash>`` identifies its data, all splits), so saving it
+                never touches the stored data. A stored test split is kept as it is, and the
+                result saves and reloads with the same data.
+            seed: Seed of the fresh draw; ``None`` gives different data, and name, each time.
 
         Returns:
             The dataset with its data, ground truth and metadata.
 
         Raises:
             ValueError: If ``dataset_name`` is not in the benchmark, ``n_samples`` is less than 1,
-                or ``n_samples`` is given and the dataset has no samplers.
+                or ``n_samples`` is given and the dataset has no samplers or the fresh draw fails
+                (as for [Dataset.resample][SRToolkit.dataset.dataset.Dataset.resample]).
             FileNotFoundError: If the entry's data is not in the cache and it has no data source
                 (e.g. its JSON was copied without the data; save with ``share.save`` instead).
             ImportError: If a class named in the saved configuration (e.g. a sampler) cannot be imported.
@@ -580,6 +590,8 @@ class Benchmark:
               build.
             - [Dataset.resample][SRToolkit.dataset.dataset.Dataset.resample]: new data for a built
               dataset.
+            - [Dataset.resample_test][SRToolkit.dataset.dataset.Dataset.resample_test]: a fresh
+              test split, named the same way.
 
         Examples:
             >>> from SRToolkit.dataset.sampling import UniformSampling
@@ -588,6 +600,8 @@ class Benchmark:
             ...     [UniformSampling(0, 5), UniformSampling(0, 5)], n_samples=100, seed=0))
             >>> bm.create_dataset("add").X.shape
             (100, 2)
+            >>> bm.create_dataset("add", n_samples=10, seed=0).dataset_name.startswith("add_")
+            True
         """
         if dataset_name not in self.datasets:
             raise ValueError(f"Dataset {dataset_name} not found")
@@ -599,7 +613,14 @@ class Benchmark:
             samplers = entry["sr_dataset"].samplers if "sr_dataset" in entry else _config_samplers(entry)
             if samplers is None:
                 raise ValueError(f"[Benchmark.create_dataset] Cannot resample '{dataset_name}': no samplers defined.")
-            return self._create_from_entry(entry).resample_inplace(n_samples, seed=seed)
+            dataset = self._create_from_entry(entry).resample_inplace(n_samples, seed=seed)
+            # The other splits' sources would regenerate them under the new name (a UrlSource has no
+            # file for it), so they keep their arrays only, as in Dataset.resample_test.
+            for split in (dataset.test, *dataset.aux_data.values()):
+                if split is not None:
+                    split.data_source = None
+            dataset.dataset_name = f"{dataset_name}_{_data_hash(dataset)}"
+            return dataset
 
         # Loading canonical data: materialisation is driven entirely by each dataset's
         # ``data_source`` — the built-ins use a FallbackSource that downloads the canonical
@@ -702,10 +723,15 @@ class Benchmark:
 
         The data is not embedded: it stays in the data cache, and arrays of datasets added with
         [add_dataset_instance][SRToolkit.dataset.benchmark.Benchmark.add_dataset_instance] are
-        written there, replacing any cached data under the same names.
+        written there as by [Dataset.to_dict][SRToolkit.dataset.dataset.Dataset.to_dict], which
+        never replaces cached data.
 
         Returns:
             The benchmark's name, version, metadata and dataset entries.
+
+        Raises:
+            ValueError: As for ``Dataset.to_dict``, e.g. if the data cache holds other data under
+                the name of a dataset added with ``add_dataset_instance``.
 
         See Also:
             - [from_dict][SRToolkit.dataset.benchmark.Benchmark.from_dict]: the inverse.

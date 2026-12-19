@@ -129,6 +129,7 @@ the `stacklevel` of warnings; the column padding of `progress`; the indentation 
 
 **Raises**
 - ValueError: duplicate name, unknown adaptation_scope. → `add_invalid_raises`
+- ValueError from one dataset of a benchmark: none of it is added. → `add_benchmark_adds_nothing_if_one_raises`
 - TypeError: wrong dataset type. → `add_invalid_raises[wrong-type]`
 
 **Not tested, on purpose**

@@ -177,6 +177,8 @@ tests in test_ranking.py and test_parameter_estimator.py), BED point selection (
 - Rows with a non-finite y are redrawn and y matches X. → `resample_redraws_non_finite_rows`
 - resample_inplace stores resample(n, seed) and returns self. → `resample_inplace_replaces_data`
 - resample_inplace sets data_source to SampleSource(n, seed), None unseeded (regression). → `resample_inplace_sets_data_source`
+- A (low, high) pair acts as UniformSampling wherever samplers are taken. → `sampler_pairs_equal_uniform_sampling`
+- resample(samplers=...) draws from them; the dataset's samplers are unchanged. → `resample_draws_from_given_samplers`
 
 **Edge cases**
 - n = 1 gives one row. → `resample_one_row`
@@ -185,12 +187,36 @@ tests in test_ranking.py and test_parameter_estimator.py), BED point selection (
 **Raises**
 - ValueError naming what is missing (samplers, ground truth, unfixed constant, finite rows). → `resample_invalid_raises`
 - ValueError for n < 1 (regression). → `resample_n_below_one_raises`
+- ValueError for the wrong count or a bad pair, TypeError for a non-sampler. → `resample_invalid_samplers_raise`
+
+## Dataset.resample_test
+
+**Behaviour**
+- A copy with a test split drawn as by resample; self unchanged, nothing written. → `resample_test_returns_copy_with_new_test_split`
+- n rows from the dataset's samplers; y only if the ranking needs it. → `resample_test_rows_and_targets`
+- Default name "<name>_test_<hash>": same draw, same name; a given name is used. → `resample_test_name_identifies_draw`
+- to_dict saves train, aux and an unseeded test split under the new name; reloads. → `resample_test_saves_and_reloads`
+
+**Edge cases**
+- The hash covers every split of the copy: other train data gives another name. (detail) → `resample_test_name_identifies_draw`
+- Train/aux lose their data_source; a seeded test gets a SampleSource. (detail) → `resample_test_saves_and_reloads`
+
+**Raises**
+- ValueError: n=None without a test split, n < 1, bad or no samplers. → `resample_test_invalid_raises`
+
+**Not tested, on purpose**
+- The copy shares dataset_metadata, settings and constraints with the dataset. (decided: shallow copy, as extend_run)
 
 ## Dataset.to_dict, Dataset.from_dict
 
 **Behaviour**
 - from_dict(to_dict()) gives the same dict and arrays (dict, JSON path, no ground truth, bed). → `round_trip`
 - to_dict writes the splits without a data_source, not the others. → `to_dict_caches_only_source_less_splits`
+- to_dict never replaces cached data: other arrays, values or dtypes raise. → `to_dict_refuses_other_cached_data`
+- If it raises, nothing is written, not even a missing earlier split. → `to_dict_writes_nothing_if_it_raises`
+
+**Guarantees**
+- Saving the same data again is accepted (same object or equal copy). → `to_dict_accepts_identical_cached_data`
 
 **Edge cases**
 - Formats 2 to 4 load with the same objective as the equivalent dataset, also without samplers. → `migrates_old_formats`
@@ -198,6 +224,8 @@ tests in test_ranking.py and test_parameter_estimator.py), BED point selection (
 - original_equation is saved as given, None when derived. → `to_dict_saves_given_equation_only`
 - The format 5 key list. → `to_dict_format5_keys`
 - An invalid aux key added later raises when saved. → `invalid_aux_key_added_later_raises_on_save`
+- NaN equals NaN in the overwrite check. (detail) → `to_dict_accepts_identical_cached_data[nan-values]`
+- Aux arrays given as lists are compared as arrays (crashed the second save). (regression) → `to_dict_accepts_identical_cached_data[aux-list-values]`
 
 **Raises**
 - ValueError if benchmark or version is None. → `to_dict_requires_benchmark_and_version`
@@ -205,27 +233,32 @@ tests in test_ranking.py and test_parameter_estimator.py), BED point selection (
 
 **Regressions**
 - A dataset "ds__test" overwrote the test split of "ds". → `dataset_names_with_separators_do_not_collide`
+- After a seeded resample_inplace, from_dict reloaded the old cached rows. → `resample_inplace_then_save_raises`
 
 ## Dataset.from_samplers
 
 **Behaviour**
-- Seeded: X = resample(n, seed), test = resample(n_test, seed + 1), with sources. → `from_samplers_seeded`
 - Defaults: 10000 rows, "rmse", "unnamed", no resampling. → `from_samplers_defaults`
 - Samplers as list or mapping; library given, the Expression's or the default. → `from_samplers_library_and_samplers`
 - Other arguments pass through; seed is the draw seed only. → `from_samplers_forwards_arguments`
 - Unseeded: no data_source on either split, arrays are saved (regression). → `from_samplers_unseeded_has_no_source`
+- test_samplers: the test split is drawn from them and saved in its SampleSource. → `from_samplers_test_samplers`
 
 **Edge cases**
 - bed with n_test gives a test_X and no y. → `from_samplers_forwards_arguments`
+- Seeded: X = resample(n, seed), test = resample(n_test, seed + 1), with sources. (detail) → `from_samplers_seeded`
+- test_samplers draws with seed + 1. (detail) → `from_samplers_test_samplers`
 
 **Raises**
-- ValueError for empty samplers, an uncomputable y or a bad argument. → `from_samplers_invalid_raises`
+- ValueError: empty samplers, bad y or argument, test_samplers without n_test. → `from_samplers_invalid_raises`
+- Bad test_samplers: ValueError naming test_samplers (xfail: bug). → `from_samplers_invalid_test_samplers_raise`
 - TypeError when samplers is omitted (regression). → `from_samplers_requires_samplers`
 
 ## Dataset.refresh
 
 **Behaviour**
 - Regenerates the seeded splits and overwrites the cache; source-less splits stay. → `refresh_regenerates_source_splits`
+- Other cached data for a source-less split raises before regenerating. → `refresh_checks_source_less_splits_first`
 
 **Raises**
 - ValueError without a train data_source, benchmark or version. → `refresh_invalid_raises`

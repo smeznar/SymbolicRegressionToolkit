@@ -2,7 +2,9 @@
 
 import copy
 import json
+import re
 import warnings
+import zipfile
 
 import numpy as np
 import pytest
@@ -11,6 +13,7 @@ from SRToolkit.dataset import data_cache
 from SRToolkit.dataset.background_knowledge import VariableInfo
 from SRToolkit.dataset.benchmark import Benchmark
 from SRToolkit.dataset.data_source import FallbackSource, SampleSource, UrlSource
+from SRToolkit.dataset.data_split import DataSplit
 from SRToolkit.dataset.dataset import Dataset
 from SRToolkit.dataset.sampling import LogUniformSampling, UniformSampling
 from SRToolkit.evaluation.evaluator import Evaluator
@@ -217,12 +220,26 @@ class TestAddDataset:
         if expected_y is not None:
             np.testing.assert_allclose(y, expected_y)
 
-    def test_add_dataset_replaces_cached_data(self):
-        """A later add under the same keys replaces the cached data. (clause)"""
+    def test_add_dataset_keeps_other_cached_data(self):
+        """Re-adding under the same keys: same data ok, other data refused. (clause)"""
         first = Benchmark("BM")
         first.add_dataset(_lib(), (_X3, _Y3), "t")
-        Benchmark("BM").add_dataset(_lib(), (2 * _X3, _Y3), "t")
-        np.testing.assert_array_equal(first.create_dataset("t").X, 2 * _X3)
+        Benchmark("BM").add_dataset(_lib(), (_X3, _Y3), "t")
+        with pytest.raises(ValueError, match=r"\[Benchmark.add_dataset\] The data cache already holds other data"):
+            Benchmark("BM").add_dataset(_lib(), (2 * _X3, _Y3), "t")
+        np.testing.assert_array_equal(first.create_dataset("t").X, _X3)
+
+    def test_add_dataset_ignores_stray_allow_pickle_array(self):
+        """A cached allow_pickle array from old NumPy is not other data. (regression)"""
+        path = data_cache.dataset_path("BM", "1.0.0", "t")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(path, "w") as archive:  # as np.savez without an allow_pickle keyword wrote it
+            for name, array in {"X": _X3, "y": _Y3, "allow_pickle": np.array(False)}.items():
+                with archive.open(f"{name}.npy", "w") as member:
+                    np.lib.format.write_array(member, array)
+        Benchmark("BM").add_dataset(_lib(), (_X3, _Y3), "t")
+        with pytest.raises(ValueError, match="holds other data"):
+            Benchmark("BM").add_dataset(_lib(), (2 * _X3, _Y3), "t")
 
     def test_add_dataset_data_source_is_lazy(self):
         """data_source wins over dataset and is used only at first build. (clause)"""
@@ -492,6 +509,23 @@ class TestAddFromSamplers:
             bm.add_from_samplers(dataset_name="t", n_samples=5, seed=0, **args)
         assert bm.list_datasets(verbose=False) == []
 
+    @pytest.mark.parametrize(
+        "add",
+        [
+            lambda bm, s: bm.add_dataset(_lib(), (_X3, _Y3), "t", ground_truth=_GT, samplers=s),
+            lambda bm, s: bm.add_from_samplers(_GT, s, dataset_name="t", n_samples=5, seed=0),
+        ],
+        ids=["add-dataset", "add-from-samplers"],
+    )
+    def test_add_accepts_sampler_pairs(self, add):
+        """(low, high) pairs act as UniformSampling(low, high). (clause)"""
+        bm, reference = Benchmark("BM"), Benchmark("REF")
+        add(bm, [(0, 1), [0, 1]])
+        add(reference, _u01())
+        built = bm.create_dataset("t")
+        assert built.samplers == tuple(_u01())
+        np.testing.assert_array_equal(built.X, reference.create_dataset("t").X)
+
 
 def _add_arrays(bm):
     bm.add_dataset(_lib(), (_X3, _Y3), "t", ground_truth=_GT, samplers=_u01())
@@ -544,6 +578,45 @@ class TestCreateDataset:
         assert not np.array_equal(first.X, other.X)
         np.testing.assert_array_equal(bm.create_dataset("t").X, reference.create_dataset("t").X)
         assert bm.create_dataset("t", n_samples=1, seed=0).X.shape == (1, 2)  # smallest allowed
+
+    def test_create_dataset_n_samples_names_by_hash(self):
+        """n_samples gives "<name>_<hash>": same seed, same name. (clause)"""
+        bm = Benchmark("BM")
+        _add_samplers(bm)
+        first = bm.create_dataset("t", n_samples=5, seed=0).dataset_name
+        assert re.fullmatch(r"t_[0-9a-f]{8}", first)
+        assert first == bm.create_dataset("t", n_samples=5, seed=0).dataset_name
+        assert first != bm.create_dataset("t", n_samples=5, seed=1).dataset_name
+        unseeded = bm.create_dataset("t", n_samples=5), bm.create_dataset("t", n_samples=5)
+        assert unseeded[0].dataset_name != unseeded[1].dataset_name
+        assert bm.create_dataset("t").dataset_name == "t"
+
+    def test_create_dataset_n_samples_keeps_test_and_aux(self):
+        """n_samples keeps the stored test/aux data; it reloads. (clause)"""
+        stored = Dataset.from_samplers(_GT, _u01(), n_samples=5, seed=0, n_test=4)
+        stored.aux_data["drawn"] = DataSplit(arrays={"X": stored.resample(3, 7)[0]}, data_source=SampleSource(3, 7))
+        bm = Benchmark("BM")
+        bm.add_dataset_instance("t", stored)
+        result = bm.create_dataset("t", n_samples=10, seed=1)
+        np.testing.assert_array_equal(result.test_X, stored.test_X)
+        np.testing.assert_array_equal(result.aux_data["drawn"].X, stored.aux_data["drawn"].X)
+        # detail: their sources are dropped, so to_dict saves their arrays under the new name
+        assert (result.test.data_source, result.aux_data["drawn"].data_source) == (None, None)
+        loaded = Dataset.from_dict(result.to_dict())
+        np.testing.assert_array_equal(loaded.X, result.X)
+        np.testing.assert_array_equal(loaded.test_X, stored.test_X)
+        np.testing.assert_array_equal(loaded.aux_data["drawn"].X, stored.aux_data["drawn"].X)
+
+    def test_create_dataset_resample_reloads_its_own_data(self):
+        """A resampled dataset reloads its own rows, not the stored ones. (regression)"""
+        # The old code kept the stored name, so from_dict reloaded the 100 cached stored rows.
+        bm = Benchmark("BM")
+        bm.add_from_samplers(_GT, _u01(), dataset_name="t", n_samples=100, seed=0)
+        bm.create_dataset("t")  # caches the stored data
+        result = bm.create_dataset("t", n_samples=10, seed=1)
+        loaded = Dataset.from_dict(result.to_dict())
+        assert loaded.X.shape == (10, 2)
+        np.testing.assert_array_equal(loaded.X, result.X)
 
     @pytest.mark.parametrize(
         "add, name, n_samples, error, match",
@@ -685,6 +758,13 @@ class TestToDictFromDict:
         for name in ["arrays", "samplers", "instance"]:
             np.testing.assert_array_equal(loaded.create_dataset(name).X, bm.create_dataset(name).X)
             np.testing.assert_array_equal(loaded.create_dataset(name).y, bm.create_dataset(name).y)
+
+    def test_to_dict_refuses_other_cached_instance_data(self):
+        """An instance's arrays never replace other cached data. (clause)"""
+        Benchmark("BM", datasets=[("clash", Dataset(2 * _X3, _lib(), y=_Y3))]).to_dict()
+        bm = Benchmark("BM", datasets=[("clash", _plain_dataset())])
+        with pytest.raises(ValueError, match=r"(?s)(?=.*clash)(?=.*data_cache\.remove)"):
+            bm.to_dict()
 
     def test_from_dict_rejects_zip_path(self):
         """A .zip path raises ValueError pointing to share.load. (clause)"""

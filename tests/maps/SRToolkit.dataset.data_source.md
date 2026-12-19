@@ -50,9 +50,15 @@ dataset name and key words), the stacklevel of the FallbackSource warning, and t
 
 **Behaviour**
 - Missing n_samples and seed default to 10000 and None. → `from_dict_fills_defaults`
+- "samplers" is saved only if set, pairs as UniformSampling; round trip. → `to_dict_from_dict_samplers`
 
 **Raises**
 - TypeError, ValueError: n_samples not a positive int. → `invalid_n_samples_raises`
+- TypeError: samplers not a list of samplers and pairs; ValueError: a bad pair. → `invalid_samplers_raise`
+
+**Edge cases**
+- Empty samplers and a NumPy array as a pair are TypeErrors. (detail) → `invalid_samplers_raise[empty]`, `invalid_samplers_raise[numpy-array]`
+- A set or a generator raises TypeError (a set was accepted in arbitrary order). (regression) → `invalid_samplers_raise[set]`, `invalid_samplers_raise[generator]`
 
 **Regressions**
 - Any n_samples was accepted and failed only when generating. → `invalid_n_samples_raises`
@@ -66,6 +72,7 @@ dataset name and key words), the stacklevel of the FallbackSource warning, and t
 - Rows with a non-finite target are redrawn; y still matches X. → `materialize_redraws_non_finite_rows`
 - Same seed gives the same data, another seed other data. → `materialize_seed_determines_data`
 - seed=None gives different data on each call. → `materialize_unseeded_differs_between_calls`
+- The source's own samplers replace the config's. → `materialize_uses_own_samplers`
 
 **Guarantees**
 - NumPy's global random state is left untouched. → `materialize_leaves_global_random_state_untouched`
@@ -81,6 +88,7 @@ dataset name and key words), the stacklevel of the FallbackSource warning, and t
 - ValueError: a free constant, or a target that is never finite. → `materialize_unusable_config_raises[free-constant]`, `materialize_unusable_config_raises[never-finite]`
 - TypeError, ImportError: a bad import-path ranking. → `materialize_bad_ranking_path_raises`
 - ValueError: constant specs that do not fit the ground truth. → `materialize_bad_constant_specs_raise`
+- ValueError: own samplers not one per variable of the library. (detail) → `materialize_own_samplers_wrong_count_raises`
 
 **Regressions**
 - np.random.seed reset NumPy's global state, also for BED (no targets). → `materialize_leaves_global_random_state_untouched`

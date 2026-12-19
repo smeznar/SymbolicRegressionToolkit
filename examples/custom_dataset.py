@@ -57,6 +57,11 @@ print("\n", dataset.X.shape, dataset.test_X.shape, dataset.original_equation)
 X_new, y_new = dataset.resample(100, seed=1)
 print("Fresh data:", X_new.shape, y_new.shape)
 
+# An extrapolation test: a copy whose test split is drawn from wider ranges ((a, b) stands for UniformSampling(a, b)).
+# The copy is named after its new test data, since saving never replaces data cached under a name.
+wider = dataset.resample_test(samplers=[(10, 20), (20, 40)], seed=1)
+print("Extrapolation test:", wider.dataset_name, wider.test_X.shape)
+
 
 # ---------------------------------------------- A benchmark of your own -----------------------------------------
 # Tasks are only built, and their data only generated (then cached), when create_dataset asks for one.

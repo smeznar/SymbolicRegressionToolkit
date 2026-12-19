@@ -748,6 +748,11 @@ def _same_bundle_twice(tmp, custom):
     return _grid(tmp, approaches=[custom.CustomAp()]), {"bundles": [first, second]}
 
 
+def _other_data_cached(tmp, custom):
+    _array_ds(offset=20.0).to_dict()  # the cache holds other data under the name "eq1"
+    return _array_ds(), {}
+
+
 class TestSaveContract:
     @pytest.mark.parametrize(
         "make, exc, match",
@@ -757,6 +762,7 @@ class TestSaveContract:
             (lambda tmp, c: (_array_ds(), {"results": True}), ValueError, "results"),
             (lambda tmp, c: (_benchmark(), {"results": True}), ValueError, "results"),
             (lambda tmp, c: (_array_ds(benchmark=None), {}), ValueError, "benchmark"),
+            (_other_data_cached, ValueError, r"(?s)(?=.*eq1)(?=.*data_cache\.remove)"),
             (
                 lambda tmp, c: (_grid(tmp, approaches=[c.CustomAp()]), {"bundles": [_py_file(tmp)]}),
                 ValueError,
@@ -795,6 +801,7 @@ class TestSaveContract:
             "results_for_dataset",
             "results_for_benchmark",
             "no_benchmark",
+            "cache_holds_other_data",
             "bundle_not_srtk",
             "bundle_missing",
             "two_bundles_same_class",

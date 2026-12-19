@@ -27,6 +27,7 @@ import warnings
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 from packaging.version import InvalidVersion, Version
 from platformdirs import user_data_dir
 
@@ -66,6 +67,33 @@ def dataset_path(benchmark: str, version: str, key: str) -> Path:
     """
     slug = _slug(version)
     return data_root() / benchmark / slug / f"{key}.npz"
+
+
+def _holds(benchmark: str, version: str, key: str, arrays: dict[str, np.ndarray], context: str) -> bool:
+    """Return whether the cache holds ``arrays`` under ``key``; raise if it holds other data there.
+
+    Raises:
+        ValueError: If the file exists with other arrays, dtypes or values (NaN equals NaN), naming the file and
+            how to replace it. ``context`` prefixes the message.
+    """
+    path = dataset_path(benchmark, version, key)
+    if not path.exists():
+        return False
+    with np.load(str(path)) as data:
+        # NumPy versions whose np.savez had no allow_pickle keyword saved it as an array.
+        names = [name for name in data.files if name in arrays or name != "allow_pickle"]
+        same = sorted(names) == sorted(arrays) and all(
+            data[name].dtype == array.dtype and np.array_equal(data[name], array, equal_nan=array.dtype.kind in "fc")
+            for name, array in ((name, np.asarray(value)) for name, value in arrays.items())
+        )
+    if not same:
+        raise ValueError(
+            f"[{context}] The data cache already holds other data for '{benchmark}/{version}/{key}', e.g. from "
+            f"another dataset with the same name. Rename the dataset, or delete the cached data with "
+            f"SRToolkit.dataset.data_cache.remove({benchmark!r}, {version!r}, {key.split('/')[0]!r}) if it may be "
+            f"replaced."
+        )
+    return True
 
 
 def _drift_hash(config: dict) -> str:

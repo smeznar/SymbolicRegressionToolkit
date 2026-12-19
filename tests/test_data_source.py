@@ -505,6 +505,16 @@ class TestSampleSource:
         np.testing.assert_array_equal(after[1], before[1])
         assert after[2] == before[2]
 
+    def test_materialize_uses_own_samplers(self, tmp_path):
+        """The source's own samplers replace the config's. (clause)"""
+        SampleSource(6, 0, [UniformSampling(5, 6), (7, 8)]).materialize(tmp_path / "a.npz", _config())
+        reference = _config(samplers=(UniformSampling(5, 6), UniformSampling(7, 8)))
+        SampleSource(6, 0).materialize(tmp_path / "b.npz", reference)
+        a, b = np.load(tmp_path / "a.npz"), np.load(tmp_path / "b.npz")
+        assert ((a["X"][:, 0] >= 5) & (a["X"][:, 0] <= 6) & (a["X"][:, 1] >= 7) & (a["X"][:, 1] <= 8)).all()
+        np.testing.assert_array_equal(a["X"], b["X"])
+        np.testing.assert_array_equal(a["y"], b["y"])
+
     def test_materialize_does_not_mutate_config(self, tmp_path):
         """The config dict is left unchanged. (implied)"""
         cfg = _config(
@@ -531,6 +541,14 @@ class TestSampleSource:
         path = tmp_path / "d.npz"
         with pytest.raises(ValueError, match=match):
             SampleSource(n_samples=5, seed=0).materialize(path, cfg)
+        assert not path.exists()
+
+    def test_materialize_own_samplers_wrong_count_raises(self, tmp_path):
+        """Own samplers not one per variable: ValueError, no file. (detail)"""
+        # Decided: materialize checks the count against the config's symbol library.
+        path = tmp_path / "d.npz"
+        with pytest.raises(ValueError, match=r"(?s)(?=.*samplers)(?=.*1 samplers)(?=.*2 variables)"):
+            SampleSource(5, 0, [(0, 1)]).materialize(path, _config())
         assert not path.exists()
 
     @pytest.mark.parametrize(
@@ -611,6 +629,23 @@ class TestSampleSource:
         with np.load(path) as data:
             np.testing.assert_allclose(data["y"], expected_y(data["X"]))
 
+    @pytest.mark.parametrize(
+        "make, extra",
+        [
+            (lambda: SampleSource(6, 0), {}),
+            (
+                lambda: SampleSource(6, 0, [(5, 6), UniformSampling(7, 8)]),
+                {"samplers": [UniformSampling(5, 6).to_dict(), UniformSampling(7, 8).to_dict()]},
+            ),
+        ],
+        ids=["no-samplers", "own-samplers"],
+    )
+    def test_to_dict_from_dict_samplers(self, make, extra):
+        """Own samplers are saved only if set, pairs as UniformSampling. (clause)"""
+        d = make().to_dict()
+        assert d == {"source_class": f"{_MOD}.SampleSource", "n_samples": 6, "seed": 0, **extra}
+        assert SampleSource.from_dict(d).to_dict() == d
+
     def test_from_dict_fills_defaults(self):
         """from_dict without n_samples/seed uses 10000 and None. (detail)"""
         # Decided: missing keys take the constructor defaults.
@@ -627,6 +662,30 @@ class TestSampleSource:
         """A non-int or < 1 n_samples raises TypeError / ValueError. (clause)"""
         with pytest.raises(exc, match="n_samples"):
             SampleSource(n_samples=n_samples)
+
+    @pytest.mark.parametrize(
+        "samplers, exc",
+        [
+            ([], TypeError),
+            ({"X_0": (0, 1), "X_1": (0, 1)}, TypeError),
+            ([(0, 1, 2), (0, 1)], TypeError),
+            ([("a", "b"), (0, 1)], TypeError),
+            ([5, (0, 1)], TypeError),
+            ([np.array([0, 5]), (0, 1)], TypeError),
+            ([(5, 1), (0, 1)], ValueError),
+            ([(0, float("inf")), (0, 1)], ValueError),
+            ({(0, 1), (50, 60)}, TypeError),
+            ((pair for pair in [(0, 1), (0, 1)]), TypeError),
+        ],
+        ids=["empty", "mapping", "three-values", "strings", "not-a-sampler", "numpy-array", "low-above-high",
+             "infinite-bound", "set", "generator"],
+    )  # fmt: skip
+    def test_invalid_samplers_raise(self, samplers, exc):
+        """Bad samplers raise TypeError, a bad pair ValueError. (clause)"""
+        # detail (decided): empty samplers and a NumPy array as a pair are TypeErrors
+        # set, generator (regression): unordered or unsized collections were accepted or failed unprefixed
+        with pytest.raises(exc, match="samplers"):
+            SampleSource(5, 0, samplers)
 
 
 # ---------------------------------------------------------------------------
