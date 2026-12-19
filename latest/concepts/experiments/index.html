@@ -3606,9 +3606,9 @@
 
         <p>Run grids of symbolic regression experiments, locally or on a cluster.</p>
 <ul>
-<li><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ExperimentGrid&lt;/span&gt;" href="../../references/experiments/experiment_grid/#SRToolkit.experiments.experiment_grid.ExperimentGrid">ExperimentGrid</a>: datasets × approaches ×
-  seeds. Saves itself as <code>grid.json</code>, turns into jobs or command files, tracks progress and
-  merges results.</li>
+<li><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ExperimentGrid&lt;/span&gt;" href="../../references/experiments/experiment_grid/#SRToolkit.experiments.experiment_grid.ExperimentGrid">ExperimentGrid</a>: datasets × noise
+  conditions × approaches × seeds. Saves itself as <code>grid.json</code>, turns into jobs or command
+  files, tracks progress and merges results.</li>
 <li><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ExperimentJob&lt;/span&gt;" href="../../references/experiments/experiment_grid/#SRToolkit.experiments.experiment_grid.ExperimentJob">ExperimentJob</a>: one dataset × approach ×
   seed run that can be resumed and is saved to one result file.</li>
 <li><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ExperimentInfo&lt;/span&gt;
@@ -3631,8 +3631,15 @@ results = grid.load_results("NG-1", "ProGED")
 scheduler, then check <code>grid.progress()</code> and load the results as above. The same steps are
 available from the <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.experiments.__main__&lt;/span&gt;" href="../../references/experiments/cli/#SRToolkit.experiments.__main__">command line</a>:
 <code>python -m SRToolkit.experiments run_job|adapt|commands|progress</code>.</p>
+<p><strong>Noise.</strong> <code>noise_levels</code> and <code>noise_kinds</code> add noise to the targets <code>y</code> the search runs on
+(see <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;with_noise&lt;/span&gt;" href="../../references/dataset/dataset/#SRToolkit.dataset.dataset.Dataset.with_noise">Dataset.with_noise</a>), so the grid compares
+approaches across noise. Each job adds its noise when it starts, seeded by the job's seed, so
+every seed sees another draw; <code>grid.json</code> and the data cache hold only the clean data. The test
+split stays clean, and all noise conditions of a dataset share its adapted state. Adding noise
+levels to a grid keeps the results it already has.</p>
 <p><strong>Job files.</strong> Each job keeps its files in one directory (in a grid,
-<code>results_dir/{dataset}/{approach}/</code>):</p>
+<code>results_dir/{dataset}/{approach}/</code>, or <code>results_dir/{dataset}_{kind}{level}/{approach}/</code> with
+noise, e.g. <code>NG-1_gaussian0.01</code>):</p>
 <ul>
 <li><code>exp_{seed}.json</code>: its result, which marks it done;</li>
 <li><code>exp_{seed}.sqlite</code>: its checkpoint (see <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.evaluation.evaluator&lt;/span&gt;" href="../../references/evaluation/evaluator/#SRToolkit.evaluation.evaluator">Checkpoints</a>), while
@@ -3705,9 +3712,10 @@ adapted on the first dataset listed for that path and reused by the others, with
 <code>python -m SRToolkit.experiments &lt;subcommand&gt; --help</code> for all options.</p>
 <ul>
 <li><code>run_job</code>: run one job, given by <code>--dataset</code>, <code>--approach</code> and <code>--seed</code> (one of the
-  grid's seeds). Running it again resumes an unfinished job from its checkpoint. For a done job the
-  CLI prints "Already done" and exits with status 0, unless <code>--rerun</code> is given, which deletes its
-  result and checkpoint and runs it afresh. For a job running in another process it prints a message
+  grid's seeds), and in a grid with noise by <code>--noise</code> and <code>--noise-kind</code> (one of the grid's
+  levels and kinds; defaults <code>0</code>, no noise, and <code>"gaussian"</code>). Running it again resumes an unfinished job from its
+  checkpoint. For a done job the CLI prints "Already done" and exits with status 0, unless
+  <code>--rerun</code> is given, which deletes its result and checkpoint and runs it afresh. For a job running in another process it prints a message
   and exits with status 1. If stopped by Ctrl-C or SIGTERM, it prints where the checkpoint is and
   exits with status 130.</li>
 <li><code>adapt</code>: pre-adapt <code>"once"</code>-scoped approaches: every pair whose adapted state is missing, or
@@ -3718,8 +3726,9 @@ adapted on the first dataset listed for that path and reused by the others, with
   done ones with <code>--rerun</code>). It first re-saves <code>grid.json</code> to its results directory and
   fetches every dataset into the cache. If some pairs still need adapting, it also writes
   <code>prepare_&lt;name of out&gt;</code> next to it, which must be run to completion first.</li>
-<li><code>progress</code>: print a dataset × approach table of done jobs, then the counts of running,
-  interrupted and crashed jobs and a list of the interrupted and crashed ones.</li>
+<li><code>progress</code>: print a dataset × approach table of done jobs (one row per dataset and noise
+  condition), then the counts of running, interrupted and crashed jobs and a list of the
+  interrupted and crashed ones.</li>
 </ul>
 <p>Usage errors (a missing or invalid option, <code>--force</code> without a pair) exit with status 2. Any
 other error (an unknown name or seed, an invalid grid, a failing search) ends with a traceback
@@ -3727,7 +3736,8 @@ and exit status 1; a crashed job keeps its checkpoint and resumes when run again
 <div class="highlight"><pre><span></span><code><a id="SRToolkit.experiments.__main__--__codelineno-0-1" name="SRToolkit.experiments.__main__--__codelineno-0-1" href="#SRToolkit.experiments.__main__--__codelineno-0-1"></a>python<span class="w"> </span>-m<span class="w"> </span>SRToolkit.experiments<span class="w"> </span>commands<span class="w"> </span>--grid<span class="w"> </span>out/grid.json<span class="w"> </span>--out<span class="w"> </span>out/commands.txt
 <a id="SRToolkit.experiments.__main__--__codelineno-0-2" name="SRToolkit.experiments.__main__--__codelineno-0-2" href="#SRToolkit.experiments.__main__--__codelineno-0-2"></a>python<span class="w"> </span>-m<span class="w"> </span>SRToolkit.experiments<span class="w"> </span>adapt<span class="w"> </span>--grid<span class="w"> </span>out/grid.json
 <a id="SRToolkit.experiments.__main__--__codelineno-0-3" name="SRToolkit.experiments.__main__--__codelineno-0-3" href="#SRToolkit.experiments.__main__--__codelineno-0-3"></a>python<span class="w"> </span>-m<span class="w"> </span>SRToolkit.experiments<span class="w"> </span>run_job<span class="w"> </span>--grid<span class="w"> </span>out/grid.json<span class="w"> </span>--dataset<span class="w"> </span>NG-1<span class="w"> </span>--approach<span class="w"> </span>ProGED<span class="w"> </span>--seed<span class="w"> </span><span class="m">42</span>
-<a id="SRToolkit.experiments.__main__--__codelineno-0-4" name="SRToolkit.experiments.__main__--__codelineno-0-4" href="#SRToolkit.experiments.__main__--__codelineno-0-4"></a>python<span class="w"> </span>-m<span class="w"> </span>SRToolkit.experiments<span class="w"> </span>progress<span class="w"> </span>--grid<span class="w"> </span>out/grid.json
+<a id="SRToolkit.experiments.__main__--__codelineno-0-4" name="SRToolkit.experiments.__main__--__codelineno-0-4" href="#SRToolkit.experiments.__main__--__codelineno-0-4"></a>python<span class="w"> </span>-m<span class="w"> </span>SRToolkit.experiments<span class="w"> </span>run_job<span class="w"> </span>--grid<span class="w"> </span>out/grid.json<span class="w"> </span>--dataset<span class="w"> </span>NG-1<span class="w"> </span>--approach<span class="w"> </span>ProGED<span class="w"> </span>--seed<span class="w"> </span><span class="m">42</span><span class="w">     </span>--noise<span class="w"> </span><span class="m">0</span>.01<span class="w"> </span>--noise-kind<span class="w"> </span>gaussian
+<a id="SRToolkit.experiments.__main__--__codelineno-0-5" name="SRToolkit.experiments.__main__--__codelineno-0-5" href="#SRToolkit.experiments.__main__--__codelineno-0-5"></a>python<span class="w"> </span>-m<span class="w"> </span>SRToolkit.experiments<span class="w"> </span>progress<span class="w"> </span>--grid<span class="w"> </span>out/grid.json
 </code></pre></div>
 
 

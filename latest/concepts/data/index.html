@@ -3775,7 +3775,7 @@ concern from the dataset's <em>input-distribution spec</em> (its <code>samplers<
 define what the inputs of the problem look like and power
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;resample&lt;/span&gt;" href="../../references/dataset/dataset/#SRToolkit.dataset.dataset.Dataset.resample">resample</a>, and remain available no
 matter where the data originated.</p>
-<p>Three concrete sources ship with the toolkit:</p>
+<p>Four concrete sources ship with the toolkit:</p>
 <ul>
 <li><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;UrlSource&lt;/span&gt;" href="../../references/dataset/data_source/#SRToolkit.dataset.data_source.UrlSource">UrlSource</a>: download a <code>.zip</code> from a URL
   and extract it into the cache.</li>
@@ -3786,6 +3786,8 @@ matter where the data originated.</p>
   order. The built-in benchmarks use <code>[UrlSource, SampleSource]</code>; because the chain is
   saved in the dataset config, any machine loading it downloads the canonical data first
   and samples only when the download fails.</li>
+<li><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;NoisySource&lt;/span&gt;" href="../../references/dataset/data_source/#SRToolkit.dataset.data_source.NoisySource">NoisySource</a>: another dataset's data with noise
+  added to <code>y</code>; created by <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;with_noise&lt;/span&gt;" href="../../references/dataset/dataset/#SRToolkit.dataset.dataset.Dataset.with_noise">Dataset.with_noise</a>.</li>
 </ul>
 <p>A <code>data_source</code> of <code>None</code> means the data was supplied directly (e.g. as arrays) and
 already lives in the cache; nothing needs to be materialised.</p>

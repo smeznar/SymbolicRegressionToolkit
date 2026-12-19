@@ -3524,9 +3524,10 @@
 <code>python -m SRToolkit.experiments &lt;subcommand&gt; --help</code> for all options.</p>
 <ul>
 <li><code>run_job</code>: run one job, given by <code>--dataset</code>, <code>--approach</code> and <code>--seed</code> (one of the
-  grid's seeds). Running it again resumes an unfinished job from its checkpoint. For a done job the
-  CLI prints "Already done" and exits with status 0, unless <code>--rerun</code> is given, which deletes its
-  result and checkpoint and runs it afresh. For a job running in another process it prints a message
+  grid's seeds), and in a grid with noise by <code>--noise</code> and <code>--noise-kind</code> (one of the grid's
+  levels and kinds; defaults <code>0</code>, no noise, and <code>"gaussian"</code>). Running it again resumes an unfinished job from its
+  checkpoint. For a done job the CLI prints "Already done" and exits with status 0, unless
+  <code>--rerun</code> is given, which deletes its result and checkpoint and runs it afresh. For a job running in another process it prints a message
   and exits with status 1. If stopped by Ctrl-C or SIGTERM, it prints where the checkpoint is and
   exits with status 130.</li>
 <li><code>adapt</code>: pre-adapt <code>"once"</code>-scoped approaches: every pair whose adapted state is missing, or
@@ -3537,8 +3538,9 @@
   done ones with <code>--rerun</code>). It first re-saves <code>grid.json</code> to its results directory and
   fetches every dataset into the cache. If some pairs still need adapting, it also writes
   <code>prepare_&lt;name of out&gt;</code> next to it, which must be run to completion first.</li>
-<li><code>progress</code>: print a dataset × approach table of done jobs, then the counts of running,
-  interrupted and crashed jobs and a list of the interrupted and crashed ones.</li>
+<li><code>progress</code>: print a dataset × approach table of done jobs (one row per dataset and noise
+  condition), then the counts of running, interrupted and crashed jobs and a list of the
+  interrupted and crashed ones.</li>
 </ul>
 <p>Usage errors (a missing or invalid option, <code>--force</code> without a pair) exit with status 2. Any
 other error (an unknown name or seed, an invalid grid, a failing search) ends with a traceback
@@ -3546,7 +3548,8 @@ and exit status 1; a crashed job keeps its checkpoint and resumes when run again
 <div class="highlight"><pre><span></span><code><a id="SRToolkit.experiments.__main__--__codelineno-0-1" name="SRToolkit.experiments.__main__--__codelineno-0-1" href="#SRToolkit.experiments.__main__--__codelineno-0-1"></a>python<span class="w"> </span>-m<span class="w"> </span>SRToolkit.experiments<span class="w"> </span>commands<span class="w"> </span>--grid<span class="w"> </span>out/grid.json<span class="w"> </span>--out<span class="w"> </span>out/commands.txt
 <a id="SRToolkit.experiments.__main__--__codelineno-0-2" name="SRToolkit.experiments.__main__--__codelineno-0-2" href="#SRToolkit.experiments.__main__--__codelineno-0-2"></a>python<span class="w"> </span>-m<span class="w"> </span>SRToolkit.experiments<span class="w"> </span>adapt<span class="w"> </span>--grid<span class="w"> </span>out/grid.json
 <a id="SRToolkit.experiments.__main__--__codelineno-0-3" name="SRToolkit.experiments.__main__--__codelineno-0-3" href="#SRToolkit.experiments.__main__--__codelineno-0-3"></a>python<span class="w"> </span>-m<span class="w"> </span>SRToolkit.experiments<span class="w"> </span>run_job<span class="w"> </span>--grid<span class="w"> </span>out/grid.json<span class="w"> </span>--dataset<span class="w"> </span>NG-1<span class="w"> </span>--approach<span class="w"> </span>ProGED<span class="w"> </span>--seed<span class="w"> </span><span class="m">42</span>
-<a id="SRToolkit.experiments.__main__--__codelineno-0-4" name="SRToolkit.experiments.__main__--__codelineno-0-4" href="#SRToolkit.experiments.__main__--__codelineno-0-4"></a>python<span class="w"> </span>-m<span class="w"> </span>SRToolkit.experiments<span class="w"> </span>progress<span class="w"> </span>--grid<span class="w"> </span>out/grid.json
+<a id="SRToolkit.experiments.__main__--__codelineno-0-4" name="SRToolkit.experiments.__main__--__codelineno-0-4" href="#SRToolkit.experiments.__main__--__codelineno-0-4"></a>python<span class="w"> </span>-m<span class="w"> </span>SRToolkit.experiments<span class="w"> </span>run_job<span class="w"> </span>--grid<span class="w"> </span>out/grid.json<span class="w"> </span>--dataset<span class="w"> </span>NG-1<span class="w"> </span>--approach<span class="w"> </span>ProGED<span class="w"> </span>--seed<span class="w"> </span><span class="m">42</span><span class="w">     </span>--noise<span class="w"> </span><span class="m">0</span>.01<span class="w"> </span>--noise-kind<span class="w"> </span>gaussian
+<a id="SRToolkit.experiments.__main__--__codelineno-0-5" name="SRToolkit.experiments.__main__--__codelineno-0-5" href="#SRToolkit.experiments.__main__--__codelineno-0-5"></a>python<span class="w"> </span>-m<span class="w"> </span>SRToolkit.experiments<span class="w"> </span>progress<span class="w"> </span>--grid<span class="w"> </span>out/grid.json
 </code></pre></div>
 
 

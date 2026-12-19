@@ -741,6 +741,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#noise-levels" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Noise levels
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#interrupted-crashed-and-repeated-jobs" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3624,6 +3635,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#noise-levels" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Noise levels
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#interrupted-crashed-and-repeated-jobs" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3750,8 +3772,29 @@ approach (see <a href="../analysing-results/">Analysing Results</a>):</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>X_0/sqrt(X_0)/X_0*X_0 9.14321669947941e-16 True
 <a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>sqrt(X_0) 0.0 True
 </code></pre></div>
+<h2 id="noise-levels">Noise levels</h2>
+<p><code>noise_levels</code> and <code>noise_kinds</code> add noise to the targets <code>y</code> the search runs on, so the grid
+compares approaches across noise (see
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;with_noise&lt;/span&gt;" href="../../references/dataset/dataset/#SRToolkit.dataset.dataset.Dataset.with_noise">Dataset.with_noise</a> for how it is scaled):</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="n">grid</span> <span class="o">=</span> <span class="n">ExperimentGrid</span><span class="p">(</span>
+<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>    <span class="n">datasets</span><span class="o">=</span><span class="n">datasets</span><span class="p">,</span>
+<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>    <span class="n">approaches</span><span class="o">=</span><span class="p">[</span><span class="n">proged</span><span class="p">,</span> <span class="n">noskip</span><span class="p">],</span>
+<a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a>    <span class="n">num_experiments</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span>
+<a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a>    <span class="n">results_dir</span><span class="o">=</span><span class="s2">"runs/nguyen-noise"</span><span class="p">,</span>
+<a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a>    <span class="n">noise_levels</span><span class="o">=</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mf">0.001</span><span class="p">,</span> <span class="mf">0.01</span><span class="p">,</span> <span class="mf">0.1</span><span class="p">],</span>
+<a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a>    <span class="n">noise_kinds</span><span class="o">=</span><span class="p">[</span><span class="s2">"gaussian"</span><span class="p">],</span>  <span class="c1"># the default; "uniform", "laplace" or "srbench" add conditions</span>
+<a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a><span class="p">)</span>
+<a id="__codelineno-5-9" name="__codelineno-5-9" href="#__codelineno-5-9"></a><span class="n">results</span> <span class="o">=</span> <span class="n">grid</span><span class="o">.</span><span class="n">load_results</span><span class="p">(</span><span class="s2">"NG-8"</span><span class="p">,</span> <span class="n">proged</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">noise_level</span><span class="o">=</span><span class="mf">0.01</span><span class="p">,</span> <span class="n">noise_kind</span><span class="o">=</span><span class="s2">"gaussian"</span><span class="p">)</span>
+</code></pre></div>
+<p>Level 0 is the clean data; every kind is combined with every other level. Each job draws its
+noise with its own seed, so the runs of one condition see different noise, and the test split
+stays clean. <code>progress()</code> shows one row per dataset and condition, e.g. <code>NG-8_gaussian0.01</code>, the
+name of its result folder. The default success threshold (<code>1e-7</code> for RMSE) cannot be reached on
+noisy data, so compare the conditions by the test scores, or give the datasets a threshold near
+the noise level.</p>
 <h2 id="interrupted-crashed-and-repeated-jobs">Interrupted, crashed and repeated jobs</h2>
-<p>Each job keeps its files in <code>results_dir/{dataset}/{approach}/</code>:</p>
+<p>Each job keeps its files in <code>results_dir/{dataset}/{approach}/</code> (with noise,
+<code>results_dir/{dataset}_{kind}{level}/{approach}/</code>):</p>
 <table>
 <thead>
 <tr>
@@ -3785,22 +3828,22 @@ extend them: <code>job.extend(max_evaluations=50_000)</code> continues the run w
 <p>Some approaches learn something from the task before they search. EDHiE, for example, trains a
 model on the symbol library (it needs <code>pip install 'symbolic-regression-toolkit[approaches]'</code>).
 Give each (approach, dataset) pair a state file, and adapt the missing ones before running:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.approaches</span><span class="w"> </span><span class="kn">import</span> <span class="n">EDHiE</span>
-<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.dataset</span><span class="w"> </span><span class="kn">import</span> <span class="n">Feynman</span>
-<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>
-<a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="n">feynman</span> <span class="o">=</span> <span class="n">Feynman</span><span class="p">()</span>
-<a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a><span class="n">datasets</span> <span class="o">=</span> <span class="p">[</span><span class="n">feynman</span><span class="o">.</span><span class="n">create_dataset</span><span class="p">(</span><span class="n">n</span><span class="p">)</span> <span class="k">for</span> <span class="n">n</span> <span class="ow">in</span> <span class="n">feynman</span><span class="o">.</span><span class="n">list_datasets</span><span class="p">(</span><span class="n">num_variables</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">verbose</span><span class="o">=</span><span class="kc">False</span><span class="p">)[:</span><span class="mi">4</span><span class="p">]]</span>
-<a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a>
-<a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a><span class="n">edhie</span> <span class="o">=</span> <span class="n">EDHiE</span><span class="p">()</span>
-<a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a><span class="n">grid</span> <span class="o">=</span> <span class="n">ExperimentGrid</span><span class="p">(</span>
-<a id="__codelineno-5-9" name="__codelineno-5-9" href="#__codelineno-5-9"></a>    <span class="n">datasets</span><span class="o">=</span><span class="n">datasets</span><span class="p">,</span>
-<a id="__codelineno-5-10" name="__codelineno-5-10" href="#__codelineno-5-10"></a>    <span class="n">approaches</span><span class="o">=</span><span class="p">[</span><span class="n">ProGED</span><span class="p">(),</span> <span class="n">edhie</span><span class="p">],</span>
-<a id="__codelineno-5-11" name="__codelineno-5-11" href="#__codelineno-5-11"></a>    <span class="n">num_experiments</span><span class="o">=</span><span class="mi">5</span><span class="p">,</span>
-<a id="__codelineno-5-12" name="__codelineno-5-12" href="#__codelineno-5-12"></a>    <span class="n">results_dir</span><span class="o">=</span><span class="s2">"runs/feynman"</span><span class="p">,</span>
-<a id="__codelineno-5-13" name="__codelineno-5-13" href="#__codelineno-5-13"></a>    <span class="c1"># these datasets share their symbols, grammar and constraints, so they share one trained model</span>
-<a id="__codelineno-5-14" name="__codelineno-5-14" href="#__codelineno-5-14"></a>    <span class="n">adapted_states</span><span class="o">=</span><span class="p">{</span><span class="n">edhie</span><span class="o">.</span><span class="n">name</span><span class="p">:</span> <span class="p">{</span><span class="n">ds</span><span class="o">.</span><span class="n">dataset_name</span><span class="p">:</span> <span class="s2">"runs/feynman/edhie_2v.pt"</span> <span class="k">for</span> <span class="n">ds</span> <span class="ow">in</span> <span class="n">datasets</span><span class="p">}},</span>
-<a id="__codelineno-5-15" name="__codelineno-5-15" href="#__codelineno-5-15"></a><span class="p">)</span>
-<a id="__codelineno-5-16" name="__codelineno-5-16" href="#__codelineno-5-16"></a><span class="n">grid</span><span class="o">.</span><span class="n">adapt_if_missing</span><span class="p">()</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.approaches</span><span class="w"> </span><span class="kn">import</span> <span class="n">EDHiE</span>
+<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.dataset</span><span class="w"> </span><span class="kn">import</span> <span class="n">Feynman</span>
+<a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a>
+<a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a><span class="n">feynman</span> <span class="o">=</span> <span class="n">Feynman</span><span class="p">()</span>
+<a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a><span class="n">datasets</span> <span class="o">=</span> <span class="p">[</span><span class="n">feynman</span><span class="o">.</span><span class="n">create_dataset</span><span class="p">(</span><span class="n">n</span><span class="p">)</span> <span class="k">for</span> <span class="n">n</span> <span class="ow">in</span> <span class="n">feynman</span><span class="o">.</span><span class="n">list_datasets</span><span class="p">(</span><span class="n">num_variables</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">verbose</span><span class="o">=</span><span class="kc">False</span><span class="p">)[:</span><span class="mi">4</span><span class="p">]]</span>
+<a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a>
+<a id="__codelineno-6-7" name="__codelineno-6-7" href="#__codelineno-6-7"></a><span class="n">edhie</span> <span class="o">=</span> <span class="n">EDHiE</span><span class="p">()</span>
+<a id="__codelineno-6-8" name="__codelineno-6-8" href="#__codelineno-6-8"></a><span class="n">grid</span> <span class="o">=</span> <span class="n">ExperimentGrid</span><span class="p">(</span>
+<a id="__codelineno-6-9" name="__codelineno-6-9" href="#__codelineno-6-9"></a>    <span class="n">datasets</span><span class="o">=</span><span class="n">datasets</span><span class="p">,</span>
+<a id="__codelineno-6-10" name="__codelineno-6-10" href="#__codelineno-6-10"></a>    <span class="n">approaches</span><span class="o">=</span><span class="p">[</span><span class="n">ProGED</span><span class="p">(),</span> <span class="n">edhie</span><span class="p">],</span>
+<a id="__codelineno-6-11" name="__codelineno-6-11" href="#__codelineno-6-11"></a>    <span class="n">num_experiments</span><span class="o">=</span><span class="mi">5</span><span class="p">,</span>
+<a id="__codelineno-6-12" name="__codelineno-6-12" href="#__codelineno-6-12"></a>    <span class="n">results_dir</span><span class="o">=</span><span class="s2">"runs/feynman"</span><span class="p">,</span>
+<a id="__codelineno-6-13" name="__codelineno-6-13" href="#__codelineno-6-13"></a>    <span class="c1"># these datasets share their symbols, grammar and constraints, so they share one trained model</span>
+<a id="__codelineno-6-14" name="__codelineno-6-14" href="#__codelineno-6-14"></a>    <span class="n">adapted_states</span><span class="o">=</span><span class="p">{</span><span class="n">edhie</span><span class="o">.</span><span class="n">name</span><span class="p">:</span> <span class="p">{</span><span class="n">ds</span><span class="o">.</span><span class="n">dataset_name</span><span class="p">:</span> <span class="s2">"runs/feynman/edhie_2v.pt"</span> <span class="k">for</span> <span class="n">ds</span> <span class="ow">in</span> <span class="n">datasets</span><span class="p">}},</span>
+<a id="__codelineno-6-15" name="__codelineno-6-15" href="#__codelineno-6-15"></a><span class="p">)</span>
+<a id="__codelineno-6-16" name="__codelineno-6-16" href="#__codelineno-6-16"></a><span class="n">grid</span><span class="o">.</span><span class="n">adapt_if_missing</span><span class="p">()</span>
 </code></pre></div>
 <p>A state file shared by several datasets is adapted once, on the first of them, with a warning that
 lists the shared files. <code>grid.adapt_one(edhie.name, name, force=True)</code> adapts one pair again.</p>
@@ -3808,32 +3851,32 @@ lists the shared files. <code>grid.adapt_one(edhie.name, name, force=True)</code
 <p><code>save_commands</code> writes the grid to <code>results_dir/grid.json</code>, fetches every dataset into the
 cache (so workers without network access only read it), and writes one command per job that is not
 done:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="n">grid</span><span class="o">.</span><span class="n">save_commands</span><span class="p">(</span><span class="s2">"runs/feynman/commands.txt"</span><span class="p">)</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="n">grid</span><span class="o">.</span><span class="n">save_commands</span><span class="p">(</span><span class="s2">"runs/feynman/commands.txt"</span><span class="p">)</span>
 </code></pre></div>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>python<span class="w"> </span>-m<span class="w"> </span>SRToolkit.experiments<span class="w"> </span>run_job<span class="w"> </span>--grid<span class="w"> </span>/home/me/runs/feynman/grid.json<span class="w"> </span>--dataset<span class="w"> </span>I.12.1<span class="w"> </span>--approach<span class="w"> </span>ProGED<span class="w"> </span>--seed<span class="w"> </span><span class="m">0</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>python<span class="w"> </span>-m<span class="w"> </span>SRToolkit.experiments<span class="w"> </span>run_job<span class="w"> </span>--grid<span class="w"> </span>/home/me/runs/feynman/grid.json<span class="w"> </span>--dataset<span class="w"> </span>I.12.1<span class="w"> </span>--approach<span class="w"> </span>ProGED<span class="w"> </span>--seed<span class="w"> </span><span class="m">0</span>
 </code></pre></div>
 <p>If some pairs still need adapting, it also writes <code>prepare_commands.txt</code>, which must finish
 before the jobs start. Run the lines with any tool, e.g. GNU Parallel:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>parallel<span class="w"> </span>-j<span class="w"> </span><span class="m">8</span><span class="w"> </span>&lt;<span class="w"> </span>runs/feynman/prepare_commands.txt<span class="w">  </span><span class="c1"># only if it exists</span>
-<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>parallel<span class="w"> </span>-j<span class="w"> </span><span class="m">8</span><span class="w"> </span>&lt;<span class="w"> </span>runs/feynman/commands.txt
+<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>parallel<span class="w"> </span>-j<span class="w"> </span><span class="m">8</span><span class="w"> </span>&lt;<span class="w"> </span>runs/feynman/prepare_commands.txt<span class="w">  </span><span class="c1"># only if it exists</span>
+<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>parallel<span class="w"> </span>-j<span class="w"> </span><span class="m">8</span><span class="w"> </span>&lt;<span class="w"> </span>runs/feynman/commands.txt
 </code></pre></div>
 <p>or as SLURM job arrays. This script runs the <code>$SLURM_ARRAY_TASK_ID</code>-th command of a file (the
 files start with a <code>#</code> comment line, which it skips):</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="ch">#!/bin/bash</span>
-<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="c1">#SBATCH --time=04:00:00 --mem=4G</span>
-<a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a>grep<span class="w"> </span>-v<span class="w"> </span><span class="s1">'^#'</span><span class="w"> </span><span class="s2">"</span><span class="nv">$1</span><span class="s2">"</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>sed<span class="w"> </span>-n<span class="w"> </span><span class="s2">"</span><span class="si">${</span><span class="nv">SLURM_ARRAY_TASK_ID</span><span class="si">}</span><span class="s2">p"</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>bash
+<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="ch">#!/bin/bash</span>
+<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a><span class="c1">#SBATCH --time=04:00:00 --mem=4G</span>
+<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a>grep<span class="w"> </span>-v<span class="w"> </span><span class="s1">'^#'</span><span class="w"> </span><span class="s2">"</span><span class="nv">$1</span><span class="s2">"</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>sed<span class="w"> </span>-n<span class="w"> </span><span class="s2">"</span><span class="si">${</span><span class="nv">SLURM_ARRAY_TASK_ID</span><span class="si">}</span><span class="s2">p"</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>bash
 </code></pre></div>
 <p>Save it as <code>run_line.sh</code>, then submit the prepare file and the jobs, the second waiting for the
 first:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="nb">cd</span><span class="w"> </span>runs/feynman
-<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a><span class="nv">prep</span><span class="o">=</span><span class="k">$(</span>sbatch<span class="w"> </span>--parsable<span class="w"> </span>--array<span class="o">=</span><span class="m">1</span>-<span class="k">$(</span>grep<span class="w"> </span>-vc<span class="w"> </span><span class="s1">'^#'</span><span class="w"> </span>prepare_commands.txt<span class="k">)</span><span class="w"> </span>run_line.sh<span class="w"> </span>prepare_commands.txt<span class="k">)</span>
-<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a>sbatch<span class="w"> </span>--dependency<span class="o">=</span>afterok:<span class="nv">$prep</span><span class="w"> </span>--array<span class="o">=</span><span class="m">1</span>-<span class="k">$(</span>grep<span class="w"> </span>-vc<span class="w"> </span><span class="s1">'^#'</span><span class="w"> </span>commands.txt<span class="k">)</span><span class="w"> </span>run_line.sh<span class="w"> </span>commands.txt
+<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="nb">cd</span><span class="w"> </span>runs/feynman
+<a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a><span class="nv">prep</span><span class="o">=</span><span class="k">$(</span>sbatch<span class="w"> </span>--parsable<span class="w"> </span>--array<span class="o">=</span><span class="m">1</span>-<span class="k">$(</span>grep<span class="w"> </span>-vc<span class="w"> </span><span class="s1">'^#'</span><span class="w"> </span>prepare_commands.txt<span class="k">)</span><span class="w"> </span>run_line.sh<span class="w"> </span>prepare_commands.txt<span class="k">)</span>
+<a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a>sbatch<span class="w"> </span>--dependency<span class="o">=</span>afterok:<span class="nv">$prep</span><span class="w"> </span>--array<span class="o">=</span><span class="m">1</span>-<span class="k">$(</span>grep<span class="w"> </span>-vc<span class="w"> </span><span class="s1">'^#'</span><span class="w"> </span>commands.txt<span class="k">)</span><span class="w"> </span>run_line.sh<span class="w"> </span>commands.txt
 </code></pre></div>
 <p>Without a prepare file, submit only the second line, without <code>--dependency</code>.</p>
 <p>The same steps are available from the shell, for a saved grid:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>python<span class="w"> </span>-m<span class="w"> </span>SRToolkit.experiments<span class="w"> </span>commands<span class="w"> </span>--grid<span class="w"> </span>runs/feynman/grid.json<span class="w"> </span>--out<span class="w"> </span>runs/feynman/commands.txt
-<a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a>python<span class="w"> </span>-m<span class="w"> </span>SRToolkit.experiments<span class="w"> </span>adapt<span class="w"> </span>--grid<span class="w"> </span>runs/feynman/grid.json
-<a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a>python<span class="w"> </span>-m<span class="w"> </span>SRToolkit.experiments<span class="w"> </span>progress<span class="w"> </span>--grid<span class="w"> </span>runs/feynman/grid.json
+<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>python<span class="w"> </span>-m<span class="w"> </span>SRToolkit.experiments<span class="w"> </span>commands<span class="w"> </span>--grid<span class="w"> </span>runs/feynman/grid.json<span class="w"> </span>--out<span class="w"> </span>runs/feynman/commands.txt
+<a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a>python<span class="w"> </span>-m<span class="w"> </span>SRToolkit.experiments<span class="w"> </span>adapt<span class="w"> </span>--grid<span class="w"> </span>runs/feynman/grid.json
+<a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a>python<span class="w"> </span>-m<span class="w"> </span>SRToolkit.experiments<span class="w"> </span>progress<span class="w"> </span>--grid<span class="w"> </span>runs/feynman/grid.json
 </code></pre></div>
 <p>A job that was cut off by the scheduler resumes when its line runs again: regenerate the file
 with <code>commands</code> (it lists unfinished jobs only) and submit it again. All options are in the
