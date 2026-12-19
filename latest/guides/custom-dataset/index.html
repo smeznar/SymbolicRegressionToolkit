@@ -3822,8 +3822,8 @@ distributions are a subclass of <a class="autorefs autorefs-internal" title="&lt
 <p>A dataset can carry data the search never sees:</p>
 <ul>
 <li><strong>a test split</strong>, <code>test_X</code> and <code>test_y</code> (or <code>n_test</code> with <code>from_samplers</code>). It is available as
-  <code>dataset.test</code>, e.g. to score the found models on it with
-  <a href="../analysing-results/#adding-information-after-the-run">HoldoutMetric</a>;</li>
+  <code>dataset.test</code>, and every finished run is scored on it automatically (see
+  <a href="../analysing-results/#adding-information-after-the-run">Adding information after the run</a>);</li>
 <li><strong>auxiliary splits</strong>, <code>aux_data={"name": {"X": ..., "y": ...}}</code>, for measures of your own, e.g.
   measurements under other conditions.</li>
 </ul>

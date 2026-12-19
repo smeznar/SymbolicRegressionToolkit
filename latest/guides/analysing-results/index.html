@@ -3832,8 +3832,16 @@ The statuses are explained in <a href="../../concepts/evaluator/">The evaluator<
 </code></pre></div>
 <p>The data is stored in each result's <code>augmentations</code>, by augmenter name, and saved with the
 results. By default an augmenter covers the best expression and the top models (<code>scope="top"</code>);
-<code>scope="all"</code> covers every evaluated model. A dataset with a held-out split has it as
-<code>dataset.test</code>, which <code>HoldoutMetric</code> takes directly. For an augmenter of your own, see
+<code>scope="pareto"</code> covers the models on the Pareto front and <code>scope="all"</code> every evaluated model. A
+dataset with a test split scores every finished run on it automatically, under <code>test_&lt;metric&gt;</code>
+(see <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;HoldoutSettings&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt;" href="../../references/utils/settings/#SRToolkit.utils.settings.HoldoutSettings">HoldoutSettings</a>);
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;holdout_metric&lt;/span&gt;" href="../../references/dataset/dataset/#SRToolkit.dataset.dataset.Dataset.holdout_metric">dataset.holdout_metric</a> builds a
+<code>HoldoutMetric</code> to score results again with other options. For an augmenter of your own, see
 <a href="../../concepts/results/">Results</a>.</p>
 <h2 id="next-steps">Next steps</h2>
 <ul>

@@ -3801,13 +3801,20 @@ stores its data under its <code>name</code> in the <code>augmentations</code> of
   &lt;span class=&quot;doc doc-labels&quot;&gt;
       &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
   &lt;/span&gt;" href="../../references/utils/types/#SRToolkit.utils.types.ModelResult">ModelResult</a> in its <code>scope</code>;
-<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;print_results&lt;/span&gt;" href="../../references/evaluation/results/#SRToolkit.evaluation.results.Results.print_results">print_results</a> shows it. <code>scope</code> is one of:</p>
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;print_results&lt;/span&gt;" href="../../references/evaluation/results/#SRToolkit.evaluation.results.Results.print_results">print_results</a> shows it. If <code>name</code> is
+already used on the result or on a model in scope, the data goes under the first of <code>name_1</code>,
+<code>name_2</code>, ... that is free on all of them, so applying an augmenter again keeps the earlier entry.
+<code>scope</code> is one of:</p>
 <ul>
 <li><code>"best"</code>: only the best expression.</li>
 <li><code>"top"</code>: the best expression and each of the result's top models.</li>
-<li><code>"all"</code>: the best expression and every evaluated model. The result must keep all its models
-  (a search run with <code>keep_all_models=True</code>); otherwise <code>write_results</code> raises <code>ValueError</code>.</li>
+<li><code>"pareto"</code>: the best expression and each model on the result's
+  <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;pareto_front&lt;/span&gt;" href="../../references/utils/types/#SRToolkit.utils.types.EvalResult.pareto_front">pareto_front</a>.</li>
 </ul>
+<p>On a result that keeps only its top models, a model that is both among them and on the front gets
+the data in both places, whichever of the two scopes is used.
+- <code>"all"</code>: the best expression and every evaluated model. The result must keep all its models
+  (a search run with <code>keep_all_models=True</code>); otherwise <code>write_results</code> raises <code>ValueError</code>.</p>
 <p>A result without models gets an entry without the best-expression key (e.g. no <code>best_value</code>).
 Augmenters are saved
 and loaded with the results (<code>to_dict</code> / <code>from_dict</code>); a <code>HoldoutMetric</code> only with a built-in
@@ -3834,17 +3841,23 @@ not <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol
 
   &lt;span class=&quot;doc doc-labels&quot;&gt;
       &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt;" href="../../references/utils/types/#SRToolkit.utils.types.EvalResult">EvalResult.default_constant</a>. To score as the search did,
-pass the ones of the search's evaluator (as
-<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;create_evaluator&lt;/span&gt;" href="../../references/dataset/dataset/#SRToolkit.dataset.dataset.Dataset.create_evaluator">Dataset.create_evaluator</a> builds them).
-Models the search could not score (a <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-attribute&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-attribute-name&quot;&gt;Status&lt;/span&gt;
+  &lt;/span&gt;" href="../../references/utils/types/#SRToolkit.utils.types.EvalResult">EvalResult.default_constant</a>. To score a dataset's test
+split as its search did, use
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;holdout_metric&lt;/span&gt;" href="../../references/dataset/dataset/#SRToolkit.dataset.dataset.Dataset.holdout_metric">Dataset.holdout_metric</a>; a dataset with a
+<code>test</code> split is also scored automatically (see
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;HoldoutSettings&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt;" href="../../references/utils/settings/#SRToolkit.utils.settings.HoldoutSettings">HoldoutSettings</a>). Models the search could not score
+(a <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-attribute&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-attribute-name&quot;&gt;Status&lt;/span&gt;
 
 
   &lt;span class=&quot;doc doc-labels&quot;&gt;
       &lt;small class=&quot;doc doc-label doc-label-module-attribute&quot;&gt;&lt;code&gt;module-attribute&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt;" href="../../references/utils/types/#SRToolkit.utils.types.Status">status</a> other than <code>"ok"</code>)
-get <code>nan</code>; a model that fails on the held-out data (an error, or a value that is not finite)
-gets <code>nan</code> and a warning.</p>
+  &lt;/span&gt;" href="../../references/utils/types/#SRToolkit.utils.types.Status">status</a> other than <code>"ok"</code>) get <code>nan</code>; a model that fails on
+the held-out data (an error, or a value that is not finite) gets <code>nan</code> and a warning.</p>
 
 
 

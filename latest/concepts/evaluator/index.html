@@ -4066,9 +4066,9 @@ it with <code>resume=True</code>. A resume must match the saved run in:</p>
   in any order);</li>
 <li><code>max_evaluations</code> and <code>success_threshold</code>, which only
   <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;extend_run&lt;/span&gt;" href="../../references/dataset/dataset/#SRToolkit.dataset.dataset.Dataset.extend_run">extending the run</a> changes;</li>
-<li>every setting that differs from its default, in every section, whether the ranking reads it or
-  not. Settings are compared by their saved form, so a setting written at its default is the same
-  as one left out.</li>
+<li>every setting that differs from its default, in every section but <code>holdout</code> (which only
+  scores the test split after the run), whether the ranking reads it or not. Settings are
+  compared by their saved form, so a setting written at its default is the same as one left out.</li>
 </ul>
 <p>Otherwise it raises <code>ValueError</code> naming what differs (a setting as <code>&lt;section&gt;.&lt;field&gt;</code>).
 <code>snapshot_interval</code> and the approach are not checked, and other callbacks only warn.</p>

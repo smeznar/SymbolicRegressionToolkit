@@ -97,7 +97,7 @@
     <div data-md-component="skip">
       
         
-        <a href="#symbolicregressiontoolkit-200-2026-12-16" class="md-skip">
+        <a href="#symbolicregressiontoolkit-210" class="md-skip">
           Skip to content
         </a>
       
@@ -3480,6 +3480,45 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#symbolicregressiontoolkit-210" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        SymbolicRegressionToolkit-2.1.0
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="SymbolicRegressionToolkit-2.1.0">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#added" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Added
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#changed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Changed
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#symbolicregressiontoolkit-200-2026-12-16" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3661,6 +3700,45 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#symbolicregressiontoolkit-210" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        SymbolicRegressionToolkit-2.1.0
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="SymbolicRegressionToolkit-2.1.0">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#added" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Added
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#changed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Changed
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#symbolicregressiontoolkit-200-2026-12-16" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3836,6 +3914,18 @@
 
   <h1>Changelog</h1>
 
+<h3 id="symbolicregressiontoolkit-210">SymbolicRegressionToolkit-2.1.0</h3>
+<h4 id="added">Added</h4>
+<ul>
+<li><strong>Automatic test scoring.</strong> Every finished run of a dataset with a test split is scored on it (<code>evaluate_approach</code>, <code>extend_run</code>, grid jobs), under <code>test_&lt;metric&gt;</code> (e.g. <code>test_rmse</code>). The new <code>holdout</code> settings section (<code>HoldoutSettings</code>: <code>enabled</code>, <code>metric</code>, <code>scope</code>) configures it; by default the metric follows the ranking and the Pareto front is scored. Changing the section does not block resuming a run. <code>Dataset.holdout_metric(...)</code> builds the same <code>HoldoutMetric</code> to score results again, e.g. with another metric or a refit.</li>
+<li>Augmenters take <code>scope="pareto"</code>, the models on <code>EvalResult.pareto_front()</code>.</li>
+<li><code>HoldoutMetric</code> records which data it scored (<code>data_hash</code>, <code>data_rows</code>).</li>
+</ul>
+<h4 id="changed">Changed</h4>
+<ul>
+<li>An augmenter applied again stores its data under one new name (<code>name_1</code>, …) on the result and all its models in scope, so the names match.</li>
+<li>On a result that keeps only its top models, a model that is both a top model and on the front gets an augmenter's data on both copies.</li>
+</ul>
 <h3 id="symbolicregressiontoolkit-200-2026-12-16">SymbolicRegressionToolkit-2.0.0 (2026-12-16)</h3>
 <p>SRToolkit 2.0 reworks most of the toolkit around reproducible, resumable experiments. Runs can be checkpointed, interrupted, resumed, and extended with a larger budget. Datasets carry background knowledge (variable descriptions, physical units, constraints, a reference grammar) and held-out test data. Expressions gain per-constant specs, constraints and a new e-graph simplifier. A dataset, benchmark or experiment grid can be shared as one <code>.zip</code> with its data and custom code.</p>
 <p>This is a major release: the core classes are renamed (<code>SR_evaluator</code> → <code>Evaluator</code>, …), settings move into a single <code>Settings</code> object, and the API checks its inputs instead of failing later. Most code written for 1.x needs small changes; see <strong>Breaking changes</strong> below. Datasets and benchmarks saved with 1.6 still load, but results files saved with 1.x do not.</p>

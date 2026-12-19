@@ -3678,8 +3678,9 @@
   &lt;span class=&quot;doc doc-labels&quot;&gt;
       &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
   &lt;/span&gt;" href="../../references/dataset/data_split/#SRToolkit.dataset.data_split.DataSplit">DataSplit</a>s: the train split (<code>X</code> /
-<code>y</code>, the data the search runs on), an optional held-out <code>test</code> split, and optional <code>aux_data</code>
-splits for the user's own measures. A split either holds arrays given directly or regenerates them
+<code>y</code>, the data the search runs on), an optional held-out <code>test</code> split (every finished run is
+scored on it; see <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;holdout_metric&lt;/span&gt;" href="../../references/dataset/dataset/#SRToolkit.dataset.dataset.Dataset.holdout_metric">holdout_metric</a>), and optional
+<code>aux_data</code> splits for the user's own measures. A split either holds arrays given directly or regenerates them
 from a <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;DataSource&lt;/span&gt;" href="../../references/dataset/data_source/#SRToolkit.dataset.data_source.DataSource">DataSource</a>; the
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.dataset.data_cache&lt;/span&gt;" href="../../references/dataset/data_cache/#SRToolkit.dataset.data_cache">data cache</a> stores them between runs.</p>
 <h2 id="SRToolkit.dataset.dataset--background-knowledge-and-objective">Background knowledge and objective</h2>
