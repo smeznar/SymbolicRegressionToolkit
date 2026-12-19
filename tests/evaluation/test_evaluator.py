@@ -2758,6 +2758,7 @@ class TestGetResults:
             False,
         )
         assert run.metadata == remaining
+        assert run.symbol_library is se.symbol_library
         assert 0 < run.wall_time <= se.wall_time
         se.evaluate_expr(["X_0", "+", "X_1"])  # the run goes on; the result is a snapshot
         assert (run.trace, run.num_evaluated) == ([0, 1, 0], 2)
@@ -2787,6 +2788,7 @@ class TestGetResults:
         assert compact.summary is not None
         assert (compact.all_models, compact.trace) == (full.top_models(top_k), [])
         assert (compact.stop_reason, compact.success_threshold, compact.checkpoint) == (full.stop_reason, 1e-3, None)
+        assert compact.symbol_library is se.symbol_library
         # Errors: X_1 2.35 < C 4.09 < X_0 4.69 (length 1), X_0*X_1 31.7 (length 3), the last 6e-9.
         assert [m.expr for m in compact.pareto_front()] == [["X_1"], ["C", "*", "X_1", "-", "X_0"]]
         budgets = range(-1, len(_TIE_CALLS) + 3)

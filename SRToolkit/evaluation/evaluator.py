@@ -864,6 +864,7 @@ class Evaluator:
             "success_threshold": self.success_threshold,
             "metadata": to_json_safe(self.metadata, "metadata"),
             "default_constant": self.default_constant.to_dict(),
+            "symbol_library": self.symbol_library.to_dict(),
         }
 
     @property
@@ -1822,8 +1823,9 @@ class Evaluator:
                 file size do not grow with the run.
 
         Returns:
-            ``results`` (or the new ``Results``) with this run appended, its ``wall_time`` set and
-            its ``stop_reason`` the evaluator's, or ``"returned"`` if evaluation has not stopped.
+            ``results`` (or the new ``Results``) with this run appended, its ``wall_time`` set, its
+            ``symbol_library`` the evaluator's, and its ``stop_reason`` the evaluator's, or
+            ``"returned"`` if evaluation has not stopped.
 
         Raises:
             ValueError: If ``keep_all_models`` is ``False`` and ``top_k <= 0``.
@@ -1864,6 +1866,7 @@ class Evaluator:
             summary,
             self.limits,  # _add_results copies limits and skips
             self.skips,
+            self.symbol_library,
         )
         results.results[-1].wall_time = wall_time
         return results

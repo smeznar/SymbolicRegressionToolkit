@@ -369,6 +369,31 @@ class TestAllAugmenters:
         assert actual.augmentations == expected.augmentations
         assert [m.augmentations for m in actual.all_models] == [m.augmentations for m in expected.all_models]
 
+    @pytest.mark.parametrize("cls", [ExpressionToLatex, ExpressionSimplifier])
+    def test_round_trip_keeps_missing_library(self, cls, tmp_path):
+        """symbol_library=None survives a JSON round trip. (implied)"""
+        restored = cls.from_dict(json.loads(json.dumps(cls().to_dict(str(tmp_path), "r"))))
+        assert restored.symbol_library is None
+
+    @pytest.mark.parametrize(
+        "cls, tokens, expected",
+        [
+            (ExpressionToLatex, ["X_0", "+", "X_1"], r"$\alpha + X_{1}$"),
+            (ExpressionSimplifier, ["u", "+", "X_0"], "(u)+X_0"),
+        ],
+        ids=["latex", "simplifier"],
+    )
+    def test_without_any_library_uses_active(self, cls, tokens, expected):
+        """No library on augmenter or result: the active one is used. (boundary)"""
+        active = SymbolLibrary.default_symbols(2)
+        active.add_symbol("X_0", "var", 1000, "X[:, 0]", r"\alpha")
+        active.add_symbol("u", "lit", 5, "10.0")
+        result = _result_of(ModelResult(tokens, 0.1))
+        assert result.symbol_library is None
+        with active:
+            cls().write_results(result)
+        assert list(result.augmentations[cls.__name__].values())[0] == expected
+
     @pytest.mark.parametrize("aug, version", [("latex", 2), ("simplifier", 3), ("holdout", 2)])
     def test_from_dict_unknown_format_version_raises(self, aug, version, tmp_path):
         """from_dict rejects an unknown format_version. (clause)"""
@@ -491,14 +516,35 @@ class TestExpressionToLatex:
             Expression(["X_0", "*", "X_0"], symbol_library=_sl).to_latex()
         )
 
-    def test_uses_its_symbol_library(self):
-        """The augmenter's library supplies the LaTeX templates. (clause)"""
+    @pytest.mark.parametrize(
+        "own, on_result", [(True, False), (True, True), (False, True)], ids=["own", "own-over-result", "result"]
+    )
+    def test_uses_its_or_the_results_symbol_library(self, own, on_result):
+        """The augmenter's library supplies the LaTeX templates, else the result's. (clause)"""
         custom = SymbolLibrary.default_symbols(2)
         custom.add_symbol("X_0", "var", 1000, "X[:, 0]", r"\alpha")
         result = _result_of(ModelResult(["X_0", "+", "X_1"], 0.1))
-        ExpressionToLatex(custom, scope="all").write_results(result)
+        result.symbol_library = custom if not own else (_sl if on_result else None)
+        ExpressionToLatex(custom if own else None, scope="all").write_results(result)
         assert result.augmentations["ExpressionToLatex"]["best_expr_latex"] == r"$\alpha + X_{1}$"
         assert result.all_models[0].augmentations["ExpressionToLatex"]["expr_latex"] == r"$\alpha + X_{1}$"
+
+    def test_one_augmenter_uses_each_results_library(self):
+        """Without a library, each result's own library is used. (clause)"""
+        custom = SymbolLibrary.default_symbols(2)
+        custom.add_symbol("X_0", "var", 1000, "X[:, 0]", r"\alpha")
+        first, second = (
+            _result_of(ModelResult(["X_0", "+", "X_1"], 0.1)),
+            _result_of(ModelResult(["X_0", "+", "X_1"], 0.1)),
+        )
+        first.symbol_library, second.symbol_library = custom, _sl
+        augmenter = ExpressionToLatex()
+        augmenter.write_results(first)
+        augmenter.write_results(second)
+        assert first.augmentations["ExpressionToLatex"]["best_expr_latex"] == r"$\alpha + X_{1}$"
+        assert second.augmentations["ExpressionToLatex"]["best_expr_latex"] == (
+            Expression(["X_0", "+", "X_1"], symbol_library=_sl).to_latex()
+        )
 
 
 class TestExpressionSimplifier:
@@ -543,6 +589,19 @@ class TestExpressionSimplifier:
         result = _result_of(copy.deepcopy(model))  # parameters are shared by every run of the test
         ExpressionSimplifier(library, scope="all", **kwargs).write_results(result)
         assert result.all_models[0].augmentations["ExpressionSimplifier"]["simplified_expr"] == expected
+
+    @pytest.mark.parametrize(
+        "own, on_result",
+        [(_LIB_WITH_U, None), (_LIB_WITH_U, _sl), (None, _LIB_WITH_U)],
+        ids=["own", "own-over-result", "result"],
+    )
+    def test_simplifies_with_its_or_the_results_symbol_library(self, own, on_result):
+        """The augmenter's library parses the models, else the result's. (clause)"""
+        result = _result_of(ModelResult(["u", "+", "X_0"], 0.1))  # "u" is unknown to _sl
+        result.symbol_library = on_result
+        ExpressionSimplifier(own, scope="all").write_results(result)
+        assert result.augmentations["ExpressionSimplifier"]["simplified_best_expr"] == "(u)+X_0"
+        assert result.all_models[0].augmentations["ExpressionSimplifier"]["simplified_expr"] == "(u)+X_0"
 
     @pytest.mark.parametrize(
         "fmt, data, marked",

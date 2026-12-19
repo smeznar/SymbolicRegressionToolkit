@@ -21,6 +21,10 @@ words a user needs. (wording)
 
 **Guarantees**
 - A JSON round trip of to_dict/from_dict keeps every public setting and writes the same data. → `round_trip_writes_same_data`
+- symbol_library=None survives a JSON round trip (ExpressionToLatex, ExpressionSimplifier). → `round_trip_keeps_missing_library`
+
+**Edge cases**
+- Neither the augmenter nor the result has a library (a 2.0 result): the active library is used. → `without_any_library_uses_active`
 
 **Raises**
 - ValueError: unknown scope. → `invalid_scope_raises`
@@ -36,7 +40,8 @@ words a user needs. (wording)
 
 **Behaviour**
 - best_expr_latex and expr_latex hold the LaTeX of the expressions. → `writes_latex_of_best_and_models`
-- The augmenter's symbol library supplies the templates. → `uses_its_symbol_library`
+- The augmenter's library supplies the templates and overrides the result's; None uses the result's. → `uses_its_or_the_results_symbol_library`
+- One augmenter without a library uses each result's own library. → `one_augmenter_uses_each_results_library`
 - A failed conversion leaves the key out, silently; verbose=True warns (best or model). → `failed_conversion_leaves_key_out_silently[latex]`, `failed_conversion_warns_when_verbose`
 - A model that failed conversion gets no entry. → `failed_conversion_writes_no_model_entry[latex]`
 
@@ -57,6 +62,7 @@ words a user needs. (wording)
 **Behaviour**
 - Value is simplify's result joined; "folded" only with folding. → `value_follows_simplify_settings`
 - Uses the model's free_constants, its own library and rules. → `simplifies_with_model_specs_library_and_rules`
+- Its own library overrides the result's; None uses the result's. → `simplifies_with_its_or_the_results_symbol_library`
 - Saved rules, limits and fold reach simplify after a round trip. → `settings_reach_simplify_after_round_trip`
 - A failed simplification leaves the key out silently; verbose warns. → `failed_conversion_leaves_key_out_silently[simplifier]`, `failed_conversion_warns_when_verbose`
 

@@ -13,7 +13,9 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from SRToolkit.dataset.sampling import UniformSampling
+from SRToolkit.utils.expression import Expression
 from SRToolkit.utils.free_constants import Constant, uniform_default
+from SRToolkit.utils.symbol_library import SymbolLibrary
 from SRToolkit.utils.types import (
     CONST,
     FN,
@@ -377,7 +379,7 @@ class TestSpecSharedBehaviour:
         data["zzz"] = 1
         assert type(obj).from_dict(data).to_dict() == obj.to_dict()
 
-    # Reason: clause (decision 1b + G1: every field is required; format_version must be 4).
+    # Reason: clause (decision 1b + G1: every field is required; format_version must be 4 or 5).
     @pytest.mark.parametrize(
         "make, mutate, match",
         [
@@ -389,6 +391,7 @@ class TestSpecSharedBehaviour:
             (lambda: R([], []), lambda d: d.pop("skips"), "skips"),
             (lambda: R([], []), lambda d: d.pop("summary"), "summary"),
             (lambda: R([], []), lambda d: d.pop("default_constant"), "default_constant"),
+            (lambda: R([], []), lambda d: d.pop("symbol_library"), "symbol_library"),
             (lambda: _compact(), lambda d: d["summary"].pop("pareto_front"), "pareto_front"),
             (lambda: R([], []), lambda d: d.update(format_version=3), "format_version"),
             (lambda: R([], []), lambda d: d.update(format_version=2), "format_version"),
@@ -402,6 +405,7 @@ class TestSpecSharedBehaviour:
             "ER-skips",
             "ER-summary",
             "ER-default_constant",
+            "ER-symbol_library",
             "ER-summary.pareto_front",
             "ER-format-3",
             "ER-format-2",
@@ -493,6 +497,31 @@ class TestSpecEvalResultRanking:
     )
     def test_best_expr(self, models, expected):
         assert R(models, list(range(len(models)))).best_expr == expected
+
+    # Reason: clause (top_models(1)[0] as an Expression in symbol_library, with the model's
+    # free_constants; None if no model was evaluated).
+    def test_best_expression(self):
+        library = SymbolLibrary.from_symbol_list(["+", "*", "C"], 1)
+        spec = Constant(label="C_1", value=2.5, fixed=True)
+        result = R(
+            [M(["X_0"], 0.5), M(["C_1", "*", "X_0"], 0.1, free_constants=(spec,))], [0, 1], symbol_library=library
+        )
+        best = result.best_expression
+        assert isinstance(best, Expression)
+        assert (list(best.tokens), best.symbol_library, best.free_constants) == (["C_1", "*", "X_0"], library, (spec,))
+        assert R([], []).best_expression is None
+        # All failed (error inf): the tie is broken by length, so the shorter failed model.
+        failed = R([F(["X_0", "+", "X_0"]), F(["X_0"])], [0, 1], symbol_library=library)
+        assert list(failed.best_expression.tokens) == ["X_0"]
+
+    # Reason: clause (symbol_library None: the library active when best_expression is read).
+    def test_best_expression_without_library_uses_active(self):
+        result = R([M(["X_0"], 0.5)], [0])
+        custom, default = SymbolLibrary.from_symbol_list(["+"], 1), SymbolLibrary.from_symbol_list(["*"], 1)
+        with custom:
+            assert result.best_expression.symbol_library is custom
+        SymbolLibrary.set_default(default)  # reset after each test by conftest
+        assert result.best_expression.symbol_library is default
 
     # Reason: clause (success = min_error < success_threshold, False without threshold) + detail
     # (a nan threshold is never reached).
@@ -721,6 +750,7 @@ def full_result():
         checkpoint={"path": "/runs/r.sqlite", "fingerprint": {"seed": 0}},
         limits=[_SEGMENT, {**_SEGMENT, "calls": 4}],
         skips={"evaluated": 2},
+        symbol_library=SymbolLibrary.from_symbol_list(["+", "*", "C"], 1),
     )
 
 
@@ -754,6 +784,9 @@ class TestSpecEvalResultSerialization:
             "skips",
         ):
             assert getattr(back, name) == getattr(result, name), name
+        assert (back.symbol_library is None) == (result.symbol_library is None)
+        if result.symbol_library is not None:
+            assert back.symbol_library.to_dict() == result.symbol_library.to_dict()
         if result.summary is not None:
             assert all(type(entry) is tuple for entry in back.summary.incumbents)
         else:
@@ -762,16 +795,33 @@ class TestSpecEvalResultSerialization:
             np.testing.assert_array_equal(back.metadata["arr"], [1, 2])
             assert (type(back.metadata["t"]), back.metadata[3]) == (tuple, "int key")
 
-    # Reason: clause (to_dict holds "format_version": 4 and the derived summaries; min_error nan is
+    # Reason: clause (to_dict holds "format_version": 5 and the derived summaries; min_error nan is
     # written as NaN).
     def test_to_dict_holds_version_and_summaries(self):
         result = full_result()
         d = result.to_dict()
-        assert d["format_version"] == 4
+        assert d["format_version"] == 5
         assert (d["min_error"], d["best_expr"], d["success"]) == (0.25, "C*X_0+C", True)
         assert (d["num_evaluated"], d["evaluation_calls"]) == (3, 4)
         assert d["status_counts"] == {"ok": 2, "invalid": 1, "rejected": 0, "undefined": 0, "error": 0}
         assert "NaN" in json.dumps(R([], []).to_dict())
+
+    # Reason: clause (format 4, from SRToolkit 2.0, is read; its symbol_library is None).
+    def test_from_dict_reads_format_4_without_library(self):
+        data = saved(full_result())
+        data["format_version"] = 4
+        del data["symbol_library"]
+        back = EvalResult.from_dict(data)
+        assert back.symbol_library is None
+        assert back.best_expr == "C*X_0+C"
+
+    # Reason: clause (symbol_library is not compared by ==, so a reloaded result equals the original).
+    def test_reloaded_result_with_library_equals_original(self):
+        result = R([M(["X_0"], 0.5)], [0], symbol_library=SymbolLibrary.from_symbol_list(["+"], 1))
+        back = EvalResult.from_dict(saved(result))
+        assert back.symbol_library is not result.symbol_library
+        assert back == result
+        assert back != R([M(["X_0"], 0.5)], [0], symbol_library=result.symbol_library, approach_name="other")
 
     def test_from_dict_recomputes_summaries(self):
         """Detail: the saved summaries are for reading the file; from_dict derives them again."""
@@ -780,16 +830,16 @@ class TestSpecEvalResultSerialization:
         back = EvalResult.from_dict(data)
         assert (back.min_error, back.best_expr) == (0.25, "C*X_0+C")
 
-    # Reason: clause (Raises ValueError if format_version is not 4, or a model cannot be loaded).
+    # Reason: clause (Raises ValueError if format_version is not 4 or 5, or a model cannot be loaded).
     @pytest.mark.parametrize(
         "mutate, match",
         [
             # Missing: the message says the file is from an older SRToolkit version.
             (lambda d: d.pop("format_version"), "older SRToolkit version"),
-            (lambda d: d.update(format_version=5), "format_version"),
+            (lambda d: d.update(format_version=6), "format_version"),
             (lambda d: d["all_models"][0].update(status="bogus"), "status"),
         ],
-        ids=["missing-version", "version-5", "bad-model"],
+        ids=["missing-version", "version-6", "bad-model"],
     )
     def test_eval_result_from_dict_rejects(self, mutate, match):
         data = saved(full_result())

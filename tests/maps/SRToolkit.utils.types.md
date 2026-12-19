@@ -107,6 +107,20 @@ own; their tests are listed under CheckResult.
 **Edge cases**
 - inf and nan errors rank alike; status is not used. → `top_models_order`
 
+## EvalResult.best_expression
+
+**Behaviour**
+- top_models(1)[0] as an Expression in symbol_library, with its free_constants. → `best_expression`
+
+**Edge cases**
+- None without models; the top failed model if all failed. → `best_expression`
+- Without symbol_library, the library active when it is read. → `best_expression_without_library_uses_active`
+
+**Not tested, on purpose**
+- A fresh Expression on each access. (decided: Expression is immutable)
+- Compact results give the same best_expression as full ones. (decided: tested through `result_answers`
+  in tests/evaluation/test_evaluator.py and test_model_store.py)
+
 ## EvalResult.min_error, EvalResult.best_expr, EvalResult.success
 
 **Behaviour**
@@ -168,7 +182,9 @@ own; their tests are listed under CheckResult.
 
 **Behaviour**
 - A JSON round trip restores every field, full or compact. → `eval_result_json_round_trip_restores_every_field`
-- to_dict holds format_version 4 and the derived summaries; nan is written as NaN. → `to_dict_holds_version_and_summaries`
+- to_dict holds format_version 5 and the derived summaries; nan is written as NaN. → `to_dict_holds_version_and_summaries`
+- A format-4 file (SRToolkit 2.0) loads with symbol_library None. → `from_dict_reads_format_4_without_library`
+- == ignores symbol_library, so a reloaded result equals the original. → `reloaded_result_with_library_equals_original`
 - from_dict derives the summaries again, ignoring the saved ones. → `from_dict_recomputes_summaries`
 - numpy scalars load back as Python scalars. → `numpy_scalars_come_back_as_python_scalars[ER-wall_time]`, `numpy_scalars_come_back_as_python_scalars`
 
@@ -181,7 +197,7 @@ own; their tests are listed under CheckResult.
 **Raises**
 - TypeError (to_dict): an unsaveable value; the message gives its whole path. → `to_dict_type_error_names_full_path`
 - ValueError: a missing field, named in the message. → `from_dict_rejects_missing_field`
-- ValueError: format_version missing ("older SRToolkit version") or not 4. → `eval_result_from_dict_rejects[missing-version]`, `eval_result_from_dict_rejects[version-5]`, `from_dict_rejects_missing_field[ER-format-3]`
+- ValueError: format_version missing ("older SRToolkit version") or not 4 or 5. → `eval_result_from_dict_rejects[missing-version]`, `eval_result_from_dict_rejects[version-6]`, `from_dict_rejects_missing_field[ER-format-3]`
 - ValueError: a model that cannot be loaded. → `eval_result_from_dict_rejects[bad-model]`
 - ImportError: the prior of a saved spec cannot be imported. → `from_dict_raises_import_error_for_unknown_prior[EvalResult]`
 

@@ -134,8 +134,8 @@ from SRToolkit.evaluation.result_augmentation import ExpressionSimplifier, Expre
 
 X_test, y_test = dataset.resample(1000, seed=123)
 results.augment([
-    ExpressionSimplifier(dataset.symbol_library),
-    ExpressionToLatex(dataset.symbol_library),
+    ExpressionSimplifier(),
+    ExpressionToLatex(),
     HoldoutMetric((X_test, y_test), metric="r2", background_knowledge=dataset.background_knowledge),
 ])
 results.print_results(experiment_number=0)

@@ -52,8 +52,8 @@ results = Results.load(OUT / "ng6.json")
 X_test, y_test = dataset.resample(1000, seed=123)  # fresh samples from the input distribution
 results.augment(
     [
-        ExpressionSimplifier(dataset.symbol_library),
-        ExpressionToLatex(dataset.symbol_library),
+        ExpressionSimplifier(),
+        ExpressionToLatex(),
         HoldoutMetric((X_test, y_test), metric="r2", background_knowledge=dataset.background_knowledge),
     ]
 )

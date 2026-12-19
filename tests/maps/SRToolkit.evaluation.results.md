@@ -151,8 +151,10 @@ Tested through `Evaluator.get_results` and `Results.from_checkpoint`.
 - Settings such as metadata come from the last session. → `from_checkpoint_uses_last_session_settings`
 - Reads committed calls without blocking the writer. → `from_checkpoint_sees_committed_calls_without_blocking_writer`
 - The checkpoint reference is the file's absolute path. → `from_checkpoint_sets_absolute_reference`
+- The saved symbol library is restored and used by best_expression. → `from_checkpoint_restores_symbol_library`
 
 **Edge cases**
+- A checkpoint without a saved library (SRToolkit 2.0): symbol_library is None. → `from_checkpoint_without_saved_library`
 - Nothing committed: no skips, no wall time, empty trace. → `from_checkpoint_before_any_commit`
 
 **Raises**

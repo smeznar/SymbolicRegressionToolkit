@@ -19,6 +19,7 @@ from SRToolkit.evaluation import results as results_module
 from SRToolkit.evaluation.evaluator import Evaluator
 from SRToolkit.evaluation.model_store import ModelStore
 from SRToolkit.evaluation.results import ResultAugmenter, Results
+from SRToolkit.utils.symbol_library import SymbolLibrary
 from SRToolkit.utils.types import EvalResult, ModelResult
 
 # ── Shared data ────────────────────────────────────────────────────────────────
@@ -790,6 +791,31 @@ class TestFromCheckpoint:
         _run(path, -1, [])  # counts one skip, not committed
         result = Results.from_checkpoint(path)[0]
         assert (result.skips, result.wall_time, result.trace) == ({}, None, [])
+
+    def test_from_checkpoint_restores_symbol_library(self, tmp_path):
+        """The run's symbol library is restored from the checkpoint. (clause)"""
+        path = tmp_path / "run.sqlite"
+        library = SymbolLibrary.from_symbol_list(["+", "-", "*", "C"], 2)  # not the default library
+        se = Evaluator(_X, _y, symbol_library=library, seed=0, success_threshold=-1, checkpoint=path)
+        se.evaluate_expr(["C", "*", "X_1", "-", "X_0"])
+        se.close()
+        result = Results.from_checkpoint(path)[0]
+        assert result.symbol_library.to_dict() == library.to_dict()
+        assert result.best_expression.symbol_library is result.symbol_library
+
+    def test_from_checkpoint_without_saved_library(self, tmp_path):
+        """A checkpoint of SRToolkit 2.0 (no library) gives None. (boundary)"""
+        path = tmp_path / "run.sqlite"
+        _run(path, -1, _CALLS).close()
+        with sqlite3.connect(path) as con:  # as written by SRToolkit 2.0: no library in the header
+            (header,) = con.execute("SELECT value FROM header WHERE key = 'results'").fetchone()
+            header = json.loads(header)
+            del header["symbol_library"]
+            con.execute("UPDATE header SET value = ? WHERE key = 'results'", (json.dumps(header),))
+        con.close()
+        result = Results.from_checkpoint(path)[0]
+        assert result.symbol_library is None
+        assert result.best_expr == "C*X_1-X_0"
 
     @pytest.mark.parametrize(
         "make_file, kwargs, error, match",

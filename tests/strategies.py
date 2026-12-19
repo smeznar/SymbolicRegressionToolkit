@@ -218,6 +218,9 @@ def result_answers(result, k, budgets=range(-1, 12), thresholds=(0.05, 0.1, 0.3,
         "top_models": [result.top_models(j) for j in range(1, k + 1)],
         "min_error": result.min_error,
         "best_expr": result.best_expr,
+        "best_expression": None
+        if result.best_expression is None
+        else (list(result.best_expression.tokens), result.best_expression.free_constants),
         "success": result.success,
         "status_counts": result.status_counts(),
         "call_status_counts": result.status_counts(per="call"),

@@ -27,6 +27,7 @@ import numpy as np
 from SRToolkit.bundle._relocate import _import_class
 from SRToolkit.utils.free_constants import Constant
 from SRToolkit.utils.serialization import from_json_safe
+from SRToolkit.utils.symbol_library import SymbolLibrary
 from SRToolkit.utils.types import EvalResult, ModelResult, RunSummary
 
 # Above this many models, _add_results warns that the results may not fit in memory or a loadable file.
@@ -199,6 +200,7 @@ class Results:
         summary: RunSummary | None,
         limits: list[dict[str, Any]],
         skips: dict[str, int],
+        symbol_library: SymbolLibrary | None,
     ) -> None:
         """Append one run's results as a new [EvalResult][SRToolkit.utils.types.EvalResult].
 
@@ -240,6 +242,7 @@ class Results:
             summary=summary,
             limits=copy.deepcopy(limits),
             skips=dict(skips),
+            symbol_library=symbol_library,
         )
 
         self.results.append(results_obj)
@@ -411,12 +414,11 @@ class Results:
         Examples:
             >>> from SRToolkit.evaluation import Evaluator
             >>> from SRToolkit.evaluation.result_augmentation import ExpressionToLatex
-            >>> from SRToolkit.utils import SymbolLibrary
             >>> X = np.array([[1, 2], [8, 4], [5, 4], [7, 9]])
             >>> se = Evaluator(X, np.array([3, 0, 3, 11]), seed=42)
             >>> _ = se.evaluate_expr(["C", "*", "X_1", "-", "X_0"])
             >>> results = se.get_results(top_k=1)
-            >>> results.augment(ExpressionToLatex(SymbolLibrary.default_symbols(2)))
+            >>> results.augment(ExpressionToLatex())
             >>> results[0].augmentations["ExpressionToLatex"]["best_expr_latex"]
             '$C_{0} \\cdot X_{1} - X_{0}$'
         """
@@ -630,9 +632,10 @@ class Results:
 
         Returns:
             New results with one [EvalResult][SRToolkit.utils.types.EvalResult], with the settings
-            (success threshold, default constant, metadata, limits) saved by the last session. Unlike ``get_results``, ``stop_reason`` is ``"interrupted"``
-            if none was saved (the run crashed or is still going), and ``checkpoint`` refers to the
-            file (its absolute path), so
+            (success threshold, default constant, symbol library, metadata, limits) saved by the last
+            session; ``symbol_library`` is ``None`` for a checkpoint written by SRToolkit 2.0. Unlike
+            ``get_results``, ``stop_reason`` is ``"interrupted"`` if none was saved (the run crashed
+            or is still going), and ``checkpoint`` refers to the file (its absolute path), so
             [open_checkpoint][SRToolkit.utils.types.EvalResult.open_checkpoint] works.
 
         Raises:
@@ -684,6 +687,7 @@ class Results:
                     summary,
                     from_json_safe(store.get_header("limits", [])),
                     store.get_header("skips", {}),
+                    None if saved.get("symbol_library") is None else SymbolLibrary.from_dict(saved["symbol_library"]),
                 )
                 results.results[-1].wall_time = store.get_header("wall_time")
                 results.results[-1].checkpoint = _checkpoint_reference(store, path)

@@ -51,7 +51,7 @@ dataset.max_evaluations = 5000  # budget: expressions evaluated per run
 results = dataset.evaluate_approach(ProGED(), num_experiments=3, initial_seed=0)
 
 for result in results:
-    best = simplify(result.top_models()[0].expr, dataset.symbol_library)
+    best = simplify(result.best_expression)
     print(f"{best}  error={result.min_error:.1e}  success={result.success}")
 ```
 

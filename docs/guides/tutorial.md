@@ -240,7 +240,7 @@ points:
 from SRToolkit.evaluation.result_augmentation import ExpressionSimplifier
 
 results = grid.load_results("pendulum", proged.name)
-results.augment([ExpressionSimplifier(task.symbol_library), task.holdout_metric(metric="r2")])
+results.augment([ExpressionSimplifier(), task.holdout_metric(metric="r2")])
 for result in results:
     simplified = result.augmentations["ExpressionSimplifier"]["simplified_best_expr"]
     print(f"{simplified}  (held-out R² {result.augmentations['test_r2']['best_value']:.4f})")

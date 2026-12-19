@@ -32,7 +32,9 @@ if TYPE_CHECKING:
     # Imported for annotations only: free_constants imports symbol_library, which imports this module.
     from SRToolkit.evaluation.model_store import ModelStore
 
+    from .expression import Expression
     from .free_constants import Constant
+    from .symbol_library import SymbolLibrary
 
 VAR = "var"
 """Symbol type of a variable (e.g. ``X_0``)."""
@@ -355,7 +357,8 @@ class EvalResult:
     """Result of a single SR experiment, as returned by ``Results[i]``.
 
     The stored data is the list of evaluated models and the evaluation trace; summary values
-    such as ``min_error``, ``best_expr``, ``success`` and ``top_models()`` are derived from them.
+    such as ``min_error``, ``best_expr``, ``best_expression``, ``success`` and ``top_models()`` are
+    derived from them.
     Do not modify or replace models after construction, or the summaries can be stale.
 
     A result of a long run can instead keep only its top models and a
@@ -405,6 +408,10 @@ class EvalResult:
         skips: How many expressions the approach skipped without evaluating them, by reason (see
             [count_skip][SRToolkit.evaluation.evaluator.Evaluator.count_skip]), e.g.
             ``{"evaluated": 12}``.
+        symbol_library: The library the run's expressions are written in. ``None`` if not known
+            (e.g. results saved by SRToolkit 2.0); the library active when it is needed (e.g. when
+            ``best_expression`` is read) is then used (see [symbol_library][SRToolkit.utils.symbol_library]).
+            Not compared by ``==``.
 
     See Also:
         - [Results][SRToolkit.evaluation.results.Results]: the results of several runs.
@@ -437,6 +444,7 @@ class EvalResult:
     checkpoint: dict[str, Any] | None = None
     limits: list[dict[str, Any]] = field(default_factory=list)
     skips: dict[str, int] = field(default_factory=dict)
+    symbol_library: "SymbolLibrary | None" = field(default=None, compare=False)
 
     def _ranking(self) -> list[int]:
         # Indices into all_models from best to worst. The sort is stable, so models that tie on
@@ -529,6 +537,24 @@ class EvalResult:
         """
         ranking = self._ranking()
         return "".join(self.all_models[ranking[0]].expr) if ranking else ""
+
+    @property
+    def best_expression(self) -> "Expression | None":
+        """``top_models(1)[0]`` as an [Expression][SRToolkit.utils.expression.Expression] in ``symbol_library``.
+
+        It carries the model's ``free_constants``, so it can be passed directly to e.g.
+        [simplify][SRToolkit.utils.expression_simplifier.simplify]. Its specs are not resolved; see
+        ``default_constant``. If every model failed, this is still the top-ranked failed model.
+        ``None`` if no model was evaluated.
+        """
+        # Imported here: expression imports symbol_library, which imports this module.
+        from .expression import Expression
+
+        ranking = self._ranking()
+        if not ranking:
+            return None
+        model = self.all_models[ranking[0]]
+        return Expression(model.expr, self.symbol_library, model.free_constants)
 
     @property
     def success(self) -> bool:
@@ -761,7 +787,7 @@ class EvalResult:
         """Return a JSON-safe dictionary of this evaluation result.
 
         Returns:
-            A dictionary that ``json.dump`` can write, with ``"format_version": 4`` and one entry
+            A dictionary that ``json.dump`` can write, with ``"format_version": 5`` and one entry
             per field; [from_dict][SRToolkit.utils.types.EvalResult.from_dict] restores the result
             from it. It also holds the derived summaries ``min_error``, ``best_expr``,
             ``success``, ``num_evaluated``, ``evaluation_calls`` and ``status_counts``, for reading
@@ -798,7 +824,7 @@ class EvalResult:
                 ],
             }
         return {
-            "format_version": 4,
+            "format_version": 5,
             "min_error": float(self.min_error),
             "best_expr": self.best_expr,
             "success": self.success,
@@ -824,6 +850,7 @@ class EvalResult:
             "checkpoint": to_json_safe(self.checkpoint, "checkpoint"),
             "limits": to_json_safe(self.limits, "limits"),
             "skips": to_json_safe(self.skips, "skips"),
+            "symbol_library": None if self.symbol_library is None else self.symbol_library.to_dict(),
         }
 
     @classmethod
@@ -831,13 +858,14 @@ class EvalResult:
         """Rebuild an evaluation result from the output of [to_dict][SRToolkit.utils.types.EvalResult.to_dict].
 
         Args:
-            data: Dictionary produced by ``to_dict``, possibly after a JSON round trip.
+            data: Dictionary produced by ``to_dict``, possibly after a JSON round trip. Format 4
+                (SRToolkit 2.0) is also read; it has no ``symbol_library``, which is then ``None``.
 
         Returns:
             The reconstructed result.
 
         Raises:
-            ValueError: If ``format_version`` is not ``4`` (saved by another SRToolkit version),
+            ValueError: If ``format_version`` is not ``4`` or ``5`` (saved by another SRToolkit version),
                 ``data`` lacks a required field (the message names it), or a model cannot be loaded (see
                 [ModelResult.from_dict][SRToolkit.utils.types.ModelResult.from_dict]).
             ImportError: If the prior of a saved spec cannot be imported.
@@ -851,16 +879,20 @@ class EvalResult:
             'X_0'
         """
         fmt = data.get("format_version")
-        if fmt != 4:
+        if fmt not in (4, 5):
             if fmt is None:
                 raise ValueError(
                     "[EvalResult.from_dict] These results were saved by an older SRToolkit version, without "
                     "an evaluation trace, and cannot be loaded. Rerun the experiment; with ExperimentGrid, "
                     "delete the old result files first, since existing files count as completed jobs."
                 )
-            raise ValueError(f"[EvalResult.from_dict] Unsupported format_version: {fmt!r}. Expected 4.")
+            raise ValueError(f"[EvalResult.from_dict] Unsupported format_version: {fmt!r}. Expected 4 or 5.")
         # Imported here: free_constants imports symbol_library, which imports this module.
         from .free_constants import Constant
+        from .symbol_library import SymbolLibrary
+
+        if fmt == 4:
+            data = {**data, "symbol_library": None}
 
         _check_fields(data, cls, "EvalResult.from_dict")
         default = data["default_constant"]
@@ -887,4 +919,5 @@ class EvalResult:
             checkpoint=from_json_safe(data["checkpoint"]),
             limits=from_json_safe(data["limits"]),
             skips=from_json_safe(data["skips"]),
+            symbol_library=None if data["symbol_library"] is None else SymbolLibrary.from_dict(data["symbol_library"]),
         )

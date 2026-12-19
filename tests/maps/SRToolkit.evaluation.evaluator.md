@@ -183,6 +183,7 @@ the file (about 8 s: simplify and the Hypothesis tests dominate).
 
 **Behaviour**
 - Appends the run in place, says 'returned', and the run goes on; metadata gives dataset_name. → `get_results_collects_run`
+- The result's symbol_library is the evaluator's, full or compact. → `get_results_collects_run`, `get_results_compact_answers_like_full`
 - top_k best models are top models: 0 none, negative all. → `get_results_top_k`
 - Compact results answer like the full ones from top_k models. → `get_results_compact_answers_like_full`
 

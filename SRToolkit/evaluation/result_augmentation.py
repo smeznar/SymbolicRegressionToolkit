@@ -134,7 +134,8 @@ class ExpressionToLatex(ResultAugmenter):
     """Augmenter that adds LaTeX forms of a result's expressions.
 
     Args:
-        symbol_library: Symbol library of the expressions; its LaTeX templates are used.
+        symbol_library: Symbol library whose LaTeX templates are used. ``None`` uses each result's
+            own ``symbol_library`` (the active library if it has none).
         scope: Which expressions to convert: ``"best"``, ``"top"``, ``"pareto"`` or ``"all"`` (see
             [result_augmentation][SRToolkit.evaluation.result_augmentation]).
         verbose: Warn when an expression cannot be converted. Otherwise its LaTeX is left out
@@ -151,7 +152,7 @@ class ExpressionToLatex(ResultAugmenter):
 
     def __init__(
         self,
-        symbol_library: SymbolLibrary,
+        symbol_library: SymbolLibrary | None = None,
         scope: str = "top",
         verbose: bool = False,
         name: str = "ExpressionToLatex",
@@ -161,10 +162,10 @@ class ExpressionToLatex(ResultAugmenter):
         self.scope = _check_scope(scope, "ExpressionToLatex")
         self.verbose = verbose
 
-    def _latex(self, model: ModelResult) -> str | None:
+    def _latex(self, model: ModelResult, symbol_library: SymbolLibrary | None) -> str | None:
         """Return the LaTeX of a model's expression, or None (with a warning if verbose) on failure."""
         try:
-            return Expression(model.expr, self.symbol_library).to_latex()
+            return Expression(model.expr, symbol_library).to_latex()
         except Exception as e:
             if self.verbose:
                 warnings.warn(f"Unable to convert expression {''.join(model.expr)} to LaTeX: {e}")
@@ -185,11 +186,12 @@ class ExpressionToLatex(ResultAugmenter):
         """
         scoped = _scoped_models(results, self.scope, type(self).__name__)
         name = _free_name(self.name, results, scoped)
+        library = results.symbol_library if self.symbol_library is None else self.symbol_library
         best = results.top_models(1)
-        best_latex = self._latex(best[0]) if best else None
+        best_latex = self._latex(best[0], library) if best else None
         results.add_augmentation(name, {} if best_latex is None else {"best_expr_latex": best_latex}, self._type)
         for model in scoped:
-            latex = self._latex(model)
+            latex = self._latex(model, library)
             if latex is not None:
                 model.add_augmentation(name, {"expr_latex": latex}, self._type)
 
@@ -232,7 +234,7 @@ class ExpressionToLatex(ResultAugmenter):
         return {
             "format_version": 1,
             "name": self.name,
-            "symbol_library": self.symbol_library.to_dict(),
+            "symbol_library": None if self.symbol_library is None else self.symbol_library.to_dict(),
             "scope": self.scope,
             "verbose": self.verbose,
         }
@@ -246,7 +248,7 @@ class ExpressionToLatex(ResultAugmenter):
                 [to_dict][SRToolkit.evaluation.result_augmentation.ExpressionToLatex.to_dict].
 
         Returns:
-            The augmenter, with its symbol library restored.
+            The augmenter.
 
         Raises:
             ValueError: If ``format_version`` is not ``1``.
@@ -256,7 +258,7 @@ class ExpressionToLatex(ResultAugmenter):
                 f"[ExpressionToLatex.from_dict] Unsupported format_version: {data.get('format_version')!r}. Expected 1."
             )
         return ExpressionToLatex(
-            symbol_library=SymbolLibrary.from_dict(data["symbol_library"]),
+            symbol_library=None if data["symbol_library"] is None else SymbolLibrary.from_dict(data["symbol_library"]),
             scope=data["scope"],
             verbose=data["verbose"],
             name=data["name"],
@@ -271,7 +273,8 @@ class ExpressionSimplifier(ResultAugmenter):
 
     Args:
         symbol_library: Symbol library of the expressions. It also decides which of the
-            [DefaultRules][SRToolkit.utils.expression_simplifier.DefaultRules] apply.
+            [DefaultRules][SRToolkit.utils.expression_simplifier.DefaultRules] apply. ``None``
+            uses each result's own ``symbol_library`` (the active library if it has none).
         scope: Which expressions to simplify: ``"best"``, ``"top"``, ``"pareto"`` or ``"all"`` (see
             [result_augmentation][SRToolkit.evaluation.result_augmentation]).
         verbose: Warn when an expression cannot be simplified. Otherwise its simplified form is
@@ -294,7 +297,7 @@ class ExpressionSimplifier(ResultAugmenter):
 
     def __init__(
         self,
-        symbol_library: SymbolLibrary,
+        symbol_library: SymbolLibrary | None = None,
         scope: str = "top",
         verbose: bool = False,
         name: str = "ExpressionSimplifier",
@@ -331,7 +334,7 @@ class ExpressionSimplifier(ResultAugmenter):
         self.fold_aware = fold_aware
         self.verbose = verbose
 
-    def _simplify(self, model: ModelResult) -> str | None:
+    def _simplify(self, model: ModelResult, symbol_library: SymbolLibrary | None) -> str | None:
         """Return a model's simplified expression, or None (with a warning if verbose) on failure."""
         options: dict[str, Any] = {
             "max_iterations": self.max_iterations,
@@ -342,7 +345,7 @@ class ExpressionSimplifier(ResultAugmenter):
         try:
             return str(
                 simplify(
-                    Expression(model.expr, self.symbol_library, model.free_constants),
+                    Expression(model.expr, symbol_library, model.free_constants),
                     rules=self.rules,
                     max_time=self.max_time,
                     **{k: v for k, v in options.items() if v is not None},
@@ -376,11 +379,12 @@ class ExpressionSimplifier(ResultAugmenter):
         # The best model is usually also in the scoped models: simplify each expression once, as an
         # e-graph run can take seconds.
         cache: dict[tuple[tuple[str, ...], str], str | None] = {}
+        library = results.symbol_library if self.symbol_library is None else self.symbol_library
 
         def entry(model: ModelResult, key: str) -> dict[str, Any]:
             model_key = _model_key(model)
             if model_key not in cache:
-                cache[model_key] = self._simplify(model)
+                cache[model_key] = self._simplify(model, library)
             simplified = cache[model_key]
             if simplified is None:
                 return {}
@@ -437,7 +441,7 @@ class ExpressionSimplifier(ResultAugmenter):
         return {
             "format_version": 2,
             "name": self.name,
-            "symbol_library": self.symbol_library.to_dict(),
+            "symbol_library": None if self.symbol_library is None else self.symbol_library.to_dict(),
             "scope": self.scope,
             "verbose": self.verbose,
             "rules": self.rules.to_dict(),
@@ -470,7 +474,7 @@ class ExpressionSimplifier(ResultAugmenter):
                 "Expected 1 or 2."
             )
         return ExpressionSimplifier(
-            symbol_library=SymbolLibrary.from_dict(data["symbol_library"]),
+            symbol_library=None if data["symbol_library"] is None else SymbolLibrary.from_dict(data["symbol_library"]),
             scope=data["scope"],
             verbose=data["verbose"],
             name=data["name"],
