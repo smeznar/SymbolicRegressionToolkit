@@ -369,13 +369,17 @@ class TestExperimentInfo:
         [
             (
                 lambda: json.loads(
-                    json.dumps(ExperimentInfo(3, "/r/x.json", 4, "/s.pkl", True, None, False).to_dict())
+                    json.dumps(
+                        ExperimentInfo(
+                            3, "/r/x.json", 4, "/s.pkl", True, None, False, noise_level=0.1, noise_kind="laplace"
+                        ).to_dict()
+                    )
                 ),
-                ExperimentInfo(3, "/r/x.json", 4, "/s.pkl", True, None, False),
+                ExperimentInfo(3, "/r/x.json", 4, "/s.pkl", True, None, False, noise_level=0.1, noise_kind="laplace"),
             ),
             (
                 lambda: {"seed": 3, "result_path": "/r/x.json"},
-                ExperimentInfo(3, "/r/x.json", 20, None, False, 300.0, True),
+                ExperimentInfo(3, "/r/x.json", 20, None, False, 300.0, True, noise_level=0.0, noise_kind="gaussian"),
             ),
         ],
         ids=["json-round-trip", "missing-defaults"],
@@ -719,11 +723,16 @@ class TestJobRun:
         assert (saved.checkpoint, (tmp_path / "r.sqlite").exists()) == (None, False)  # deleted, as when uninterrupted
 
     @pytest.mark.parametrize(
-        "case, scored",
-        [("fresh", True), ("finished-checkpoint", True), ("disabled-via-dict", False)],
-        ids=["fresh", "finished-checkpoint", "disabled-via-dict"],
+        "case, scored, info",
+        [
+            ("fresh", True, {}),
+            ("finished-checkpoint", True, {}),
+            ("disabled-via-dict", False, {}),
+            ("noisy", True, {"noise_level": 0.1}),  # the test split stays clean
+        ],
+        ids=["fresh", "finished-checkpoint", "disabled-via-dict", "noisy"],
     )
-    def test_saved_result_has_test_score(self, tmp_path, monkeypatch, case, scored):
+    def test_saved_result_has_test_score(self, tmp_path, monkeypatch, case, scored, info):
         """The saved result carries the test-split score, as settings.holdout says. (clause)"""
         isolate_cache(monkeypatch, tmp_path)
 
@@ -738,7 +747,7 @@ class TestJobRun:
             _job(tmp_path, ScriptedApproach(), dataset(enabled=False).to_dict(), keep_checkpoint=True).run()
             os.remove(tmp_path / "r.json")
         given = dataset(enabled=False).to_dict() if case == "disabled-via-dict" else dataset()
-        _job(tmp_path, ScriptedApproach(), given).run()
+        _job(tmp_path, ScriptedApproach(), given, **info).run()
         saved = Results.load(str(tmp_path / "r.json"))[0]
         assert ("test_rmse" in saved.augmentations) is scored
         if scored:
@@ -786,9 +795,9 @@ class TestJobRun:
 class TestJobExtend:
     @pytest.mark.parametrize(
         "interrupt, info",
-        [(False, {}), (True, {}), (False, {"keep_all_models": False, "top_k": 2})],
-        ids=["done-kept", "interrupted", "done-compact"],
-    )
+        [(False, {}), (True, {}), (False, {"keep_all_models": False, "top_k": 2}), (False, {"noise_level": 0.1})],
+        ids=["done-kept", "interrupted", "done-compact", "noisy"],
+    )  # noisy: on the clean data the checkpoint would hold other data and resuming would raise
     def test_extend_continues_run_to_new_budget(self, tmp_path, interrupt, info):
         """extend continues to new limits without the job's callbacks. (clause)"""
         callbacks = [EventLog(), SignalAfter(3)] if interrupt else [EventLog()]
@@ -1397,3 +1406,205 @@ class TestGridRecipe:
         with pytest.warns(UserWarning, match="could not be imported") as record:
             ExperimentGrid.from_dict(d, results_dir=run)
         assert re.findall(r"^  - (\S+)$", str(record[0].message), re.M) == ["missing_mod.A", "missing_mod.B"]
+
+
+def _bed_dataset():
+    """A dataset ranked by BED, which does not use ``y``."""
+    return Dataset.from_samplers(
+        ["X_0"], [(0, 1)], n_samples=4, seed=0, ranking_function="bed", dataset_name="b",
+        benchmark="unit_test", version="1.0.0",
+    )  # fmt: skip
+
+
+def _noisy_dataset():
+    """A dataset that already has noise (``dataset_metadata["noise"]``)."""
+    return make_dataset().with_noise(0.01, seed=0)
+
+
+def _folder(job, run):
+    """The condition folder of ``job``'s result under the results directory ``run``."""
+    return os.path.relpath(job.result_path, run).split(os.sep)[0]
+
+
+def _noise_grid(run, **kwargs):
+    return make_grid(str(run), **{"approaches": [ScriptedApproach()], "num_experiments": 1, **kwargs})
+
+
+class TestGridNoise:
+    def test_noise_conditions_jobs_and_paths(self, tmp_path):
+        """Level 0 once, then every kind with every other level. (clause)"""
+        run = tmp_path / "run"
+        grid = _noise_grid(run, noise_levels=[0, 0.01, 0.1, 0.01], noise_kinds=["laplace", "gaussian", "laplace"])
+        jobs = grid.create_jobs()
+        assert sorted(_folder(job, run) for job in jobs) == [
+            "ds1", "ds1_gaussian0.01", "ds1_gaussian0.1", "ds1_laplace0.01", "ds1_laplace0.1",
+        ]  # fmt: skip
+        assert {(job.info.noise_level, job.info.noise_kind) for job in jobs} == {
+            (0.0, "gaussian"), (0.01, "laplace"), (0.1, "laplace"), (0.01, "gaussian"), (0.1, "gaussian"),
+        }  # fmt: skip
+        assert (grid.noise_levels, grid.noise_kinds) == ([0.0, 0.01, 0.1], ["laplace", "gaussian"])
+        no_clean = _noise_grid(tmp_path / "run2", noise_levels=[0.1])  # noise_kinds=None: gaussian
+        assert [_folder(job, tmp_path / "run2") for job in no_clean.create_jobs()] == ["ds1_gaussian0.1"]
+
+    def test_noisy_job_data_and_results(self, tmp_path):
+        """A job adds noise to y seeded by its seed; its result records it. (clause)"""
+        grid = make_grid(str(tmp_path / "run"), approaches=[ScriptedApproach()], noise_levels=[0, 0.1])
+        for seed in (7, 8):
+            grid.build_job("ds1", "scripted", seed, 0.1).run()
+        seven, eight = grid.load_results("ds1", "scripted", 0.1)
+        clean = make_dataset()
+        three_x = 3 * clean.X[:, 0]  # SCRIPTED_CALLS evaluates X_0 + X_0 + X_0, which has no constant
+        errors = [
+            {tuple(m.expr): m.error for m in r.top_models(-1)}[("X_0", "+", "X_0", "+", "X_0")] for r in (seven, eight)
+        ]
+        expected = [np.sqrt(np.mean((three_x - clean.with_noise(0.1, seed=s).y) ** 2)) for s in (7, 8)]
+        np.testing.assert_allclose(errors, expected, rtol=1e-10)
+        assert expected[0] != pytest.approx(expected[1])  # each seed sees another draw
+        assert seven.dataset_name == "ds1"
+        assert seven.metadata["dataset_metadata"]["noise"] == {
+            "base": "ds1",
+            "level": 0.1,
+            "kind": "gaussian",
+            "seed": 7,
+        }
+        assert len(grid.load_results("ds1", "scripted")) == 0  # the clean condition is separate
+
+    def test_noise_round_trips_grid_json(self, tmp_path):
+        """grid.json keeps the noise axes; a recipe without them has no noise. (clause)"""
+        run = tmp_path / "run"
+        grid = make_grid(str(run), approaches=[ScriptedApproach()], noise_levels=[0, 0.01], noise_kinds=["uniform"])
+        grid.save()
+        loaded = ExperimentGrid.from_dict(str(run / "grid.json"))
+        assert (loaded.noise_levels, loaded.noise_kinds) == ([0.0, 0.01], ["uniform"])
+        assert [job.result_path for job in loaded.create_jobs()] == [job.result_path for job in grid.create_jobs()]
+        old = {k: v for k, v in grid.to_dict().items() if not k.startswith("noise")}
+        assert ExperimentGrid.from_dict(old, results_dir=str(run)).noise_levels == [0.0]
+
+    def test_noise_commands_and_progress(self, tmp_path, capsys):
+        """Commands carry --noise/--noise-kind; progress has a row per condition. (clause)"""
+        run = tmp_path / "run"
+        grid = make_grid(str(run), approaches=[ScriptedApproach(raise_seed=8)], noise_levels=[0, 0.01])
+        commands = tmp_path / "cmds.txt"
+        grid.save_commands(str(commands), materialize_data=False)
+        lines = [line for line in commands.read_text().splitlines() if not line.startswith("#")]
+        assert {line.split("--seed ")[1] for line in lines} == {
+            "7", "8", "7 --noise 0.01 --noise-kind gaussian", "8 --noise 0.01 --noise-kind gaussian",
+        }  # fmt: skip
+        grid.build_job("ds1", "scripted", 7, 0.01).run()
+        with pytest.raises(RuntimeError, match="boom"):
+            grid.build_job("ds1", "scripted", 8, 0.01).run()
+        capsys.readouterr()
+        grid.progress()
+        rows = [line.split() for line in capsys.readouterr().out.splitlines()[2:]]
+        assert rows == [
+            ["ds1", "0/2"], ["ds1_gaussian0.01", "1/2"], [], ["crashed", "1"],
+            ["crashed", "ds1_gaussian0.01", "/", "scripted", "/", "seed", "8"],
+        ]  # fmt: skip
+
+    def test_noise_conditions_share_adapted_state(self, tmp_path):
+        """All conditions of a dataset share its adapted state. (clause)"""
+        state = str(tmp_path / "s.json")
+        grid = _noise_grid(
+            tmp_path / "run", approaches=[OnceApproach()], adapted_states={"once": {"ds1": state}},
+            noise_levels=[0, 0.1],
+        )  # fmt: skip
+        assert [job.info.adapted_state_path for job in grid.create_jobs()] == [state, state]
+        prepare = grid.save_commands(str(tmp_path / "cmds.txt"), materialize_data=False)
+        lines = [line.split() for line in open(prepare).read().splitlines() if line and not line.startswith("#")]
+        assert [line[3:] for line in lines] == [
+            ["adapt", "--grid", str(tmp_path / "run" / "grid.json"), "--dataset", "ds1", "--approach", "once"]
+        ]
+
+    def test_adding_noise_levels_keeps_finished_results(self, tmp_path):
+        """A noise axis added to a clean grid keeps its done results. (clause)"""
+        run = tmp_path / "run"
+        _noise_grid(run).build_job("ds1", "scripted", 7).run()
+        grid = _noise_grid(run, noise_levels=[0, 0.1])
+        assert [_folder(job, run) for job in grid.create_jobs()] == ["ds1_gaussian0.1"]
+        assert len(grid.load_results("ds1", "scripted")) == 1
+
+    def test_level_zero_accepts_any_dataset(self, tmp_path):
+        """Only a level above 0 checks that a dataset can get noise. (boundary)"""
+        run = tmp_path / "run"
+        noisy = _noisy_dataset()
+        grid = _noise_grid(run, datasets=[_bed_dataset(), noisy], noise_levels=[0])
+        assert sorted(_folder(job, run) for job in grid.create_jobs()) == sorted(["b", noisy.dataset_name])
+
+    @pytest.mark.parametrize(
+        "dataset, match", [(_bed_dataset, "does not use y"), (_noisy_dataset, "already")], ids=["bed", "noise-on-noise"]
+    )
+    def test_add_dataset_to_noisy_grid_checks_noise(self, tmp_path, dataset, match):
+        """A dataset that cannot get noise raises; nothing is added. (clause)"""
+        grid = _noise_grid(tmp_path / "run", noise_levels=[0, 0.1])
+        before = _triples(grid)
+        with pytest.raises(ValueError, match=match):
+            grid.add_dataset(dataset())
+        assert _triples(grid) == before
+
+    @pytest.mark.parametrize("method", ["build_job", "load_results"], ids=["build_job", "load_results"])
+    @pytest.mark.parametrize(
+        "levels, level, kind",
+        [([0, 0.01], 0.05, "gaussian"), ([0, 0.01], 0.01, "uniform"), ([0.01], 0, "gaussian")],
+        ids=["level", "kind", "no-clean-level"],
+    )
+    def test_noise_outside_grid_raises(self, tmp_path, method, levels, level, kind):
+        """A noise condition the grid does not have raises. (clause)"""
+        grid = _noise_grid(tmp_path / "run", noise_levels=levels)
+        calls = {
+            "build_job": lambda: grid.build_job("ds1", "scripted", 7, level, kind),
+            "load_results": lambda: grid.load_results("ds1", "scripted", level, kind),
+        }
+        with pytest.raises(ValueError, match="noise"):
+            calls[method]()
+
+    @pytest.mark.parametrize(
+        "build, error, match",
+        [
+            (lambda run: _noise_grid(run, noise_levels=[]), ValueError, "empty"),
+            (lambda run: _noise_grid(run, noise_levels=[-0.1]), ValueError, "level"),
+            (lambda run: _noise_grid(run, noise_levels=[float("inf")]), ValueError, "level"),
+            (lambda run: _noise_grid(run, noise_levels=["0.1"]), TypeError, "level"),
+            (lambda run: _noise_grid(run, noise_levels=[True]), TypeError, "level"),  # bool: decided not a number
+            (lambda run: _noise_grid(run, noise_levels=[0.1], noise_kinds=["cauchy"]), ValueError, "kind"),
+            (lambda run: _noise_grid(run, noise_levels=[0], noise_kinds=["cauchy"]), ValueError, "kind"),
+            (lambda run: _noise_grid(run, noise_levels=[0.1], noise_kinds=[]), ValueError, "kind"),
+            (lambda run: _noise_grid(run, noise_levels=[0.1], datasets=[_bed_dataset()]), ValueError, "does not use y"),
+            (lambda run: _noise_grid(run, noise_levels=[0.1], datasets=[_noisy_dataset()]), ValueError, "already"),
+            (
+                lambda run: ExperimentGrid.from_dict({**_noise_grid(run).to_dict(), "noise_levels": ["0.1"]}, str(run)),
+                TypeError, "level",
+            ),
+            (
+                lambda run: ExperimentGrid.from_dict({**_noise_grid(run).to_dict(), "noise_kinds": []}, str(run)),
+                ValueError, "kind",
+            ),
+        ],
+        ids=[
+            "empty", "negative", "inf", "string-level", "bool", "kind", "unused-invalid-kind", "kinds-empty", "bed",
+            "noise-on-noise", "recipe-string-level", "recipe-empty-kinds",
+        ],
+    )  # fmt: skip
+    def test_noise_invalid_raises(self, tmp_path, build, error, match):
+        """Bad noise axes, or a dataset that cannot take noise, raise. (clause)"""
+        with pytest.raises(error, match=match):
+            build(tmp_path / "run")
+
+    @pytest.mark.parametrize(
+        "level", [1, 1.0, np.float64(1.0), np.int64(1)], ids=["int", "float", "np.float64", "np.int64"]
+    )
+    def test_noise_level_type_does_not_change_folder(self, tmp_path, level):
+        """A level equal to a grid level finds that level's folder. (regression)"""
+        run = tmp_path / "run"
+        grid = _noise_grid(run, noise_levels=[0, 1])
+        job = grid.build_job("ds1", "scripted", 7, level)
+        assert _folder(job, run) == "ds1_gaussian1.0"
+        job.run()
+        assert len(grid.load_results("ds1", "scripted", level)) == 1
+
+    def test_level_zero_ignores_the_kind(self, tmp_path):
+        """At level 0 any kind is accepted and the job is clean. (detail)"""
+        run = tmp_path / "run"
+        job = _noise_grid(run, noise_levels=[0, 0.1], noise_kinds=["laplace"]).build_job(
+            "ds1", "scripted", 7, 0, "uniform"
+        )
+        assert (_folder(job, run), job.info.noise_level, job.info.noise_kind) == ("ds1", 0.0, "gaussian")

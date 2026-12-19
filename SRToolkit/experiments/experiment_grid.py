@@ -1,8 +1,8 @@
 """Run grids of symbolic regression experiments, locally or on a cluster.
 
-- [ExperimentGrid][SRToolkit.experiments.experiment_grid.ExperimentGrid]: datasets × approaches ×
-  seeds. Saves itself as ``grid.json``, turns into jobs or command files, tracks progress and
-  merges results.
+- [ExperimentGrid][SRToolkit.experiments.experiment_grid.ExperimentGrid]: datasets × noise
+  conditions × approaches × seeds. Saves itself as ``grid.json``, turns into jobs or command
+  files, tracks progress and merges results.
 - [ExperimentJob][SRToolkit.experiments.experiment_grid.ExperimentJob]: one dataset × approach ×
   seed run that can be resumed and is saved to one result file.
 - [ExperimentInfo][SRToolkit.experiments.experiment_grid.ExperimentInfo]: a job's settings that
@@ -22,8 +22,16 @@ scheduler, then check ``grid.progress()`` and load the results as above. The sam
 available from the [command line][SRToolkit.experiments.__main__]:
 ``python -m SRToolkit.experiments run_job|adapt|commands|progress``.
 
+**Noise.** ``noise_levels`` and ``noise_kinds`` add noise to the targets ``y`` the search runs on
+(see [Dataset.with_noise][SRToolkit.dataset.dataset.Dataset.with_noise]), so the grid compares
+approaches across noise. Each job adds its noise when it starts, seeded by the job's seed, so
+every seed sees another draw; ``grid.json`` and the data cache hold only the clean data. The test
+split stays clean, and all noise conditions of a dataset share its adapted state. Adding noise
+levels to a grid keeps the results it already has.
+
 **Job files.** Each job keeps its files in one directory (in a grid,
-``results_dir/{dataset}/{approach}/``):
+``results_dir/{dataset}/{approach}/``, or ``results_dir/{dataset}_{kind}{level}/{approach}/`` with
+noise, e.g. ``NG-1_gaussian0.01``):
 
 - ``exp_{seed}.json``: its result, which marks it done;
 - ``exp_{seed}.sqlite``: its checkpoint (see [Checkpoints][SRToolkit.evaluation.evaluator]), while
@@ -54,7 +62,7 @@ import shlex
 import sqlite3
 import warnings
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -67,6 +75,7 @@ except ImportError:  # e.g. Windows: jobs are not locked
 from SRToolkit.approaches.approach import Approach, _check_adaptation_scope
 from SRToolkit.bundle._relocate import _auto_bind, _class_refs, _import_class
 from SRToolkit.dataset.benchmark import Benchmark
+from SRToolkit.dataset.data_source import _check_noise
 from SRToolkit.dataset.dataset import Dataset
 from SRToolkit.evaluation.callbacks import Callback, CallbackDispatcher, ExperimentEvent
 from SRToolkit.evaluation.model_store import (
@@ -76,6 +85,7 @@ from SRToolkit.evaluation.model_store import (
     _remove_checkpoint,
     _run_finished,
 )
+from SRToolkit.evaluation.ranking import build_ranking
 from SRToolkit.evaluation.results import Results
 
 # Lock files this process holds. status() must not open them: on NFS, flock is emulated by fcntl
@@ -121,6 +131,22 @@ def _check_grid_settings(
         raise ValueError(f"[{where}] snapshot_interval must be positive or None, got {snapshot_interval!r}.")
 
 
+def _check_noise_axes(where: str, levels: Sequence[float], kinds: Sequence[str]) -> tuple[list[float], list[str]]:
+    # The noise levels and kinds checked, as lists without duplicates in the given order.
+    if len(levels) == 0 or len(kinds) == 0:
+        raise ValueError(f"[{where}] noise_levels and noise_kinds must not be empty.")
+    for level in levels:
+        _check_noise(level, kinds[0], where)
+    for kind in kinds:
+        _check_noise(0.0, kind, where)
+    return list(dict.fromkeys(float(level) for level in levels)), list(dict.fromkeys(kinds))
+
+
+def _condition_name(dataset_name: str, noise_level: float, noise_kind: str) -> str:
+    # The dataset's name under a noise condition: its result folder and its label in progress().
+    return dataset_name if noise_level == 0 else f"{dataset_name}_{noise_kind}{noise_level!r}"
+
+
 def _bind_or_warn(config: dict) -> dict:
     # _auto_bind, but a bundle that cannot be resolved only warns: the config stays unbound and the
     # job fails when it runs, instead of from_dict.
@@ -159,6 +185,11 @@ class ExperimentInfo:
         keep_all_models: As for
             [get_results][SRToolkit.evaluation.evaluator.Evaluator.get_results]: ``False``
             saves only the ``top_k`` models and a summary of the run. Default ``True``.
+        noise_level: Level of the noise added to the dataset's ``y`` before the run, seeded by
+            ``seed`` (see [Dataset.with_noise][SRToolkit.dataset.dataset.Dataset.with_noise]).
+            Default ``0.0``: none.
+        noise_kind: Kind of the noise, as for ``with_noise``; unused when ``noise_level`` is
+            ``0``. Default ``"gaussian"``.
 
     Examples:
         >>> info = ExperimentInfo(seed=42, result_path="/results/exp_42.json")
@@ -173,6 +204,8 @@ class ExperimentInfo:
     keep_checkpoint: bool = False
     snapshot_interval: float | None = 300.0
     keep_all_models: bool = True
+    noise_level: float = 0.0
+    noise_kind: str = "gaussian"
 
     def to_dict(self) -> dict:
         """Return the fields as a JSON-safe dict.
@@ -218,7 +251,7 @@ class ExperimentJob:
             callback instances. ``None`` for none.
 
     Attributes:
-        dataset_name: Name of the dataset.
+        dataset_name: Name of the dataset (without noise; the noise is in ``info``).
         approach_name: Name of the approach.
         seed: Random seed (from ``info``).
         info: The job's [ExperimentInfo][SRToolkit.experiments.experiment_grid.ExperimentInfo].
@@ -352,7 +385,10 @@ class ExperimentJob:
     def run(self, rerun: bool = False) -> None:
         """Run the experiment and save its result to ``result_path``.
 
-        A done job does nothing unless ``rerun``. The approach adapts as its
+        A done job does nothing unless ``rerun``. With ``info.noise_level`` above ``0``, the run
+        uses the dataset with that noise added, seeded by ``info.seed`` and keeping the dataset's
+        name (see [Dataset.with_noise][SRToolkit.dataset.dataset.Dataset.with_noise]). The approach
+        adapts as its
         [adaptation_scope][SRToolkit.approaches.approach.Approach.adaptation_scope] says
         (``"once"``: with ``info.adapted_state_path``). An unfinished job resumes from its
         checkpoint; an approach whose runs cannot be resumed (see
@@ -434,7 +470,7 @@ class ExperimentJob:
                 snapshot_interval=self.info.snapshot_interval,
             )
             try:
-                evaluator._experiment_id = f"{self.dataset_name}_{self.approach_name}_{self.info.seed}"
+                evaluator._experiment_id = f"{self._condition_name()}_{self.approach_name}_{self.info.seed}"
                 dispatcher: CallbackDispatcher | None = None
                 if self._callback_configs:
                     cbs = [Callback.from_config_dict(d) for d in self._callback_configs]
@@ -476,7 +512,8 @@ class ExperimentJob:
         """Continue the job's run with new limits and save the result.
 
         The run, done or not, continues from the job's checkpoint as in
-        [extend_run][SRToolkit.dataset.dataset.Dataset.extend_run], after adapting as in
+        [extend_run][SRToolkit.dataset.dataset.Dataset.extend_run], on the dataset with the job's
+        noise and after adapting, both as in
         [run][SRToolkit.experiments.experiment_grid.ExperimentJob.run]. The new result replaces
         the old one. A done job keeps its old result, and its status ``"done"``, until the
         extension finishes; ``run`` on such a job does nothing. An interrupt keeps the checkpoint and
@@ -555,14 +592,21 @@ class ExperimentJob:
             finally:
                 _held_locks.discard(lock_path)
 
+    def _condition_name(self) -> str:
+        return _condition_name(self.dataset_name, self.info.noise_level, self.info.noise_kind)
+
     def _dataset_and_approach(self) -> tuple[Dataset, Approach]:
-        # The job's dataset and approach; the constructor sets exactly one of the instance and the
-        # dict of each.
+        # The job's dataset, with the info's noise, and approach; the constructor sets exactly one
+        # of the instance and the dict of each.
         if self._dataset_instance is not None:
             dataset = self._dataset_instance
         else:
             assert self._dataset_dict is not None
             dataset = Dataset.from_dict(self._dataset_dict)
+        if self.info.noise_level != 0:
+            dataset = dataset.with_noise(
+                self.info.noise_level, kind=self.info.noise_kind, seed=self.info.seed, dataset_name=self.dataset_name
+            )
         if self._approach_instance is not None:
             approach = self._approach_instance
         else:
@@ -587,24 +631,33 @@ class ExperimentJob:
             os.remove(self._lock_path)
 
     def __repr__(self) -> str:
-        """Return the job's dataset, approach, seed and status."""
+        """Return the job's dataset, approach, seed, noise (if any) and status."""
+        noise = "" if self.info.noise_level == 0 else f", noise=({self.info.noise_level!r}, {self.info.noise_kind!r})"
         return (
             f"ExperimentJob(dataset={self.dataset_name!r}, approach={self.approach_name!r}, "
-            f"seed={self.seed}, status={self.status!r})"
+            f"seed={self.seed}{noise}, status={self.status!r})"
         )
 
 
 class ExperimentGrid:
-    """A grid of symbolic regression experiments: datasets × approaches × seeds.
+    """A grid of symbolic regression experiments: datasets × noise conditions × approaches × seeds.
 
     Each experiment is an [ExperimentJob][SRToolkit.experiments.experiment_grid.ExperimentJob]
     that runs one approach on one dataset with one seed and saves its result to
-    ``results_dir/{dataset}/{approach}/exp_{seed}.json``. Run the jobs locally with
+    ``results_dir/{dataset}/{approach}/exp_{seed}.json`` (``{dataset}_{kind}{level}`` in place of
+    ``{dataset}`` with noise). Run the jobs locally with
     [create_jobs][SRToolkit.experiments.experiment_grid.ExperimentGrid.create_jobs] or on a
     cluster with [save_commands][SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands]
     (see [experiment_grid][SRToolkit.experiments.experiment_grid] for the workflow). Every
     (dataset, approach) pair runs with the same seeds ``initial_seed``, ...,
     ``initial_seed + num_experiments - 1``, so approaches are compared on equal terms.
+
+    With noise, each dataset runs under several noise conditions: once without noise (if
+    ``noise_levels`` contains ``0``) and once for each pair of a kind from ``noise_kinds`` and a
+    nonzero level. For example, ``noise_levels=[0, 0.01, 0.1]`` with
+    ``noise_kinds=["gaussian", "laplace"]`` gives five conditions: no noise, gaussian 0.01,
+    gaussian 0.1, laplace 0.01 and laplace 0.1. Each job draws its own noise, seeded by its seed
+    (see [experiment_grid][SRToolkit.experiments.experiment_grid]).
 
     Args:
         datasets: A [Dataset][SRToolkit.dataset.dataset.Dataset], a
@@ -628,14 +681,28 @@ class ExperimentGrid:
         keep_checkpoint: As in ``ExperimentInfo``, for every job. Default ``False``.
         snapshot_interval: As in ``ExperimentInfo``, for every job; positive or ``None``. Default
             ``300.0``.
+        noise_levels: Noise levels: the noise's standard deviation relative to that of ``y``
+            (see [Dataset.with_noise][SRToolkit.dataset.dataset.Dataset.with_noise]); finite and
+            ``>= 0``, ``0`` for none. ``None``: ``[0]``, no noise.
+        noise_kinds: Noise kinds used with the levels above ``0``: ``"gaussian"``,
+            ``"uniform"``, ``"laplace"`` or ``"srbench"``. ``None``: ``["gaussian"]``.
 
     Raises:
         ValueError: If ``num_experiments < 1``, ``keep_all_models`` is ``False`` and
             ``top_k < 1``, ``snapshot_interval`` is neither positive nor ``None``, two datasets or
-            two approaches share a name, a dataset has no ``benchmark`` or ``version``, or the data
+            two approaches share a name, a dataset has no ``benchmark`` or ``version``, the data
             cache holds other data under a dataset's name (see
-            [Dataset.to_dict][SRToolkit.dataset.dataset.Dataset.to_dict]).
-        TypeError: If an element of ``datasets`` is neither a ``Dataset`` nor a ``Benchmark``.
+            [Dataset.to_dict][SRToolkit.dataset.dataset.Dataset.to_dict]), a noise level or kind
+            is invalid, or a level is above ``0`` and a dataset cannot get noise (see
+            [add_dataset][SRToolkit.experiments.experiment_grid.ExperimentGrid.add_dataset]).
+        TypeError: If an element of ``datasets`` is neither a ``Dataset`` nor a ``Benchmark``, or
+            a noise level is not a real number.
+
+    Attributes:
+        noise_levels: The noise levels as floats, duplicates dropped, in the given order. In a
+            result folder ``{dataset}_{kind}{level}`` a level is written as Python's ``repr`` of
+            the float, e.g. ``NG-1_gaussian0.01``, ``NG-1_laplace1e-05``, ``NG-1_gaussian1.0``.
+        noise_kinds: The noise kinds, duplicates dropped, in the given order.
 
     Examples:
         >>> from SRToolkit.approaches import ProGED
@@ -659,8 +726,15 @@ class ExperimentGrid:
         keep_all_models: bool = True,
         keep_checkpoint: bool = False,
         snapshot_interval: float | None = 300.0,
+        noise_levels: Sequence[float] | None = None,
+        noise_kinds: Sequence[str] | None = None,
     ) -> None:
         _check_grid_settings("ExperimentGrid", num_experiments, top_k, keep_all_models, snapshot_interval)
+        self.noise_levels, self.noise_kinds = _check_noise_axes(
+            "ExperimentGrid",
+            [0.0] if noise_levels is None else noise_levels,
+            ["gaussian"] if noise_kinds is None else noise_kinds,
+        )
         self.keep_all_models = keep_all_models
         self.keep_checkpoint = keep_checkpoint
         self.snapshot_interval = snapshot_interval
@@ -733,9 +807,11 @@ class ExperimentGrid:
 
         Raises:
             ValueError: If a dataset with the same name is already in the grid, a dataset has no
-                ``benchmark`` or ``version``, or the data cache holds other data under a dataset's
-                name (see [Dataset.to_dict][SRToolkit.dataset.dataset.Dataset.to_dict]). Nothing is
-                added then.
+                ``benchmark`` or ``version``, the data cache holds other data under a dataset's
+                name (see [Dataset.to_dict][SRToolkit.dataset.dataset.Dataset.to_dict]), or the grid
+                has a noise level above ``0`` and a dataset's ranking does not use ``y`` (e.g.
+                ``"bed"``) or the dataset already has noise (``dataset_metadata["noise"]``).
+                Nothing is added then.
             TypeError: If ``dataset`` is neither a ``Dataset`` nor a ``Benchmark``.
         """
         if isinstance(dataset, Benchmark):
@@ -744,12 +820,23 @@ class ExperimentGrid:
             named = [(dataset.dataset_name, dataset)]
         else:
             raise TypeError(f"[ExperimentGrid] datasets must be a Dataset or Benchmark, got {type(dataset).__name__}.")
-        for name, _ in named:
+        noisy = any(level != 0 for level in self.noise_levels)
+        for name, ds in named:
             if name in self.datasets:
                 raise ValueError(
                     f"[ExperimentGrid] Duplicate dataset name '{name}'. "
                     f"Rename one of the datasets before passing it to ExperimentGrid "
                     f"(e.g. set ds.dataset_name = 'new_name')."
+                )
+            if noisy and not build_ranking(ds.ranking_function).needs_targets:
+                raise ValueError(
+                    f"[ExperimentGrid] Dataset '{name}' has ranking '{ds.ranking_function}', which does not use y, "
+                    "so the grid's noise levels would change nothing for it."
+                )
+            if noisy and "noise" in (ds.dataset_metadata or {}):
+                raise ValueError(
+                    f"[ExperimentGrid] Dataset '{name}' already has noise, and the grid would add more; "
+                    "add the clean dataset instead."
                 )
         # Serialise all of them before adding any, so a failing dataset adds nothing.
         self.datasets.update({name: ds.to_dict() for name, ds in named})
@@ -857,8 +944,21 @@ class ExperimentGrid:
                 return self.datasets[dataset_name], config
         raise KeyError(f"[ExperimentGrid] No approach named {approach_name!r} in this grid.")
 
-    def build_job(self, dataset_name: str, approach_name: str, seed: int) -> ExperimentJob:
-        """Return the job of one (dataset, approach, seed) triple.
+    def _conditions(self) -> list[tuple[float, str]]:
+        # The (level, kind) noise conditions: level 0 once (its kind is unused), then each kind
+        # with each other level.
+        zero = [(0.0, self.noise_kinds[0])] if 0 in self.noise_levels else []
+        return zero + [(level, kind) for kind in self.noise_kinds for level in self.noise_levels if level != 0]
+
+    def build_job(
+        self,
+        dataset_name: str,
+        approach_name: str,
+        seed: int,
+        noise_level: float = 0.0,
+        noise_kind: str = "gaussian",
+    ) -> ExperimentJob:
+        """Return the job of one (dataset, noise condition, approach, seed).
 
         This is how a ``run_job`` command rebuilds its job from ``grid.json``.
 
@@ -867,14 +967,18 @@ class ExperimentGrid:
             approach_name: Name of an approach in this grid.
             seed: Random seed of the run, one of the grid's seeds ``initial_seed``, ...,
                 ``initial_seed + num_experiments - 1``.
+            noise_level: One of the grid's ``noise_levels``. Default ``0.0``: no noise.
+            noise_kind: One of the grid's ``noise_kinds``; ignored (and not checked) when
+                ``noise_level`` is ``0``. Default ``"gaussian"``.
 
         Returns:
             The [ExperimentJob][SRToolkit.experiments.experiment_grid.ExperimentJob], with its
-            result at ``results_dir/{dataset_name}/{approach_name}/exp_{seed}.json``.
+            result at ``results_dir/{dataset_name}/{approach_name}/exp_{seed}.json``, or under
+            ``{dataset_name}_{noise_kind}{noise_level}`` with noise.
 
         Raises:
             KeyError: If ``dataset_name`` or ``approach_name`` is not in the grid.
-            ValueError: If ``seed`` is not one of the grid's seeds.
+            ValueError: If ``seed``, ``noise_level`` or ``noise_kind`` is not one of the grid's.
         """
         dataset_dict, approach_config = self._configs(dataset_name, approach_name)
         if not self.initial_seed <= seed < self.initial_seed + self.num_experiments:
@@ -882,19 +986,27 @@ class ExperimentGrid:
                 f"[ExperimentGrid] seed {seed} is not one of the grid's seeds "
                 f"{self.initial_seed}..{self.initial_seed + self.num_experiments - 1}."
             )
+        if noise_level not in self.noise_levels or (noise_level != 0 and noise_kind not in self.noise_kinds):
+            raise ValueError(
+                f"[ExperimentGrid] noise ({noise_level!r}, {noise_kind!r}) is not one of the grid's: levels "
+                f"{self.noise_levels}, kinds {self.noise_kinds}."
+            )
+        folder = _condition_name(dataset_name, float(noise_level), noise_kind)
         info = ExperimentInfo(
             seed=seed,
-            result_path=os.path.join(self.results_dir, dataset_name, approach_name, f"exp_{seed}.json"),
+            result_path=os.path.join(self.results_dir, folder, approach_name, f"exp_{seed}.json"),
             top_k=self.top_k,
             adapted_state_path=self._adapted_states.get(approach_name, {}).get(dataset_name),
             keep_all_models=self.keep_all_models,
             keep_checkpoint=self.keep_checkpoint,
             snapshot_interval=self.snapshot_interval,
+            noise_level=float(noise_level),
+            noise_kind=noise_kind if noise_level != 0 else "gaussian",
         )
         return ExperimentJob(dataset=dataset_dict, approach=approach_config, info=info, callbacks=self.callback_configs)
 
     def create_jobs(self, skip_completed: bool = True) -> list[ExperimentJob]:
-        """Return the grid's jobs, one per (dataset, approach, seed) triple.
+        """Return the grid's jobs, one per (dataset, noise condition, approach, seed).
 
         Neither adapts nor loads data: to run the jobs in parallel, call
         [adapt_if_missing][SRToolkit.experiments.experiment_grid.ExperimentGrid.adapt_if_missing]
@@ -909,7 +1021,7 @@ class ExperimentGrid:
 
         Returns:
             The [ExperimentJob][SRToolkit.experiments.experiment_grid.ExperimentJob]-s, grouped by
-            approach, then by dataset, in seed order.
+            approach, then by dataset, then by noise condition, in seed order.
 
         See Also:
             - [save_commands][SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands]:
@@ -918,11 +1030,12 @@ class ExperimentGrid:
         jobs: list[ExperimentJob] = []
         for approach_config in self.approach_configs:
             for dataset_name in self.datasets:
-                for i in range(self.num_experiments):
-                    job = self.build_job(dataset_name, approach_config["name"], self.initial_seed + i)
-                    if skip_completed and job.status in ("done", "running"):
-                        continue
-                    jobs.append(job)
+                for level, kind in self._conditions():
+                    for i in range(self.num_experiments):
+                        job = self.build_job(dataset_name, approach_config["name"], self.initial_seed + i, level, kind)
+                        if skip_completed and job.status in ("done", "running"):
+                            continue
+                        jobs.append(job)
         return jobs
 
     def save_commands(
@@ -944,6 +1057,8 @@ class ExperimentGrid:
           with the same ``skip_completed``::
 
               python -m SRToolkit.experiments run_job --grid /path/grid.json --dataset NG-1 --approach ProGED --seed 0
+
+          with ``--noise LEVEL --noise-kind KIND`` added for a job with noise.
 
         - ``prepare_<name of path>`` next to it, only if some ``"once"``-scoped approaches still
           need their adapted state: one ``adapt`` line per (approach, dataset) pair::
@@ -1000,7 +1115,13 @@ class ExperimentGrid:
                 f"--grid {grid_path} "
                 f"--dataset {shlex.quote(job.dataset_name)} "
                 f"--approach {shlex.quote(job.approach_name)} "
-                f"--seed {job.seed}" + (" --rerun" if not skip_completed and job.status == "done" else "")
+                f"--seed {job.seed}"
+                + (
+                    f" --noise {job.info.noise_level!r} --noise-kind {job.info.noise_kind}"
+                    if job.info.noise_level
+                    else ""
+                )
+                + (" --rerun" if not skip_completed and job.status == "done" else "")
             )
 
         os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
@@ -1014,30 +1135,32 @@ class ExperimentGrid:
     def progress(self) -> None:
         """Print a dataset × approach progress table to stdout.
 
-        Each cell shows ``done/total`` for that pair (see
+        A grid with noise has one row per dataset and noise condition, named as its result folder
+        (e.g. ``NG-1_gaussian0.01``). Each cell shows ``done/total`` for that row and approach (see
         [status][SRToolkit.experiments.experiment_grid.ExperimentJob.status]). If any job is
         running, interrupted or crashed, a blank line follows, then their counts (zero counts left
-        out) and one line per interrupted or crashed job, in dataset, approach, seed order; running
-        these again resumes them.
+        out) and one line per interrupted or crashed job, named by its row, in table order;
+        running these again resumes them.
 
         Example output::
 
-            Dataset    ProGED   EDHiE
-            -------------------------
-            NG-1          5/5     3/5
-            NG-2          2/5     0/5
+            Dataset              ProGED   EDHiE
+            -----------------------------------
+            NG-1                    5/5     3/5
+            NG-1_gaussian0.01       2/5     0/5
 
             running 2, crashed 1
-            crashed      NG-2 / ProGED / seed 3
+            crashed      NG-1_gaussian0.01 / ProGED / seed 3
         """
-        dataset_names = list(self.datasets.keys())
         approach_names = [cfg["name"] for cfg in self.approach_configs]
-        statuses = {
-            (dataset_name, approach_name, seed): self.build_job(dataset_name, approach_name, seed).status
-            for dataset_name in dataset_names
-            for approach_name in approach_names
-            for seed in range(self.initial_seed, self.initial_seed + self.num_experiments)
-        }
+        statuses = {}
+        for name in self.datasets:
+            for level, kind in self._conditions():
+                for approach_name in approach_names:
+                    for seed in range(self.initial_seed, self.initial_seed + self.num_experiments):
+                        job = self.build_job(name, approach_name, seed, level, kind)
+                        statuses[_condition_name(name, level, kind), approach_name, seed] = job.status
+        dataset_names = list(dict.fromkeys(row for row, _, _ in statuses))
 
         total_str = str(self.num_experiments)
         ds_w = max(len(n) for n in dataset_names + ["Dataset"]) + 2
@@ -1064,12 +1187,17 @@ class ExperimentGrid:
                 if status in ("interrupted", "crashed"):
                     print(f"{status:<13}{dataset_name} / {approach_name} / seed {seed}")
 
-    def load_results(self, dataset_name: str, approach_name: str) -> Results:
-        """Load and merge the results of the done experiments of a (dataset, approach) pair.
+    def load_results(
+        self, dataset_name: str, approach_name: str, noise_level: float = 0.0, noise_kind: str = "gaussian"
+    ) -> Results:
+        """Load and merge the done experiments of a (dataset, approach) pair under one noise condition.
 
         Args:
             dataset_name: Name of the dataset.
             approach_name: Name of the approach.
+            noise_level: As for
+                [build_job][SRToolkit.experiments.experiment_grid.ExperimentGrid.build_job].
+            noise_kind: As for ``build_job``.
 
         Returns:
             [Results][SRToolkit.evaluation.results.Results] with one
@@ -1077,13 +1205,14 @@ class ExperimentGrid:
 
         Raises:
             KeyError: If ``dataset_name`` or ``approach_name`` is not in the grid.
+            ValueError: If the noise condition is not one of the grid's.
 
         See Also:
             - [Results][SRToolkit.evaluation.results.Results]: compare and summarise the runs.
         """
         merged = Results()
         for seed in range(self.initial_seed, self.initial_seed + self.num_experiments):
-            job = self.build_job(dataset_name, approach_name, seed)
+            job = self.build_job(dataset_name, approach_name, seed, noise_level, noise_kind)
             if job._is_done():
                 merged += Results.load(job.result_path)
         return merged
@@ -1115,6 +1244,8 @@ class ExperimentGrid:
             "keep_all_models": self.keep_all_models,
             "keep_checkpoint": self.keep_checkpoint,
             "snapshot_interval": self.snapshot_interval,
+            "noise_levels": self.noise_levels,
+            "noise_kinds": self.noise_kinds,
             "datasets": {name: dict(cfg) for name, cfg in self.datasets.items()},
             "approaches": [dict(cfg) for cfg in self.approach_configs],
             "callbacks": ([dict(cfg) for cfg in self.callback_configs] if self.callback_configs is not None else None),
@@ -1151,6 +1282,7 @@ class ExperimentGrid:
             ValueError: If ``config`` is not an ExperimentGrid recipe or has an unsupported
                 ``format_version``, ``results_dir`` is missing for a dict, or a setting in it is
                 invalid (as for [ExperimentGrid][SRToolkit.experiments.experiment_grid.ExperimentGrid]).
+            TypeError: If a noise level in it is not a real number.
 
         See Also:
             - [save][SRToolkit.experiments.experiment_grid.ExperimentGrid.save]: write the
@@ -1214,6 +1346,9 @@ class ExperimentGrid:
         _check_grid_settings(
             "ExperimentGrid.from_dict", grid.num_experiments, grid.top_k, grid.keep_all_models, grid.snapshot_interval
         )
+        grid.noise_levels, grid.noise_kinds = _check_noise_axes(
+            "ExperimentGrid.from_dict", d.get("noise_levels", [0.0]), d.get("noise_kinds", ["gaussian"])
+        )
         states = adapted_states if adapted_states is not None else d.get("adapted_states", {})
         grid._adapted_states = {
             approach: {dataset: os.path.abspath(path) for dataset, path in paths.items()}
@@ -1249,9 +1384,11 @@ class ExperimentGrid:
         """Return the grid's size and ``results_dir``."""
         ds_count = len(self.datasets)
         ap_count = len(self.approach_configs)
-        total = ds_count * ap_count * self.num_experiments
+        noise_count = len(self._conditions())
+        total = ds_count * noise_count * ap_count * self.num_experiments
+        noise = f"{noise_count} noise conditions × " if noise_count > 1 else ""
         return (
-            f"ExperimentGrid({ds_count} datasets × {ap_count} approaches × "
+            f"ExperimentGrid({ds_count} datasets × {noise}{ap_count} approaches × "
             f"{self.num_experiments} experiments = {total} jobs, "
             f"results_dir={self.results_dir!r})"
         )

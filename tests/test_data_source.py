@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 
 from SRToolkit.dataset import data_cache, data_source
-from SRToolkit.dataset.data_source import DataSource, FallbackSource, SampleSource, UrlSource
+from SRToolkit.dataset.data_source import DataSource, FallbackSource, NoisySource, SampleSource, UrlSource
 from SRToolkit.dataset.dataset import Dataset
 from SRToolkit.dataset.sampling import UniformSampling
 from SRToolkit.utils import SymbolLibrary
@@ -196,8 +196,9 @@ class TestDataSource:
             SampleSource(n_samples=5, seed=None),
             FallbackSource([UrlSource("https://example.org/a.zip"), SampleSource(n_samples=5, seed=2)]),
             FallbackSource([UrlSource("https://example.org/a.zip")]),
+            NoisySource(UrlSource("https://example.org/a.zip"), "eq", 0.05, kind="laplace", seed=7),
         ],
-        ids=["url", "sample", "sample-unseeded", "fallback-nested", "fallback-single"],
+        ids=["url", "sample", "sample-unseeded", "fallback-nested", "fallback-single", "noisy"],
     )
     def test_from_dict_round_trips_each_source(self, source):
         """from_dict rebuilds a source from its JSON'd to_dict. (clause)"""
@@ -240,8 +241,19 @@ class TestDataSource:
                     ],
                 },
             ),
+            (
+                lambda: NoisySource(SampleSource(n_samples=5, seed=2), "eq", 0.1, seed=3),
+                {
+                    "source_class": f"{_MOD}.NoisySource",
+                    "source": {"source_class": f"{_MOD}.SampleSource", "n_samples": 5, "seed": 2},
+                    "base_key": "eq",
+                    "level": 0.1,
+                    "kind": "gaussian",
+                    "seed": 3,
+                },
+            ),
         ],
-        ids=["url", "sample", "sample-defaults", "fallback"],
+        ids=["url", "sample", "sample-defaults", "fallback", "noisy"],
     )
     def test_to_dict_lists_parameters_and_class_path(self, make, expected):
         """to_dict holds the parameters and the class path. (clause)"""
@@ -263,7 +275,11 @@ class TestDataSource:
         with pytest.raises(exc, match=match):
             DataSource.from_dict(d)
 
-    @pytest.mark.parametrize("cls", [UrlSource, SampleSource, FallbackSource], ids=["url", "sample", "fallback"])
+    @pytest.mark.parametrize(
+        "cls",
+        [UrlSource, SampleSource, FallbackSource, NoisySource],
+        ids=["url", "sample", "fallback", "noisy"],
+    )
     def test_subclass_from_dict_none_raises(self, cls):
         """A subclass's from_dict(None) raises ValueError. (clause)"""
         with pytest.raises(ValueError, match="None"):
@@ -744,3 +760,75 @@ class TestFallbackSource:
         """An empty source list raises ValueError. (clause)"""
         with pytest.raises(ValueError, match="source"):
             make()
+
+
+# ---------------------------------------------------------------------------
+# NoisySource: the base data plus noise
+# ---------------------------------------------------------------------------
+def _base_path():
+    return data_cache.dataset_path("bench", "1.0.0", "eq")
+
+
+def _write_base_without_y():
+    _base_path().parent.mkdir(parents=True, exist_ok=True)
+    np.savez(_base_path(), X=np.ones((3, 2)))
+
+
+class TestNoisySource:
+    def test_materialize_builds_base_then_adds_noise(self, cache, tmp_path):
+        """A missing base is cached first; y gets with_noise's noise. (clause)"""
+        path = data_cache.dataset_path("bench", "1.0.0", "eq_noisy")
+        NoisySource(SampleSource(n_samples=50, seed=0), "eq", 0.1, seed=1).materialize(
+            path, _config(dataset_name="eq_noisy")
+        )
+        SampleSource(n_samples=50, seed=0).materialize(tmp_path / "ref.npz", _config())
+        with np.load(_base_path()) as base, np.load(tmp_path / "ref.npz") as ref, np.load(path) as out:
+            np.testing.assert_array_equal(base["X"], ref["X"])
+            np.testing.assert_array_equal(base["y"], ref["y"])
+            np.testing.assert_array_equal(out["X"], ref["X"])
+            expected = Dataset(ref["X"], SymbolLibrary.default_symbols(2), y=ref["y"]).with_noise(0.1, seed=1).y
+            np.testing.assert_array_equal(out["y"], expected)
+
+    def test_materialize_reuses_cached_base(self, cache):
+        """A cached base is reused; the base source is not called. (clause)"""
+        X, y = np.arange(6.0).reshape(3, 2), np.array([1.0, 2.0, 3.0])
+        _base_path().parent.mkdir(parents=True, exist_ok=True)
+        np.savez(_base_path(), X=X, y=y)
+        path = data_cache.dataset_path("bench", "1.0.0", "eq_noisy")
+        # _Custom.materialize raises, so calling the base source would fail the test.
+        NoisySource(_Custom(7), "eq", 0.1, seed=1).materialize(path, _config(dataset_name="eq_noisy"))
+        with np.load(path) as out:
+            np.testing.assert_array_equal(out["X"], X)
+            assert not np.array_equal(out["y"], y)
+
+    @pytest.mark.parametrize(
+        "setup, error, match",
+        [
+            (_write_base_without_y, ValueError, r"\by\b"),
+            (lambda: None, NotImplementedError, None),
+        ],
+        ids=["base-no-y", "source-fails"],
+    )
+    def test_materialize_raises(self, cache, setup, error, match):
+        """A base without y raises ValueError; errors of source propagate. (clause)"""
+        setup()
+        path = data_cache.dataset_path("bench", "1.0.0", "eq_noisy")
+        with pytest.raises(error, match=match):
+            NoisySource(_Custom(7), "eq", 0.1, seed=1).materialize(path, _config(dataset_name="eq_noisy"))
+
+    @pytest.mark.parametrize(
+        "kwargs, error, match",
+        [
+            ({"level": "0.1"}, TypeError, "level"),
+            ({"level": -0.1}, ValueError, "level"),
+            ({"level": float("inf")}, ValueError, "level"),
+            ({"level": 0.1, "kind": "cauchy"}, ValueError, "kind"),
+            ({"level": 0.1, "seed": None}, TypeError, "seed"),
+            ({"level": 0.1, "seed": True}, TypeError, "seed"),
+        ],
+        ids=["string", "negative", "infinite", "kind", "seed-none", "seed-bool"],
+    )
+    def test_invalid_raises(self, kwargs, error, match):
+        """A non-real, negative or infinite level, unknown kind or non-int seed raises. (clause)"""
+        with pytest.raises(error, match=match):
+            NoisySource(SampleSource(n_samples=5, seed=0), "eq", **{"seed": 1, **kwargs})

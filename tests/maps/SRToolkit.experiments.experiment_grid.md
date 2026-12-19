@@ -11,10 +11,11 @@ the `stacklevel` of warnings; the column padding of `progress`; the indentation 
 ## ExperimentInfo, ExperimentInfo.to_dict, ExperimentInfo.from_dict
 
 **Behaviour**
-- to_dict is JSON-safe and from_dict rebuilds an equal info. → `info_from_dict[json-round-trip]`
+- to_dict is JSON-safe and from_dict rebuilds an equal info, noise fields included. → `info_from_dict[json-round-trip]`
 
 **Edge cases**
-- A dict with only seed and result_path gets the documented defaults. → `info_from_dict[missing-defaults]`
+- A dict with only seed and result_path gets the documented defaults (no noise, gaussian).
+  → `info_from_dict[missing-defaults]`
 
 **Not tested, on purpose**
 - An unknown extra field raises TypeError. (decided: leave)
@@ -70,6 +71,9 @@ the `stacklevel` of warnings; the column padding of `progress`; the indentation 
 - keep_checkpoint keeps one compacted file that the result refers to. → `kept_checkpoint_is_referenced_by_result`
 - The saved result carries the test-split score (also from a finished checkpoint);
   the dataset dict's holdout section applies. → `saved_result_has_test_score`
+- With noise, the train y gets noise seeded by the job's seed (RMSE of a fixed expression by hand);
+  the result keeps the dataset's name and records the noise. → `noisy_job_data_and_results`
+- With noise, the test split stays clean. → `saved_result_has_test_score[noisy]`
 
 **Guarantees**
 - A failing rerun changes no file and searches nothing (locked, compact top_k < 1, failing setup).
@@ -97,6 +101,7 @@ the `stacklevel` of warnings; the column padding of `progress`; the indentation 
   compacted, without the job's callbacks. → `extend_continues_run_to_new_budget`
 - A done job keeps its result until the extension finishes. → `interrupted_extension_keeps_done_result`
 - run and extend use the saved "once" state and the snapshot interval. → `extend_uses_adapted_state_and_snapshot_interval`
+- extend runs on the dataset with the job's noise. → `extend_continues_run_to_new_budget[noisy]`
 
 **Raises**
 - ValueError: no checkpoint (never started, or done without keep_checkpoint). → `extend_without_checkpoint_or_while_locked_raises`
@@ -112,15 +117,27 @@ the `stacklevel` of warnings; the column padding of `progress`; the indentation 
 - Datasets, benchmarks and approaches may be single objects or lists. → `grid_accepts_single_list_or_benchmark`
 - Documented defaults: seeds from 0, top_k 20, no checkpoint, 300 s snapshots, all models. → `grid_defaults`
 - A relative state path is made absolute. → `grid_relative_paths_are_made_absolute[adapted_states]`
+- Noise conditions: level 0 once, then every kind with every other level; noise_kinds None is
+  gaussian; noise_levels / noise_kinds are normalised (floats, no duplicates, in order).
+  → `noise_conditions_jobs_and_paths`
+- All noise conditions of a dataset share its adapted state; one adapt line. → `noise_conditions_share_adapted_state`
+- Adding noise levels to a clean grid keeps its done results. → `adding_noise_levels_keeps_finished_results`
+
+**Edge cases**
+- With only level 0, any dataset is accepted (BED ranking, already noisy). → `level_zero_accepts_any_dataset`
 
 **Raises**
 - ValueError / TypeError: compact top_k below 1, bad snapshot_interval, duplicate names, wrong dataset
   type, num_experiments below 1. → `grid_invalid_arguments_raise`
+- ValueError: empty, negative or infinite level, empty or unknown kind (also unused at level 0), a level
+  above 0 for a dataset whose ranking does not use y or that already has noise. → `noise_invalid_raises`
+- TypeError: a level that is not a real number (a string; bool, decided). → `noise_invalid_raises[string-level]`, `noise_invalid_raises[bool]`
 
 **Regressions**
 - A relative results_dir was not made absolute. → `grid_relative_paths_are_made_absolute[results_dir]`
 - A wrong dataset type raised ValueError, not TypeError; num_experiments below 1 was accepted.
   → `grid_invalid_arguments_raise[wrong-type]`, `grid_invalid_arguments_raise[num_experiments-0]`
+- noise_kinds=[] silently became ["gaussian"]. → `noise_invalid_raises[kinds-empty]`
 
 ## ExperimentGrid.add_approach, ExperimentGrid.add_dataset
 
@@ -130,6 +147,8 @@ the `stacklevel` of warnings; the column padding of `progress`; the indentation 
 **Raises**
 - ValueError: duplicate name, unknown adaptation_scope. → `add_invalid_raises`
 - ValueError from one dataset of a benchmark: none of it is added. → `add_benchmark_adds_nothing_if_one_raises`
+- ValueError: in a grid with a level above 0, a dataset whose ranking does not use y or that already
+  has noise; nothing is added. → `add_dataset_to_noisy_grid_checks_noise`
 - TypeError: wrong dataset type. → `add_invalid_raises[wrong-type]`
 
 **Not tested, on purpose**
@@ -167,20 +186,32 @@ the `stacklevel` of warnings; the column padding of `progress`; the indentation 
 
 **Behaviour**
 - Places the result under results_dir/dataset/approach and passes the grid's settings and callbacks. → `build_job_paths_and_settings`
+- With noise, the folder is {dataset}_{kind}{repr(float(level))}. → `noise_conditions_jobs_and_paths`, `noise_level_type_does_not_change_folder`
+
+**Edge cases**
+- At level 0 any kind is accepted, even one not in the grid; the job is clean. (decided)
+  → `level_zero_ignores_the_kind`
 
 **Raises**
 - KeyError: unknown dataset or approach name. → `build_job_unknown_name_raises`
 - ValueError: a seed outside initial_seed .. initial_seed + num_experiments - 1. → `build_job_seed_outside_grid_raises`
+- ValueError: a noise level or kind (above level 0) the grid does not have. → `noise_outside_grid_raises`
 
 **Regressions**
 - An unknown approach raised ValueError; a seed outside the grid was accepted.
   → `build_job_unknown_name_raises[approach]`, `build_job_seed_outside_grid_raises`
+- An int or numpy level equal to a grid level used another folder (`1`, `np.float64(1.0)`).
+  → `noise_level_type_does_not_change_folder`
 
 ## ExperimentGrid.create_jobs
 
 **Behaviour**
 - Lists every (approach, dataset, seed) triple in that order. → `create_jobs_covers_cross_product_in_order`
 - skip_completed leaves out done and running jobs only. → `create_jobs_skips_done_and_running`
+- Covers every noise condition. → `noise_conditions_jobs_and_paths`
+
+**Not tested, on purpose**
+- The order of the noise conditions (kind-major). (decided: undocumented; tests compare sets)
 
 ## ExperimentGrid.save_commands
 
@@ -190,6 +221,7 @@ the `stacklevel` of warnings; the column padding of `progress`; the indentation 
   → `save_commands_writes_prepare_file`
 - No state to create: no prepare file, returns None. → `save_commands_without_pending_adaptation_has_no_prepare`
 - Caches the data unless materialize_data=False. → `data_is_cached_unless_disabled[save_commands]`, `data_is_cached_unless_disabled[save_commands-disabled]`
+- Noisy jobs' lines carry --noise LEVEL --noise-kind KIND, clean ones neither. → `noise_commands_and_progress`
 
 **Regressions**
 - A job that finished while the commands were written gets no --rerun line when done jobs are skipped.
@@ -199,6 +231,8 @@ the `stacklevel` of warnings; the column padding of `progress`; the indentation 
 
 **Behaviour**
 - Prints an aligned done/total table with right-aligned counts, then the unfinished jobs. → `progress_prints_table_and_unfinished_jobs`
+- One row per dataset and noise condition, named as its folder; unfinished lines name that row.
+  → `noise_commands_and_progress`
 
 **Not tested, on purpose**
 - Unfinished jobs are listed dataset first. (decided: leave)
@@ -207,9 +241,11 @@ the `stacklevel` of warnings; the column padding of `progress`; the indentation 
 
 **Behaviour**
 - Merges the done results of a dataset and approach; empty if none is done. → `load_results_merges_done_experiments`
+- Loads one noise condition only, also for an int or numpy level. → `noisy_job_data_and_results`, `noise_level_type_does_not_change_folder`
 
 **Raises**
 - KeyError: unknown dataset or approach name. → `load_results_unknown_name_raises`
+- ValueError: a noise condition the grid does not have. → `noise_outside_grid_raises`
 
 **Regressions**
 - An unknown name returned empty Results. → `load_results_unknown_name_raises`
@@ -218,6 +254,7 @@ the `stacklevel` of warnings; the column padding of `progress`; the indentation 
 
 **Behaviour**
 - The recipe is JSON-safe, holds no local paths and carries the callbacks and job flags. → `recipe_round_trip_rebuilds_same_jobs`
+- grid.json keeps the noise axes. → `noise_round_trips_grid_json`
 
 ## ExperimentGrid.from_dict
 
@@ -228,6 +265,7 @@ the `stacklevel` of warnings; the column padding of `progress`; the indentation 
 
 **Edge cases**
 - A recipe without the newer flags loads their defaults. (decided) → `from_dict_old_recipe_defaults`
+- A recipe without noise_levels / noise_kinds loads as no noise. (decided) → `noise_round_trips_grid_json`
 - An unimportable class, unresolvable bundle or newer srtk_version warns and still loads. (decided)
   → `from_dict_warns_but_loads`
 - One warning lists each unimportable class once. (decided) → `from_dict_warning_lists_each_missing_class_once`
@@ -236,6 +274,7 @@ the `stacklevel` of warnings; the column padding of `progress`; the indentation 
 **Raises**
 - ValueError: no results_dir for a dict, a zip path, not a recipe, bad format_version, compact top_k
   below 1, bad snapshot_interval, num_experiments below 1, a missing key. → `from_dict_invalid_raises`
+- ValueError / TypeError: invalid noise axes, as for ExperimentGrid. → `noise_invalid_raises[recipe-empty-kinds]`, `noise_invalid_raises[recipe-string-level]`
 
 **Regressions**
 - num_experiments below 1 was accepted. → `from_dict_invalid_raises[num_experiments-0]`
@@ -255,4 +294,4 @@ the `stacklevel` of warnings; the column padding of `progress`; the indentation 
 ## ExperimentJob.__repr__, ExperimentGrid.__repr__
 
 **Not tested, on purpose**
-- The text of the representation. (decided: no `__repr__` test)
+- The text of the representation, also its noise part. (decided: no `__repr__` test)

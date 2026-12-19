@@ -6,6 +6,7 @@
 - `HoldoutMetric` records which data it scored (`data_hash`, `data_rows`).
 - `Dataset.resample_test(n, samplers=..., seed=...)` returns a copy with a new test split, e.g. drawn from wider ranges for an extrapolation test; the copy is named after its data (`<name>_test_<hash>`). `Dataset.from_samplers(..., test_samplers=...)` draws the test split from other samplers in one call, and `Dataset.resample` takes `samplers=`.
 - A `(low, high)` pair stands for `UniformSampling(low, high)` wherever samplers are taken, e.g. `Dataset.from_samplers(ground_truth, [(0, 5), (1, 6)])`.
+- **Noise.** `Dataset.with_noise(level, kind="gaussian", seed=...)` returns a copy with noise on the targets `y` the search runs on (standard deviation `level * std(y)`; `kind` is `"gaussian"`, `"uniform"` or `"laplace"`, or `"srbench"`: Gaussian scaled by `sqrt(mean(y**2))` as in SRBench); `X` and the test split stay clean. A seeded copy is rebuilt from the base data (`NoisySource`) instead of stored. `ExperimentGrid(..., noise_levels=[0, 0.01, 0.1], noise_kinds=["gaussian"])` makes noise an axis of the grid: each job adds its noise with its own seed, results go to `{dataset}_{kind}{level}/`, and `build_job`, `load_results` and `run_job` (`--noise`, `--noise-kind`) take the condition.
 
 #### Changed
 - An augmenter applied again stores its data under one new name (`name_1`, …) on the result and all its models in scope, so the names match.

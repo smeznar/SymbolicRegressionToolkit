@@ -65,9 +65,35 @@ X_0/sqrt(X_0)/X_0*X_0 9.14321669947941e-16 True
 sqrt(X_0) 0.0 True
 ```
 
+## Noise levels
+
+`noise_levels` and `noise_kinds` add noise to the targets `y` the search runs on, so the grid
+compares approaches across noise (see
+[Dataset.with_noise][SRToolkit.dataset.dataset.Dataset.with_noise] for how it is scaled):
+
+```python
+grid = ExperimentGrid(
+    datasets=datasets,
+    approaches=[proged, noskip],
+    num_experiments=2,
+    results_dir="runs/nguyen-noise",
+    noise_levels=[0, 0.001, 0.01, 0.1],
+    noise_kinds=["gaussian"],  # the default; "uniform", "laplace" or "srbench" add conditions
+)
+results = grid.load_results("NG-8", proged.name, noise_level=0.01, noise_kind="gaussian")
+```
+
+Level 0 is the clean data; every kind is combined with every other level. Each job draws its
+noise with its own seed, so the runs of one condition see different noise, and the test split
+stays clean. `progress()` shows one row per dataset and condition, e.g. `NG-8_gaussian0.01`, the
+name of its result folder. The default success threshold (`1e-7` for RMSE) cannot be reached on
+noisy data, so compare the conditions by the test scores, or give the datasets a threshold near
+the noise level.
+
 ## Interrupted, crashed and repeated jobs
 
-Each job keeps its files in `results_dir/{dataset}/{approach}/`:
+Each job keeps its files in `results_dir/{dataset}/{approach}/` (with noise,
+`results_dir/{dataset}_{kind}{level}/{approach}/`):
 
 | File | Meaning |
 |---|---|

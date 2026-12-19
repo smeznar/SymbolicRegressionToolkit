@@ -7,7 +7,7 @@ define what the inputs of the problem look like and power
 [resample][SRToolkit.dataset.dataset.Dataset.resample], and remain available no
 matter where the data originated.
 
-Three concrete sources ship with the toolkit:
+Four concrete sources ship with the toolkit:
 
 - [UrlSource][SRToolkit.dataset.data_source.UrlSource]: download a ``.zip`` from a URL
   and extract it into the cache.
@@ -18,6 +18,8 @@ Three concrete sources ship with the toolkit:
   order. The built-in benchmarks use ``[UrlSource, SampleSource]``; because the chain is
   saved in the dataset config, any machine loading it downloads the canonical data first
   and samples only when the download fails.
+- [NoisySource][SRToolkit.dataset.data_source.NoisySource]: another dataset's data with noise
+  added to ``y``; created by [Dataset.with_noise][SRToolkit.dataset.dataset.Dataset.with_noise].
 
 A ``data_source`` of ``None`` means the data was supplied directly (e.g. as arrays) and
 already lives in the cache; nothing needs to be materialised.
@@ -487,3 +489,124 @@ class FallbackSource(DataSource):
         raise RuntimeError(
             f"[FallbackSource] All {len(self.sources)} sources failed to materialise; last error: {last_exc}"
         ) from last_exc
+
+
+NOISE_KINDS = ("gaussian", "uniform", "laplace", "srbench")
+
+
+def _check_noise(level: float, kind: str, context: str) -> None:
+    """Raise if ``level`` is not a finite real ``>= 0`` or ``kind`` is not in ``NOISE_KINDS``."""
+    if isinstance(level, bool) or not isinstance(level, (int, float, np.integer, np.floating)):
+        raise TypeError(f"[{context}] level must be a real number, got {type(level).__name__}.")
+    if not np.isfinite(level) or level < 0:
+        raise ValueError(f"[{context}] level must be finite and at least 0, got {level}.")
+    if kind not in NOISE_KINDS:
+        raise ValueError(f"[{context}] kind must be one of {NOISE_KINDS}, got {kind!r}.")
+
+
+def _add_noise(y: np.ndarray, level: float, kind: str, rng: np.random.Generator) -> np.ndarray:
+    """Return ``y`` plus noise of ``kind``: standard deviation ``level * std(y)``, or ``level * sqrt(mean(y**2))`` for "srbench"."""
+    if kind == "srbench":  # SRBench's target noise: Gaussian, relative to the root mean square of y
+        return y + rng.normal(0.0, level * np.sqrt(np.mean(np.square(y))), y.shape)
+    std = level * np.std(y)
+    if kind == "gaussian":
+        noise = rng.normal(0.0, std, y.shape)
+    elif kind == "uniform":
+        noise = rng.uniform(-std * np.sqrt(3), std * np.sqrt(3), y.shape)
+    else:
+        noise = rng.laplace(0.0, std / np.sqrt(2), y.shape)
+    return y + noise
+
+
+class NoisySource(DataSource):
+    """Another dataset's data with noise added to its targets ``y``.
+
+    [Dataset.with_noise][SRToolkit.dataset.dataset.Dataset.with_noise] uses this source for a
+    seeded noisy copy, so the copy's data is rebuilt on load instead of stored. It reuses the base
+    dataset's cached data (materialising it with ``source`` if missing), so the base data is
+    downloaded or drawn once for the clean and every noisy dataset. ``X`` is unchanged, and the
+    same ``seed`` gives the same noise as the ``with_noise`` call that created it.
+
+    Args:
+        source: The base dataset's data source.
+        base_key: The base dataset's name, its key in the data cache.
+        level: Noise standard deviation relative to that of ``y``; finite, ``>= 0``.
+        kind: ``"gaussian"``, ``"uniform"``, ``"laplace"`` or ``"srbench"``, as for
+            [Dataset.with_noise][SRToolkit.dataset.dataset.Dataset.with_noise].
+        seed: Seed of the noise, a required ``int`` (``with_noise`` gives an unseeded copy no
+            source).
+
+    Raises:
+        TypeError: If ``level`` is not a real number, or ``seed`` is not an ``int`` (a ``bool``
+            is rejected).
+        ValueError: If ``level`` is negative or not finite, or ``kind`` is unknown.
+
+    See Also:
+        - [Dataset.with_noise][SRToolkit.dataset.dataset.Dataset.with_noise]: the usual way to
+          make a noisy dataset.
+    """
+
+    def __init__(self, source: DataSource, base_key: str, level: float, *, kind: str = "gaussian", seed: int):
+        _check_noise(level, kind, "NoisySource")
+        if isinstance(seed, bool) or not isinstance(seed, (int, np.integer)):
+            raise TypeError(f"[NoisySource] seed must be an int, got {type(seed).__name__}.")
+        self.source = source
+        self.base_key = base_key
+        self.level = float(level)
+        self.kind = kind
+        self.seed = seed
+
+    def to_dict(self) -> dict:
+        """Serialize this source and the base source to a JSON-compatible dictionary.
+
+        Returns:
+            ``{"source_class": ..., "source": ..., "base_key": ..., "level": ..., "kind": ..., "seed": ...}``.
+        """
+        return {
+            "source_class": "SRToolkit.dataset.data_source.NoisySource",
+            "source": self.source.to_dict(),
+            "base_key": self.base_key,
+            "level": self.level,
+            "kind": self.kind,
+            "seed": self.seed,
+        }
+
+    @classmethod
+    def from_dict(cls, d: dict | None) -> "NoisySource":
+        """Reconstruct a [NoisySource][SRToolkit.dataset.data_source.NoisySource] from its ``to_dict`` output.
+
+        Args:
+            d: A dict produced by ``to_dict``.
+
+        Returns:
+            The reconstructed source.
+
+        Raises:
+            ValueError: If ``d`` is ``None``.
+        """
+        if d is None:
+            raise ValueError("[NoisySource.from_dict] requires a dictionary, got None.")
+        return cls(DataSource.from_dict(d["source"]), d["base_key"], d["level"], kind=d["kind"], seed=d["seed"])  # type: ignore[arg-type]
+
+    def materialize(self, cache_path: Path, config: dict) -> None:
+        """Load the base data (materialising it if missing), add the noise and save it to ``cache_path``.
+
+        Args:
+            cache_path: Target ``.npz`` path inside the data cache.
+            config: The dataset's config dict; its ``benchmark`` and ``version`` locate the base
+                data, and the rest is passed to ``source`` under the base dataset's name.
+
+        Raises:
+            ValueError: If the base data has no ``y``. Errors of ``source`` propagate.
+        """
+        from SRToolkit.dataset import data_cache
+
+        base_config = {**config, "dataset_name": self.base_key, "data_source": self.source.to_dict()}
+        base_path = data_cache.resolve(config["benchmark"], config["version"], self.base_key, base_config)
+        with np.load(base_path) as data:
+            arrays = dict(data)
+        if "y" not in arrays:
+            raise ValueError(f"[NoisySource.materialize] The data of '{self.base_key}' has no 'y' to add noise to.")
+        arrays["y"] = _add_noise(arrays["y"], self.level, self.kind, np.random.default_rng(self.seed))
+        cache_path.parent.mkdir(parents=True, exist_ok=True)
+        np.savez(str(cache_path), **arrays)  # type: ignore[arg-type]

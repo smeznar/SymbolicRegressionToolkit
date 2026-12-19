@@ -107,3 +107,22 @@ dataset name and key words), the stacklevel of the FallbackSource warning, and t
 **Raises**
 - RuntimeError: all sources fail, chained from the last error; all but the last warn. → `materialize_all_fail_raises_chained`
 - ValueError: an empty source list, in the constructor and in from_dict. → `empty_sources_raises`
+
+## NoisySource, NoisySource.from_dict, NoisySource.to_dict, NoisySource.materialize
+
+**Behaviour**
+- to_dict holds the base source, base key, level, kind (default gaussian), seed. → `to_dict_lists_parameters_and_class_path[noisy]`
+- from_dict rebuilds it from its JSON'd to_dict, base source nested. → `from_dict_round_trips_each_source[noisy]`
+- A missing base is cached first; y gets with_noise's noise, X unchanged. → `materialize_builds_base_then_adds_noise`
+- A cached base is reused; the base source is not called. → `materialize_reuses_cached_base`
+
+**Raises**
+- ValueError: from_dict(None). → `subclass_from_dict_none_raises[noisy]`
+- ValueError: the base data has no y. (detail) → `materialize_raises[base-no-y]`
+- Errors of the base source propagate unchanged. → `materialize_raises[source-fails]`
+- TypeError / ValueError: a non-real, negative or infinite level, an unknown kind, a seed that is not an int (None, a bool). → `invalid_raises`
+
+**Not tested, on purpose**
+- The config is passed to the base source under the base name. (decided: covered by the base cache path) → `materialize_builds_base_then_adds_noise`
+- Drift of the base data. (decided: a data_cache concern, tested there)
+- The base source must round-trip through to_dict (resolve rebuilds it). (decided: true of every source)

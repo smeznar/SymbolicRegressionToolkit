@@ -132,6 +132,32 @@ The copy is named after its data because data cached under a name is never repla
 saving a dataset whose data differs from what the cache holds under its name raises. Give
 `dataset_name` to choose the name yourself.
 
+## Noisy targets
+
+[with_noise][SRToolkit.dataset.dataset.Dataset.with_noise] returns a copy with noise on the `y`
+the search runs on, with standard deviation `level * std(y)`, so a level means the same
+signal-to-noise ratio on every dataset. `X` and the test split stay as they are, so every run is still scored on clean
+test data. For a noise axis in an experiment, give `noise_levels` to the grid instead (see
+[Running Experiments](experiments.md#noise-levels)); a copy is for runs of your own:
+
+```python
+for level in [0.001, 0.01, 0.1]:
+    noisy = dataset.with_noise(level, seed=1)
+    print(noisy.dataset_name, noisy.dataset_metadata["noise"]["level"])
+```
+
+```text
+kinetic_energy_noise0.001_9d023388 0.001
+kinetic_energy_noise0.01_3e8c63b8 0.01
+kinetic_energy_noise0.1_ef13778e 0.1
+```
+
+`kind` picks `"gaussian"` (default), `"uniform"` or `"laplace"` noise, or `"srbench"`: Gaussian
+noise scaled by `sqrt(mean(y**2))` as SRBench does, so levels compare with SRBench's. The success
+threshold is
+not changed: the default `1e-7` is out of reach on noisy targets, so set one near the noise level,
+or judge success by the test scores.
+
 ## A benchmark of your own
 
 A [Benchmark][SRToolkit.dataset.benchmark.Benchmark] is a named, versioned collection of tasks.
@@ -193,6 +219,7 @@ Each task's `data_source` says how its data is obtained when it is not in the ca
 | [SampleSource][SRToolkit.dataset.data_source.SampleSource]`(n_samples, seed)` | sampling the task's samplers and computing the ground truth (what `add_from_samplers` uses) |
 | [UrlSource][SRToolkit.dataset.data_source.UrlSource]`(url)` | downloading an archive, e.g. one written by `share.save` |
 | [FallbackSource][SRToolkit.dataset.data_source.FallbackSource]`([...])` | trying sources in order, e.g. download, and sample if that fails (as Nguyen does) |
+| [NoisySource][SRToolkit.dataset.data_source.NoisySource]`(...)` | adding noise to another task's data (what a seeded `with_noise` uses) |
 | none | nothing: the arrays were given directly and are kept in the cache |
 
 A source of your own (a simulator, a database) is a subclass of

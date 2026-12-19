@@ -13,12 +13,13 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from scipy import stats
 from strategies import EventLog, ScriptedApproach, SignalAfter, SteppedApproach, result_dict
 
 from SRToolkit.approaches.approach import Approach, Candidate
 from SRToolkit.dataset import data_cache
 from SRToolkit.dataset.background_knowledge import BackgroundKnowledge, VariableInfo
-from SRToolkit.dataset.data_source import SampleSource
+from SRToolkit.dataset.data_source import NoisySource, SampleSource
 from SRToolkit.dataset.data_split import DataSplit
 from SRToolkit.dataset.dataset import Dataset
 from SRToolkit.dataset.sampling import UniformSampling
@@ -1715,6 +1716,14 @@ class TestResample:
         assert source == (SampleSource(3, 1).to_dict() if seed is not None else None)
         np.testing.assert_array_equal(Dataset.from_dict(ds.to_dict()).X, ds.X)
 
+    def test_resample_inplace_noisy_dataset_raises(self):
+        """A dataset with noise raises: new data would be clean; it is unchanged. (clause)"""
+        noisy = _sampled().with_noise(0.1, seed=1)
+        y = noisy.y.copy()
+        with pytest.raises(ValueError, match="noise"):
+            noisy.resample_inplace(3, seed=1)
+        np.testing.assert_array_equal(noisy.y, y)
+
 
 # --------------------------------------------------------------------------------------------- #
 # resample_test
@@ -1802,6 +1811,132 @@ class TestResampleTest:
         """No test split with n=None, n < 1 or bad samplers raise. (clause)"""
         with pytest.raises(ValueError, match=match):
             make().resample_test(**kwargs)
+
+
+# --------------------------------------------------------------------------------------------- #
+# with_noise
+# --------------------------------------------------------------------------------------------- #
+def _rms(y):
+    return np.sqrt(np.mean(y**2))
+
+
+class TestWithNoise:
+    def test_with_noise_changes_only_train_y(self):
+        """Only train y gets noise; threshold kept, self unchanged, no file. (clause)"""
+        ds = _sum_ds(success_threshold=0.05)
+        ds.aux_data["extra"] = DataSplit(arrays={"X": np.ones((2, 2))})
+        y, files = ds.y.copy(), _files(data_cache.data_root())
+        noisy = ds.with_noise(0.1, seed=1)
+        assert noisy is not ds and not np.array_equal(noisy.y, ds.y)
+        np.testing.assert_array_equal(noisy.X, ds.X)
+        np.testing.assert_array_equal(noisy.test_X, ds.test_X)
+        np.testing.assert_array_equal(noisy.test_y, ds.test_y)
+        np.testing.assert_array_equal(noisy.aux_data["extra"].X, ds.aux_data["extra"].X)
+        np.testing.assert_array_equal(ds.y, y)
+        assert (ds.dataset_name, ds.dataset_metadata) == ("sum", None)
+        assert _files(data_cache.data_root()) == files
+        assert noisy.success_threshold == ds.success_threshold == 0.05
+
+    @pytest.mark.parametrize(
+        "kind, dist, scale_of",
+        [
+            ("gaussian", stats.norm(0, 1), np.std),
+            ("uniform", stats.uniform(-np.sqrt(3), 2 * np.sqrt(3)), np.std),
+            ("laplace", stats.laplace(0, 1 / np.sqrt(2)), np.std),
+            ("srbench", stats.norm(0, 1), _rms),
+        ],
+        ids=["gaussian", "uniform", "laplace", "srbench"],
+    )
+    def test_with_noise_scale(self, kind, dist, scale_of):
+        """Noise / (level * std(y)), or rms(y) for srbench, follows the kind's unit-std law. (clause)"""
+        # y in [2, 4]: rms(y) ~ 3.05 differs from std(y) ~ 0.58, so the wrong scale fails.
+        ds = _sum_ds(n_samples=20000)
+        z = (ds.with_noise(0.1, kind=kind, seed=1).y - ds.y) / (0.1 * scale_of(ds.y))
+        assert stats.kstest(z, dist.cdf).pvalue > 0.01
+
+    @pytest.mark.parametrize("kind", ["gaussian", "uniform", "laplace", "srbench"])
+    def test_with_noise_level_zero_is_clean_renamed_copy(self, kind):
+        """Level 0 adds no noise but renames the copy. (boundary)"""
+        ds = _sum_ds()
+        clean = ds.with_noise(0, kind=kind, seed=1)
+        np.testing.assert_array_equal(clean.y, ds.y)
+        assert re.fullmatch(r"sum_noise0_[0-9a-f]{8}", clean.dataset_name)
+        assert clean.dataset_metadata["noise"]["level"] == 0
+
+    def test_with_noise_seed_and_name(self):
+        """Same seed, same noise and name "<name>_noise<level>_<hash>"; other draws differ. (clause)"""
+        ds = _sum_ds()
+        a, b, c = ds.with_noise(0.01, seed=1), ds.with_noise(0.01, seed=1), ds.with_noise(0.01, seed=2)
+        assert re.fullmatch(r"sum_noise0\.01_[0-9a-f]{8}", a.dataset_name)
+        np.testing.assert_array_equal(a.y, b.y)
+        assert a.dataset_name == b.dataset_name != c.dataset_name
+        assert ds.with_noise(0.01).dataset_name != ds.with_noise(0.01).dataset_name
+        assert ds.with_noise(0.01, seed=1, dataset_name="x").dataset_name == "x"
+
+    def test_with_noise_metadata(self):
+        """dataset_metadata gains a "noise" entry; the given dict is not changed. (clause)"""
+        ds = _sum_ds(dataset_metadata={"citation": "c"})
+        noisy = ds.with_noise(0.01, kind="laplace", seed=3)
+        assert noisy.dataset_metadata == {
+            "citation": "c",
+            "noise": {"base": "sum", "level": 0.01, "kind": "laplace", "seed": 3},
+        }
+        assert ds.dataset_metadata == {"citation": "c"}
+
+    def test_with_noise_seeded_regenerates_from_source(self):
+        """Seeded: a NoisySource rebuilds the same noisy data, sharing the base's cache file. (clause)"""
+        ds = _sum_ds()
+        noisy = ds.with_noise(0.1, kind="uniform", seed=1)
+        d = noisy.to_dict()
+        assert d["data_source"] == NoisySource(SampleSource(10, 0), "sum", 0.1, kind="uniform", seed=1).to_dict()
+        assert not data_cache.dataset_path("b", "1", noisy.dataset_name).exists()  # not saved, regenerated
+        restored = Dataset.from_dict(d)
+        np.testing.assert_array_equal(restored.X, ds.X)
+        np.testing.assert_array_equal(restored.y, noisy.y)
+        np.testing.assert_array_equal(restored.test_y, ds.test_y)
+        assert data_cache.dataset_path("b", "1", "sum").exists()  # the base data, for the clean dataset too
+
+    def test_with_noise_unseeded_saves_arrays(self):
+        """Unseeded: no source, the arrays are saved under the copy's name and reload. (clause)"""
+        noisy = _sum_ds().with_noise(0.1)
+        d = noisy.to_dict()
+        assert d["data_source"] is None
+        np.testing.assert_array_equal(Dataset.from_dict(d).y, noisy.y)
+
+    def test_with_noise_from_ground_truth(self):
+        """Without y, y is computed from the ground truth, then noised. (clause)"""
+        noisy = _ds(y=None).with_noise(0.01, seed=0)
+        clean = _X2[:, 0] + _X2[:, 1]
+        assert noisy.data_source is None and not np.array_equal(noisy.y, clean)
+        np.testing.assert_allclose(noisy.y, clean, atol=0.1 * _rms(clean))
+
+    @pytest.mark.parametrize(
+        "make, kwargs, error, match",
+        [
+            (lambda: _sampled(ranking_function="bed"), {"level": 0.1}, ValueError, "does not use"),
+            (_ds, {"level": -0.1}, ValueError, "level"),
+            (_ds, {"level": float("nan")}, ValueError, "level"),
+            (_ds, {"level": "0.1"}, TypeError, "level"),
+            (_ds, {"level": True}, TypeError, "level"),
+            (_ds, {"level": 0.1, "kind": "cauchy"}, ValueError, "kind"),
+            (lambda: _ds(y=None, ground_truth=None), {"level": 0.1}, ValueError, "ground truth"),
+            (lambda: _ds(y=np.array([1, 2, 3, 4, 5, np.inf])), {"level": 0.1}, ValueError, "finite"),
+        ],
+        ids=["bed", "negative", "nan", "string", "bool", "kind", "no-y-no-truth", "infinite-y"],
+    )
+    def test_with_noise_invalid_raises(self, make, kwargs, error, match):
+        """A ranking without targets, a bad level or kind, or no usable y raise. (clause)"""
+        with pytest.raises(error, match=match):
+            make().with_noise(**kwargs)
+
+    @pytest.mark.parametrize("kind, value", [("gaussian", 3.0), ("srbench", 0.0)], ids=["constant", "srbench-zero"])
+    def test_with_noise_constant_y_adds_nothing(self, kind, value):
+        """Constant y (all-zero for srbench): noise std 0, a clean copy under a new name. (detail)"""
+        # Decided: no error; the formula gives std 0, so y stays and only the name changes.
+        y = np.full(6, value)
+        noisy = Dataset(_X2, _lib2(), y=y, dataset_name="z").with_noise(0.1, kind=kind, seed=1)
+        np.testing.assert_array_equal(noisy.y, y)
+        assert re.fullmatch(r"z_noise0\.1_[0-9a-f]{8}", noisy.dataset_name)
 
 
 # --------------------------------------------------------------------------------------------- #

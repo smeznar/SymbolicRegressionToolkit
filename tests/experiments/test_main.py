@@ -105,6 +105,10 @@ class TestEntryPoint:
             (["frobnicate"], "frobnicate"),
             (["run_job", "--grid", "G", "--dataset", "ds1", "--approach", "ProGED"], "--seed"),
             (["run_job", "--grid", "G", "--dataset", "ds1", "--approach", "ProGED", "--seed", "seven"], "seven"),
+            (
+                ["run_job", "--grid", "G", "--dataset", "ds1", "--approach", "ProGED", "--seed", "7", "--noise", "abc"],
+                "abc",
+            ),
             (["run_job", "--dataset", "ds1", "--approach", "ProGED", "--seed", "7"], "--grid"),
             (["run_job", "--grid", "G", "--approach", "ProGED", "--seed", "7"], "--dataset"),
             (["run_job", "--grid", "G", "--dataset", "ds1", "--seed", "7"], "--approach"),
@@ -118,6 +122,7 @@ class TestEntryPoint:
             "unknown-subcommand",
             "missing-seed",
             "seed-not-int",
+            "noise-not-number",
             "run_job-missing-grid",
             "run_job-missing-dataset",
             "run_job-missing-approach",
@@ -208,8 +213,21 @@ class TestRunJob:
             (["run_job", "--dataset", "ds1", "--approach", "scripted", "--seed", "99"], None, ValueError, "seed"),
             (["progress"], "{}", ValueError, "recipe"),
             (["adapt", "--dataset", "nope", "--approach", "scripted"], None, KeyError, "nope"),
+            (
+                ["run_job", "--dataset", "ds1", "--approach", "scripted", "--seed", "7", "--noise", "0.5"],
+                None,
+                ValueError,
+                "noise",
+            ),
         ],
-        ids=["unknown-dataset", "unknown-approach", "seed-outside-grid", "invalid-grid-json", "adapt-unknown-pair"],
+        ids=[
+            "unknown-dataset",
+            "unknown-approach",
+            "seed-outside-grid",
+            "invalid-grid-json",
+            "adapt-unknown-pair",
+            "noise-outside-grid",
+        ],
     )
     def test_other_errors_propagate(self, tmp_path, monkeypatch, argv, grid_text, error, match):
         """Unknown names, seeds or an invalid grid raise, writing nothing. (clause)"""
@@ -312,6 +330,20 @@ class TestCommands:
         (line,) = _command_lines(commands)
         assert _cli(monkeypatch, *line[3:]) == 0
         assert len(Results.load(str(run / "ds1" / "scripted" / "exp_7.json"))) == 1
+
+    def test_commands_line_runs_noisy_job(self, tmp_path, monkeypatch):
+        """A noisy job's line carries --noise/--noise-kind and runs that job. (clause)"""
+        isolate_cache(monkeypatch, tmp_path / "cache")
+        run = tmp_path / "run"
+        make_grid(str(run), approaches=[ScriptedApproach()], num_experiments=1, noise_levels=[0.01],
+                  noise_kinds=["laplace"]).save()  # fmt: skip
+        commands = tmp_path / "commands.sh"
+        assert _cli(monkeypatch, "commands", "--grid", str(run / "grid.json"), "--out", str(commands)) == 0
+        (line,) = _command_lines(commands)
+        assert line[-4:] == ["--noise", "0.01", "--noise-kind", "laplace"]
+        assert _cli(monkeypatch, *line[3:]) == 0
+        (result,) = Results.load(str(run / "ds1_laplace0.01" / "scripted" / "exp_7.json"))
+        assert result.metadata["dataset_metadata"]["noise"]["kind"] == "laplace"
 
     @pytest.mark.parametrize("state_present", [False, True], ids=["state-missing", "state-present"])
     def test_commands_writes_prepare_file(self, tmp_path, monkeypatch, capsys, state_present):

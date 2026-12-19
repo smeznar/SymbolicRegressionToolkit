@@ -22,8 +22,9 @@ Modules:
         [IntegerUniformSampling][SRToolkit.dataset.sampling.IntegerUniformSampling].
     data_source: [DataSource][SRToolkit.dataset.data_source.DataSource] and its concrete types
         [UrlSource][SRToolkit.dataset.data_source.UrlSource],
-        [SampleSource][SRToolkit.dataset.data_source.SampleSource] and
-        [FallbackSource][SRToolkit.dataset.data_source.FallbackSource] — where a dataset's cached
+        [SampleSource][SRToolkit.dataset.data_source.SampleSource],
+        [FallbackSource][SRToolkit.dataset.data_source.FallbackSource] and
+        [NoisySource][SRToolkit.dataset.data_source.NoisySource] — where a dataset's cached
         data comes from.
     data_split: [DataSplit][SRToolkit.dataset.data_split.DataSplit] — named arrays (e.g. a
         dataset's held-out test data) with an optional data source.
@@ -33,7 +34,7 @@ Modules:
 from . import data_cache
 from .background_knowledge import BackgroundKnowledge, VariableInfo
 from .benchmark import Benchmark
-from .data_source import DataSource, FallbackSource, SampleSource, UrlSource
+from .data_source import DataSource, FallbackSource, NoisySource, SampleSource, UrlSource
 from .data_split import DataSplit
 from .dataset import Dataset
 from .feynman import Feynman
@@ -57,6 +58,7 @@ __all__ = [
     "UrlSource",
     "SampleSource",
     "FallbackSource",
+    "NoisySource",
     "DataSplit",
     "data_cache",
 ]

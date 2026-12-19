@@ -5,9 +5,10 @@ Every subcommand takes ``--grid PATH``, the ``grid.json`` written by
 ``python -m SRToolkit.experiments <subcommand> --help`` for all options.
 
 - ``run_job``: run one job, given by ``--dataset``, ``--approach`` and ``--seed`` (one of the
-  grid's seeds). Running it again resumes an unfinished job from its checkpoint. For a done job the
-  CLI prints "Already done" and exits with status 0, unless ``--rerun`` is given, which deletes its
-  result and checkpoint and runs it afresh. For a job running in another process it prints a message
+  grid's seeds), and in a grid with noise by ``--noise`` and ``--noise-kind`` (one of the grid's
+  levels and kinds; defaults ``0``, no noise, and ``"gaussian"``). Running it again resumes an unfinished job from its
+  checkpoint. For a done job the CLI prints "Already done" and exits with status 0, unless
+  ``--rerun`` is given, which deletes its result and checkpoint and runs it afresh. For a job running in another process it prints a message
   and exits with status 1. If stopped by Ctrl-C or SIGTERM, it prints where the checkpoint is and
   exits with status 130.
 - ``adapt``: pre-adapt ``"once"``-scoped approaches: every pair whose adapted state is missing, or
@@ -18,8 +19,9 @@ Every subcommand takes ``--grid PATH``, the ``grid.json`` written by
   done ones with ``--rerun``). It first re-saves ``grid.json`` to its results directory and
   fetches every dataset into the cache. If some pairs still need adapting, it also writes
   ``prepare_<name of out>`` next to it, which must be run to completion first.
-- ``progress``: print a dataset × approach table of done jobs, then the counts of running,
-  interrupted and crashed jobs and a list of the interrupted and crashed ones.
+- ``progress``: print a dataset × approach table of done jobs (one row per dataset and noise
+  condition), then the counts of running, interrupted and crashed jobs and a list of the
+  interrupted and crashed ones.
 
 Usage errors (a missing or invalid option, ``--force`` without a pair) exit with status 2. Any
 other error (an unknown name or seed, an invalid grid, a failing search) ends with a traceback
@@ -29,6 +31,8 @@ and exit status 1; a crashed job keeps its checkpoint and resumes when run again
 python -m SRToolkit.experiments commands --grid out/grid.json --out out/commands.txt
 python -m SRToolkit.experiments adapt --grid out/grid.json
 python -m SRToolkit.experiments run_job --grid out/grid.json --dataset NG-1 --approach ProGED --seed 42
+python -m SRToolkit.experiments run_job --grid out/grid.json --dataset NG-1 --approach ProGED --seed 42 \
+    --noise 0.01 --noise-kind gaussian
 python -m SRToolkit.experiments progress --grid out/grid.json
 ```
 
@@ -52,7 +56,7 @@ from .experiment_grid import ExperimentGrid
 
 def _cmd_run_job(args: argparse.Namespace) -> None:
     grid = ExperimentGrid.from_dict(args.grid)
-    job = grid.build_job(args.dataset, args.approach, args.seed)
+    job = grid.build_job(args.dataset, args.approach, args.seed, args.noise, args.noise_kind)
     status = job.status
     if status == "running":
         print("[run_job] The job is running in another process; not started.")
@@ -117,6 +121,19 @@ def main() -> None:
     p_run.add_argument("--dataset", required=True, metavar="NAME", help="Dataset name within the grid.")
     p_run.add_argument("--approach", required=True, metavar="NAME", help="Approach name within the grid.")
     p_run.add_argument("--seed", required=True, type=int, metavar="N", help="Seed of the job; one of the grid's seeds.")
+    p_run.add_argument(
+        "--noise",
+        type=float,
+        default=0.0,
+        metavar="LEVEL",
+        help="Noise level of the job; one of the grid's (default: 0, no noise).",
+    )
+    p_run.add_argument(
+        "--noise-kind",
+        default="gaussian",
+        metavar="KIND",
+        help='Noise kind of the job; one of the grid\'s (default: "gaussian"; unused without --noise).',
+    )
     p_run.add_argument("--rerun", action="store_true", help="Delete the job's result and checkpoint and run it afresh.")
     p_run.set_defaults(func=_cmd_run_job)
 

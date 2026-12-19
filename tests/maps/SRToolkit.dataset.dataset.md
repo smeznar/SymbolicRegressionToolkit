@@ -177,6 +177,7 @@ tests in test_ranking.py and test_parameter_estimator.py), BED point selection (
 - Rows with a non-finite y are redrawn and y matches X. → `resample_redraws_non_finite_rows`
 - resample_inplace stores resample(n, seed) and returns self. → `resample_inplace_replaces_data`
 - resample_inplace sets data_source to SampleSource(n, seed), None unseeded (regression). → `resample_inplace_sets_data_source`
+- resample_inplace on a dataset with noise raises; the dataset is unchanged. → `resample_inplace_noisy_dataset_raises`
 - A (low, high) pair acts as UniformSampling wherever samplers are taken. → `sampler_pairs_equal_uniform_sampling`
 - resample(samplers=...) draws from them; the dataset's samplers are unchanged. → `resample_draws_from_given_samplers`
 
@@ -206,6 +207,30 @@ tests in test_ranking.py and test_parameter_estimator.py), BED point selection (
 
 **Not tested, on purpose**
 - The copy shares dataset_metadata, settings and constraints with the dataset. (decided: shallow copy, as extend_run)
+
+## Dataset.with_noise
+
+**Behaviour**
+- A copy where only train y gets noise; threshold kept; self unchanged, no file. → `with_noise_changes_only_train_y`
+- Noise / (level * std(y)), or rms(y) for srbench, follows the kind's unit-std law. → `with_noise_scale`
+- Same seed, same noise and name "<name>_noise<level:g>_<hash>"; dataset_name overrides. → `with_noise_seed_and_name`
+- dataset_metadata gains a "noise" entry; the given dict is not changed. → `with_noise_metadata`
+- Seeded: saved as a NoisySource that rebuilds the data and shares the base cache file. → `with_noise_seeded_regenerates_from_source`
+- Unseeded: the arrays are saved under the copy's name and reload. → `with_noise_unseeded_saves_arrays`
+- Without y, y is computed from the ground truth, then noised. → `with_noise_from_ground_truth`
+
+**Edge cases**
+- Level 0 gives a clean copy under a new name, for every kind. → `with_noise_level_zero_is_clean_renamed_copy`
+- Constant y (all-zero for srbench): no error, a clean copy under a new name. (detail) → `with_noise_constant_y_adds_nothing`
+
+**Raises**
+- ValueError: a ranking without y, a bad level or kind, no y and no ground truth, non-finite y. → `with_noise_invalid_raises`
+- TypeError: a string or bool level. → `with_noise_invalid_raises[string]`, `with_noise_invalid_raises[bool]`
+
+**Not tested, on purpose**
+- with_noise on an already noisy dataset. (decided: allowed; only the grid forbids it)
+- A seeded copy of a dataset with a source but no y stores arrays. (decided: not a user case)
+- Test and aux splits lose their sources. (decided: as resample_test, covered by reload) → `with_noise_seeded_regenerates_from_source`
 
 ## Dataset.to_dict, Dataset.from_dict
 

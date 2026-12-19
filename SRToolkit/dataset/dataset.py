@@ -17,7 +17,9 @@ Only [to_dict][SRToolkit.dataset.dataset.Dataset.to_dict] (and so
 to the cache, and saving never replaces cached data: newly drawn data needs a new name.
 [resample_test][SRToolkit.dataset.dataset.Dataset.resample_test] (e.g. for an extrapolation test)
 and [Benchmark.create_dataset][SRToolkit.dataset.benchmark.Benchmark.create_dataset] with
-``n_samples`` give one derived from the data.
+``n_samples`` give one derived from the data, and
+[with_noise][SRToolkit.dataset.dataset.Dataset.with_noise] one with noisy targets (e.g. for a
+noise-level axis in an experiment).
 
 ## Background knowledge and objective
 
@@ -104,7 +106,7 @@ from SRToolkit.utils.types import EvalResult
 
 from . import data_cache
 from .background_knowledge import BackgroundKnowledge, VariableInfo
-from .data_source import DataSource, SampleSource
+from .data_source import DataSource, NoisySource, SampleSource, _add_noise, _check_noise
 from .data_split import DataSplit
 from .sampling import Sampler, _sample_finite, _sample_inputs
 
@@ -1374,7 +1376,10 @@ class Dataset:
             ``self``.
 
         Raises:
-            ValueError: As for ``resample``.
+            ValueError: If the dataset has noise (a copy from
+                [with_noise][SRToolkit.dataset.dataset.Dataset.with_noise]): new data would be
+                clean, so resample the clean dataset and add noise again. Otherwise as for
+                ``resample``.
             TypeError: As for ``resample``.
             ImportError: As for ``resample``.
 
@@ -1382,6 +1387,11 @@ class Dataset:
             - [resample][SRToolkit.dataset.dataset.Dataset.resample]: draw data without changing
               the dataset.
         """
+        if "noise" in (self.dataset_metadata or {}):
+            raise ValueError(
+                f"[Dataset.resample_inplace] Dataset '{self.dataset_name}' has noise, and new data would be clean. "
+                "Resample the clean dataset, then call with_noise again."
+            )
         result = self.resample(n, seed=seed)
         if isinstance(result, tuple):
             self.X, self.y = result
@@ -1456,6 +1466,104 @@ class Dataset:
         dataset.test = DataSplit(arrays, data_source=source)
         dataset.dataset_name = (
             f"{self.dataset_name}_test_{_data_hash(dataset)}" if dataset_name is None else dataset_name
+        )
+        return dataset
+
+    def with_noise(
+        self,
+        level: float,
+        *,
+        kind: str = "gaussian",
+        seed: int | None = None,
+        dataset_name: str | None = None,
+    ) -> "Dataset":
+        """Return a copy of the dataset with noise added to the targets ``y`` the search runs on.
+
+        The noise has standard deviation ``level * std(y)``, so a level means the same
+        signal-to-noise ratio on every dataset (a constant ``y`` gets none). ``X``, the test split and the aux splits are
+        unchanged, so test scores stay on clean data. A dataset with only a ground truth gets ``y``
+        computed from it first. This dataset is not changed and nothing is written to disk. The
+        copy's ``dataset_metadata`` gets a ``"noise"`` entry ``{"base", "level", "kind", "seed"}``,
+        which reaches each run's results. Saving the copy works as for
+        [resample_test][SRToolkit.dataset.dataset.Dataset.resample_test]; with a ``seed``, its
+        noisy ``y`` is regenerated on load instead of stored.
+
+        The success threshold is not changed: RMSE's default ``1e-7`` is out of reach on noisy
+        ``y``, so set one near the noise level, or judge success on the clean test split (scored
+        after each run, see [holdout_metric][SRToolkit.dataset.dataset.Dataset.holdout_metric]).
+
+        Args:
+            level: Noise standard deviation relative to that of ``y``; finite, ``>= 0`` (e.g.
+                ``0.01``; ``0`` gives a clean, renamed copy).
+            kind: ``"gaussian"``, ``"uniform"`` or ``"laplace"``, each with the same standard
+                deviation; or ``"srbench"``: Gaussian with standard deviation
+                ``level * sqrt(mean(y**2))``, as SRBench adds target noise, for levels comparable
+                with SRBench's.
+            seed: Seed of a local random generator, so the same seed gives the same noise.
+                ``None`` gives different noise each time.
+            dataset_name: Name of the copy, also its key in the data cache and in experiment
+                results; ``None``: ``"<name>_noise<level>_<hash>"``, with ``level`` formatted as
+                ``:g`` (e.g. ``0.01``) and the hash identifying the copy's data (so two unseeded
+                copies get different names).
+
+        Returns:
+            The copy; everything but ``y``, the name, the metadata and the splits' sources is as
+            in this dataset (ranking, threshold, ground truth, ...).
+
+        Raises:
+            ValueError: If ``level`` is negative or not finite, ``kind`` is unknown, the ranking
+                does not use ``y`` (e.g. ``"bed"``), or ``y`` is missing and cannot be computed or
+                has values that are not finite.
+            TypeError: If ``level`` is not a real number, or as for
+                [create_evaluator][SRToolkit.dataset.dataset.Dataset.create_evaluator] with an
+                import-path ``ranking_function``.
+            ImportError: As for ``create_evaluator``.
+
+        See Also:
+            - [resample_test][SRToolkit.dataset.dataset.Dataset.resample_test]: a copy with a new
+              (clean) test split; the copy's ``resample_inplace`` raises, so resample the clean
+              dataset instead.
+            - [ExperimentGrid][SRToolkit.experiments.experiment_grid.ExperimentGrid]: runs every
+              dataset at several noise levels (``noise_levels``).
+
+        Examples:
+            >>> ds = Dataset.from_samplers(["X_0", "+", "X_1"], [(0, 5), (0, 5)],
+            ...     n_samples=100, seed=0, dataset_name="sum")
+            >>> noisy = ds.with_noise(0.01, seed=1)
+            >>> noisy.dataset_name.startswith("sum_noise0.01_"), bool((noisy.X == ds.X).all())
+            (True, True)
+            >>> noisy.dataset_metadata["noise"]
+            {'base': 'sum', 'level': 0.01, 'kind': 'gaussian', 'seed': 1}
+        """
+        _check_noise(level, kind, "Dataset.with_noise")
+        context = f"[Dataset.with_noise] Dataset '{self.dataset_name}'"
+        if not build_ranking(self.ranking_function).needs_targets:
+            raise ValueError(
+                f"{context}: ranking '{self.ranking_function}' does not use the targets y, so noise on them changes nothing."
+            )
+        y = self.y
+        if y is None:
+            if self.ground_truth is None:
+                raise ValueError(f"{context} has neither y nor a ground truth to compute y from.")
+            y = compile_expr(self.ground_truth)(self.X, _ground_truth_parameters(self.ground_truth, context))
+        if not np.isfinite(y).all():
+            raise ValueError(f"{context}: y has values that are not finite, so the noise scale is undefined.")
+        source = None
+        if seed is not None and self.data_source is not None and self.y is not None:
+            source = NoisySource(self.data_source, self.dataset_name, level, kind=kind, seed=seed)
+
+        dataset = copy.copy(self)
+        dataset._train = DataSplit(
+            {**self._train.arrays, "y": _add_noise(y, level, kind, np.random.default_rng(seed))}, data_source=source
+        )
+        # As in resample_test, the other splits' sources would regenerate them under the copy's name.
+        if self.test is not None:
+            dataset.test = DataSplit(dict(self.test.arrays))
+        dataset.aux_data = {key: DataSplit(dict(split.arrays)) for key, split in self.aux_data.items()}
+        noise = {"base": self.dataset_name, "level": float(level), "kind": kind, "seed": seed}
+        dataset.dataset_metadata = {**(self.dataset_metadata or {}), "noise": noise}
+        dataset.dataset_name = (
+            f"{self.dataset_name}_noise{level:g}_{_data_hash(dataset)}" if dataset_name is None else dataset_name
         )
         return dataset
 

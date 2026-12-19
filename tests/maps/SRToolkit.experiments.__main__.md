@@ -15,7 +15,8 @@ needs); what the four subcommands do beyond the CLI (tested in `tests/experiment
 - run_job --rerun runs a done job afresh. → `run_job_rerun`
 - Ctrl-C or SIGTERM prints the checkpoint path and exits 130. → `run_job_interrupted_exits_130`
 - A crashing search propagates and keeps its checkpoint. → `run_job_crash_propagates_and_keeps_checkpoint`
-- Unknown names or seeds and an invalid grid raise, writing nothing. → `other_errors_propagate`
+- Unknown names or seeds, a noise condition not in the grid and an invalid grid raise, writing
+  nothing. → `other_errors_propagate`
 - An uncaught error ends in a traceback and exit status 1. → `uncaught_error_exits_1_with_traceback`
 - adapt without a pair fills every missing state, and only those. → `adapt_all_missing_pairs`
 - adapt with a pair adapts it alone; only --force overwrites its state. → `adapt_one_pair`
@@ -27,13 +28,14 @@ needs); what the four subcommands do beyond the CLI (tested in `tests/experiment
 
 **Guarantees**
 - Each line written by commands is a run_job call that runs its job. → `commands_line_runs_its_job`
+- A noisy job's line carries --noise / --noise-kind and runs that job. → `commands_line_runs_noisy_job`
 
 **Edge cases**
 - Ctrl-C before the search started exits 130 and names no checkpoint. → `run_job_interrupted_before_search_exits_130`
 
 **Raises**
 - SystemExit(2): a bad command line (no or unknown subcommand, a missing option, a non-integer
-  seed). → `invalid_command_line_exits_2`
+  seed, a non-number noise level). → `invalid_command_line_exits_2`
 - SystemExit(2): adapt with --force without a pair, or only one of --dataset / --approach; the
   message goes to stderr. → `adapt_usage_errors`
 
