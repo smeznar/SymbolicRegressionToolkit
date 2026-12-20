@@ -3756,13 +3756,6 @@ use the relations <a class="autorefs autorefs-internal" title="&lt;code class=&q
   &lt;span class=&quot;doc doc-labels&quot;&gt;
       &lt;small class=&quot;doc doc-label doc-label-module-attribute&quot;&gt;&lt;code&gt;module-attribute&lt;/code&gt;&lt;/small&gt;
   &lt;/span&gt;" href="../../references/utils/expression_simplifier/#SRToolkit.utils.expression_simplifier.RELATIONS">RELATIONS</a>.</p>
-<p><strong>Processes.</strong> Simplifying in a process forked after SRToolkit was imported can hang, because egglog
-frees e-graphs through a thread pool the forked process lacks;
-<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;simplify&lt;/span&gt;" href="../../references/utils/expression_simplifier/#SRToolkit.utils.expression_simplifier.simplify">simplify</a> warns when called in one. With
-<code>multiprocessing</code> (whose default start method on Linux before Python 3.14 is <code>"fork"</code>), use the
-<code>"spawn"</code> or <code>"forkserver"</code> start method. This also applies to the <code>simplify_expr</code> setting of
-the <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Evaluator&lt;/span&gt;" href="../../references/evaluation/evaluator/#SRToolkit.evaluation.evaluator.Evaluator">Evaluator</a> and the
-<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ExpressionSimplifier&lt;/span&gt;" href="../../references/evaluation/result_augmentation/#SRToolkit.evaluation.result_augmentation.ExpressionSimplifier">ExpressionSimplifier</a> augmenter.</p>
 
 
 

@@ -3949,6 +3949,7 @@
 </ul>
 <h4 id="changed">Changed</h4>
 <ul>
+<li><strong>Python 3.12 or newer</strong> is required, with egglog 14 (for the simplifier). egglog now has prebuilt packages for every supported Python and platform, so installing never needs a Rust compiler. <code>typing_extensions</code> is no longer a dependency.</li>
 <li>An augmenter applied again stores its data under one new name (<code>name_1</code>, …) on the result and all its models in scope, so the names match.</li>
 <li>On a result that keeps only its top models, a model that is both a top model and on the front gets an augmenter's data on both copies.</li>
 <li>Saving never replaces cached data: <code>Dataset.to_dict</code> (and so <code>ExperimentGrid.add_dataset</code> and <code>share.save</code>) and <code>Benchmark.add_dataset</code> raise <code>ValueError</code> when the data cache holds other data under the dataset's name, and write nothing. Rename the dataset, or delete the cached data with <code>data_cache.remove</code>.</li>
@@ -3959,6 +3960,7 @@
 <h4 id="fixed">Fixed</h4>
 <ul>
 <li>A dataset from <code>Benchmark.create_dataset(name, n_samples=..., seed=...)</code> reloaded with the stored data instead of the drawn data (e.g. in grid jobs) when the stored data was cached. Re-saving after <code>Dataset.resample_inplace(n, seed=...)</code> had the same problem; it now raises.</li>
+<li>Simplifying (<code>simplify</code>, the <code>simplify_expr</code> setting, the <code>ExpressionSimplifier</code> augmenter) in a process forked after SRToolkit was imported, e.g. a <code>multiprocessing</code> pool with the <code>"fork"</code> start method, no longer hangs, and <code>simplify</code> no longer warns there.</li>
 </ul>
 <h3 id="symbolicregressiontoolkit-200-2026-12-16">SymbolicRegressionToolkit-2.0.0 (2026-12-16)</h3>
 <p>SRToolkit 2.0 reworks most of the toolkit around reproducible, resumable experiments. Runs can be checkpointed, interrupted, resumed, and extended with a larger budget. Datasets carry background knowledge (variable descriptions, physical units, constraints, a reference grammar) and held-out test data. Expressions gain per-constant specs, constraints and a new e-graph simplifier. A dataset, benchmark or experiment grid can be shared as one <code>.zip</code> with its data and custom code.</p>
