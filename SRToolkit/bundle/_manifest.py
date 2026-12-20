@@ -61,7 +61,7 @@ class BundleManifest:
         }
 
     @classmethod
-    def from_dict(cls, d: dict) -> "BundleManifest":
+    def from_dict(cls, d: dict) -> BundleManifest:
         """Return a manifest built from a dict produced by [to_dict][SRToolkit.bundle.BundleManifest.to_dict].
 
         Raises:

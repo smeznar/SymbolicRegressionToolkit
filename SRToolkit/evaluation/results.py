@@ -20,7 +20,7 @@ import uuid
 import warnings
 from abc import ABC, abstractmethod
 from collections.abc import Iterator, Sequence
-from typing import Any, ClassVar, Literal
+from typing import Any, ClassVar, Literal, Self
 
 import numpy as np
 
@@ -454,7 +454,7 @@ class Results:
         new.results = self.results + other.results
         return new
 
-    def __iadd__(self, other: "Results") -> "Results":
+    def __iadd__(self, other: "Results") -> Self:
         """Append the results of ``other`` to these.
 
         Args:
@@ -599,7 +599,7 @@ class Results:
         if not os.path.exists(results_path):
             raise FileNotFoundError(f"Could not find results file at: {results_path}")
 
-        with open(results_path, "r") as f:
+        with open(results_path) as f:
             data = json.load(f)
 
         if not isinstance(data, dict) or data.get("type", "Results") != "Results":

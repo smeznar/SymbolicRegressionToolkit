@@ -42,7 +42,7 @@ import string
 import warnings
 from collections.abc import Iterator
 from copy import copy
-from functools import lru_cache
+from functools import cache
 from typing import Any
 
 from SRToolkit.utils.symbol_library import SymbolLibrary
@@ -350,7 +350,7 @@ class Node:
         return Node(copy(self.symbol), left=left, right=right)
 
 
-@lru_cache(maxsize=None)
+@cache
 def _latex_placeholders(template: str) -> tuple[tuple[bool, bool], ...]:
     # For each {} placeholder in a LaTeX template, in order: whether the template wraps it in
     # braces (so it is already grouped), and whether it is the base of a super- or subscript.

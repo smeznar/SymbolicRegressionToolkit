@@ -150,7 +150,7 @@ class Rule:
         return {"lhs": self.lhs, "rhs": self.rhs, "weight": self.weight, "name": self.name}
 
     @classmethod
-    def from_dict(cls, d: dict) -> "Rule":
+    def from_dict(cls, d: dict) -> Rule:
         """Reconstruct a rule from the output of [to_dict][SRToolkit.utils.grammar.grammar.Rule.to_dict].
 
         Args:
@@ -162,7 +162,7 @@ class Rule:
         return cls(lhs=d["lhs"], rhs=d["rhs"], weight=d.get("weight", 1.0), name=d.get("name"))
 
     @classmethod
-    def from_line(cls, line: str) -> list["Rule"]:
+    def from_line(cls, line: str) -> list[Rule]:
         """Parse one production line in NLTK notation into rules.
 
         The notation is described in the [module docs][SRToolkit.utils.grammar.grammar]. Quotes
@@ -351,7 +351,7 @@ class Grammar:
         self._rules.append(rule)
         self._rules_by_lhs.setdefault(rule.lhs, []).append(rule)
 
-    def add_constraint(self, constraint: "GrammarConstraint") -> None:
+    def add_constraint(self, constraint: GrammarConstraint) -> None:
         """Add a constraint that every derivation step must satisfy.
 
         A rule is offered at a derivation step only if every constraint's
@@ -495,7 +495,7 @@ class Grammar:
                     stack.append(child)
         return d.complete
 
-    def start_derivation(self, start: str | None = None) -> "Derivation":
+    def start_derivation(self, start: str | None = None) -> Derivation:
         """Begin a new derivation from a start non-terminal.
 
         Args:
@@ -598,7 +598,7 @@ class Grammar:
         }
 
     @classmethod
-    def from_dict(cls, d: dict) -> "Grammar":
+    def from_dict(cls, d: dict) -> Grammar:
         """Reconstruct a grammar from the output of [to_dict][SRToolkit.utils.grammar.grammar.Grammar.to_dict].
 
         Configs from a bundle resolve their constraint classes to the bundled ones.
@@ -622,7 +622,7 @@ class Grammar:
     def from_symbol_library(
         cls,
         symbol_library: SymbolLibrary | None = None,
-    ) -> "Grammar":
+    ) -> Grammar:
         """Build the default expression PCFG for a symbol library.
 
         The grammar has one non-terminal per operator precedence level, then terms built from
@@ -772,7 +772,7 @@ class Grammar:
         return g
 
     @classmethod
-    def from_grammar_string(cls, text: str, start: str | None = None) -> "Grammar":
+    def from_grammar_string(cls, text: str, start: str | None = None) -> Grammar:
         """Read a grammar written in NLTK production notation.
 
         The notation is described in the [module docs][SRToolkit.utils.grammar.grammar]. Quotes

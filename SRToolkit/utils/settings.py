@@ -56,7 +56,7 @@ import math
 import numbers
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any, ClassVar, Literal, TypeVar
+from typing import Any, ClassVar, Literal, Self
 
 import numpy as np
 
@@ -64,8 +64,6 @@ from SRToolkit.bundle._relocate import _auto_bind, _import_class
 from SRToolkit.utils.expression_simplifier import DefaultRules, SimplificationRules, _check_fold_mode
 from SRToolkit.utils.measures import REGRESSION_METRICS
 from SRToolkit.utils.serialization import from_json_safe, to_json_safe
-
-_S = TypeVar("_S", bound="SettingsSection")
 
 
 def _check_int(value: Any, name: str, minimum: int | None = None) -> int:
@@ -152,7 +150,7 @@ class SettingsSection:
         return {k: self._encode(fields[k], v) for k, v in self.changed().items()}
 
     @classmethod
-    def from_dict(cls: type[_S], data: Mapping[str, Any]) -> _S:
+    def from_dict(cls, data: Mapping[str, Any]) -> Self:
         """Build the section from the output of ``to_dict``.
 
         Args:
@@ -603,7 +601,7 @@ class Settings:
         """The ``holdout`` section."""
         return self._sections["holdout"]  # type: ignore[return-value]
 
-    def get(self, cls: type[_S]) -> _S:
+    def get[S: SettingsSection](self, cls: type[S]) -> S:
         """Return the section stored under ``cls.name``, or ``cls()`` (its defaults) if there is none.
 
         Args:

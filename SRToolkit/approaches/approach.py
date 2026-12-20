@@ -178,7 +178,7 @@ import pickle
 from abc import ABC
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast
+from typing import TYPE_CHECKING, Any, Literal, Self, cast
 
 import numpy as np
 
@@ -234,9 +234,6 @@ def _check_adaptation_scope(approach: "Approach") -> None:
             f"[{type(approach).__name__}] adaptation_scope is {approach.adaptation_scope!r}; "
             f"it must be one of {', '.join(repr(v) for v in _ADAPTATION_SCOPES)}."
         )
-
-
-_A = TypeVar("_A", bound="Approach")
 
 
 def _init_params(cls: type) -> list[str]:
@@ -682,7 +679,7 @@ class Approach(ABC):
         )
 
     @classmethod
-    def from_dict(cls: type[_A], d: dict) -> _A:
+    def from_dict(cls, d: dict) -> Self:
         """Rebuild an approach from its [to_dict][SRToolkit.approaches.approach.Approach.to_dict] form.
 
         Call it as ``Approach.from_dict(d)``: it decodes the values, imports the class named by
@@ -718,8 +715,8 @@ class Approach(ABC):
         """
         if cls is Approach:
             d = from_json_safe(_auto_bind(d))
-            # cls is Approach here, so the class it dispatches to is an _A.
-            return cast(_A, _import_class(d["approach_class"], "approach", Approach).from_dict(d))
+            # cls is Approach here, so the class it dispatches to is a Self.
+            return cast(Self, _import_class(d["approach_class"], "approach", Approach).from_dict(d))
         params = _init_params(cls)
         approach = cls(**{k: v for k, v in d.items() if k in params})
         if "name" in d:

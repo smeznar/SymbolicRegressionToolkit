@@ -111,7 +111,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from typing import Any, Generic, TypeVar
+from typing import Any
 
 from ...bundle._relocate import _auto_bind, _import_class
 from ..expression_constraints import (
@@ -128,10 +128,6 @@ from ..symbol_library import SymbolLibrary
 from ..types import CONST, LIT, VAR
 from ..units import Unit, UnitRule
 from .grammar import ParseTree, ParseTreeNode, Rule
-
-L = TypeVar("L")
-G = TypeVar("G")
-
 
 # ---------------------------------------------------------------------------
 # AncestorInfo
@@ -160,7 +156,7 @@ class AncestorInfo:
 
 
 @dataclass(frozen=True)
-class ExpansionContext(Generic[L]):
+class ExpansionContext[L]:
     """Read-only view of the slot being expanded, passed to a constraint's ``allows`` and ``update``.
 
     Attributes:
@@ -196,7 +192,7 @@ class ExpansionContext(Generic[L]):
 # ---------------------------------------------------------------------------
 
 
-class GrammarConstraint(Generic[L, G]):
+class GrammarConstraint[L, G]:
     """Base class for constraints that prune which rules a grammar derivation may apply.
 
     Override [allows][SRToolkit.utils.grammar.constraints.GrammarConstraint.allows]; a constraint
@@ -247,7 +243,7 @@ class GrammarConstraint(Generic[L, G]):
         return d
 
     @classmethod
-    def from_dict(cls, d: dict) -> "GrammarConstraint":
+    def from_dict(cls, d: dict) -> GrammarConstraint:
         """Rebuild a constraint from the output of [to_dict][SRToolkit.utils.grammar.constraints.GrammarConstraint.to_dict].
 
         Called on ``GrammarConstraint``, it imports the class saved under ``"constraint_class"``,
@@ -380,7 +376,7 @@ class MaxDepth(GrammarConstraint[int, None]):
         return {**super().to_dict(), "limit": self.limit}
 
     @classmethod
-    def from_dict(cls, d: dict) -> "MaxDepth":
+    def from_dict(cls, d: dict) -> MaxDepth:
         return cls(d["limit"])
 
     def initial_local(self, start: str) -> int:
@@ -433,7 +429,7 @@ class MaxNodes(GrammarConstraint[None, int]):
         return {**super().to_dict(), "limit": self.limit}
 
     @classmethod
-    def from_dict(cls, d: dict) -> "MaxNodes":
+    def from_dict(cls, d: dict) -> MaxNodes:
         return cls(d["limit"])
 
     def initial_global(self) -> int:
@@ -486,7 +482,7 @@ class MaxOccurrences(GrammarConstraint[None, int]):
         return {**super().to_dict(), "symbol": self.symbol, "limit": self.limit}
 
     @classmethod
-    def from_dict(cls, d: dict) -> "MaxOccurrences":
+    def from_dict(cls, d: dict) -> MaxOccurrences:
         return cls(d["symbol"], d["limit"])
 
     def initial_global(self) -> int:
@@ -545,7 +541,7 @@ class NoNested(GrammarConstraint[bool, None]):
         return {**super().to_dict(), "symbols": sorted(self.symbols)}
 
     @classmethod
-    def from_dict(cls, d: dict) -> "NoNested":
+    def from_dict(cls, d: dict) -> NoNested:
         return cls(d["symbols"])
 
     def initial_local(self, start: str) -> bool:
@@ -665,7 +661,7 @@ class DimensionalConsistency(GrammarConstraint[Any, None]):
         }
 
     @classmethod
-    def from_dict(cls, d: dict) -> "DimensionalConsistency":
+    def from_dict(cls, d: dict) -> DimensionalConsistency:
         """Rebuild the constraint from the output of ``to_dict``.
 
         Args:

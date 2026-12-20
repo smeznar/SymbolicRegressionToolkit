@@ -9,7 +9,7 @@ import os
 import zipfile
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import Any, TypeVar, overload
+from typing import Any, overload
 
 from . import _store
 
@@ -133,12 +133,9 @@ def _auto_bind(config: dict) -> dict:
     return bind_config(config)
 
 
-_T = TypeVar("_T")
-
-
-# Callable rather than type[_T]: mypy rejects abstract classes (every base here) for type[_T].
+# Callable rather than type[T]: mypy rejects abstract classes (every base here) for type[T].
 @overload
-def _import_class(path: str, kind: str, base: Callable[..., _T]) -> type[_T]: ...
+def _import_class[T](path: str, kind: str, base: Callable[..., T]) -> type[T]: ...
 
 
 @overload

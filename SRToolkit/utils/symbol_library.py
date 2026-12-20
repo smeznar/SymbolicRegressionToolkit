@@ -39,7 +39,7 @@ from collections.abc import Iterator
 from contextvars import ContextVar
 from dataclasses import dataclass
 from fractions import Fraction
-from typing import Any
+from typing import Any, Self
 
 import numpy as np
 
@@ -651,7 +651,7 @@ class SymbolLibrary:
         """
         return SymbolLibrary([s.token for s in _DEFAULT_SYMBOLS], num_variables, const_symbol=const_symbol)
 
-    def __enter__(self) -> "SymbolLibrary":
+    def __enter__(self) -> Self:
         """Make this library the active one until the ``with`` block ends.
 
         Returns:

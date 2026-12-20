@@ -88,7 +88,7 @@ class DataSource(ABC):
         """
 
     @classmethod
-    def from_dict(cls, d: dict | None) -> "DataSource" | None:
+    def from_dict(cls, d: dict | None) -> DataSource | None:
         """Reconstruct a source from a dict produced by its ``to_dict``.
 
         Called on the base class, it imports the class named by ``"source_class"`` and
@@ -163,7 +163,7 @@ class UrlSource(DataSource):
         return {"source_class": "SRToolkit.dataset.data_source.UrlSource", "url": self.url}
 
     @classmethod
-    def from_dict(cls, d: dict | None) -> "UrlSource":
+    def from_dict(cls, d: dict | None) -> UrlSource:
         """Reconstruct a [UrlSource][SRToolkit.dataset.data_source.UrlSource] from its ``to_dict`` output.
 
         Args:
@@ -316,7 +316,7 @@ class SampleSource(DataSource):
         return d
 
     @classmethod
-    def from_dict(cls, d: dict | None) -> "SampleSource":
+    def from_dict(cls, d: dict | None) -> SampleSource:
         """Reconstruct a [SampleSource][SRToolkit.dataset.data_source.SampleSource] from its ``to_dict`` output.
 
         Args:
@@ -443,7 +443,7 @@ class FallbackSource(DataSource):
         }
 
     @classmethod
-    def from_dict(cls, d: dict | None) -> "FallbackSource":
+    def from_dict(cls, d: dict | None) -> FallbackSource:
         """Reconstruct a [FallbackSource][SRToolkit.dataset.data_source.FallbackSource] from its ``to_dict`` output.
 
         Args:
@@ -572,7 +572,7 @@ class NoisySource(DataSource):
         }
 
     @classmethod
-    def from_dict(cls, d: dict | None) -> "NoisySource":
+    def from_dict(cls, d: dict | None) -> NoisySource:
         """Reconstruct a [NoisySource][SRToolkit.dataset.data_source.NoisySource] from its ``to_dict`` output.
 
         Args:

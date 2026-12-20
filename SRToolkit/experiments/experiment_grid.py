@@ -857,9 +857,9 @@ class ExperimentGrid:
     def _pairs_needing_adaptation(self) -> "list[tuple[str, str]]":
         # The (approach_name, dataset_name) pairs of "once" approaches whose state path is listed in
         # adapted_states but missing. Of pairs sharing a path only the first, with a warning.
-        pairs: "list[tuple[str, str]]" = []
-        seen_paths: dict[str, "tuple[str, str]"] = {}
-        conflicts: "list[str]" = []
+        pairs: list[tuple[str, str]] = []
+        seen_paths: dict[str, tuple[str, str]] = {}
+        conflicts: list[str] = []
         for approach_config in self.approach_configs:
             if approach_config.get("adaptation_scope", "never") != "once":
                 continue

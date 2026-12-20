@@ -185,7 +185,7 @@ def _predict(model: ModelResult, points: np.ndarray, symbol_library: SymbolLibra
         return np.broadcast_to(np.asarray(output, dtype=float), (points.shape[0],))
 
 
-def _require_setup(constraint: "ExpressionConstraint") -> SymbolLibrary:
+def _require_setup(constraint: ExpressionConstraint) -> SymbolLibrary:
     # Returns constraint.symbol_library, or raises RuntimeError naming the class if setup has not
     # been called. Used by every built-in check.
     if constraint.symbol_library is None:
@@ -193,7 +193,7 @@ def _require_setup(constraint: "ExpressionConstraint") -> SymbolLibrary:
     return constraint.symbol_library
 
 
-def _set_up_copy(constraint: "ExpressionConstraint", symbol_library: SymbolLibrary) -> "ExpressionConstraint":
+def _set_up_copy(constraint: ExpressionConstraint, symbol_library: SymbolLibrary) -> ExpressionConstraint:
     # A shallow copy of constraint (data such as OutputBounds.points is shared) with setup called
     # on it, so the given instance is not changed. Exceptions from setup propagate.
     duplicate = copy.copy(constraint)

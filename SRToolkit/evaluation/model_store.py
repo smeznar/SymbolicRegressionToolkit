@@ -58,7 +58,7 @@ import time
 from collections.abc import Generator, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Any, Generic, Literal, TypeVar, cast, overload
+from typing import Any, Literal, cast, overload
 
 import numpy as np
 
@@ -673,25 +673,22 @@ class _FailedConnection:
         self.execute()
 
 
-_T = TypeVar("_T")
-
-
-class _View(Sequence[_T], Generic[_T]):
+class _View[T](Sequence[T]):
     # A read-only sequence over one table of a store; subclasses give the length, one item and
     # an iterator in order.
     def __init__(self, store: ModelStore):
         self._store = store
 
-    def _get(self, position: int) -> _T:
+    def _get(self, position: int) -> T:
         raise NotImplementedError
 
     @overload
-    def __getitem__(self, index: int) -> _T: ...
+    def __getitem__(self, index: int) -> T: ...
 
     @overload
-    def __getitem__(self, index: slice) -> list[_T]: ...
+    def __getitem__(self, index: slice) -> list[T]: ...
 
-    def __getitem__(self, index: int | slice) -> _T | list[_T]:
+    def __getitem__(self, index: int | slice) -> T | list[T]:
         if isinstance(index, slice):
             return [self._get(i) for i in range(*index.indices(len(self)))]
         index = operator.index(index)  # numpy integers too
