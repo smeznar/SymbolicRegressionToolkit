@@ -4344,7 +4344,7 @@ class path (e.g. <code>"SRToolkit.dataset.data_source.UrlSource"</code>).</p>
   </span>
 
 </h3>
-<div class="doc-signature highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">from_dict</span><span class="p">(</span><span class="n">d</span><span class="p">:</span> <span class="n"><span title="dict">dict</span></span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="s1">'DataSource'</span> <span class="o">|</span> <span class="kc">None</span>
+<div class="doc-signature highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">from_dict</span><span class="p">(</span><span class="n">d</span><span class="p">:</span> <span class="n"><span title="dict">dict</span></span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;DataSource&lt;/span&gt; (&lt;code&gt;SRToolkit.dataset.data_source.DataSource&lt;/code&gt;)" href="#SRToolkit.dataset.data_source.DataSource">DataSource</a></span> <span class="o">|</span> <span class="kc">None</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -4371,7 +4371,7 @@ is not <code>None</code>.</p>
 <p><span class="doc-section-title">Returns:</span></p>
     <ul>
         <li class="doc-section-item field-body">
-              <code>&#39;DataSource&#39; | None</code>
+              <code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;DataSource&lt;/span&gt; (&lt;code&gt;SRToolkit.dataset.data_source.DataSource&lt;/code&gt;)" href="#SRToolkit.dataset.data_source.DataSource">DataSource</a> | None</code>
           –
           <div class="doc-md-description">
             <p>The reconstructed source, or <code>None</code> if <code>d</code> is <code>None</code>.</p>
@@ -4446,7 +4446,7 @@ is not <code>None</code>.</p>
 <span class="normal"><a href="#SRToolkit.dataset.data_source.DataSource.from_dict--source--__codelineno-0-118">118</a></span>
 <span class="normal"><a href="#SRToolkit.dataset.data_source.DataSource.from_dict--source--__codelineno-0-119">119</a></span>
 <span class="normal"><a href="#SRToolkit.dataset.data_source.DataSource.from_dict--source--__codelineno-0-120">120</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.dataset.data_source.DataSource.from_dict--source--__codelineno-0-90" name="SRToolkit.dataset.data_source.DataSource.from_dict--source--__codelineno-0-90"></a><span class="nd">@classmethod</span>
-<a id="SRToolkit.dataset.data_source.DataSource.from_dict--source--__codelineno-0-91" name="SRToolkit.dataset.data_source.DataSource.from_dict--source--__codelineno-0-91"></a><span class="k">def</span><span class="w"> </span><span class="nf">from_dict</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">d</span><span class="p">:</span> <span class="nb">dict</span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="s2">"DataSource"</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+<a id="SRToolkit.dataset.data_source.DataSource.from_dict--source--__codelineno-0-91" name="SRToolkit.dataset.data_source.DataSource.from_dict--source--__codelineno-0-91"></a><span class="k">def</span><span class="w"> </span><span class="nf">from_dict</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">d</span><span class="p">:</span> <span class="nb">dict</span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">DataSource</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
 <a id="SRToolkit.dataset.data_source.DataSource.from_dict--source--__codelineno-0-92" name="SRToolkit.dataset.data_source.DataSource.from_dict--source--__codelineno-0-92"></a><span class="w">    </span><span class="sd">"""Reconstruct a source from a dict produced by its ``to_dict``.</span>
 <a id="SRToolkit.dataset.data_source.DataSource.from_dict--source--__codelineno-0-93" name="SRToolkit.dataset.data_source.DataSource.from_dict--source--__codelineno-0-93"></a>
 <a id="SRToolkit.dataset.data_source.DataSource.from_dict--source--__codelineno-0-94" name="SRToolkit.dataset.data_source.DataSource.from_dict--source--__codelineno-0-94"></a><span class="sd">    Called on the base class, it imports the class named by ``"source_class"`` and</span>
@@ -4739,7 +4739,7 @@ same name), so the other datasets in it load without another download. Other fil
   </span>
 
 </h3>
-<div class="doc-signature highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">from_dict</span><span class="p">(</span><span class="n">d</span><span class="p">:</span> <span class="n"><span title="dict">dict</span></span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="s1">'UrlSource'</span>
+<div class="doc-signature highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">from_dict</span><span class="p">(</span><span class="n">d</span><span class="p">:</span> <span class="n"><span title="dict">dict</span></span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;UrlSource&lt;/span&gt; (&lt;code&gt;SRToolkit.dataset.data_source.UrlSource&lt;/code&gt;)" href="#SRToolkit.dataset.data_source.UrlSource">UrlSource</a></span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -4763,7 +4763,7 @@ same name), so the other datasets in it load without another download. Other fil
 <p><span class="doc-section-title">Returns:</span></p>
     <ul>
         <li class="doc-section-item field-body">
-              <code>&#39;UrlSource&#39;</code>
+              <code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;UrlSource&lt;/span&gt; (&lt;code&gt;SRToolkit.dataset.data_source.UrlSource&lt;/code&gt;)" href="#SRToolkit.dataset.data_source.UrlSource">UrlSource</a></code>
           –
           <div class="doc-md-description">
             <p>The reconstructed source.</p>
@@ -4802,7 +4802,7 @@ same name), so the other datasets in it load without another download. Other fil
 <span class="normal"><a href="#SRToolkit.dataset.data_source.UrlSource.from_dict--source--__codelineno-0-178">178</a></span>
 <span class="normal"><a href="#SRToolkit.dataset.data_source.UrlSource.from_dict--source--__codelineno-0-179">179</a></span>
 <span class="normal"><a href="#SRToolkit.dataset.data_source.UrlSource.from_dict--source--__codelineno-0-180">180</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.dataset.data_source.UrlSource.from_dict--source--__codelineno-0-165" name="SRToolkit.dataset.data_source.UrlSource.from_dict--source--__codelineno-0-165"></a><span class="nd">@classmethod</span>
-<a id="SRToolkit.dataset.data_source.UrlSource.from_dict--source--__codelineno-0-166" name="SRToolkit.dataset.data_source.UrlSource.from_dict--source--__codelineno-0-166"></a><span class="k">def</span><span class="w"> </span><span class="nf">from_dict</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">d</span><span class="p">:</span> <span class="nb">dict</span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="s2">"UrlSource"</span><span class="p">:</span>
+<a id="SRToolkit.dataset.data_source.UrlSource.from_dict--source--__codelineno-0-166" name="SRToolkit.dataset.data_source.UrlSource.from_dict--source--__codelineno-0-166"></a><span class="k">def</span><span class="w"> </span><span class="nf">from_dict</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">d</span><span class="p">:</span> <span class="nb">dict</span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">UrlSource</span><span class="p">:</span>
 <a id="SRToolkit.dataset.data_source.UrlSource.from_dict--source--__codelineno-0-167" name="SRToolkit.dataset.data_source.UrlSource.from_dict--source--__codelineno-0-167"></a><span class="w">    </span><span class="sd">"""Reconstruct a [UrlSource][SRToolkit.dataset.data_source.UrlSource] from its ``to_dict`` output.</span>
 <a id="SRToolkit.dataset.data_source.UrlSource.from_dict--source--__codelineno-0-168" name="SRToolkit.dataset.data_source.UrlSource.from_dict--source--__codelineno-0-168"></a>
 <a id="SRToolkit.dataset.data_source.UrlSource.from_dict--source--__codelineno-0-169" name="SRToolkit.dataset.data_source.UrlSource.from_dict--source--__codelineno-0-169"></a><span class="sd">    Args:</span>
@@ -5317,7 +5317,7 @@ source has its own.</p>
   </span>
 
 </h3>
-<div class="doc-signature highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">from_dict</span><span class="p">(</span><span class="n">d</span><span class="p">:</span> <span class="n"><span title="dict">dict</span></span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="s1">'SampleSource'</span>
+<div class="doc-signature highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">from_dict</span><span class="p">(</span><span class="n">d</span><span class="p">:</span> <span class="n"><span title="dict">dict</span></span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SampleSource&lt;/span&gt; (&lt;code&gt;SRToolkit.dataset.data_source.SampleSource&lt;/code&gt;)" href="#SRToolkit.dataset.data_source.SampleSource">SampleSource</a></span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -5341,7 +5341,7 @@ source has its own.</p>
 <p><span class="doc-section-title">Returns:</span></p>
     <ul>
         <li class="doc-section-item field-body">
-              <code>&#39;SampleSource&#39;</code>
+              <code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SampleSource&lt;/span&gt; (&lt;code&gt;SRToolkit.dataset.data_source.SampleSource&lt;/code&gt;)" href="#SRToolkit.dataset.data_source.SampleSource">SampleSource</a></code>
           –
           <div class="doc-md-description">
             <p>The reconstructed source.</p>
@@ -5385,7 +5385,7 @@ source has its own.</p>
 <span class="normal"><a href="#SRToolkit.dataset.data_source.SampleSource.from_dict--source--__codelineno-0-336">336</a></span>
 <span class="normal"><a href="#SRToolkit.dataset.data_source.SampleSource.from_dict--source--__codelineno-0-337">337</a></span>
 <span class="normal"><a href="#SRToolkit.dataset.data_source.SampleSource.from_dict--source--__codelineno-0-338">338</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.dataset.data_source.SampleSource.from_dict--source--__codelineno-0-318" name="SRToolkit.dataset.data_source.SampleSource.from_dict--source--__codelineno-0-318"></a><span class="nd">@classmethod</span>
-<a id="SRToolkit.dataset.data_source.SampleSource.from_dict--source--__codelineno-0-319" name="SRToolkit.dataset.data_source.SampleSource.from_dict--source--__codelineno-0-319"></a><span class="k">def</span><span class="w"> </span><span class="nf">from_dict</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">d</span><span class="p">:</span> <span class="nb">dict</span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="s2">"SampleSource"</span><span class="p">:</span>
+<a id="SRToolkit.dataset.data_source.SampleSource.from_dict--source--__codelineno-0-319" name="SRToolkit.dataset.data_source.SampleSource.from_dict--source--__codelineno-0-319"></a><span class="k">def</span><span class="w"> </span><span class="nf">from_dict</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">d</span><span class="p">:</span> <span class="nb">dict</span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">SampleSource</span><span class="p">:</span>
 <a id="SRToolkit.dataset.data_source.SampleSource.from_dict--source--__codelineno-0-320" name="SRToolkit.dataset.data_source.SampleSource.from_dict--source--__codelineno-0-320"></a><span class="w">    </span><span class="sd">"""Reconstruct a [SampleSource][SRToolkit.dataset.data_source.SampleSource] from its ``to_dict`` output.</span>
 <a id="SRToolkit.dataset.data_source.SampleSource.from_dict--source--__codelineno-0-321" name="SRToolkit.dataset.data_source.SampleSource.from_dict--source--__codelineno-0-321"></a>
 <a id="SRToolkit.dataset.data_source.SampleSource.from_dict--source--__codelineno-0-322" name="SRToolkit.dataset.data_source.SampleSource.from_dict--source--__codelineno-0-322"></a><span class="sd">    Args:</span>
@@ -5823,7 +5823,7 @@ objects, in the order to try them.</p>
   </span>
 
 </h3>
-<div class="doc-signature highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">from_dict</span><span class="p">(</span><span class="n">d</span><span class="p">:</span> <span class="n"><span title="dict">dict</span></span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="s1">'FallbackSource'</span>
+<div class="doc-signature highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">from_dict</span><span class="p">(</span><span class="n">d</span><span class="p">:</span> <span class="n"><span title="dict">dict</span></span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;FallbackSource&lt;/span&gt; (&lt;code&gt;SRToolkit.dataset.data_source.FallbackSource&lt;/code&gt;)" href="#SRToolkit.dataset.data_source.FallbackSource">FallbackSource</a></span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -5847,7 +5847,7 @@ objects, in the order to try them.</p>
 <p><span class="doc-section-title">Returns:</span></p>
     <ul>
         <li class="doc-section-item field-body">
-              <code>&#39;FallbackSource&#39;</code>
+              <code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;FallbackSource&lt;/span&gt; (&lt;code&gt;SRToolkit.dataset.data_source.FallbackSource&lt;/code&gt;)" href="#SRToolkit.dataset.data_source.FallbackSource">FallbackSource</a></code>
           –
           <div class="doc-md-description">
             <p>The reconstructed source.</p>
@@ -5886,7 +5886,7 @@ objects, in the order to try them.</p>
 <span class="normal"><a href="#SRToolkit.dataset.data_source.FallbackSource.from_dict--source--__codelineno-0-458">458</a></span>
 <span class="normal"><a href="#SRToolkit.dataset.data_source.FallbackSource.from_dict--source--__codelineno-0-459">459</a></span>
 <span class="normal"><a href="#SRToolkit.dataset.data_source.FallbackSource.from_dict--source--__codelineno-0-460">460</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.dataset.data_source.FallbackSource.from_dict--source--__codelineno-0-445" name="SRToolkit.dataset.data_source.FallbackSource.from_dict--source--__codelineno-0-445"></a><span class="nd">@classmethod</span>
-<a id="SRToolkit.dataset.data_source.FallbackSource.from_dict--source--__codelineno-0-446" name="SRToolkit.dataset.data_source.FallbackSource.from_dict--source--__codelineno-0-446"></a><span class="k">def</span><span class="w"> </span><span class="nf">from_dict</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">d</span><span class="p">:</span> <span class="nb">dict</span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="s2">"FallbackSource"</span><span class="p">:</span>
+<a id="SRToolkit.dataset.data_source.FallbackSource.from_dict--source--__codelineno-0-446" name="SRToolkit.dataset.data_source.FallbackSource.from_dict--source--__codelineno-0-446"></a><span class="k">def</span><span class="w"> </span><span class="nf">from_dict</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">d</span><span class="p">:</span> <span class="nb">dict</span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">FallbackSource</span><span class="p">:</span>
 <a id="SRToolkit.dataset.data_source.FallbackSource.from_dict--source--__codelineno-0-447" name="SRToolkit.dataset.data_source.FallbackSource.from_dict--source--__codelineno-0-447"></a><span class="w">    </span><span class="sd">"""Reconstruct a [FallbackSource][SRToolkit.dataset.data_source.FallbackSource] from its ``to_dict`` output.</span>
 <a id="SRToolkit.dataset.data_source.FallbackSource.from_dict--source--__codelineno-0-448" name="SRToolkit.dataset.data_source.FallbackSource.from_dict--source--__codelineno-0-448"></a>
 <a id="SRToolkit.dataset.data_source.FallbackSource.from_dict--source--__codelineno-0-449" name="SRToolkit.dataset.data_source.FallbackSource.from_dict--source--__codelineno-0-449"></a><span class="sd">    Args:</span>
@@ -6289,7 +6289,7 @@ is rejected).</p>
   </span>
 
 </h3>
-<div class="doc-signature highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">from_dict</span><span class="p">(</span><span class="n">d</span><span class="p">:</span> <span class="n"><span title="dict">dict</span></span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="s1">'NoisySource'</span>
+<div class="doc-signature highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">from_dict</span><span class="p">(</span><span class="n">d</span><span class="p">:</span> <span class="n"><span title="dict">dict</span></span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;NoisySource&lt;/span&gt; (&lt;code&gt;SRToolkit.dataset.data_source.NoisySource&lt;/code&gt;)" href="#SRToolkit.dataset.data_source.NoisySource">NoisySource</a></span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -6313,7 +6313,7 @@ is rejected).</p>
 <p><span class="doc-section-title">Returns:</span></p>
     <ul>
         <li class="doc-section-item field-body">
-              <code>&#39;NoisySource&#39;</code>
+              <code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;NoisySource&lt;/span&gt; (&lt;code&gt;SRToolkit.dataset.data_source.NoisySource&lt;/code&gt;)" href="#SRToolkit.dataset.data_source.NoisySource">NoisySource</a></code>
           –
           <div class="doc-md-description">
             <p>The reconstructed source.</p>
@@ -6352,7 +6352,7 @@ is rejected).</p>
 <span class="normal"><a href="#SRToolkit.dataset.data_source.NoisySource.from_dict--source--__codelineno-0-587">587</a></span>
 <span class="normal"><a href="#SRToolkit.dataset.data_source.NoisySource.from_dict--source--__codelineno-0-588">588</a></span>
 <span class="normal"><a href="#SRToolkit.dataset.data_source.NoisySource.from_dict--source--__codelineno-0-589">589</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.dataset.data_source.NoisySource.from_dict--source--__codelineno-0-574" name="SRToolkit.dataset.data_source.NoisySource.from_dict--source--__codelineno-0-574"></a><span class="nd">@classmethod</span>
-<a id="SRToolkit.dataset.data_source.NoisySource.from_dict--source--__codelineno-0-575" name="SRToolkit.dataset.data_source.NoisySource.from_dict--source--__codelineno-0-575"></a><span class="k">def</span><span class="w"> </span><span class="nf">from_dict</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">d</span><span class="p">:</span> <span class="nb">dict</span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="s2">"NoisySource"</span><span class="p">:</span>
+<a id="SRToolkit.dataset.data_source.NoisySource.from_dict--source--__codelineno-0-575" name="SRToolkit.dataset.data_source.NoisySource.from_dict--source--__codelineno-0-575"></a><span class="k">def</span><span class="w"> </span><span class="nf">from_dict</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">d</span><span class="p">:</span> <span class="nb">dict</span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">NoisySource</span><span class="p">:</span>
 <a id="SRToolkit.dataset.data_source.NoisySource.from_dict--source--__codelineno-0-576" name="SRToolkit.dataset.data_source.NoisySource.from_dict--source--__codelineno-0-576"></a><span class="w">    </span><span class="sd">"""Reconstruct a [NoisySource][SRToolkit.dataset.data_source.NoisySource] from its ``to_dict`` output.</span>
 <a id="SRToolkit.dataset.data_source.NoisySource.from_dict--source--__codelineno-0-577" name="SRToolkit.dataset.data_source.NoisySource.from_dict--source--__codelineno-0-577"></a>
 <a id="SRToolkit.dataset.data_source.NoisySource.from_dict--source--__codelineno-0-578" name="SRToolkit.dataset.data_source.NoisySource.from_dict--source--__codelineno-0-578"></a><span class="sd">    Args:</span>
