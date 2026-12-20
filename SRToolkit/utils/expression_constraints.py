@@ -146,12 +146,7 @@ class _UnitConflict(Exception):
 
 def _number_token(node: Node) -> bool:
     # A leaf whose token is a finite number (the exponent of UnitRule.EXPONENT that scales the base).
-    # Fraction must accept it too: on Python 3.10 it rejects some tokens float() accepts ("1_0").
     if node.left is not None or node.right is not None or not is_float(node.symbol):
-        return False
-    try:
-        Fraction(node.symbol)
-    except (ValueError, ZeroDivisionError):
         return False
     return math.isfinite(float(node.symbol))
 

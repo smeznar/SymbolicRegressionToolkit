@@ -1413,11 +1413,13 @@ class TestHoldoutMetric:
         """refit_constants fits on the test split, with settings= for the fit. (clause)"""
         # Least squares on test: C = (4*8 + 5*11)/(16 + 25) = 87/41, residuals [-20/41, 16/41].
         best = np.sqrt(656 / 3362)
-        result, name = _holdout_entry(_t1(), ["C", "*", "X_0"], refit_constants=True)
+        # A seed fixes the starting constant: an unseeded one can land near the optimum, so that
+        # max_iter=0 scores almost as well as the fit.
+        result, name = _holdout_entry(_t1(seed=0), ["C", "*", "X_0"], refit_constants=True)
         assert name == "test_rmse_refit"
         assert result.augmentations[name]["best_value"] == pytest.approx(best, rel=1e-4)
         no_fit, _ = _holdout_entry(
-            _t1(), ["C", "*", "X_0"], refit_constants=True, settings=Settings(minimize={"max_iter": 0})
+            _t1(seed=0), ["C", "*", "X_0"], refit_constants=True, settings=Settings(minimize={"max_iter": 0})
         )
         assert no_fit.augmentations[name]["best_value"] > best * (1 + 1e-3)
 

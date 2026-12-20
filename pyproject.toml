@@ -16,7 +16,7 @@ name = "symbolic-regression-toolkit"
 dynamic = ["version"]
 description = "Symbolic Regression/Equation Discovery Toolkit"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 license = {text = "GPL-3.0-only"}
 authors = [
   { name = "Sebastian Mežnar", email = "smeznar@gmail.com" },
@@ -31,10 +31,9 @@ keywords = [
 dependencies = [
   "numpy>=2.0",
   "scipy>=1.15",
-  "egglog>=11.4,<12",
+  "egglog>=14,<15",
   "zss",
   "tqdm",
-  "typing_extensions>=4.0",
   "platformdirs",
   "packaging"
 ]
@@ -72,7 +71,7 @@ filterwarnings = [
 
 [tool.ruff]
 line-length = 120
-target-version = "py310"
+target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "NPY201", "D", "DOC201", "DOC202", "DOC402", "DOC403", "DOC501", "UP006", "UP007", "UP035", "UP045"]

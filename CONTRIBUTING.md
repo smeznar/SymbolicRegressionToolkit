@@ -53,7 +53,7 @@ pytest -m benchmark
 
 ## Code style
 
-This project uses [ruff](https://docs.astral.sh/ruff/) for linting and formatting (line length 120, Python 3.10 target). The pre-commit hooks run automatically on `git commit`, or you can run them manually:
+This project uses [ruff](https://docs.astral.sh/ruff/) for linting and formatting (line length 120, Python 3.12 target). The pre-commit hooks run automatically on `git commit`, or you can run them manually:
 
 ```bash
 ruff check .   # lint

@@ -1,6 +1,6 @@
 numpy
 scipy
-egglog>=11.4,<12
+egglog>=14,<15
 nltk
 zss
 tqdm

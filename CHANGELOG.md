@@ -10,6 +10,7 @@
 - `EvalResult.best_expression` gives the best model as an `Expression` with its constant specs, ready for `simplify(result.best_expression)`. Results carry their `symbol_library`, which `get_results` and `Results.from_checkpoint` set and which is saved with the result.
 
 #### Changed
+- **Python 3.12 or newer** is required, with egglog 14 (for the simplifier). egglog now has prebuilt packages for every supported Python and platform, so installing never needs a Rust compiler. `typing_extensions` is no longer a dependency.
 - An augmenter applied again stores its data under one new name (`name_1`, …) on the result and all its models in scope, so the names match.
 - On a result that keeps only its top models, a model that is both a top model and on the front gets an augmenter's data on both copies.
 - Saving never replaces cached data: `Dataset.to_dict` (and so `ExperimentGrid.add_dataset` and `share.save`) and `Benchmark.add_dataset` raise `ValueError` when the data cache holds other data under the dataset's name, and write nothing. Rename the dataset, or delete the cached data with `data_cache.remove`.
@@ -19,6 +20,7 @@
 
 #### Fixed
 - A dataset from `Benchmark.create_dataset(name, n_samples=..., seed=...)` reloaded with the stored data instead of the drawn data (e.g. in grid jobs) when the stored data was cached. Re-saving after `Dataset.resample_inplace(n, seed=...)` had the same problem; it now raises.
+- Simplifying (`simplify`, the `simplify_expr` setting, the `ExpressionSimplifier` augmenter) in a process forked after SRToolkit was imported, e.g. a `multiprocessing` pool with the `"fork"` start method, no longer hangs, and `simplify` no longer warns there.
 
 ### SymbolicRegressionToolkit-2.0.0 (2026-12-16)
 

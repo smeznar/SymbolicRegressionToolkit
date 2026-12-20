@@ -23,7 +23,7 @@ Not tested anywhere, on purpose: the signature defaults, the warning wording and
 - max_iterations <= 0 only folds; limits are checked after each step. → `zero_iterations_only_folds`, `first_step_runs_despite_limits`, `search_stops_only_at_a_reached_limit`
 - The default search fits in 1.5 GB on inputs that once exhausted memory (unbounded step; skipped rule counted as an update). → `search_stays_small`
 - Work limits give the same result on every call. → `same_result_with_work_limits`
-- Warns in a forked process, still simplifies. → `warns_only_in_forked_process`, `warns_in_a_real_forked_child`
+- Simplifies in a process forked after the parent simplified. → `simplifies_in_a_forked_child`
 - fold='none' by default; fold_aware=False is simplify then fold; fold_aware is never longer. → `no_fold_by_default`, `unaware_fold_equals_fold_after_simplify`, `fold_aware_never_longer`, `fold_aware_finds_shorter`, `fold_aware_survives_iteration_limit`, `fold_aware_ignored_without_fold`, `simplify_folds_more_than_fold_alone`
 - Fold modes keep or drop the specs of folded labels. → `fold_modes_handle_specs`
 

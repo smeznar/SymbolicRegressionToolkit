@@ -14,7 +14,6 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 from strategies import labelled_infix_expressions, real_domain_expressions
 
-from SRToolkit.utils import expression_simplifier
 from SRToolkit.utils.expression import Expression
 from SRToolkit.utils.expression_simplifier import (
     RELATIONS,
@@ -498,32 +497,21 @@ class TestSimplifyInterface:
         expr = Expression(["X_0"], _SL)
         assert call(expr) is expr
 
-    @pytest.mark.parametrize("forked, categories", [(True, [UserWarning]), (False, [])], ids=["forked", "not-forked"])
-    def test_warns_only_in_forked_process(self, monkeypatch, recwarn, forked, categories):
-        """simplify warns in a forked process, still simplifies. (clause)"""
-        monkeypatch.setattr(expression_simplifier, "_forked", forked)
-        result = simplify(_t("X_0 * 1"), _SL)
-        fork_warnings = [w for w in recwarn.list if "forked process" in str(w.message)]
-        assert [w.category for w in fork_warnings] == categories
-        assert list(result.tokens) == ["X_0"]
-
     @pytest.mark.slow
     @pytest.mark.skipif(not hasattr(os, "fork"), reason="needs os.fork")
-    def test_warns_in_a_real_forked_child(self):
-        """A real fork warns; the at-fork hook is registered at import. (implied)"""
-        # A fresh interpreter, since conftest's own at-fork hook clears the flag in children of the
-        # test process. The child stops at the warning before building an e-graph, so it cannot hang.
+    def test_simplifies_in_a_forked_child(self):
+        """Simplifying works in a process forked after the parent simplified. (implied)"""
+        # egglog 11 hung here: it freed e-graphs through a thread pool the forked child lacked. A fresh
+        # interpreter, so the child frees e-graphs the way a user's would; the timeout catches a hang.
         code = (
-            "import os, warnings\n"
+            "import gc, os\n"
             "from SRToolkit.utils.expression_simplifier import simplify\n"
+            "simplify(['X_0', '+', 'X_0'])\n"
             "pid = os.fork()\n"
             "if pid == 0:\n"
-            "    warnings.filterwarnings('error', message='.*forked process')\n"
-            "    try:\n"
-            "        simplify(['X_0', '+', 'X_0'])\n"
-            "    except UserWarning:\n"
-            "        os._exit(0)\n"
-            "    os._exit(1)\n"
+            "    ok = [str(simplify(['X_0', '*', '1'])) for _ in range(5)] == ['X_0'] * 5\n"
+            "    gc.collect()\n"
+            "    os._exit(0 if ok else 1)\n"
             "_, status = os.waitpid(pid, 0)\n"
             "raise SystemExit(os.waitstatus_to_exitcode(status))\n"
         )
