@@ -3635,8 +3635,9 @@ options in a <a class="autorefs autorefs-internal" title="&lt;code class=&quot;d
 
   &lt;span class=&quot;doc doc-labels&quot;&gt;
       &lt;small class=&quot;doc doc-label doc-label-abstractmethod&quot;&gt;&lt;code&gt;abstractmethod&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt;" href="../../references/evaluation/ranking/#SRToolkit.evaluation.ranking.RankingFunction.setup">setup</a> with <code>settings.get(MySection)</code>;
-return a <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;RankingResult&lt;/span&gt;
+  &lt;/span&gt;" href="../../references/evaluation/ranking/#SRToolkit.evaluation.ranking.RankingFunction.setup">setup</a> with <code>settings.get(MySection)</code>
+(the data it gets is read-only); return a
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;RankingResult&lt;/span&gt;
 
 
   &lt;span class=&quot;doc doc-labels&quot;&gt;
@@ -3647,8 +3648,15 @@ return a <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-s
 
   &lt;span class=&quot;doc doc-labels&quot;&gt;
       &lt;small class=&quot;doc doc-label doc-label-abstractmethod&quot;&gt;&lt;code&gt;abstractmethod&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt;" href="../../references/evaluation/ranking/#SRToolkit.evaluation.ranking.RankingFunction.score">score</a>. Pass it to the evaluator by its
-import path (<code>"my_package.MyRanking"</code>) or as an instance.</p>
+  &lt;/span&gt;" href="../../references/evaluation/ranking/#SRToolkit.evaluation.ranking.RankingFunction.score">score</a>. If its scores are not reproducible
+for a given seed, override <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-attribute&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-attribute-name&quot;&gt;deterministic&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-property&quot;&gt;&lt;code&gt;property&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt;" href="../../references/evaluation/ranking/#SRToolkit.evaluation.ranking.RankingFunction.deterministic">deterministic</a>
+to return <code>False</code>. Pass it to the evaluator by its import path (<code>"my_package.MyRanking"</code>) or as
+an instance.</p>
 
 
 
@@ -3723,7 +3731,7 @@ its class attribute <code>name</code> is its key in <code>Settings</code>. The b
   &lt;span class=&quot;doc doc-labels&quot;&gt;
       &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
   &lt;/span&gt;" href="../../references/utils/settings/#SRToolkit.utils.settings.EstimationSettings">EstimationSettings</a></td>
-<td>the parameter estimator</td>
+<td>every parameter estimator</td>
 </tr>
 <tr>
 <td><code>minimize</code></td>
@@ -3733,7 +3741,17 @@ its class attribute <code>name</code> is its key in <code>Settings</code>. The b
   &lt;span class=&quot;doc doc-labels&quot;&gt;
       &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
   &lt;/span&gt;" href="../../references/utils/settings/#SRToolkit.utils.settings.MinimizeSettings">MinimizeSettings</a></td>
-<td>the parameter estimator's optimizer</td>
+<td><code>ScipyMinimize</code> (default estimator)</td>
+</tr>
+<tr>
+<td><code>least_squares</code></td>
+<td><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;LeastSquaresSettings&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt;" href="../../references/utils/settings/#SRToolkit.utils.settings.LeastSquaresSettings">LeastSquaresSettings</a></td>
+<td><code>ScipyLeastSquares</code></td>
 </tr>
 <tr>
 <td><code>rmse</code></td>
@@ -3763,14 +3781,14 @@ its class attribute <code>name</code> is its key in <code>Settings</code>. The b
   &lt;span class=&quot;doc doc-labels&quot;&gt;
       &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
   &lt;/span&gt;" href="../../references/utils/settings/#SRToolkit.utils.settings.HoldoutSettings">HoldoutSettings</a></td>
-<td>scoring of a dataset's test split after each finished run</td>
+<td>test-split scoring after each run</td>
 </tr>
 </tbody>
 </table>
 <p>A section that is not given holds its defaults, so <code>Settings()</code> is the default run. Each
-component reads its own section and ignores the others, so one <code>Settings</code> can configure several
-rankings at once. A custom ranking adds its own section under its own name. Facts about the task
-(constant bounds, samplers, ...) are not settings but
+component reads only its own sections, so one <code>Settings</code> can configure several rankings at once.
+A custom ranking or estimator adds its own section under its own name and reads it itself. Facts
+about the task (constant bounds, samplers, ...) are not settings but
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;BackgroundKnowledge&lt;/span&gt;
 
 
