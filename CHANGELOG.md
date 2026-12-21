@@ -22,6 +22,7 @@
 - `ExpressionToLatex` and `ExpressionSimplifier` default to `symbol_library=None`, which uses each result's own library. Results are saved as format 5; format-4 results from 2.0 still load, without a library. SRToolkit 2.0 cannot read format 5.
 
 #### Fixed
+- `Dataset.evaluate_approach` on a BED dataset without `success_threshold` no longer raises `AttributeError`; the experiment events give callbacks the threshold the evaluator uses.
 - A dataset from `Benchmark.create_dataset(name, n_samples=..., seed=...)` reloaded with the stored data instead of the drawn data (e.g. in grid jobs) when the stored data was cached. Re-saving after `Dataset.resample_inplace(n, seed=...)` had the same problem; it now raises.
 - Simplifying (`simplify`, the `simplify_expr` setting, the `ExpressionSimplifier` augmenter) in a process forked after SRToolkit was imported, e.g. a `multiprocessing` pool with the `"fork"` start method, no longer hangs, and `simplify` no longer warns there.
 

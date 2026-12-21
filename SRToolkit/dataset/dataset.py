@@ -718,29 +718,26 @@ class Dataset:
             if verbose:
                 print(f"Running experiment {experiment + 1}/{num_experiments}")
 
-            event = ExperimentEvent(
-                dataset_name=dataset_name,
-                approach_name=approach.name,
-                # The threshold the evaluator will use (its own fallback to the ranking's default).
-                success_threshold=self.success_threshold
-                if self.success_threshold is not None
-                else build_ranking(self.ranking_function).default_success_threshold(),
-                max_evaluations=self.max_evaluations,
-                seed=seed,
-            )
-            if callbacks is not None:
-                callbacks.on_experiment_start(event)
-
-            if approach.adaptation_scope == "once" and not adapted:
-                self.adapt_or_load(approach, adaptation_path)
-                adapted = True
-            elif approach.adaptation_scope == "experiment":
-                approach.adapt(self.X, self.background_knowledge, self.required_constraints)
-
             evaluator = self.create_evaluator(
                 seed=seed, checkpoint=checkpoint, resume=continued, snapshot_interval=snapshot_interval
             )
             try:
+                event = ExperimentEvent(
+                    dataset_name=dataset_name,
+                    approach_name=approach.name,
+                    success_threshold=evaluator.success_threshold,
+                    max_evaluations=evaluator.max_evaluations,
+                    seed=seed,
+                )
+                if callbacks is not None:
+                    callbacks.on_experiment_start(event)
+
+                if approach.adaptation_scope == "once" and not adapted:
+                    self.adapt_or_load(approach, adaptation_path)
+                    adapted = True
+                elif approach.adaptation_scope == "experiment":
+                    approach.adapt(self.X, self.background_knowledge, self.required_constraints)
+
                 evaluator._experiment_id = f"{dataset_name}_{approach.name}_{seed}"
                 evaluator.register_callbacks(callbacks)
                 with evaluator.stop_on_signals() if checkpoint is not None else nullcontext():

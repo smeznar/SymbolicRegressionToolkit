@@ -885,6 +885,13 @@ class TestEvaluateApproach:
         assert events.ids == {"ds_recorder_4", "ds_recorder_5"}  # "<dataset>_<approach>_<seed>"
         assert events.ended == [(events.started[0], results[0]), (events.started[1], results[1])]
 
+    def test_bed_without_threshold_event_has_evaluators(self):
+        """A BED dataset without success_threshold runs; the start event has the evaluator's threshold. (regression)"""
+        ds, events = _bed(), _Experiments()
+        ds.evaluate_approach(_Evaluates(["C", "*", "X_0"]), 1, initial_seed=3, callbacks=events, verbose=False)
+        [event] = events.started
+        assert event.success_threshold == ds.create_evaluator(seed=3).success_threshold
+
     @pytest.mark.parametrize(
         "kwargs, count, lines",
         [({}, 1, 1), ({"num_experiments": 3}, 3, 3), ({"num_experiments": 3, "verbose": False}, 3, 0)],
@@ -968,7 +975,7 @@ class TestEvaluateApproach:
 
     def test_automatic_score_reproduced_with_run_seed(self):
         """holdout_metric(seed=run seed) reproduces the automatic score. (clause)"""
-        ds = _bed(ranking_resample=True, success_threshold=-1.0)
+        ds = _bed(ranking_resample=True)
         results = ds.evaluate_approach(_Evaluates(["C", "*", "X_0"]), 2, initial_seed=3, verbose=False)
         ds.holdout_metric(seed=4, name="same").write_results(results[1])
         ds.holdout_metric(seed=3, name="other").write_results(results[1])
