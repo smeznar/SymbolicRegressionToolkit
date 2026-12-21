@@ -8,7 +8,7 @@ from strategies import labelled_infix_expressions
 
 from SRToolkit.dataset import Dataset, UniformSampling
 from SRToolkit.evaluation.evaluator import Evaluator
-from SRToolkit.evaluation.parameter_estimator import ParameterEstimator
+from SRToolkit.evaluation.parameter_estimator import ScipyMinimize
 from SRToolkit.utils.expression import Expression, _as_expression, canonicalise
 from SRToolkit.utils.expression_compiler import compile_expr, compile_expr_rmse
 from SRToolkit.utils.expression_constraints import MaxTreeDepth
@@ -616,7 +616,7 @@ class TestAsExpressionSpec:
             lambda node, sl, se: se.check_constraints(node),
             lambda node, sl, se: se.get_model(node),
             lambda node, sl, se: se.stored_tokens(node),
-            lambda node, sl, se: ParameterEstimator(_X, _Y, symbol_library=sl).estimate_parameters(node),
+            lambda node, sl, se: ScipyMinimize(_X, _Y, symbol_library=sl).estimate_parameters(node),
             lambda node, sl, se: (c := MaxTreeDepth(3), c.setup(sl), c.pre_check(node)),
             lambda node, sl, se: simplify(node, sl),
             lambda node, sl, se: edit_distance(node, ["X_0"], symbol_library=sl),

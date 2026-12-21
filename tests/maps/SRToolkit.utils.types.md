@@ -184,12 +184,16 @@ own; their tests are listed under CheckResult.
 - A JSON round trip restores every field, full or compact. → `eval_result_json_round_trip_restores_every_field`
 - to_dict holds format_version 5 and the derived summaries; nan is written as NaN. → `to_dict_holds_version_and_summaries`
 - A format-4 file (SRToolkit 2.0) loads with symbol_library None. → `from_dict_reads_format_4_without_library`
+- A result saved without deterministic (format 4 or 5) loads as True. → `from_dict_without_deterministic_loads_true`
 - == ignores symbol_library, so a reloaded result equals the original. → `reloaded_result_with_library_equals_original`
 - from_dict derives the summaries again, ignoring the saved ones. → `from_dict_recomputes_summaries`
 - numpy scalars load back as Python scalars. → `numpy_scalars_come_back_as_python_scalars[ER-wall_time]`, `numpy_scalars_come_back_as_python_scalars`
 
 **Guarantees**
 - from_dict does not modify its input. → `eval_result_json_round_trip_restores_every_field`
+
+**Edge cases (details)**
+- == compares deterministic (only symbol_library is excluded). → `eval_results_differ_by_deterministic`
 
 **Edge cases**
 - Unknown keys are ignored. → `from_dict_ignores_unknown_keys[EvalResult]`

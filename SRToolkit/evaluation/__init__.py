@@ -1,8 +1,10 @@
 """Classes and functions for evaluating symbolic regression approaches.
 
 Modules:
-    parameter_estimator: [ParameterEstimator][SRToolkit.evaluation.parameter_estimator.ParameterEstimator] — fits
-        free constants in expressions and ranks them by RMSE.
+    parameter_estimator: [ParameterEstimator][SRToolkit.evaluation.parameter_estimator.ParameterEstimator] — the
+        base class of constant fitting, with the built-in estimators
+        [ScipyMinimize][SRToolkit.evaluation.parameter_estimator.ScipyMinimize] and
+        [ScipyLeastSquares][SRToolkit.evaluation.parameter_estimator.ScipyLeastSquares].
     evaluator: [Evaluator][SRToolkit.evaluation.evaluator.Evaluator] — scores candidate
         expressions on a dataset and keeps the results.
     ranking: [RankingFunction][SRToolkit.evaluation.ranking.RankingFunction] and the built-in
@@ -31,7 +33,15 @@ from .callbacks import (
     TimeLimitCallback,
 )
 from .evaluator import Evaluator, evaluate_metric
-from .parameter_estimator import ParameterEstimator
+from .parameter_estimator import (
+    BestPoint,
+    FitProblem,
+    ParameterEstimator,
+    ScipyLeastSquares,
+    ScipyMinimize,
+    StartResult,
+    estimator_class,
+)
 from .ranking import BEDRanking, RankingFunction, RankingResult, RMSERanking
 from .result_augmentation import (
     ExpressionSimplifier,
@@ -42,6 +52,12 @@ from .results import ResultAugmenter, Results
 
 __all__ = [
     "ParameterEstimator",
+    "ScipyMinimize",
+    "ScipyLeastSquares",
+    "FitProblem",
+    "StartResult",
+    "BestPoint",
+    "estimator_class",
     "Evaluator",
     "Results",
     "ResultAugmenter",

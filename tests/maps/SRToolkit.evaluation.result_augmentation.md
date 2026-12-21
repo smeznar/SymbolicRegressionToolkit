@@ -56,6 +56,7 @@ words a user needs. (wording)
 - Empty string when the value is missing or empty. → `format_empty_without_value`
 - A folded simplification is marked. → `format_marks_folded`
 - A refitted holdout value is marked, and only that differs. → `format_marks_refit`
+- A holdout line with deterministic: False ends in " (not reproducible)". → `format_marks_not_reproducible`
 
 ## ExpressionSimplifier.write_results, ExpressionSimplifier.to_dict, ExpressionSimplifier.from_dict
 
@@ -91,6 +92,9 @@ words a user needs. (wording)
 - "metric" is the name, ranking name, `__name__` or "custom". → `metric_label`
 - refit_constants fits C on held-out data; a missing one is fitted too. → `refit_fits_constants_on_holdout`
 - settings reach the held-out fit. → `refit_uses_settings`
+- The refit uses the estimator the settings name. → `refit_uses_named_estimator`
+- A refit minimises the metric (callable, mae); r2 is refitted by the RMSE. → `refit_minimises_metric`
+- deterministic: False only if a stored value came from a nondet fit/ranking. → `entry_marked_when_not_reproducible`
 - A ranking metric is set up on the held-out task and scores models. → `ranking_metric_setup_and_score`
 - ranking_seed overrides seed for a ranking. → `ranking_seed_overrides_seed_for_ranking`
 - Fits use the background knowledge's default_constant and symbol library. → `fit_uses_background_knowledge_default_constant`, `uses_background_knowledge_symbol_library`
@@ -109,6 +113,7 @@ words a user needs. (wording)
 
 **Raises**
 - ValueError, TypeError: invalid data, metric, ground_truth, background_knowledge, settings, refit with a ranking. → `invalid_arguments_raise`
+- TypeError, ImportError: an unresolvable estimator, raised by __init__. → `bad_estimator_raises_at_construction[refit-unimportable]`, `bad_estimator_raises_at_construction[no-refit]`
 
 **Regressions**
 - An unknown metric name, mismatched X/y, or a needs_targets ranking without y was accepted. → `invalid_arguments_raise[unknown-metric]`, `invalid_arguments_raise[data-xy-length]`, `invalid_arguments_raise[no-y-ranking-gt]`

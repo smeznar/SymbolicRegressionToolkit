@@ -22,14 +22,15 @@ y = 4.9 * X[:, 0] ** 2 + 2.0
 
 ## Fitting constants
 
-[ParameterEstimator][SRToolkit.evaluation.parameter_estimator.ParameterEstimator] fits an
-expression's constants to `(X, y)` by minimising the RMSE, and returns the RMSE with the fitted
-values (in the order of the expression's parameters):
+[ScipyMinimize][SRToolkit.evaluation.parameter_estimator.ScipyMinimize], the default
+[parameter estimator][SRToolkit.evaluation.parameter_estimator], fits an expression's constants to
+`(X, y)` by minimising the RMSE, and returns the RMSE with the fitted values (in the order of the
+expression's parameters):
 
 ```python
-from SRToolkit.evaluation import ParameterEstimator
+from SRToolkit.evaluation import ScipyMinimize
 
-estimator = ParameterEstimator(X, y, library, seed=0)
+estimator = ScipyMinimize(X, y, library, seed=0)
 print(estimator.estimate_parameters(["C", "*", "X_0", "^2", "+", "C"]))
 print(estimator.estimate_parameters(["C", "*", "exp", "(", "C", "*", "X_0", ")"]))
 ```

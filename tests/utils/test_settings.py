@@ -17,6 +17,7 @@ from SRToolkit.utils.settings import (
     EstimationSettings,
     EvaluatorSettings,
     HoldoutSettings,
+    LeastSquaresSettings,
     MinimizeSettings,
     RMSESettings,
     Settings,
@@ -68,11 +69,19 @@ class TestSections:
             (EvaluatorSettings, "max_expr_length", -1),
             (EvaluatorSettings, "backend", "stack"),
             (EvaluatorSettings, "ranking_seed", None),
+            (EstimationSettings, "estimator_class", "minimize"),
             (EstimationSettings, "num_starts", 1),
             (MinimizeSettings, "method", "L-BFGS-B"),
             (MinimizeSettings, "tol", 1e-6),
             (MinimizeSettings, "gtol", 1e-3),
             (MinimizeSettings, "max_iter", 100),
+            (LeastSquaresSettings, "method", "trf"),
+            (LeastSquaresSettings, "ftol", 1e-8),
+            (LeastSquaresSettings, "xtol", 1e-8),
+            (LeastSquaresSettings, "gtol", 1e-8),
+            (LeastSquaresSettings, "max_nfev", 100),
+            (LeastSquaresSettings, "loss", "linear"),
+            (LeastSquaresSettings, "f_scale", 1.0),
             (BEDSettings, "num_points_sampled", 64),
             (BEDSettings, "num_consts_sampled", 32),
             (BEDSettings, "bed_gt", None),
@@ -98,11 +107,12 @@ class TestSections:
             (EvaluatorSettings, "evaluator"),
             (EstimationSettings, "estimation"),
             (MinimizeSettings, "minimize"),
+            (LeastSquaresSettings, "least_squares"),
             (RMSESettings, "rmse"),
             (BEDSettings, "bed"),
             (HoldoutSettings, "holdout"),
         ],
-        ids=["evaluator", "estimation", "minimize", "rmse", "bed", "holdout"],
+        ids=["evaluator", "estimation", "minimize", "least_squares", "rmse", "bed", "holdout"],
     )
     def test_builtin_section_names(self, cls, name):
         """Each built-in section's name is its key in Settings. (clause)"""
@@ -128,6 +138,13 @@ class TestSections:
             (EvaluatorSettings, "backend", "stack_py"),
             (EstimationSettings, "num_starts", 1),
             (MinimizeSettings, "max_iter", 0),
+            (LeastSquaresSettings, "method", "dogbox"),
+            (LeastSquaresSettings, "loss", "soft_l1"),
+            (LeastSquaresSettings, "loss", "huber"),
+            (LeastSquaresSettings, "loss", "cauchy"),
+            (LeastSquaresSettings, "loss", "arctan"),
+            (LeastSquaresSettings, "max_nfev", 1),
+            (LeastSquaresSettings, "f_scale", 2),
             (BEDSettings, "num_points_sampled", 1),
             (BEDSettings, "num_points_sampled", -1),
             (BEDSettings, "num_consts_sampled", 1),
@@ -150,6 +167,13 @@ class TestSections:
             "backend_stack_py",
             "num_starts_1",
             "max_iter_0",
+            "lsq_method_dogbox",
+            "lsq_loss_soft_l1",
+            "lsq_loss_huber",
+            "lsq_loss_cauchy",
+            "lsq_loss_arctan",
+            "lsq_max_nfev_1",
+            "lsq_f_scale_int",
             "points_1",
             "points_minus_1",
             "consts_1",
@@ -190,6 +214,7 @@ class TestSections:
             (EvaluatorSettings, "ranking_seed"),
             (EstimationSettings, "num_starts"),
             (MinimizeSettings, "max_iter"),
+            (LeastSquaresSettings, "max_nfev"),
             (BEDSettings, "num_points_sampled"),
             (BEDSettings, "num_consts_sampled"),
         ],
@@ -373,6 +398,15 @@ class TestEvaluatorSettings:
 
 class TestEstimationSettings:
     @pytest.mark.parametrize(
+        "estimator",
+        ["minimize", "least_squares", "no_such_pkg.Est"],
+        ids=["minimize", "least_squares", "unimportable_path"],
+    )
+    def test_estimator_accepts_aliases_and_import_paths(self, estimator):
+        """Aliases and import paths are kept; paths not imported yet. (clause)"""
+        assert EstimationSettings(estimator_class=estimator).estimator_class == estimator
+
+    @pytest.mark.parametrize(
         "value, exc",
         [(0, ValueError), (-1, ValueError), (1.5, TypeError), ("2", TypeError), (True, TypeError)],
         ids=["zero", "negative", "float", "str", "bool"],
@@ -381,6 +415,29 @@ class TestEstimationSettings:
         """num_starts must be an int of at least 1. (clause)"""
         with pytest.raises(exc, match="estimation.num_starts"):
             EstimationSettings(num_starts=value)
+
+    @pytest.mark.parametrize(
+        "value, exc",
+        [(3, TypeError), (None, TypeError), ("", ValueError)],
+        ids=["int", "none", "empty"],
+    )
+    def test_rejects_invalid_estimator(self, value, exc):
+        """A non-str estimator raises TypeError, an empty one ValueError. (clause)"""
+        with pytest.raises(exc, match="estimation.estimator_class"):
+            EstimationSettings(estimator_class=value)
+
+    @pytest.mark.parametrize("value", ["lsq", "least_square"], ids=["lsq", "least_square"])
+    def test_rejects_unknown_estimator_name(self, value):
+        """A name that is no alias and has no dot raises ValueError. (clause)"""
+        with pytest.raises(ValueError, match="estimation.estimator_class"):
+            EstimationSettings(estimator_class=value)
+
+    @pytest.mark.parametrize("value", ["Minimize", "LEAST_SQUARES"], ids=["capitalised", "upper"])
+    def test_estimator_alias_is_case_sensitive(self, value):
+        """A case variant of an alias raises ValueError. (detail)"""
+        # Maintainer decision: aliases match exactly, no lower-casing.
+        with pytest.raises(ValueError, match="estimation.estimator_class"):
+            EstimationSettings(estimator_class=value)
 
 
 class TestMinimizeSettings:
@@ -461,6 +518,52 @@ class TestMinimizeSettings:
         assert MinimizeSettings(tol=1) == MinimizeSettings(tol=1.0)
         settings = Settings(minimize=MinimizeSettings(tol=np.float32(1e-3)))
         assert Settings.from_dict(json.loads(json.dumps(settings.to_dict()))) == settings
+
+
+class TestLeastSquaresSettings:
+    @pytest.mark.parametrize(
+        "kwargs, exc, match",
+        [
+            ({"method": "lm"}, ValueError, "least_squares.method"),
+            ({"loss": "l2"}, ValueError, "least_squares.loss"),
+            ({"ftol": 0}, ValueError, "least_squares.ftol"),
+            ({"xtol": -1e-3}, ValueError, "least_squares.xtol"),
+            ({"gtol": float("inf")}, ValueError, "least_squares.gtol"),
+            ({"f_scale": 0}, ValueError, "least_squares.f_scale"),
+            ({"max_nfev": 0}, ValueError, "least_squares.max_nfev"),
+            ({"method": 1}, TypeError, "least_squares.method"),
+            ({"loss": None}, TypeError, "least_squares.loss"),
+            ({"ftol": "1e-8"}, TypeError, "least_squares.ftol"),
+            ({"f_scale": True}, TypeError, "least_squares.f_scale"),
+            ({"max_nfev": 1.5}, TypeError, "least_squares.max_nfev"),
+            # detail (maintainer decision): method and loss match exactly, no letter-case folding
+            ({"method": "TRF"}, ValueError, "least_squares.method"),
+            ({"loss": "Huber"}, ValueError, "least_squares.loss"),
+            # detail (maintainer decision): max_nfev=None (SciPy's own default) is rejected
+            ({"max_nfev": None}, TypeError, "least_squares.max_nfev"),
+        ],
+        ids=[
+            "method_lm",
+            "loss_unknown",
+            "ftol_0",
+            "xtol_neg",
+            "gtol_inf",
+            "f_scale_0",
+            "max_nfev_0",
+            "method_int",
+            "loss_none",
+            "ftol_str",
+            "f_scale_bool",
+            "max_nfev_float",
+            "method_upper",
+            "loss_capitalised",
+            "max_nfev_none",
+        ],
+    )
+    def test_least_squares_rejects_invalid(self, kwargs, exc, match):
+        """Wrong types raise TypeError, bad values ValueError. (clause)"""
+        with pytest.raises(exc, match=match):
+            LeastSquaresSettings(**kwargs)
 
 
 # --------------------------------------------------------------------------- #
@@ -589,6 +692,8 @@ class TestSettingsConstruction:
             ({}, "estimation", EstimationSettings()),
             ({"rmse": RMSESettings()}, "rmse", RMSESettings()),
             ({"holdout": {"metric": "r2"}}, "holdout", HoldoutSettings(metric="r2")),
+            ({"least_squares": {"loss": "huber"}}, "least_squares", LeastSquaresSettings(loss="huber")),
+            ({}, "least_squares", LeastSquaresSettings()),
         ],
         ids=[
             "dict_over_defaults",
@@ -597,6 +702,8 @@ class TestSettingsConstruction:
             "absent_is_default",
             "rmse_given",
             "holdout_dict",
+            "least_squares_dict",
+            "least_squares_absent",
         ],
     )
     def test_section_properties_return_given_or_default(self, kwargs, section, expected):
@@ -673,7 +780,13 @@ class TestSettingsReplace:
             ({"my_ranking": _MySection(alpha=0.3)}, {"my_ranking": {"alpha": 0.7}}, _MySection(alpha=0.7)),
             ({}, {"my_ranking": _MySection(alpha=0.3)}, _MySection(alpha=0.3)),
         ],
-        ids=["dict_updates", "instance_replaces", "others_kept", "dict_updates_custom", "custom_added"],
+        ids=[
+            "dict_updates",
+            "instance_replaces",
+            "others_kept",
+            "dict_updates_custom",
+            "custom_added",
+        ],
     )
     def test_replace_updates_or_replaces_sections(self, start_kwargs, replace_kwargs, expected):
         """An instance replaces or adds, a dict updates, others are kept. (clause)"""
@@ -728,8 +841,9 @@ class TestSettingsSaving:
             {"evaluator": {"simplify_rules": DefaultRules(exclude=["inverses"]), "simplify_expr": True}},
             {"bed": {"num_consts_sampled": 2, "bed_gt": _GT}},
             {"my_ranking": _MySection(alpha=0.3)},
+            {"least_squares": {"ftol": 1e-6}, "estimation": {"estimator_class": "least_squares"}},
         ],
-        ids=["default", "several_sections", "rules", "bed_gt", "custom"],
+        ids=["default", "several_sections", "rules", "bed_gt", "custom", "least_squares"],
     )
     def test_from_dict_round_trips_through_json(self, kwargs):
         """from_dict rebuilds equal settings from JSON, input unchanged. (clause)"""

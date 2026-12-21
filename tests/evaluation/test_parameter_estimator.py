@@ -8,7 +8,15 @@ import numpy as np
 import pytest
 
 from SRToolkit.dataset.sampling import Sampler, UniformSampling
-from SRToolkit.evaluation.parameter_estimator import ParameterEstimator
+from SRToolkit.evaluation.parameter_estimator import (
+    BestPoint,
+    FitProblem,
+    ParameterEstimator,
+    ScipyLeastSquares,
+    ScipyMinimize,
+    StartResult,
+    estimator_class,
+)
 from SRToolkit.utils.expression import Expression
 from SRToolkit.utils.expression_tree import ExpressionParseError
 from SRToolkit.utils.free_constants import Constant, uniform_default
@@ -116,55 +124,128 @@ def _spec(tokens, **fields):
     return Expression(tokens, free_constants=[Constant(label="C_0", **fields)])
 
 
+class _Capture(ParameterEstimator):
+    """Records the problem it is given and returns each start unchanged."""
+
+    def fit_one(self, problem, x0, rng):
+        self.problem = problem
+        return StartResult(x0, 0.0)
+
+
+def _capture(expr, metric="rmse"):
+    """The FitProblem an estimator receives for ``expr`` on (_X, _y_linear)."""
+    pe = _Capture(_X, _y_linear, seed=0, metric=metric)
+    pe.estimate_parameters(expr)
+    return pe.problem
+
+
+class _Returns(ParameterEstimator):
+    """Returns the parameters, losses and (optional) infos given per start, ignoring the problem."""
+
+    outputs: list = []
+
+    def fit(self, problem, x0s, rngs):
+        return [StartResult(np.asarray(o[0], dtype=float), *o[1:]) for o in self.outputs]
+
+
+def _returning(outputs, num_starts):
+    cls = type("_R", (_Returns,), {"outputs": outputs})
+    return cls(_X, _y_linear, seed=0, settings=Settings(estimation={"num_starts": num_starts}))
+
+
+class _KeptMinimize(ScipyMinimize):
+    """ScipyMinimize that keeps the starting points and results of its last fit."""
+
+    def fit(self, problem, x0s, rngs):
+        self.x0s = x0s.copy()
+        self.results = super().fit(problem, x0s, rngs)
+        return self.results
+
+
+class _KeptLeastSquares(ScipyLeastSquares):
+    """ScipyLeastSquares that keeps the starting points and results of its last fit."""
+
+    def fit(self, problem, x0s, rngs):
+        self.x0s = x0s.copy()
+        self.results = super().fit(problem, x0s, rngs)
+        return self.results
+
+
+@pytest.fixture
+def least_squares_calls():
+    """Record every scipy ``least_squares`` call: kwargs, residual calls (point, residuals) and result."""
+    from scipy.optimize import least_squares as real_least_squares
+
+    calls = []
+
+    def recording_least_squares(fn, x0, *args, **kwargs):
+        call = {"x0": np.array(x0, copy=True), "kwargs": kwargs, "points": []}
+
+        def recorded_fn(c):
+            residuals = fn(c)
+            call["points"].append((np.array(c, copy=True), np.array(residuals, copy=True)))
+            return residuals
+
+        calls.append(call)
+        call["result"] = real_least_squares(recorded_fn, x0, *args, **kwargs)
+        return call["result"]
+
+    with patch("SRToolkit.evaluation.parameter_estimator.least_squares", side_effect=recording_least_squares):
+        yield calls
+
+
 class TestConstructor:
     def test_attributes_hold_passed_arguments(self):
-        """Attributes hold the arguments as passed. (clause)"""
+        """Attributes hold the arguments as passed, the data as read-only views of it. (clause)"""
         lib, s, dc = SymbolLibrary.default_symbols(2), Settings(), uniform_default((0, 1))
-        pe = ParameterEstimator(_X, _y_linear, symbol_library=lib, seed=7, settings=s, default_constant=dc)
-        assert pe.X is _X and pe.y is _y_linear and pe.seed == 7
+        pe = ScipyMinimize(_X, _y_linear, symbol_library=lib, seed=7, settings=s, default_constant=dc)
+        assert pe.X.base is _X and pe.y.base is _y_linear and pe.seed == 7
         assert pe.settings is s and pe.default_constant is dc and pe.symbol_library is lib
 
     def test_none_arguments_use_defaults(self):
         """None gives the active library, default settings and spec. (clause)"""
         lib = SymbolLibrary.default_symbols(2)
         with lib:
-            pe = ParameterEstimator(_X, _y_linear)
+            pe = ScipyMinimize(_X, _y_linear)
         assert pe.symbol_library is lib
         assert pe.settings == Settings()
         assert pe.default_constant == uniform_default((-5, 5))
 
+    def test_prepare_runs_once_and_may_set_deterministic(self):
+        """prepare runs once, attributes set; may set deterministic per instance. (clause)"""
+        calls = []
+
+        class OnDevice(ScipyMinimize):
+            def prepare(self):
+                super().prepare()
+                calls.append((self.X, self.settings, self.metric, self.default_constant))
+                self.deterministic = False
+
+        s = Settings()
+        pe = OnDevice(_X, _y_linear, settings=s, metric="mae")
+        assert len(calls) == 1
+        X, settings, metric, default = calls[0]
+        assert X is pe.X and settings is s and metric == "mae" and default == uniform_default((-5, 5))
+        assert pe.deterministic is False and OnDevice.deterministic is True
+        assert ScipyMinimize(_X, _y_linear).deterministic is True
+        assert ScipyLeastSquares(_X, _y_linear).deterministic is True
+
     @pytest.mark.parametrize(
-        "kwargs, match",
+        "kwargs, exc, match",
         [
-            ({"settings": {"minimize": {}}}, "settings must be a Settings, got dict"),
-            ({"default_constant": {"bounds": (0, 1)}}, "default_constant must be a Constant, got dict"),
+            ({"settings": {"minimize": {}}}, TypeError, "settings"),
+            ({"default_constant": {"bounds": (0, 1)}}, TypeError, "default_constant"),
+            ({"seed": 3.7}, TypeError, "seed"),
+            ({"seed": True}, TypeError, "seed"),
+            ({"y": _y_linear.reshape(-1, 1)}, ValueError, r"\by\b"),
+            ({"y": _y_linear[:3]}, ValueError, r"\by\b"),
         ],
-        ids=["settings-dict", "default-constant-dict"],
+        ids=["settings-dict", "default-constant-dict", "seed-float", "seed-bool", "y-2-D", "y-wrong-length"],
     )
-    def test_wrong_type_raises(self, kwargs, match):
-        """A non-Settings settings or non-Constant default raises. (clause)"""
-        with pytest.raises(TypeError, match=match):
-            ParameterEstimator(_X, _y_linear, **kwargs)
-
-    @pytest.mark.parametrize(
-        "seed",
-        [3.7, True],
-        ids=["float", "bool"],
-    )
-    def test_non_int_seed_raises(self, seed):
-        """A seed that is not an int or None raises naming seed. (clause)"""
-        with pytest.raises(TypeError, match="seed"):
-            ParameterEstimator(_X, _y_linear, seed=seed)
-
-    @pytest.mark.parametrize(
-        "y",
-        [_y_linear.reshape(-1, 1), _y_linear[:3]],
-        ids=["2-D", "wrong-length"],
-    )
-    def test_invalid_y_raises(self, y):
-        """y not 1-D or not one value per row of X raises at once. (clause)"""
-        with pytest.raises(ValueError, match="y"):
-            ParameterEstimator(_X, y)
+    def test_invalid_argument_raises(self, kwargs, exc, match):
+        """A wrong-typed argument or a y of the wrong shape raises, named. (clause)"""
+        with pytest.raises(exc, match=match):
+            ScipyMinimize(_X, **{"y": _y_linear, **kwargs})
 
     @pytest.mark.parametrize(
         "default",
@@ -180,14 +261,129 @@ class TestConstructor:
     def test_incomplete_default_constant_raises(self, default):
         """A template needs prior and bounds, no label/value/fixed. (detail)"""
         with pytest.raises(ValueError, match="default_constant"):
-            ParameterEstimator(_X, _y_linear, default_constant=default)
+            ScipyMinimize(_X, _y_linear, default_constant=default)
+
+    @pytest.mark.parametrize(
+        "make_cls, name",
+        [(lambda: ParameterEstimator, "ParameterEstimator"), (lambda: type("Bare", (ParameterEstimator,), {}), "Bare")],
+        ids=["base", "bare-subclass"],
+    )
+    def test_without_fit_or_fit_one_raises(self, make_cls, name):
+        """A class implementing neither fit_one nor fit raises, named. (clause)"""
+        with pytest.raises(TypeError, match=name):
+            make_cls()(_X, _y_linear)
+
+
+# C_0 bounded below by 0, C_1 fixed at 1.
+_FIXED_C1 = Expression(
+    ["C_0", "*", "X_0", "+", "C_1"],
+    free_constants=[Constant(label="C_0", bounds=(0.0, np.inf)), Constant(label="C_1", value=1.0, fixed=True)],
+)
+_BOUNDED_01 = _spec(["C_0", "*", "X_0"], bounds=(0.0, 1.0))
+
+
+class TestFitProblem:
+    def test_free_parameters_and_bounds(self):
+        """n_free, free, lower/upper, bounds(), metric and backend. (clause)"""
+        problem = _capture(_FIXED_C1, metric="mae")
+        assert problem.metric == "mae" and problem.backend == Settings().evaluator.backend
+        assert problem.n_free == 1
+        np.testing.assert_array_equal(problem.free, [0])
+        np.testing.assert_array_equal(problem.lower, [0.0])
+        np.testing.assert_array_equal(problem.upper, [np.inf])
+        assert problem.bounds() == [(0.0, np.inf)]
+
+    @pytest.mark.parametrize(
+        "expr, c, full, predict, residuals",
+        [
+            (_FIXED_C1, [2.0], [2.0, 1.0], [3.0, 7.0, 11.0, 15.0], [1.0, 1.0, 1.0, 1.0]),
+            (["C"], [3.0], [3.0], [3.0, 3.0, 3.0, 3.0], [1.0, -3.0, -7.0, -11.0]),
+        ],
+        ids=["fixed-and-free", "constant-expr"],
+    )
+    def test_full_predict_and_residuals(self, expr, c, full, predict, residuals):
+        """full puts fixed values back; predict uses it; residuals = predict - y. (clause)"""
+        problem = _capture(expr)
+        np.testing.assert_array_equal(problem.full(np.array(c)), full)
+        np.testing.assert_allclose(problem.predict(np.array(c)), predict)
+        np.testing.assert_allclose(problem.residuals(np.array(c)), residuals)
+
+    @pytest.mark.parametrize(
+        "c, inside",
+        [
+            ([0.5, 1e300], True),
+            ([0.0, 0.0], True),
+            ([1.0, 0.0], True),
+            ([1.0001, 0.0], False),
+            ([-0.1, 0.0], False),
+            ([np.nan, 0.0], False),
+        ],
+        ids=["inside", "on-lower", "on-upper", "above", "below", "nan"],
+    )
+    def test_in_bounds(self, c, inside):
+        """in_bounds: every free value within its bounds, ends included. (clause)"""
+        expr = Expression(
+            ["C_0", "*", "X_0", "+", "C_1"],
+            free_constants=[Constant(label="C_0", bounds=(0.0, 1.0)), Constant(label="C_1", bounds=(-np.inf, np.inf))],
+        )
+        assert _capture(expr).in_bounds(np.array(c)) is inside
+
+    @pytest.mark.parametrize(
+        "metric, value",
+        [("rmse", np.sqrt(21.0)), ("mse", 21.0), ("mae", 4.0)],
+        ids=["rmse", "mse", "mae"],
+    )
+    def test_objective_is_named_metric(self, metric, value):
+        """objective is the metric on (X, y); C*X_0 at 1 has residual -X_0. (clause)"""
+        assert _capture(["C", "*", "X_0"], metric=metric).objective(np.array([1.0])) == pytest.approx(value)
+
+
+class TestBestPoint:
+    @pytest.mark.parametrize(
+        "offers, x, value",
+        [
+            ([(0.5, 3.0), (0.2, 1.0)], [0.2], 1.0),
+            ([(0.5, 1.0), (0.4, 2.0)], [0.5], 1.0),
+            ([(0.5, 1.0), (0.4, 1.0)], [0.5], 1.0),
+            ([(0.5, np.nan)], None, np.inf),
+            ([(0.5, np.inf)], None, np.inf),
+            ([(0.5, -np.inf)], None, np.inf),
+            ([(2.0, 0.0)], None, np.inf),
+            ([(0.5, 1.0), (2.0, 0.0)], [0.5], 1.0),
+        ],
+        ids=[
+            "lower-replaces",
+            "higher-ignored",
+            "tie-keeps-earlier",
+            "nan",
+            "inf",
+            "minus-inf",
+            "out-of-bounds",
+            "out-of-bounds-after-good",
+        ],
+    )
+    def test_offer_keeps_best_finite_in_bounds(self, offers, x, value):
+        """Keeps a point iff finite, strictly lowest and in bounds (0, 1). (clause)"""
+        best = BestPoint(_capture(_BOUNDED_01))
+        for c, v in offers:
+            best.offer(np.array([c]), v)
+        assert (None if best.x is None else best.x.tolist()) == x
+        assert best.value == value
+
+    def test_offer_stores_a_copy(self):
+        """x is a copy: changing the offered array later does not change it. (clause)"""
+        best = BestPoint(_capture(_BOUNDED_01))
+        c = np.array([0.5])
+        best.offer(c, 1.0)
+        c[0] = 0.9
+        assert best.x.tolist() == [0.5]
 
 
 class TestEstimateParameters:
     @pytest.mark.parametrize("backend", ["stack", "codegen", "stack_py"])
     def test_recovers_coefficient(self, backend):
         """C*X_0 fitted to 2*X_0 gives C = 2 on every backend. (clause)"""
-        pe = ParameterEstimator(_X, _y_linear, seed=0, settings=Settings(evaluator={"backend": backend}))
+        pe = ScipyMinimize(_X, _y_linear, seed=0, settings=Settings(evaluator={"backend": backend}))
         rmse, params = pe.estimate_parameters(["C", "*", "X_0"])
         assert rmse < 1e-6
         np.testing.assert_allclose(params, [2.0], atol=1e-5)
@@ -195,13 +391,13 @@ class TestEstimateParameters:
     def test_parameters_follow_parameter_labels(self):
         """Parameters come in the order of parameter_labels. (clause)"""
         expr = Expression(["C_1", "*", "X_0", "+", "C_0"], SymbolLibrary.default_symbols(2))
-        pe = ParameterEstimator(_X, 2.0 * _X[:, 0] + 3.0, SymbolLibrary.default_symbols(2), seed=0)
+        pe = ScipyMinimize(_X, 2.0 * _X[:, 0] + 3.0, SymbolLibrary.default_symbols(2), seed=0)
         _, params = pe.estimate_parameters(expr)
         assert dict(zip(expr.parameter_labels, params)) == pytest.approx({"C_1": 2.0, "C_0": 3.0}, abs=1e-4)
 
     def test_repeated_label_is_one_parameter(self):
         """A label used twice is fitted as one parameter. (clause)"""
-        pe = ParameterEstimator(_X, 3.0 * (_X[:, 0] + _X[:, 1]), seed=0)
+        pe = ScipyMinimize(_X, 3.0 * (_X[:, 0] + _X[:, 1]), seed=0)
         _, params = pe.estimate_parameters(["C_0", "*", "X_0", "+", "C_0", "*", "X_1"])
         np.testing.assert_allclose(params, [3.0], atol=1e-4)
 
@@ -215,20 +411,10 @@ class TestEstimateParameters:
     )
     def test_no_free_parameters_evaluated_directly(self, minimize_calls, expr, y, rmse, params):
         """Without free parameters the expression is just evaluated. (clause; boundary: fixed value outside bounds)"""
-        result = ParameterEstimator(_X, y, seed=0).estimate_parameters(expr)
+        result = ScipyMinimize(_X, y, seed=0).estimate_parameters(expr)
         assert result[0] == pytest.approx(rmse)
         np.testing.assert_array_equal(result[1], params)
         assert minimize_calls == []
-
-    def test_fixed_kept_free_fitted(self):
-        """A fixed parameter keeps its value; the free one is fitted. (clause)"""
-        expr = Expression(
-            ["C_0", "*", "X_0", "+", "C_1"], free_constants=[Constant(label="C_1", value=1.0, fixed=True)]
-        )
-        rmse, params = ParameterEstimator(_X, 2.0 * _X[:, 0] + 1.0, seed=0).estimate_parameters(expr)
-        assert rmse < 1e-6
-        assert params[1] == 1.0
-        assert params[0] == pytest.approx(2.0, abs=1e-5)
 
     @pytest.mark.parametrize(
         "bounds, coefficient, c, rmse, method",
@@ -242,7 +428,7 @@ class TestEstimateParameters:
     def test_spec_bounds_limit_fit(self, bounds, coefficient, c, rmse, method):
         """The fit stays in the spec's bounds; inf is unbounded. (clause)"""
         settings = Settings(minimize={"method": method})
-        pe = ParameterEstimator(_X, coefficient * _X[:, 0], seed=0, settings=settings)
+        pe = ScipyMinimize(_X, coefficient * _X[:, 0], seed=0, settings=settings)
         result = pe.estimate_parameters(_spec(["C_0", "*", "X_0"], bounds=bounds))
         assert result[0] == pytest.approx(rmse, abs=1e-6)
         np.testing.assert_allclose(result[1], [c], atol=1e-5)
@@ -254,57 +440,24 @@ class TestEstimateParameters:
     )
     def test_default_constant_bounds_apply(self, default, c, rmse):
         """Parameters without a spec are fitted in default_constant's bounds. (clause)"""
-        pe = ParameterEstimator(_X, 10.0 * _X[:, 0], seed=0, default_constant=default)
+        pe = ScipyMinimize(_X, 10.0 * _X[:, 0], seed=0, default_constant=default)
         result = pe.estimate_parameters(["C", "*", "X_0"])
         assert result[0] == pytest.approx(rmse, rel=1e-6)
         np.testing.assert_allclose(result[1], [c], rtol=1e-6)
-
-    def test_first_start_at_spec_value(self, fit_starts):
-        """A spec's value is the starting point. (clause)"""
-        ParameterEstimator(_X, _y_linear, seed=0).estimate_parameters(_spec(["C_0", "*", "X_0"], value=0.7))
-        np.testing.assert_array_equal(fit_starts[0], [0.7])
 
     @pytest.mark.parametrize("draw, start", [(10.0, 1.0), (-3.0, 0.0)], ids=["above", "below"])
     def test_draw_outside_bounds_clipped(self, fit_starts, draw, start):
         """A draw outside the bounds is clipped to the nearest bound. (clause)"""
         expr = _spec(["C_0", "*", "X_0"], prior=_Const(draw), bounds=(0.0, 1.0))
-        ParameterEstimator(_X, _y_linear, seed=0).estimate_parameters(expr)
+        ScipyMinimize(_X, _y_linear, seed=0).estimate_parameters(expr)
         np.testing.assert_array_equal(fit_starts[0], [start])
-
-    def test_rmse_is_lowest_finite_evaluation(self, minimize_calls):
-        """rmse is the lowest RMSE evaluated, with its parameters. (clause)"""
-        settings = Settings(estimation={"num_starts": 3}, minimize={"max_iter": 2})
-        rmse, params = ParameterEstimator(_X, _y_linear, seed=1, settings=settings).estimate_parameters(
-            ["C", "*", "X_0"]
-        )
-        values = np.concatenate([c["values"] for c in minimize_calls])
-        assert rmse == values[np.isfinite(values)].min()
-        assert rmse == pytest.approx(np.sqrt(np.mean((params[0] * _X[:, 0] - _y_linear) ** 2)))
-
-    def test_undefined_everywhere_returns_first_start(self, minimize_calls):
-        """Undefined on X: rmse non-finite, first start's final point. (clause)"""
-        settings = Settings(estimation={"num_starts": 3})
-        rmse, params = ParameterEstimator(_X, _y_linear, seed=0, settings=settings).estimate_parameters(_LOG_UNDEFINED)
-        assert not np.isfinite(rmse)
-        np.testing.assert_array_equal(params, minimize_calls[0]["result"].x)
 
     def test_limits_not_applied(self):
         """max_constants is not applied by the estimator. (clause)"""
-        pe = ParameterEstimator(_X, 2.0 * _X[:, 0] + 3.0, seed=0, settings=Settings(evaluator={"max_constants": 1}))
+        pe = ScipyMinimize(_X, 2.0 * _X[:, 0] + 3.0, seed=0, settings=Settings(evaluator={"max_constants": 1}))
         rmse, params = pe.estimate_parameters(["C", "*", "X_0", "+", "C"])
         assert rmse < 1e-6
         np.testing.assert_allclose(params, [2.0, 3.0], atol=1e-4)
-
-    def test_expression_read_in_estimator_library(self):
-        """An Expression is evaluated in the estimator's library. (clause)"""
-        own, estimators = SymbolLibrary(["*"], num_variables=1), SymbolLibrary(["*"], num_variables=1)
-        own.add_symbol("u", "fn", 1000, "np.sin({})")
-        estimators.add_symbol("u", "fn", 1000, "np.cos({})")
-        expr = Expression(["C", "*", "u", "(", "X_0", ")"], own)
-        X = _X[:, :1]
-        rmse, params = ParameterEstimator(X, 2.0 * np.cos(X[:, 0]), estimators, seed=0).estimate_parameters(expr)
-        assert rmse < 1e-6
-        np.testing.assert_allclose(params, [2.0], atol=1e-5)
 
     @pytest.mark.parametrize(
         "make_expr",
@@ -315,7 +468,7 @@ class TestEstimateParameters:
         """A token that is a literal in the library is not a parameter. (clause)"""
         lib = SymbolLibrary.default_symbols(2)
         lib.add_symbol("C_1", "lit", 5, "2.0")
-        rmse, params = ParameterEstimator(_X, 2.0 * _X[:, 0] + 3.0, lib, seed=0).estimate_parameters(make_expr())
+        rmse, params = ScipyMinimize(_X, 2.0 * _X[:, 0] + 3.0, lib, seed=0).estimate_parameters(make_expr())
         assert rmse < 1e-6
         np.testing.assert_allclose(params, [3.0], atol=1e-5)
 
@@ -325,7 +478,7 @@ class TestEstimateParameters:
         tokens = ["C", "*", "X_0", "+", "C_0"]
         spec = Constant(label="C_0", bounds=(0.0, 1.0))
         expr = Expression(list(tokens), free_constants=[spec])
-        pe = ParameterEstimator(X, y, seed=0)
+        pe = ScipyMinimize(X, y, seed=0)
         pe.estimate_parameters(tokens)
         pe.estimate_parameters(expr)
         np.testing.assert_array_equal(X, _X)
@@ -347,7 +500,7 @@ class TestEstimateParameters:
     )
     def test_invalid_expr_raises(self, method, make_expr, exc, match):
         """Invalid expressions or specs raise the documented errors. (clause)"""
-        pe = ParameterEstimator(_X, _y_linear, seed=0)
+        pe = ScipyMinimize(_X, _y_linear, seed=0)
         with pytest.raises(exc, match=match):
             getattr(pe, method)(make_expr())
 
@@ -362,29 +515,24 @@ class TestEstimateParameters:
     )
     def test_prior_draw_uses_ppf_when_available(self, fit_starts, expr, default, start):
         """A start is the prior's ppf, or a direct draw; defaults too. (detail)"""
-        ParameterEstimator(_X, _y_linear, seed=0, default_constant=default).estimate_parameters(expr)
+        ScipyMinimize(_X, _y_linear, seed=0, default_constant=default).estimate_parameters(expr)
         np.testing.assert_array_equal(fit_starts[0], [start])
 
-    def test_rmse_kept_when_optimizer_ends_undefined(self, minimize_calls):
-        """rmse is the lowest finite value even if the run ends undefined. (clause)"""
-        pe = ParameterEstimator(
-            _X_SQRT,
-            _y_SQRT,
-            symbol_library=SymbolLibrary.default_symbols(1),
-            default_constant=uniform_default((-2, 10)),
-        )
-        rmse, params = pe.estimate_parameters(_spec(_SQRT_EXPR, value=4.0))
-        values = np.array(minimize_calls[0]["values"])
-        assert not np.isfinite(minimize_calls[0]["result"].fun)
-        assert rmse == values[np.isfinite(values)].min()
-        assert rmse == pytest.approx(np.sqrt(np.mean((np.sqrt(params[0] - _X_SQRT[:, 0]) - _y_SQRT) ** 2)))
-
-    def test_fit_emits_no_runtime_warning(self):
-        """A fit with an infinite RMSE emits no RuntimeWarning. (implied)"""
-        X = np.column_stack([_X[:, 0], _X[:, 0]])  # log(X_0 - X_1) = log(0) = -inf on every row
+    @pytest.mark.parametrize(
+        "cls, X, expr",
+        [
+            # log(X_0 - X_1) = log(0) = -inf on every row
+            (ScipyMinimize, np.column_stack([_X[:, 0], _X[:, 0]]), _LOG_UNDEFINED),
+            # residuals of about 1e156 overflow when squared
+            (ScipyLeastSquares, _X, _spec(["C_0", "*", "X_0"], value=1e155, bounds=(-1e300, 1e300))),
+        ],
+        ids=["minimize-infinite-rmse", "least-squares-overflow"],
+    )
+    def test_fit_emits_no_runtime_warning(self, cls, X, expr):
+        """A fit with infinite or overflowing values emits no RuntimeWarning. (implied)"""
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
-            ParameterEstimator(X, _y_linear, seed=0).estimate_parameters(_LOG_UNDEFINED)
+            cls(X, _y_linear, seed=0).estimate_parameters(expr)
         assert [w for w in caught if issubclass(w.category, RuntimeWarning)] == []
 
 
@@ -399,16 +547,16 @@ class TestSeeding:
     )
     def test_same_seed_same_fit(self, fit_starts, expr):
         """Two estimators with the same seed give the same fit. (implied)"""
-        a = ParameterEstimator(_X, _y_linear, seed=3).estimate_parameters(expr)
-        b = ParameterEstimator(_X, _y_linear, seed=3).estimate_parameters(expr)
+        a = ScipyMinimize(_X, _y_linear, seed=3).estimate_parameters(expr)
+        b = ScipyMinimize(_X, _y_linear, seed=3).estimate_parameters(expr)
         np.testing.assert_array_equal(fit_starts[0], fit_starts[1])
         assert a[0] == b[0]
         np.testing.assert_array_equal(a[1], b[1])
 
     def test_fit_independent_of_earlier_fits(self, fit_starts):
         """A fit's start does not depend on earlier fits. (clause)"""
-        ParameterEstimator(_X, _y_linear, seed=4).estimate_parameters(["C", "*", "X_0"])
-        pe = ParameterEstimator(_X, _y_linear, seed=4)
+        ScipyMinimize(_X, _y_linear, seed=4).estimate_parameters(["C", "*", "X_0"])
+        pe = ScipyMinimize(_X, _y_linear, seed=4)
         pe.estimate_parameters(["C", "+", "X_1"])
         pe.estimate_parameters(["C", "*", "X_0"])
         np.testing.assert_array_equal(fit_starts[0], fit_starts[2])
@@ -420,10 +568,10 @@ class TestSeeding:
     )
     def test_start_changes_with(self, fit_starts, seed, tokens, value):
         """The drawn start depends on seed, tokens and specs. (clause)"""
-        ParameterEstimator(_X, _y_linear, seed=1).estimate_parameters(
+        ScipyMinimize(_X, _y_linear, seed=1).estimate_parameters(
             Expression(_SEED_BASE, free_constants=[Constant(label="C_1", value=1.0)])
         )
-        ParameterEstimator(_X, _y_linear, seed=seed).estimate_parameters(
+        ScipyMinimize(_X, _y_linear, seed=seed).estimate_parameters(
             Expression(tokens, free_constants=[Constant(label="C_1", value=value)])
         )
         assert fit_starts[0][0] != fit_starts[1][0]
@@ -441,16 +589,48 @@ class TestSeeding:
     )
     def test_start_unchanged_by(self, fit_starts, first, second):
         """Spec order and list-vs-Expression don't change the start. (clause)"""
-        ParameterEstimator(_X, _y_linear, seed=1).estimate_parameters(first)
-        ParameterEstimator(_X, _y_linear, seed=1).estimate_parameters(second)
+        ScipyMinimize(_X, _y_linear, seed=1).estimate_parameters(first)
+        ScipyMinimize(_X, _y_linear, seed=1).estimate_parameters(second)
         np.testing.assert_array_equal(fit_starts[0], fit_starts[1])
 
     def test_no_seed_gives_fresh_starts(self, fit_starts):
         """With seed=None each fit draws a fresh start. (clause)"""
-        pe = ParameterEstimator(_X, _y_linear)
+        pe = ScipyMinimize(_X, _y_linear)
         pe.estimate_parameters(["C", "*", "X_0"])
         pe.estimate_parameters(["C", "*", "X_0"])
         assert fit_starts[0][0] != fit_starts[1][0]
+
+    def test_estimator_draws_do_not_change_starts(self):
+        """Each start has its own rng: own draws never move starts. (clause)"""
+
+        class Draws(ParameterEstimator):
+            extra = 100
+
+            def prepare(self):
+                self.x0s, self.firsts = [], []
+
+            def fit_one(self, problem, x0, rng):
+                self.x0s.append(x0.copy())
+                self.firsts.append(rng.random())
+                rng.normal(size=self.extra)
+                return StartResult(x0, problem.objective(x0))
+
+        class Quiet(Draws):
+            extra = 0
+
+        three = Settings(estimation={"num_starts": 3})
+        expr = ["C", "*", "X_0", "+", "C"]
+        draws, quiet, single = (
+            Draws(_X, _y_linear, seed=3, settings=three),
+            Quiet(_X, _y_linear, seed=3, settings=three),
+            Draws(_X, _y_linear, seed=3),
+        )
+        draws.estimate_parameters(expr)
+        quiet.estimate_parameters(expr)
+        single.estimate_parameters(expr)
+        np.testing.assert_array_equal(draws.x0s, quiet.x0s)
+        assert draws.firsts == quiet.firsts and len(set(draws.firsts)) == 3
+        assert single.firsts == draws.firsts[:1]
 
     @pytest.mark.slow
     def test_starts_reproducible_across_processes(self):
@@ -460,7 +640,7 @@ class TestSeeding:
             "import numpy as np\n"
             "from scipy.optimize import minimize\n"
             "from SRToolkit.dataset.sampling import LogUniformSampling\n"
-            "from SRToolkit.evaluation.parameter_estimator import ParameterEstimator\n"
+            "from SRToolkit.evaluation.parameter_estimator import ScipyMinimize\n"
             "from SRToolkit.utils import Constant, Expression\n"
             "def show(fn, x0, **kw):\n"
             "    print(repr(x0.tolist()))\n"
@@ -468,7 +648,7 @@ class TestSeeding:
             "X = np.array([[1.0, 2.0], [3.0, 4.0]])\n"
             "spec = Constant(label='C_0', prior=LogUniformSampling(0.1, 10.0))\n"
             "with patch('SRToolkit.evaluation.parameter_estimator.minimize', side_effect=show):\n"
-            "    ParameterEstimator(X, X[:, 0], seed=1).estimate_parameters(\n"
+            "    ScipyMinimize(X, X[:, 0], seed=1).estimate_parameters(\n"
             "        Expression(['C_0', '*', 'X_0', '+', 'C'], free_constants=[spec]))\n"
         )
         outputs = [
@@ -489,9 +669,9 @@ class TestMultipleStarts:
         """num_starts=k starts where the single-start fit does. (clause)"""
         expr = ["C", "*", "X_0", "+", "C"]
         y = np.sin(_X[:, 0])
-        rmse_1, _ = ParameterEstimator(_X, y, seed=5).estimate_parameters(expr)
+        rmse_1, _ = ScipyMinimize(_X, y, seed=5).estimate_parameters(expr)
         settings = Settings(estimation={"num_starts": 3})
-        rmse_3, _ = ParameterEstimator(_X, y, seed=5, settings=settings).estimate_parameters(expr)
+        rmse_3, _ = ScipyMinimize(_X, y, seed=5, settings=settings).estimate_parameters(expr)
         assert len(fit_starts) == 4
         np.testing.assert_array_equal(fit_starts[1], fit_starts[0])
         assert rmse_3 <= rmse_1
@@ -503,7 +683,7 @@ class TestMultipleStarts:
             Constant(label="C_1", value=1.0, fixed=True),
         ]
         expr = Expression(["C_0", "*", "X_0", "+", "C_1"], free_constants=specs)
-        pe = ParameterEstimator(_X, _y_linear, seed=0, settings=Settings(estimation={"num_starts": 3}))
+        pe = ScipyMinimize(_X, _y_linear, seed=0, settings=Settings(estimation={"num_starts": 3}))
         _, params = pe.estimate_parameters(expr)
         assert len(fit_starts) == 3
         np.testing.assert_array_equal(fit_starts[0], [0.5])
@@ -518,9 +698,9 @@ class TestMultipleStarts:
             ["sqrt", "(", "C_0", "-", "X_0", ")"], value=0.0, prior=UniformSampling(8.0, 12.0), bounds=(-20, 20)
         )
         lib = SymbolLibrary.default_symbols(1)
-        one = ParameterEstimator(X, y, lib, seed=0).estimate_parameters(expr)
+        one = ScipyMinimize(X, y, lib, seed=0).estimate_parameters(expr)
         settings = Settings(estimation={"num_starts": 3})
-        rmse, params = ParameterEstimator(X, y, lib, seed=0, settings=settings).estimate_parameters(expr)
+        rmse, params = ScipyMinimize(X, y, lib, seed=0, settings=settings).estimate_parameters(expr)
         assert not np.isfinite(one[0])
         assert rmse < 1e-6
         np.testing.assert_allclose(params, [10.0], atol=1e-5)
@@ -530,14 +710,197 @@ class TestEstimateParametersInfo:
     def test_matches_estimate_parameters(self):
         """rmse and parameters equal estimate_parameters'. (clause)"""
         settings = Settings(estimation={"num_starts": 2})
-        a = ParameterEstimator(_X, _y_linear, seed=3, settings=settings).estimate_parameters_with_info(
+        a = ScipyMinimize(_X, _y_linear, seed=3, settings=settings).estimate_parameters_with_info(
             ["C", "*", "X_0", "+", "C"]
         )
-        b = ParameterEstimator(_X, _y_linear, seed=3, settings=settings).estimate_parameters(
-            ["C", "*", "X_0", "+", "C"]
-        )
+        b = ScipyMinimize(_X, _y_linear, seed=3, settings=settings).estimate_parameters(["C", "*", "X_0", "+", "C"])
         assert a[0] == b[0]
         np.testing.assert_array_equal(a[1], b[1])
+
+    @pytest.mark.parametrize(
+        "expr",
+        [["X_0", "+", "X_1"], _spec(["C_0", "*", "X_0"], value=2.0, fixed=True)],
+        ids=["no-constants", "all-fixed"],
+    )
+    def test_info_empty_without_free_parameters(self, expr):
+        """info is empty when the optimizer did not run. (clause)"""
+        assert ScipyMinimize(_X, _y_linear, seed=0).estimate_parameters_with_info(expr)[2] == {}
+
+    @pytest.mark.parametrize(
+        "infos, expected",
+        [
+            (
+                [
+                    {"evaluations": 2, "iterations": 1, "converged": False, "message": "a", "extra": 1},
+                    {"evaluations": 5, "iterations": 3, "converged": True, "extra": 2},
+                ],
+                {"evaluations": 7, "iterations": 4, "converged": True, "extra": 2, "best_start": 1},
+            ),
+            (
+                [{"converged": False, "message": "a"}, {"converged": True}],
+                {"converged": True, "best_start": 1},
+            ),
+        ],
+        ids=["reported", "not-reported"],
+    )
+    def test_info_combines_starts(self, infos, expected):
+        """Best start's info, counts summed where reported, best_start added. (clause)"""
+        # The base class's own objective computation of the result is not counted (7, not 8). (detail)
+        pe = _returning([([2.0], 2.0, infos[0]), ([1.0], 1.0, infos[1])], 2)
+        assert pe.estimate_parameters_with_info(["C", "*", "X_0"])[2] == expected
+
+
+class TestFitContract:
+    """The base class chooses the start by the estimator's loss and checks what fit returns."""
+
+    @pytest.mark.parametrize(
+        "outputs, chosen, best_start, finite",
+        [
+            ([([1.0], 3.0), ([2.0], 1.0), ([3.0], 2.0)], [2.0], 1, True),
+            ([([1.0], 3.0), ([-1.0], 1.0), ([3.0], 2.0)], [-1.0], 1, False),
+            ([([1.0], np.nan), ([2.0], np.inf), ([9.0], 0.0)], [1.0], 0, True),
+            ([([2.0], np.nan), ([1.0], 1.0)], [1.0], 1, True),
+            ([([1.0], 1.0), ([2.0], 1.0)], [1.0], 0, True),
+            ([([1.0], 1.0), ([2.0], -np.inf)], [1.0], 0, True),
+            ([([9.0], 0.0), ([2.0], 1.0)], [2.0], 1, True),
+        ],
+        ids=[
+            "lowest-loss",
+            "undefined-objective-reported",
+            "all-fail-first-start",
+            "nan-loss-skipped",
+            "tie-earliest",
+            "minus-inf-fails",
+            "out-of-bounds-lowest-skipped",
+        ],
+    )
+    def test_chosen_start_is_lowest_valid_loss(self, outputs, chosen, best_start, finite):
+        """Lowest finite in-bounds loss, earliest on ties, else start 0. (clause)"""
+        pe = _returning(outputs, len(outputs))
+        # ln(C*X_0) is undefined for C = -1 (X_0 > 0); C = 9 is outside the default bounds (-5, 5).
+        with patch.object(FitProblem, "objective", autospec=True, side_effect=FitProblem.objective) as objective:
+            error, parameters, info = pe.estimate_parameters_with_info(["ln", "(", "C", "*", "X_0", ")"])
+        assert objective.call_count == 1
+        np.testing.assert_array_equal(parameters, chosen)
+        assert info["best_start"] == best_start
+        assert bool(np.isfinite(error)) is finite
+
+    def test_best_start_is_chosen_by_loss_and_scored_by_objective(self):
+        """The start with the lowest loss wins, even with a worse objective, which is reported. (clause)"""
+        error, parameters, info = _returning([([2.0], 3.0), ([1.0], 1.0)], 2).estimate_parameters_with_info(
+            ["C", "*", "X_0"]
+        )
+        assert parameters.tolist() == [1.0] and info["best_start"] == 1
+        assert error == pytest.approx(np.sqrt(np.mean((_X[:, 0] - _y_linear) ** 2)))
+
+    @pytest.mark.parametrize(
+        "access",
+        [
+            lambda est, problem: est.X,
+            lambda est, problem: est.y,
+            lambda est, problem: problem.X,
+            lambda est, problem: problem.y,
+        ],
+        ids=["self.X", "self.y", "problem.X", "problem.y"],
+    )
+    def test_data_is_read_only(self, access):
+        """An estimator cannot change its data, directly or through the problem. (clause)"""
+
+        class Writes(ParameterEstimator):
+            def fit_one(self, problem, x0, rng):
+                data = access(self, problem)
+                data[0] = 99.0
+                return StartResult(x0, 0.0)
+
+        X, y = _X.copy(), _y_linear.copy()
+        with pytest.raises(ValueError, match="read-only"):
+            Writes(X, y).estimate_parameters(["C", "*", "X_0"])
+        X[0, 0] = y[0] = 99.0  # the caller's arrays stay writable
+
+    @pytest.mark.parametrize(
+        "outputs, num_starts, tokens",
+        [
+            ([([2.0], 0.0)], 2, ["C", "*", "X_0"]),
+            ([([2.0], 0.0), ([2.0], 0.0)], 1, ["C", "*", "X_0"]),
+            ([([2.0], 0.0)], 1, ["C", "*", "X_0", "+", "C"]),
+            ([([2.0, 0.0, 1.0], 0.0)], 1, ["C", "*", "X_0", "+", "C"]),
+            ([([[2.0, 0.0]], 0.0)], 1, ["C", "*", "X_0", "+", "C"]),
+            ([([2.0], None)], 1, ["C", "*", "X_0"]),
+            ([([2.0], "low")], 1, ["C", "*", "X_0"]),
+        ],
+        ids=["too-few-results", "too-many-results", "short", "long", "2-D", "loss-None", "loss-str"],
+    )
+    def test_broken_contract_raises(self, outputs, num_starts, tokens):
+        """Wrong result count, parameter shape or loss raises, naming it. (clause)"""
+        with pytest.raises(ValueError, match=r"_R"):
+            _returning(outputs, num_starts).estimate_parameters(tokens)
+
+    def test_default_fit_calls_fit_one_per_start(self):
+        """Default fit calls fit_one per row of x0s, in order, with its rng. (clause)"""
+
+        class Records(ParameterEstimator):
+            def prepare(self):
+                self.one_calls = []
+
+            def fit(self, problem, x0s, rngs):
+                self.x0s, self.rngs = x0s.copy(), list(rngs)
+                return super().fit(problem, x0s, rngs)
+
+            def fit_one(self, problem, x0, rng):
+                self.one_calls.append((x0.copy(), rng))
+                return StartResult(x0, problem.objective(x0))
+
+        expr = Expression(
+            ["C_0", "*", "X_0", "+", "C_1"],
+            free_constants=[Constant(label="C_0", bounds=(0.0, 1.0)), Constant(label="C_1", bounds=(0.0, 1.0))],
+        )
+        pe = Records(_X, _y_linear, seed=0, settings=Settings(estimation={"num_starts": 3}))
+        pe.estimate_parameters(expr)
+        assert pe.x0s.shape == (3, 2) and np.all((pe.x0s >= 0.0) & (pe.x0s <= 1.0))
+        np.testing.assert_array_equal([x0 for x0, _ in pe.one_calls], pe.x0s)
+        assert [rng for _, rng in pe.one_calls] == pe.rngs and len(pe.rngs) == 3
+
+
+def _max_abs_error(predict, X, y):
+    return float(np.max(np.abs(y - predict(X))))
+
+
+# A constant fitted to [0, 0, 0, 10]: the max absolute error is lowest at 5 (value 5), the RMSE at 2.5.
+_X_STEP, _y_STEP = np.zeros((4, 1)), np.array([0.0, 0.0, 0.0, 10.0])
+
+
+class TestMetric:
+    """The objective is a named metric or a lower-is-better callable."""
+
+    def test_callable_metric_is_minimised_and_reported(self):
+        """A callable metric(predict, X, y) is the objective that is fitted and reported. (clause)"""
+        pe = ScipyMinimize(_X_STEP, _y_STEP, SymbolLibrary.default_symbols(1), seed=0, metric=_max_abs_error)
+        error, parameters = pe.estimate_parameters(["C"])
+        assert parameters[0] == pytest.approx(5.0, abs=0.05) and error == pytest.approx(5.0, abs=0.05)
+
+    @pytest.mark.parametrize(
+        "metric, exc", [(5, TypeError), ("r2", ValueError), ("nrmse", ValueError)], ids=["int", "r2", "nrmse"]
+    )
+    def test_invalid_metric_raises(self, metric, exc):
+        """A metric that is neither callable nor a fit metric name raises. (clause)"""
+        with pytest.raises(exc, match="metric"):
+            ScipyMinimize(_X, _y_linear, metric=metric)
+
+
+class TestScipyMinimize:
+    def test_rmse_kept_when_optimizer_ends_undefined(self, minimize_calls):
+        """rmse is the lowest finite value even if the run ends undefined. (clause)"""
+        pe = ScipyMinimize(
+            _X_SQRT,
+            _y_SQRT,
+            symbol_library=SymbolLibrary.default_symbols(1),
+            default_constant=uniform_default((-2, 10)),
+        )
+        rmse, params = pe.estimate_parameters(_spec(_SQRT_EXPR, value=4.0))
+        values = np.array(minimize_calls[0]["values"])
+        assert not np.isfinite(minimize_calls[0]["result"].fun)
+        assert rmse == values[np.isfinite(values)].min()
+        assert rmse == pytest.approx(np.sqrt(np.mean((np.sqrt(params[0] - _X_SQRT[:, 0]) - _y_SQRT) ** 2)))
 
     @pytest.mark.parametrize(
         "settings, converged, keys",
@@ -550,7 +913,7 @@ class TestEstimateParametersInfo:
     )
     def test_info_keys(self, settings, converged, keys):
         """converged flag; message if not converged; best_start if k > 1. (clause)"""
-        pe = ParameterEstimator(_DOC_X, _DOC_Y, seed=1, settings=Settings(**settings))
+        pe = ScipyMinimize(_DOC_X, _DOC_Y, seed=1, settings=Settings(**settings))
         info = pe.estimate_parameters_with_info(_DOC_EXPR)[2]
         assert set(info) == keys
         assert info["converged"] is converged
@@ -558,7 +921,7 @@ class TestEstimateParametersInfo:
     def test_info_matches_optimizer_runs(self, minimize_calls):
         """info sums over starts and reports the best start's run. (clause)"""
         settings = Settings(estimation={"num_starts": 3}, minimize={"max_iter": 1})
-        pe = ParameterEstimator(_X_SIN, _y_SIN, SymbolLibrary.default_symbols(1), seed=2, settings=settings)
+        pe = ScipyMinimize(_X_SIN, _y_SIN, SymbolLibrary.default_symbols(1), seed=2, settings=settings)
         rmse, _, info = pe.estimate_parameters_with_info(_SIN_EXPR)
         best_per_start = [np.nanmin(np.where(np.isfinite(c["values"]), c["values"], np.nan)) for c in minimize_calls]
         best = minimize_calls[info["best_start"]]["result"]
@@ -568,27 +931,6 @@ class TestEstimateParametersInfo:
         assert (info["converged"], info["message"]) == (False, best.message)
         assert best.success is False
 
-    @pytest.mark.parametrize(
-        "expr",
-        [["X_0", "+", "X_1"], _spec(["C_0", "*", "X_0"], value=2.0, fixed=True)],
-        ids=["no-constants", "all-fixed"],
-    )
-    def test_info_empty_without_free_parameters(self, expr):
-        """info is empty when the optimizer did not run. (clause)"""
-        assert ParameterEstimator(_X, _y_linear, seed=0).estimate_parameters_with_info(expr)[2] == {}
-
-    def test_never_finite_best_start_is_first(self):
-        """best_start is 0 when no evaluation was finite. (clause)"""
-        pe = ParameterEstimator(_X, _y_linear, seed=0, settings=Settings(estimation={"num_starts": 3}))
-        assert pe.estimate_parameters_with_info(_LOG_UNDEFINED)[2]["best_start"] == 0
-
-    def test_cobyla_reports_zero_iterations(self):
-        """iterations is 0 for COBYLA, which reports no nit. (detail)"""
-        pe = ParameterEstimator(_X, _y_linear, seed=0, settings=Settings(minimize={"method": "COBYLA"}))
-        assert pe.estimate_parameters_with_info(["C", "*", "X_0"])[2]["iterations"] == 0
-
-
-class TestMinimizeSettings:
     @pytest.mark.parametrize(
         "method, options",
         [
@@ -601,7 +943,7 @@ class TestMinimizeSettings:
     def test_minimize_settings_reach_optimizer(self, minimize_calls, method, options):
         """method, tol, max_iter and gtol reach minimize as documented. (clause)"""
         settings = Settings(minimize={"method": method, "tol": 1e-3, "gtol": 1e-2, "max_iter": 7})
-        ParameterEstimator(_X, _y_linear, seed=0, settings=settings).estimate_parameters(["C", "*", "X_0"])
+        ScipyMinimize(_X, _y_linear, seed=0, settings=settings).estimate_parameters(["C", "*", "X_0"])
         kwargs = minimize_calls[0]["kwargs"]
         assert (kwargs["method"], kwargs["tol"], kwargs["options"]) == (method, 1e-3, options)
 
@@ -609,6 +951,232 @@ class TestMinimizeSettings:
     @pytest.mark.parametrize("method", _ALLOWED_METHODS)
     def test_every_method_fits(self, method):
         """Every allowed method fits C*X_0 without an optimizer warning. (implied)"""
-        pe = ParameterEstimator(_X, _y_linear, seed=0, settings=Settings(minimize={"method": method}))
+        pe = ScipyMinimize(_X, _y_linear, seed=0, settings=Settings(minimize={"method": method}))
         rmse, _ = pe.estimate_parameters(["C", "*", "X_0"])
         assert rmse < 1e-3
+
+    def test_undefined_everywhere_returns_first_start(self, minimize_calls):
+        """No finite point: first start's final point, loss inf. (detail)"""
+        settings = Settings(estimation={"num_starts": 3})
+        pe = _KeptMinimize(_X, _y_linear, seed=0, settings=settings)
+        rmse, params = pe.estimate_parameters(_LOG_UNDEFINED)
+        assert not np.isfinite(rmse)
+        np.testing.assert_array_equal(params, minimize_calls[0]["result"].x)
+        assert pe.results[0].loss == np.inf
+
+    def test_cobyla_reports_zero_iterations(self):
+        """iterations is 0 for COBYLA, which reports no nit. (detail)"""
+        pe = ScipyMinimize(_X, _y_linear, seed=0, settings=Settings(minimize={"method": "COBYLA"}))
+        assert pe.estimate_parameters_with_info(["C", "*", "X_0"])[2]["iterations"] == 0
+
+
+class TestScipyLeastSquares:
+    """ScipyLeastSquares fits on the problem's residuals."""
+
+    @pytest.mark.parametrize(
+        "bounds, value, c, error",
+        [
+            ((-np.inf, np.inf), None, 2.0, 0.0),
+            ((0.0, 1.0), 0.5, 1.0, _SQRT21),
+        ],
+        ids=["unbounded", "upper-1"],
+    )
+    def test_fits_within_bounds(self, bounds, value, c, error):
+        """C*X_0 fitted to 2*X_0 gives C = 2, or the bound 1. (clause)"""
+        pe = ScipyLeastSquares(_X, _y_linear, seed=0)
+        result = pe.estimate_parameters(_spec(["C_0", "*", "X_0"], bounds=bounds, value=value))
+        assert result[0] == pytest.approx(error, abs=1e-8)
+        np.testing.assert_allclose(result[1], [c], atol=1e-6)
+
+    @pytest.mark.parametrize(
+        "bounds, value, x0",
+        [
+            ((1.0, 3.0), 1.0, 1.002),
+            ((1.0, 3.0), 3.0, 2.998),
+            ((5.0, np.inf), 5.0, 5.005),
+            ((-np.inf, 0.5), 0.5, 0.499),
+            ((0.0, 1.0), 0.5, 0.5),
+        ],
+        ids=["lower", "upper", "lower-other-side-unbounded", "upper-small-bound", "inside-unchanged"],
+    )
+    def test_start_on_bound_moved_inside(self, least_squares_calls, bounds, value, x0):
+        """A start on a bound moves inward by 1e-3 of the width, or of max(1, |bound|). (detail)"""
+        ScipyLeastSquares(_X, _y_linear, seed=0).estimate_parameters(
+            _spec(["C_0", "*", "X_0"], bounds=bounds, value=value)
+        )
+        np.testing.assert_allclose(least_squares_calls[0]["x0"], [x0], rtol=1e-12)
+
+    def test_least_squares_settings_reach_optimizer(self, least_squares_calls):
+        """The least_squares section reaches scipy as given. (clause)"""
+        section = {
+            "method": "dogbox",
+            "ftol": 1e-3,
+            "xtol": 1e-4,
+            "gtol": 1e-5,
+            "max_nfev": 7,
+            "loss": "huber",
+            "f_scale": 2.0,
+        }
+        pe = ScipyLeastSquares(_X, _y_linear, seed=0, settings=Settings(least_squares=section))
+        pe.estimate_parameters(["C", "*", "X_0"])
+        kwargs = least_squares_calls[0]["kwargs"]
+        assert {key: kwargs.get(key) for key in section} == section
+
+    def test_minimises_squares_whatever_the_metric(self):
+        """Squares are minimised (C = mean), the metric (MAE) reported. (clause)"""
+        # The MAE's own optimum on [0, 0, 0, 10] is the median, C = 0 (MAE 2.5).
+        pe = ScipyLeastSquares(_X_STEP, _y_STEP, SymbolLibrary.default_symbols(1), seed=0, metric="mae")
+        error, parameters = pe.estimate_parameters(["C"])
+        np.testing.assert_allclose(parameters, [2.5], atol=1e-6)
+        assert error == pytest.approx((3 * 2.5 + 7.5) / 4)
+
+    def test_linear_loss_returns_best_evaluated_point(self):
+        """With the linear loss, the best point evaluated is returned, not the last. (clause)"""
+        from scipy.optimize import OptimizeResult
+
+        def ends_at_worse_point(fn, x0, *args, **kwargs):
+            end = np.array([3.0])
+            fun = np.asarray(fn(end), dtype=float)
+            return OptimizeResult(
+                x=end,
+                cost=0.0,
+                fun=fun,
+                status=1,
+                success=True,
+                nfev=1,
+                njev=1,
+                message="stub",
+                optimality=0.0,
+                active_mask=np.zeros(1),
+                jac=np.zeros((fun.size, 1)),
+                grad=np.zeros(1),
+            )
+
+        # C_0*X_0 on y = 2*X_0 is exact at the start 2.0; the stubbed optimizer ends at 3.0.
+        pe = _KeptLeastSquares(_X, _y_linear, seed=0)
+        with patch("SRToolkit.evaluation.parameter_estimator.least_squares", side_effect=ends_at_worse_point):
+            objective, parameters = pe.estimate_parameters(_spec(["C_0", "*", "X_0"], value=2.0))
+        np.testing.assert_array_equal(parameters, [2.0])
+        assert objective == 0.0 and pe.results[0].loss == 0.0
+
+    @pytest.mark.parametrize(
+        "section, converged",
+        [({}, True), ({"max_nfev": 1}, False), ({"loss": "soft_l1"}, True)],
+        ids=["converged", "max_nfev-1", "robust-loss"],
+    )
+    def test_info_reports_optimizer_run(self, least_squares_calls, section, converged):
+        """converged = status > 0, evaluations, iterations = njev, message. (clause)"""
+        pe = ScipyLeastSquares(_X, _y_linear, seed=0, settings=Settings(least_squares=section))
+        info = pe.estimate_parameters_with_info(["C", "*", "X_0"])[2]
+        call = least_squares_calls[0]
+        result = call["result"]
+        assert info["converged"] is converged is bool(result.status > 0)
+        # Every residual computation counts: the check at x0 and each optimizer call (FD included).
+        assert info["evaluations"] == len(call["points"]) + 1
+        assert info["iterations"] == result.njev
+        assert info.get("message") == (None if converged else result.message)
+
+    def test_not_finite_at_x0_fails_without_optimizer(self, least_squares_calls):
+        """Not finite at x0: start fails at x0, optimizer not run. (detail)"""
+        # Decided: the failed start returns x0 itself.
+        pe = _KeptLeastSquares(_X, _y_linear, seed=0, settings=Settings(estimation={"num_starts": 2}))
+        error, parameters, info = pe.estimate_parameters_with_info(_LOG_UNDEFINED)
+        assert not np.isfinite(error)
+        assert least_squares_calls == []
+        np.testing.assert_array_equal(parameters, pe.x0s[0])
+        assert info == {
+            "converged": False,
+            "message": "Not finite at x0.",
+            "evaluations": 2,
+            "iterations": 0,
+            "best_start": 0,
+        }
+
+    @pytest.mark.parametrize("x", [20.0, 0.0], ids=["out-of-bounds", "undefined"])
+    def test_robust_loss_bad_final_point_fails_start(self, x):
+        """Robust loss: an undefined or out-of-bounds end fails the start. (detail)"""
+        from scipy.optimize import OptimizeResult
+        from scipy.optimize import least_squares as real_least_squares
+
+        calls = []
+
+        def first_ends_at_x(fn, x0, *args, **kwargs):
+            calls.append(x0)
+            if len(calls) > 1:
+                return real_least_squares(fn, x0, *args, **kwargs)
+            end = np.array([x])
+            fun = np.asarray(fn(end), dtype=float)
+            return OptimizeResult(
+                x=end,
+                cost=0.0,
+                fun=fun,
+                status=1,
+                success=True,
+                nfev=1,
+                njev=1,
+                message="stub",
+                optimality=0.0,
+                active_mask=np.zeros(1),
+                jac=np.zeros((fun.size, 1)),
+                grad=np.zeros(1),
+            )
+
+        # sqrt(C_0 - X_0) on X_0 in [0.5, 1.5] is undefined for C_0 = 0; 20 is above the bound 10.
+        expr = _spec(_SQRT_EXPR, prior=UniformSampling(3.0, 10.0), bounds=(-2.0, 10.0))
+        settings = Settings(estimation={"num_starts": 2}, least_squares={"loss": "soft_l1"})
+        pe = ScipyLeastSquares(_X_SQRT, _y_SQRT, SymbolLibrary.default_symbols(1), seed=0, settings=settings)
+        with patch("SRToolkit.evaluation.parameter_estimator.least_squares", side_effect=first_ends_at_x):
+            error, parameters, info = pe.estimate_parameters_with_info(expr)
+        assert len(calls) == 2
+        # y = sqrt(2 - X_0), so start 1 is a real soft_l1 fit to the optimum C_0 = 2.
+        assert info["best_start"] == 1
+        np.testing.assert_allclose(parameters, [2.0], atol=1e-5)
+        assert error == pytest.approx(0.0, abs=1e-6)
+
+    @pytest.mark.parametrize("loss, start_loss", [("linear", np.inf), ("soft_l1", np.nan)], ids=["linear", "robust"])
+    def test_optimizer_error_fails_start(self, loss, start_loss):
+        """SciPy failing on non-finite residuals mid-fit ends the start without raising. (detail)"""
+        # x0's RMSE overflows, so the linear loss keeps x0 with loss inf; a robust loss fails (nan).
+        expr = _spec(["exp", "(", "C_0", "*", "X_0", ")"], value=101.0, bounds=(-200.0, 200.0))
+        pe = _KeptLeastSquares(_X, _y_linear, seed=0, settings=Settings(least_squares={"loss": loss}))
+        objective, parameters, info = pe.estimate_parameters_with_info(expr)
+        assert not np.isfinite(objective)
+        np.testing.assert_array_equal(parameters, [101.0])
+        np.testing.assert_equal(pe.results[0].loss, start_loss)
+        assert info["converged"] is False and info["message"]
+        assert {"converged", "evaluations", "iterations", "message"} <= set(info)
+
+
+class TestEstimatorClass:
+    @pytest.mark.parametrize(
+        "spec, cls",
+        [
+            ("minimize", ScipyMinimize),
+            ("least_squares", ScipyLeastSquares),
+            ("SRToolkit.evaluation.parameter_estimator.ScipyLeastSquares", ScipyLeastSquares),
+        ],
+        ids=["minimize", "least_squares", "import-path"],
+    )
+    def test_spec_resolves_to_class(self, spec, cls):
+        """An alias or a module.ClassName path gives the class, whose name is the alias. (clause)"""
+        assert estimator_class(spec) is cls
+        assert estimator_class(cls.name) is cls
+
+    @pytest.mark.parametrize(
+        "spec, exc, match",
+        [
+            ("minimise", ValueError, "minimise"),
+            ("", ValueError, "estimator"),
+            (5, TypeError, "str"),
+            ("numpy.ndarray", TypeError, "ParameterEstimator"),
+            ("no_such_module_xyz.Foo", ImportError, "no_such_module_xyz"),
+            ("SRToolkit.evaluation.parameter_estimator.Missing", ImportError, "Missing"),
+            ("Minimize", ValueError, "Minimize"),
+        ],
+        ids=["unknown-alias", "empty", "not-str", "not-estimator", "missing-module", "missing-attribute", "alias-case"],
+    )
+    def test_invalid_spec_raises(self, spec, exc, match):
+        """Unknown or wrong-case alias, non-string, non-estimator or bad path raise. (clause)"""
+        # A module without the attribute raises ImportError, like ``from m import X``. (detail)
+        with pytest.raises(exc, match=match):
+            estimator_class(spec)

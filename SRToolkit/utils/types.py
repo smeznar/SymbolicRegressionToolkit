@@ -412,6 +412,11 @@ class EvalResult:
             (e.g. results saved by SRToolkit 2.0); the library active when it is needed (e.g. when
             ``best_expression`` is read) is then used (see [symbol_library][SRToolkit.utils.symbol_library]).
             Not compared by ``==``.
+        deterministic: Whether the run's scores are reproducible for its seed, across runs and
+            processes. ``False`` if the ranking of any session of the run was not deterministic
+            (e.g. its parameter estimator runs on a GPU): a rerun with the same seed may give other
+            scores. ``True`` for results saved before the field existed. See
+            [RankingFunction.deterministic][SRToolkit.evaluation.ranking.RankingFunction.deterministic].
 
     See Also:
         - [Results][SRToolkit.evaluation.results.Results]: the results of several runs.
@@ -445,6 +450,7 @@ class EvalResult:
     limits: list[dict[str, Any]] = field(default_factory=list)
     skips: dict[str, int] = field(default_factory=dict)
     symbol_library: "SymbolLibrary | None" = field(default=None, compare=False)
+    deterministic: bool = True
 
     def _ranking(self) -> list[int]:
         # Indices into all_models from best to worst. The sort is stable, so models that tie on
@@ -851,6 +857,7 @@ class EvalResult:
             "limits": to_json_safe(self.limits, "limits"),
             "skips": to_json_safe(self.skips, "skips"),
             "symbol_library": None if self.symbol_library is None else self.symbol_library.to_dict(),
+            "deterministic": bool(self.deterministic),
         }
 
     @classmethod
@@ -893,6 +900,8 @@ class EvalResult:
 
         if fmt == 4:
             data = {**data, "symbol_library": None}
+        # Format 5 saved before 2.1.0 has no deterministic; every estimator then was.
+        data = {"deterministic": True, **data}
 
         _check_fields(data, cls, "EvalResult.from_dict")
         default = data["default_constant"]
@@ -920,4 +929,5 @@ class EvalResult:
             limits=from_json_safe(data["limits"]),
             skips=from_json_safe(data["skips"]),
             symbol_library=None if data["symbol_library"] is None else SymbolLibrary.from_dict(data["symbol_library"]),
+            deterministic=bool(data["deterministic"]),
         )

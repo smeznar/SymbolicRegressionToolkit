@@ -18,7 +18,9 @@ from strategies import result_dict
 from SRToolkit.evaluation import results as results_module
 from SRToolkit.evaluation.evaluator import Evaluator
 from SRToolkit.evaluation.model_store import ModelStore
+from SRToolkit.evaluation.parameter_estimator import ScipyMinimize
 from SRToolkit.evaluation.results import ResultAugmenter, Results
+from SRToolkit.utils.settings import Settings
 from SRToolkit.utils.symbol_library import SymbolLibrary
 from SRToolkit.utils.types import EvalResult, ModelResult
 
@@ -85,6 +87,15 @@ def _model_lines(out):
 
 def _exprs(models):
     return [(m.expr, m.error) for m in models]
+
+
+class _NonDeterministicMinimize(ScipyMinimize):
+    """ScipyMinimize declared not deterministic, as a GPU estimator would be."""
+
+    deterministic = False
+
+
+_NON_DETERMINISTIC = Settings(estimation={"estimator_class": f"{__name__}._NonDeterministicMinimize"})
 
 
 class _WriteOnlyAugmenter(ResultAugmenter):
@@ -376,6 +387,12 @@ class TestResultsPrintResults:
         shown = ("X_0", "appr_y", "Success: True", "dset_x", "max_evaluations", "12.5")
         assert [s in out for s in shown] == [True] * 6
         assert ("note_k" in out, "val_z" in out) == (detailed, detailed)
+
+    @pytest.mark.parametrize("deterministic", [True, False], ids=["deterministic", "not"])
+    def test_marks_not_reproducible_run(self, capsys, deterministic):
+        """A run that is not deterministic is marked as not reproducible. (clause)"""
+        _results_of(_plain_result(["X_0"], deterministic=deterministic)).print_results()
+        assert ("not reproducible" in capsys.readouterr().out.lower()) is (not deterministic)
 
     def test_unset_dataset_and_approach_are_not_printed(self, capsys):
         """No dataset, approach or metadata line when unset or empty. (detail)"""
@@ -692,7 +709,7 @@ class TestResultsSaveLoad:
 _CALLS = [["X_0"], ["C", "*", "X_1"], ["X_0"], ["C", "*", "X_1", "-", "X_0"]]
 
 
-def _run(checkpoint, budget, calls):
+def _run(checkpoint, budget, calls, **kwargs):
     se = Evaluator(
         _X,
         _y,
@@ -701,6 +718,7 @@ def _run(checkpoint, budget, calls):
         max_evaluations=budget,
         checkpoint=checkpoint,
         metadata={"dataset_name": "d", "k": 1},
+        **kwargs,
     )
     se.count_skip("evaluated")  # saved with each commit, like the models
     with warnings.catch_warnings():
@@ -803,18 +821,25 @@ class TestFromCheckpoint:
         assert result.symbol_library.to_dict() == library.to_dict()
         assert result.best_expression.symbol_library is result.symbol_library
 
-    def test_from_checkpoint_without_saved_library(self, tmp_path):
-        """A checkpoint of SRToolkit 2.0 (no library) gives None. (boundary)"""
+    def test_from_checkpoint_keeps_not_deterministic(self, tmp_path):
+        """A run with a non-deterministic ranking stays marked. (clause)"""
         path = tmp_path / "run.sqlite"
-        _run(path, -1, _CALLS).close()
-        with sqlite3.connect(path) as con:  # as written by SRToolkit 2.0: no library in the header
+        _run(path, -1, _CALLS, settings=_NON_DETERMINISTIC).close()
+        assert Results.from_checkpoint(path)[0].deterministic is False
+
+    def test_from_checkpoint_without_saved_library(self, tmp_path):
+        """A 2.0 checkpoint: no library (None), deterministic True. (boundary)"""
+        path = tmp_path / "run.sqlite"
+        _run(path, -1, _CALLS, settings=_NON_DETERMINISTIC).close()  # False if the flag were still read
+        with sqlite3.connect(path) as con:  # as written by SRToolkit 2.0: no library or flag in the header
             (header,) = con.execute("SELECT value FROM header WHERE key = 'results'").fetchone()
             header = json.loads(header)
-            del header["symbol_library"]
+            del header["symbol_library"], header["deterministic"]
             con.execute("UPDATE header SET value = ? WHERE key = 'results'", (json.dumps(header),))
         con.close()
         result = Results.from_checkpoint(path)[0]
         assert result.symbol_library is None
+        assert result.deterministic is True
         assert result.best_expr == "C*X_1-X_0"
 
     @pytest.mark.parametrize(

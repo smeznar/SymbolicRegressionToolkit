@@ -96,6 +96,7 @@ itself, which runs at `import SRToolkit` before any test (its effect is checked)
 - A class is found by name, whatever the author's package layout. → `bind_config_rewrites_by_class_name`
 - `SRToolkit.` paths and dotless aliases are left unchanged. → `bind_config_keeps_builtin_and_alias`
 - Nested dicts and lists are rewritten; the top-level keys dropped. → `bind_config_rewrites_nested_and_strips_keys`
+- A custom estimator in saved settings (`estimation.estimator_class`) is rebound. → `bind_config_rewrites_estimator_setting`
 - A nested dict with its own `_bundle` is left for its own from_dict. → `bind_config_skips_nested_bundle_dict`
 - Version: explicit, else the config's for that bundle, else the latest. → `bind_config_version_choice`
 - `from_dict` binds a config with `_bundle` automatically. → `from_dict_binds_bundled_config`

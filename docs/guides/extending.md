@@ -5,7 +5,8 @@ title: Extending SRToolkit
 # Extending SRToolkit
 
 Most parts of a run can be replaced by a class of your own: the ranking that scores expressions,
-callbacks that watch a run, augmenters that post-process results, and constraints on expressions.
+the estimator that fits their constants, callbacks that watch a run, augmenters that post-process
+results, and constraints on expressions.
 Each recipe below is a complete, working class.
 
 Put these classes in a module (here `my_extensions.py`), not in the script that uses them.
@@ -25,7 +26,7 @@ its class alone and its constructor takes no arguments:
 # my_extensions.py
 from dataclasses import dataclass
 
-from SRToolkit.evaluation import ParameterEstimator
+from SRToolkit.evaluation import estimator_class
 from SRToolkit.evaluation.ranking import RankingFunction, RankingResult
 from SRToolkit.utils.settings import SettingsSection
 
@@ -43,7 +44,8 @@ class PenalisedRMSE(RankingFunction):
 
     def setup(self, X, y, ground_truth, background_knowledge, seed, settings):
         self.alpha = settings.get(PenalisedRMSESettings).alpha
-        self.estimator = ParameterEstimator(
+        # The estimator the settings choose (ScipyMinimize by default), bound to the data.
+        self.estimator = estimator_class(settings.estimation.estimator_class)(
             X, y, background_knowledge.symbol_library, seed=seed, settings=settings,
             default_constant=background_knowledge.default_constant,
         )
@@ -82,6 +84,64 @@ X_0*X_0+X_0 0.25
 The exact fit scores 0.05 × 5 tokens. A ranking that rejects an expression returns
 `RankingResult(..., status="rejected")`; one that cannot score it returns a non-finite score. How
 rankings are seeded and configured is in [Ranking and settings](../concepts/ranking-and-settings.md).
+
+## A parameter estimator
+
+An estimator fits an expression's constants. Subclass
+[ParameterEstimator][SRToolkit.evaluation.parameter_estimator.ParameterEstimator] and implement
+`fit_one`: it gets the fitting problem (the expression, the data, the bounds and the RMSE as
+`problem.objective`), a starting point and a random generator, and returns the constants it found
+with the loss it minimised, by which the best start is chosen.
+The base class does the rest (specs, fixed values, seeding, starting points, several starts) and
+scores what you return, so every estimator reports the same RMSE. This one tries random points
+around the starting point, within the bounds:
+
+```python
+# my_extensions.py
+import numpy as np
+
+from SRToolkit.evaluation import ParameterEstimator, StartResult
+
+
+class RandomSearch(ParameterEstimator):
+    def fit_one(self, problem, x0, rng):
+        # 500 random steps from the starting point, clipped to the bounds.
+        steps = rng.normal(0, 3, (500, problem.n_free))
+        points = [x0, *np.clip(x0 + steps, problem.lower, problem.upper)]
+        best = min(points, key=problem.objective)
+        return StartResult(best, problem.objective(best), {"evaluations": len(points)})
+```
+
+Choose it by its import path in the `estimation` settings; rankings and held-out scoring then fit
+with it:
+
+```python
+import numpy as np
+
+from SRToolkit.evaluation import Evaluator
+from SRToolkit.utils.settings import Settings
+
+X = np.random.default_rng(0).uniform(-3, 3, size=(200, 1))
+y = 2.0 * X[:, 0] ** 2 + X[:, 0]
+settings = Settings(estimation={"estimator_class": "my_extensions.RandomSearch", "num_starts": 3})
+evaluator = Evaluator(X, y, seed=0, settings=settings)
+model = evaluator.evaluate_expr(["C", "*", "X_0", "^2", "+", "X_0"])
+print(round(model.error, 4), model.parameters, model.ranking_data)
+```
+
+```text
+0.0463 [1.98946097] {'evaluations': 1503, 'best_start': 1}
+```
+
+Draw random numbers only from `rng`, so fits stay reproducible, and keep no state between
+fits; read options from your own settings section in `prepare`. To minimise a loss of your own
+(e.g. the RMSE plus a sparsity penalty), return that loss instead of `problem.objective(best)`: the
+best start is then chosen by it, and the RMSE of its constants is still what is reported.
+Prefer `problem.objective`, `problem.residuals` and the bounds over `problem.X` and `problem.y`,
+so the estimator also works on other kinds of problems later. To fit with gradients or on a
+GPU, compile `problem.expr` yourself, or override `fit` to handle all starts at once. The built-in
+estimators are `"minimize"` (the default) and `"least_squares"`; see the
+[module][SRToolkit.evaluation.parameter_estimator] for the details.
 
 ## A callback
 

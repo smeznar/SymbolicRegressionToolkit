@@ -258,7 +258,8 @@ class Results:
 
         With *detailed*, also prints each model and the result's metadata (e.g. the dataset's
         description and citation). Augmentation data is shown as formatted by the augmenter that
-        added it.
+        added it. A run that is not [deterministic][SRToolkit.utils.types.EvalResult] is marked as
+        not reproducible.
 
         Args:
             experiment_number: Index of the experiment to print, as for ``results[i]``. ``None``
@@ -340,6 +341,8 @@ class Results:
             print(f"Stopped: {result.stop_reason}")
         if result.wall_time is not None:
             print(f"Wall time: {result.wall_time:.3f}s")
+        if not result.deterministic:
+            print("Not reproducible: the ranking is not deterministic, a rerun may give other scores.")
         if detailed and result.metadata:
             print("Metadata:")
             for key, value in result.metadata.items():
@@ -633,7 +636,8 @@ class Results:
         Returns:
             New results with one [EvalResult][SRToolkit.utils.types.EvalResult], with the settings
             (success threshold, default constant, symbol library, metadata, limits) saved by the last
-            session; ``symbol_library`` is ``None`` for a checkpoint written by SRToolkit 2.0. Unlike
+            session; ``symbol_library`` is ``None`` for a checkpoint written by SRToolkit 2.0.
+            ``deterministic`` is ``False`` if the ranking of any session was not deterministic. Unlike
             ``get_results``, ``stop_reason`` is ``"interrupted"`` if none was saved (the run crashed
             or is still going), and ``checkpoint`` refers to the file (its absolute path), so
             [open_checkpoint][SRToolkit.utils.types.EvalResult.open_checkpoint] works.
@@ -690,6 +694,7 @@ class Results:
                     None if saved.get("symbol_library") is None else SymbolLibrary.from_dict(saved["symbol_library"]),
                 )
                 results.results[-1].wall_time = store.get_header("wall_time")
+                results.results[-1].deterministic = saved.get("deterministic", True)
                 results.results[-1].checkpoint = _checkpoint_reference(store, path)
         finally:
             store.close()

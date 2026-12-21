@@ -34,6 +34,12 @@ the file (about 8 s: simplify and the Hypothesis tests dominate).
 - samplers takes (low, high) pairs, as BackgroundKnowledge does. → `sampler_pairs_accepted`
 - A constraint set is copied and set up on the evaluator's library. → `constraints_are_set_up_copies`
 
+- X and y are read-only views; the caller's arrays stay writable. → `data_is_read_only_and_callers_arrays_stay_writable`
+- The ranking's setup receives read-only X and y. → `ranking_setup_gets_read_only_data`
+
+**Edge cases**
+- X and y are views, not copies (decided: no copy cost). → `data_is_read_only_and_callers_arrays_stay_writable`
+
 **Raises**
 - Invalid arguments raise, naming the argument. → `init_invalid_arguments_raise`
 
@@ -186,6 +192,8 @@ the file (about 8 s: simplify and the Hypothesis tests dominate).
 - The result's symbol_library is the evaluator's, full or compact. → `get_results_collects_run`, `get_results_compact_answers_like_full`
 - top_k best models are top models: 0 none, negative all. → `get_results_top_k`
 - Compact results answer like the full ones from top_k models. → `get_results_compact_answers_like_full`
+- deterministic is False iff the ranking is not. → `result_deterministic_follows_ranking[default]`, `result_deterministic_follows_ranking[nondet-ranking]` (a non-deterministic estimator through the Evaluator is covered in the results map)
+- A resumed run stays not deterministic once a session was not. → `resumed_run_stays_not_deterministic` (one case: both values)
 
 **Raises**
 - ValueError: compact results with top_k not positive. → `compact_rejects_nonpositive_top_k`

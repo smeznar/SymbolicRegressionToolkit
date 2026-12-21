@@ -23,10 +23,13 @@ scored by the same objective, unless the dataset sets
 **Writing a ranking.** Subclass [RankingFunction][SRToolkit.evaluation.ranking.RankingFunction]
 with a constructor that takes no arguments (it is rebuilt from its class path alone). Keep its
 options in a [SettingsSection][SRToolkit.utils.settings.SettingsSection] and read it in
-[setup][SRToolkit.evaluation.ranking.RankingFunction.setup] with ``settings.get(MySection)``;
-return a [RankingResult][SRToolkit.evaluation.ranking.RankingResult] from
-[score][SRToolkit.evaluation.ranking.RankingFunction.score]. Pass it to the evaluator by its
-import path (``"my_package.MyRanking"``) or as an instance.
+[setup][SRToolkit.evaluation.ranking.RankingFunction.setup] with ``settings.get(MySection)``
+(the data it gets is read-only); return a
+[RankingResult][SRToolkit.evaluation.ranking.RankingResult] from
+[score][SRToolkit.evaluation.ranking.RankingFunction.score]. If its scores are not reproducible
+for a given seed, override [deterministic][SRToolkit.evaluation.ranking.RankingFunction.deterministic]
+to return ``False``. Pass it to the evaluator by its import path (``"my_package.MyRanking"``) or as
+an instance.
 """
 
 from abc import ABC, abstractmethod
@@ -36,7 +39,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import numpy as np
 
 from SRToolkit.bundle._relocate import _auto_bind, _import_class
-from SRToolkit.evaluation.parameter_estimator import ParameterEstimator
+from SRToolkit.evaluation.parameter_estimator import ParameterEstimator, estimator_class
 from SRToolkit.utils.expression import Expression, _as_expression
 from SRToolkit.utils.expression_compiler import compile_expr
 from SRToolkit.utils.free_constants import _ground_truth_parameters
@@ -121,15 +124,28 @@ class RankingFunction(ABC):
             generate it.
         needs_ground_truth: Whether the ranking requires a ``ground_truth``; benchmarks reject
             datasets without one.
+        deterministic: Whether its scores are reproducible for a given seed, across runs and
+            processes, recorded on the run's [EvalResult][SRToolkit.utils.types.EvalResult]. A
+            ranking that fits constants with a
+            [ParameterEstimator][SRToolkit.evaluation.parameter_estimator.ParameterEstimator]
+            should return the estimator's ``deterministic``, as
+            [RMSERanking][SRToolkit.evaluation.ranking.RMSERanking] does.
 
     See Also:
         - [Evaluator][SRToolkit.evaluation.evaluator.Evaluator]: runs a ranking.
         - [build_ranking][SRToolkit.evaluation.ranking.build_ranking]: how a ranking is referenced.
+        - [ParameterEstimator][SRToolkit.evaluation.parameter_estimator.ParameterEstimator]: where
+          a ranking that fits constants gets its ``deterministic``.
     """
 
     name: str = "ranking"
     needs_targets: bool = False
     needs_ground_truth: bool = False
+
+    @property
+    def deterministic(self) -> bool:
+        """Whether the scores are reproducible for a given seed, across runs and processes (``True`` by default)."""
+        return True
 
     @abstractmethod
     def setup(
@@ -144,8 +160,8 @@ class RankingFunction(ABC):
         """Validate the inputs and precompute the state ``score`` needs.
 
         Args:
-            X: Input data of shape ``(n_samples, n_features)``.
-            y: Targets of shape ``(n_samples,)``; required when ``needs_targets``.
+            X: Input data of shape ``(n_samples, n_features)``, read-only.
+            y: Targets of shape ``(n_samples,)``, read-only; required when ``needs_targets``.
             ground_truth: Target expression, with the specs of its labelled constants (see
                 [Constant][SRToolkit.utils.free_constants.Constant]), in the library of
                 ``background_knowledge``; required when ``needs_ground_truth``. The evaluator
@@ -235,7 +251,7 @@ class RankingFunction(ABC):
 class RMSERanking(RankingFunction):
     """Rank expressions by the root-mean-square error of their best constant fit to ``y`` (alias ``"rmse"``).
 
-    The default ranking. Constants are fitted with the ``estimation`` and ``minimize`` settings;
+    The default ranking. Constants are fitted by the estimator the ``estimation`` settings name;
     ``score`` returns the RMSE with the fitted ``parameters``, and in ``extra`` how the fit went
     (see
     [estimate_parameters_with_info][SRToolkit.evaluation.parameter_estimator.ParameterEstimator.estimate_parameters_with_info];
@@ -246,7 +262,7 @@ class RMSERanking(RankingFunction):
 
     See Also:
         - [ParameterEstimator][SRToolkit.evaluation.parameter_estimator.ParameterEstimator]: the
-          constant fit.
+          constant fit and the built-in estimators.
         - [BEDRanking][SRToolkit.evaluation.ranking.BEDRanking]: ranking without fitting.
     """
 
@@ -274,15 +290,19 @@ class RMSERanking(RankingFunction):
                 of ``background_knowledge``; used only to generate a missing ``y``.
             background_knowledge: Its ``symbol_library`` and ``default_constant`` are used.
             seed: Seed for the random starting values of the constants.
-            settings: The ``estimation`` and ``minimize`` sections and ``evaluator.backend`` are used.
+            settings: The ``estimation`` section, the estimator's own section and
+                ``evaluator.backend`` are used.
 
         Raises:
             ValueError: If neither ``y`` nor ``ground_truth`` is given, ``y`` (given or generated)
                 does not have one finite value per row of ``X``, or ``y`` must be generated and a
                 free constant of ``ground_truth`` has no fixed value.
             TypeError: If ``y`` must be generated and ``ground_truth`` is neither a token list nor
-                an ``Expression``.
+                an ``Expression``, or ``settings.estimation.estimator_class`` names something that is not
+                a ``ParameterEstimator`` subclass.
             ExpressionParseError: If ``y`` must be generated and ``ground_truth`` does not parse.
+            ImportError: If ``settings.estimation.estimator_class`` is an import path that cannot be
+                imported.
         """
         symbol_library = background_knowledge.symbol_library
         if y is None:
@@ -295,9 +315,15 @@ class RMSERanking(RankingFunction):
             _check_finite_targets(y, " (generated from the ground truth)")
         else:
             _check_finite_targets(y, "")
-        self.parameter_estimator = ParameterEstimator(
-            X, y, symbol_library, seed, settings, background_knowledge.default_constant
+        estimator = estimator_class(settings.estimation.estimator_class)
+        self.parameter_estimator: ParameterEstimator = estimator(
+            X, y, symbol_library, seed, settings, background_knowledge.default_constant, "rmse"
         )
+
+    @property
+    def deterministic(self) -> bool:
+        """Whether the estimator's fits are reproducible; valid after ``setup``."""
+        return self.parameter_estimator.deterministic
 
     def score(self, expr: Expression) -> RankingResult:
         """Return the RMSE of the best fit of ``expr`` under its specs, with the fitted parameters."""

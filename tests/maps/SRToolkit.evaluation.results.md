@@ -82,6 +82,7 @@ Tested through `Evaluator.get_results` and `Results.from_checkpoint`.
 - Augmentation data is printed as its augmenter formats it, optionally filtered. → `augmentations_shown_as_formatted`
 - An augmenter that formats to "" leaves the output unchanged. → `empty_formatted_text_prints_nothing`
 - Metadata is printed only with `detailed`. → `prints_each_field_of_a_result`
+- A run that is not deterministic is marked as not reproducible. → `marks_not_reproducible_run`
 
 **Edge cases**
 - "all" on a compact result raises before anything is printed; only printed results are checked. → `model_scope_all_on_compact_raises_before_printing`, `model_scope_all_skips_check_for_unprinted_compact`
@@ -152,9 +153,10 @@ Tested through `Evaluator.get_results` and `Results.from_checkpoint`.
 - Reads committed calls without blocking the writer. → `from_checkpoint_sees_committed_calls_without_blocking_writer`
 - The checkpoint reference is the file's absolute path. → `from_checkpoint_sets_absolute_reference`
 - The saved symbol library is restored and used by best_expression. → `from_checkpoint_restores_symbol_library`
+- A run with a non-deterministic ranking stays marked. → `from_checkpoint_keeps_not_deterministic`
 
 **Edge cases**
-- A checkpoint without a saved library (SRToolkit 2.0): symbol_library is None. → `from_checkpoint_without_saved_library`
+- A 2.0 checkpoint (no library, no flag): symbol_library None, deterministic True. → `from_checkpoint_without_saved_library`
 - Nothing committed: no skips, no wall time, empty trace. → `from_checkpoint_before_any_commit`
 
 **Raises**
@@ -166,6 +168,7 @@ Tested through `Evaluator.get_results` and `Results.from_checkpoint`.
 
 **Not tested, on purpose**
 - Defaults of `limits`/`skips` inside from_checkpoint (equivalent: the values are always passed).
+- False over resumed sessions if any was not deterministic. (covered) `test_resumed_run_stays_not_deterministic` in test_evaluator.py
 
 ## Results.from_checkpoint (EvalResult.open_checkpoint)
 

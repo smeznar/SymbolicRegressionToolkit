@@ -71,7 +71,7 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 import numpy as np
 
 from SRToolkit.evaluation.evaluator import _metric_function, evaluate_metric
-from SRToolkit.evaluation.parameter_estimator import ParameterEstimator
+from SRToolkit.evaluation.parameter_estimator import FIT_METRICS, ParameterEstimator, estimator_class
 from SRToolkit.evaluation.ranking import RankingFunction
 from SRToolkit.evaluation.results import ResultAugmenter
 from SRToolkit.utils import SymbolLibrary, simplify
@@ -516,8 +516,10 @@ class HoldoutMetric(ResultAugmenter):
             ``RankingFunction`` metric's setup. ``None``: the defaults.
         seed: Seed for constant fitting and the ranking setup (e.g. BED point sampling). For a
             ranking, ``settings.evaluator.ranking_seed`` overrides it when set.
-        refit_constants: Fit every model's constants on the held-out data instead of reusing
-            those from the search. Only for built-in or callable metrics.
+        refit_constants: Fit every model's constants on the held-out data instead of reusing the
+            search's, minimising ``metric`` (the RMSE for ``"r2"`` and ``"nrmse"``; a callable must then be
+            lower-is-better), with the estimator ``settings.estimation.estimator_class`` names. Only for
+            built-in or callable metrics.
         name: Key under which the data is stored in ``augmentations``.
 
     Raises:
@@ -525,7 +527,11 @@ class HoldoutMetric(ResultAugmenter):
             length, a metric that needs targets gets data without ``y``, or
             ``refit_constants=True`` is combined with a ``RankingFunction``.
         TypeError: If ``data``, ``metric``, ``ground_truth``, ``background_knowledge`` or
-            ``settings`` has the wrong type; the message names it.
+            ``settings`` has the wrong type, or ``metric`` is a string or callable and
+            ``settings.estimation.estimator_class`` names something that is not a
+            ``ParameterEstimator`` subclass; the message names it.
+        ImportError: If ``metric`` is a string or callable and ``settings.estimation.estimator_class``
+            is an import path that cannot be imported.
 
     See Also:
         - [Dataset.holdout_metric][SRToolkit.dataset.dataset.Dataset.holdout_metric]: a
@@ -608,6 +614,8 @@ class HoldoutMetric(ResultAugmenter):
         elif isinstance(metric, str) or callable(metric):
             _metric_function(metric, "HoldoutMetric")  # rejects an unknown name
             self._metric_label = metric if isinstance(metric, str) else getattr(metric, "__name__", "custom")
+            # Resolved now so an unknown estimator fails here; built at the first fit.
+            self._estimator_class = estimator_class(self.settings.estimation.estimator_class)
         else:
             raise TypeError(
                 f"[HoldoutMetric] metric must be a string, a callable, or a RankingFunction, got {type(metric).__name__}."
@@ -683,14 +691,18 @@ class HoldoutMetric(ResultAugmenter):
         """Return ``(error, parameters)`` of a fit of ``expr`` under its specs on the held-out data."""
         # __init__ rejects string/callable metrics without y, so it is set in this mode.
         assert self._y is not None
+        # refit_constants is refused for a ranking metric, so this one is a string or a callable.
+        assert not isinstance(self.metric, RankingFunction)
         if self._estimator is None:
-            self._estimator = ParameterEstimator(
+            self._estimator = self._estimator_class(
                 self._X,
                 self._y,
                 self.symbol_library,
                 self.seed,
                 self.settings,
                 self.background_knowledge.default_constant,
+                # Fit by the reported metric where it can be an objective (not r2).
+                self.metric if callable(self.metric) or self.metric in FIT_METRICS else "rmse",
             )
         return self._estimator.estimate_parameters(expr)
 
@@ -700,9 +712,10 @@ class HoldoutMetric(ResultAugmenter):
         Stores the keys ``best_value``, ``metric``, ``refit_constants``, ``data_hash`` and
         ``data_rows`` on the [EvalResult][SRToolkit.utils.types.EvalResult] and ``value``,
         ``metric`` and ``refit_constants`` on each model in ``scope``. ``data_hash`` (a short hash
-        of the held-out arrays) and ``data_rows`` tell scores on different held-out data apart. A
-        value is ``nan`` for a model the search could not score (no warning) or that fails on the
-        held-out data (with a warning).
+        of the held-out arrays) and ``data_rows`` tell scores on different held-out data apart.
+        If at least one stored value came from a ranking or a constant fit that is not
+        deterministic, the result's entry also gets ``deterministic: False``. A value is ``nan`` for a model the
+        search could not score (no warning) or that fails on the held-out data (with a warning).
         ``"metric"`` is the ``metric`` string, the ranking's ``name``, or the callable's
         ``__name__`` (``"custom"`` if it has none).
 
@@ -728,9 +741,19 @@ class HoldoutMetric(ResultAugmenter):
         # Which held-out data was scored, so entries from different data can be told apart.
         data = {"data_hash": self._data_hash, "data_rows": len(self._X), **labels}
         best = results.top_models(1)
-        results.add_augmentation(name, {"best_value": value(best[0]), **data} if best else data, self._type)
-        for model in scoped:
-            model.add_augmentation(name, {"value": value(model), **labels}, self._type)
+        if best:
+            data = {"best_value": value(best[0]), **data}
+        model_values = [value(model) for model in scoped]
+        # Read after scoring: the estimator is built by the first fit.
+        if isinstance(self.metric, RankingFunction):
+            deterministic = self.metric.deterministic
+        else:
+            deterministic = self._estimator is None or self._estimator.deterministic
+        if not deterministic:
+            data["deterministic"] = False
+        results.add_augmentation(name, data, self._type)
+        for model, model_value in zip(scoped, model_values):
+            model.add_augmentation(name, {"value": model_value, **labels}, self._type)
 
     @classmethod
     def format_eval_result(cls, data: dict[str, Any]) -> str:
@@ -738,16 +761,18 @@ class HoldoutMetric(ResultAugmenter):
 
         Args:
             data: The augmentation stored on the result (``best_value``, ``metric``,
-                ``refit_constants``).
+                ``refit_constants``, ``deterministic``).
 
         Returns:
-            A display line, or an empty string if there is no value.
+            A display line, ending in ``" (not reproducible)"`` if the entry has
+            ``deterministic: False``, or an empty string if there is no value.
         """
         val = data.get("best_value", "")
         if val == "":
             return ""
         refit = " (refit)" if data.get("refit_constants") else ""
-        return f"Holdout {data['metric']}{refit} (best): {val}"
+        marker = " (not reproducible)" if data.get("deterministic") is False else ""
+        return f"Holdout {data['metric']}{refit} (best): {val}{marker}"
 
     @classmethod
     def format_model_result(cls, data: dict[str, Any]) -> str:

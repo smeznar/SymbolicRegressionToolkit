@@ -8,16 +8,17 @@ its class attribute ``name`` is its key in ``Settings``. The built-in sections a
 | Section | Class | Read by |
 |---|---|---|
 | ``evaluator`` | [EvaluatorSettings][SRToolkit.utils.settings.EvaluatorSettings] | the evaluator |
-| ``estimation`` | [EstimationSettings][SRToolkit.utils.settings.EstimationSettings] | the parameter estimator |
-| ``minimize`` | [MinimizeSettings][SRToolkit.utils.settings.MinimizeSettings] | the parameter estimator's optimizer |
+| ``estimation`` | [EstimationSettings][SRToolkit.utils.settings.EstimationSettings] | every parameter estimator |
+| ``minimize`` | [MinimizeSettings][SRToolkit.utils.settings.MinimizeSettings] | ``ScipyMinimize`` (default estimator) |
+| ``least_squares`` | [LeastSquaresSettings][SRToolkit.utils.settings.LeastSquaresSettings] | ``ScipyLeastSquares`` |
 | ``rmse`` | [RMSESettings][SRToolkit.utils.settings.RMSESettings] | RMSE ranking |
 | ``bed`` | [BEDSettings][SRToolkit.utils.settings.BEDSettings] | BED ranking |
-| ``holdout`` | [HoldoutSettings][SRToolkit.utils.settings.HoldoutSettings] | scoring of a dataset's test split after each finished run |
+| ``holdout`` | [HoldoutSettings][SRToolkit.utils.settings.HoldoutSettings] | test-split scoring after each run |
 
 A section that is not given holds its defaults, so ``Settings()`` is the default run. Each
-component reads its own section and ignores the others, so one ``Settings`` can configure several
-rankings at once. A custom ranking adds its own section under its own name. Facts about the task
-(constant bounds, samplers, ...) are not settings but
+component reads only its own sections, so one ``Settings`` can configure several rankings at once.
+A custom ranking or estimator adds its own section under its own name and reads it itself. Facts
+about the task (constant bounds, samplers, ...) are not settings but
 [BackgroundKnowledge][SRToolkit.dataset.background_knowledge.BackgroundKnowledge].
 
 Limits follow the library's convention: a count (``max_consecutive_skips``, ``max_constants``,
@@ -286,48 +287,65 @@ _MINIMIZE_METHODS = {
     )
 }  # fmt: skip
 
+# The aliases of the built-in estimators (the keys of parameter_estimator's alias table).
+_ESTIMATOR_ALIASES = ("minimize", "least_squares")
+
 
 @dataclass(frozen=True, eq=False)
 class EstimationSettings(SettingsSection):
-    """Settings of the [parameter estimator][SRToolkit.evaluation.parameter_estimator].
+    """Settings of every [parameter estimator][SRToolkit.evaluation.parameter_estimator].
 
     Attributes:
-        num_starts: How many times each fit runs the optimizer, a positive int; the lowest finite
-            RMSE over all starts is kept. Later starts draw the constants from their priors
-            (seeded). More starts help when the error is undefined in parts of the constants'
-            range (e.g. ``sqrt(C - X_0)`` for ``C`` below the data); each fit costs about
-            ``num_starts`` times as much. Default ``1``.
+        estimator_class: The estimator that fits constants: ``"minimize"`` (default), ``"least_squares"``
+            or the ``"module.ClassName"`` import path of a
+            [ParameterEstimator][SRToolkit.evaluation.parameter_estimator.ParameterEstimator]
+            subclass. An import path is resolved when the estimator is used (see
+            [estimator_class][SRToolkit.evaluation.parameter_estimator.estimator_class]).
+        num_starts: How many starts each fit runs, a positive int. More starts help when the error
+            is undefined in parts of the constants' range (e.g. ``sqrt(C - X_0)`` for ``C`` below
+            the data); each fit costs about ``num_starts`` times as much. How the best start is
+            chosen and seeded: see the [module][SRToolkit.evaluation.parameter_estimator].
+            Default ``1``.
 
     Raises:
-        TypeError: If ``num_starts`` is not an int.
-        ValueError: If ``num_starts`` is below 1.
+        TypeError: If ``estimator_class`` is not a string or ``num_starts`` is not an int.
+        ValueError: If ``estimator_class`` is neither a built-in alias nor an import path, or
+            ``num_starts`` is below 1.
 
     See Also:
-        - [MinimizeSettings][SRToolkit.utils.settings.MinimizeSettings]: the optimizer's own
-          settings.
-        - [ParameterEstimator][SRToolkit.evaluation.parameter_estimator.ParameterEstimator]: reads
-          this section.
+        - [MinimizeSettings][SRToolkit.utils.settings.MinimizeSettings]: the settings of
+          ``"minimize"``.
+        - [LeastSquaresSettings][SRToolkit.utils.settings.LeastSquaresSettings]: the settings of
+          ``"least_squares"``.
     """
 
     name: ClassVar[str] = "estimation"
 
+    estimator_class: str = "minimize"
     num_starts: int = 1
 
     def __post_init__(self) -> None:
+        if not isinstance(self.estimator_class, str):
+            raise TypeError(f"[Settings] estimation.estimator_class must be a string, got {self.estimator_class!r}.")
+        if self.estimator_class not in _ESTIMATOR_ALIASES and "." not in self.estimator_class:
+            raise ValueError(
+                f"[Settings] estimation.estimator_class must be one of {list(_ESTIMATOR_ALIASES)} or the import "
+                f"path of a ParameterEstimator, got {self.estimator_class!r}."
+            )
         object.__setattr__(self, "num_starts", _check_int(self.num_starts, "estimation.num_starts", 1))
 
 
 @dataclass(frozen=True, eq=False)
 class MinimizeSettings(SettingsSection):
-    """Settings of ``scipy.optimize.minimize``, which the [parameter estimator][SRToolkit.evaluation.parameter_estimator] runs.
+    """Settings of [ScipyMinimize][SRToolkit.evaluation.parameter_estimator.ScipyMinimize], the default estimator.
 
     Attributes:
         method: A ``scipy.optimize.minimize`` method that needs no Jacobian and takes bounds:
             Nelder-Mead, Powell, L-BFGS-B, TNC, COBYLA, COBYQA, SLSQP or trust-constr, in any letter
             case; stored in SciPy's spelling (``"l-bfgs-b"`` becomes ``"L-BFGS-B"``). Default
             ``"L-BFGS-B"``.
-        tol: ``minimize``'s termination tolerance ``tol``, a positive finite number. Default
-            ``1e-6``.
+        tol: Termination tolerance passed to ``scipy.optimize.minimize`` as ``tol``, a positive
+            finite number. Default ``1e-6``.
         gtol: Gradient-norm tolerance (``options["gtol"]``), a positive finite number, passed only
             to the methods that take it: L-BFGS-B, TNC and trust-constr. Default
             ``1e-3``.
@@ -342,10 +360,8 @@ class MinimizeSettings(SettingsSection):
             positive and finite or ``max_iter`` is negative.
 
     See Also:
-        - [EstimationSettings][SRToolkit.utils.settings.EstimationSettings]: the number of starts
-          per fit.
-        - [ParameterEstimator][SRToolkit.evaluation.parameter_estimator.ParameterEstimator]: runs
-          the optimizer.
+        - [EstimationSettings][SRToolkit.utils.settings.EstimationSettings]: the estimator and
+          the number of starts per fit.
     """
 
     name: ClassVar[str] = "minimize"
@@ -370,10 +386,59 @@ class MinimizeSettings(SettingsSection):
 
 
 @dataclass(frozen=True, eq=False)
+class LeastSquaresSettings(SettingsSection):
+    """Settings of [ScipyLeastSquares][SRToolkit.evaluation.parameter_estimator.ScipyLeastSquares].
+
+    The options are passed to ``scipy.optimize.least_squares`` unchanged; the defaults are this library's.
+
+    Attributes:
+        method: ``"trf"`` (default) or ``"dogbox"`` (``"lm"`` is not supported: it takes no bounds).
+        ftol: Tolerance on the change of the cost, a positive finite number. Default ``1e-8``.
+        xtol: Tolerance on the change of the parameters, a positive finite number. Default
+            ``1e-8``.
+        gtol: Tolerance on the gradient norm, a positive finite number. Default ``1e-8``.
+        max_nfev: Maximum residual evaluations, finite-difference ones not counted, a positive int.
+            Default ``100``.
+        loss: ``"linear"`` (default, least squares), ``"soft_l1"``, ``"huber"``, ``"cauchy"`` or
+            ``"arctan"``. A robust loss changes the fit; the reported score is still the objective
+            (the RMSE for ``RMSERanking``).
+        f_scale: Residual scale of a robust loss (no effect with ``"linear"``), a positive finite
+            number. Default ``1.0``.
+
+    Raises:
+        TypeError: If ``method`` / ``loss`` is not a string, a tolerance or ``f_scale`` is not a
+            number or ``max_nfev`` is not an int.
+        ValueError: If ``method`` / ``loss`` is not one of the values above, a tolerance or
+            ``f_scale`` is not positive and finite or ``max_nfev`` is below 1.
+
+    See Also:
+        - [EstimationSettings][SRToolkit.utils.settings.EstimationSettings]: the estimator and
+          the number of starts per fit.
+    """
+
+    name: ClassVar[str] = "least_squares"
+
+    method: str = "trf"
+    ftol: float = 1e-8
+    xtol: float = 1e-8
+    gtol: float = 1e-8
+    max_nfev: int = 100
+    loss: str = "linear"
+    f_scale: float = 1.0
+
+    def __post_init__(self) -> None:
+        _check_choice(self.method, ("trf", "dogbox"), "least_squares.method")
+        for name in ("ftol", "xtol", "gtol", "f_scale"):
+            _check_positive_real(getattr(self, name), f"least_squares.{name}")
+        object.__setattr__(self, "max_nfev", _check_int(self.max_nfev, "least_squares.max_nfev", 1))
+        _check_choice(self.loss, ("linear", "soft_l1", "huber", "cauchy", "arctan"), "least_squares.loss")
+
+
+@dataclass(frozen=True, eq=False)
 class RMSESettings(SettingsSection):
     """Settings of [RMSERanking][SRToolkit.evaluation.ranking.RMSERanking]; none yet.
 
-    Constants are fitted with the ``estimation`` and ``minimize`` sections.
+    Constants are fitted by the estimator of the ``estimation`` section.
     """
 
     name: ClassVar[str] = "rmse"
@@ -482,6 +547,7 @@ _BUILT_IN: dict[str, type[SettingsSection]] = {
     "evaluator": EvaluatorSettings,
     "estimation": EstimationSettings,
     "minimize": MinimizeSettings,
+    "least_squares": LeastSquaresSettings,
     "rmse": RMSESettings,
     "bed": BEDSettings,
     "holdout": HoldoutSettings,
@@ -525,6 +591,8 @@ class Settings:
         evaluator: [EvaluatorSettings][SRToolkit.utils.settings.EvaluatorSettings] or a dict.
         estimation: [EstimationSettings][SRToolkit.utils.settings.EstimationSettings] or a dict.
         minimize: [MinimizeSettings][SRToolkit.utils.settings.MinimizeSettings] or a dict.
+        least_squares: [LeastSquaresSettings][SRToolkit.utils.settings.LeastSquaresSettings] or a
+            dict.
         rmse: [RMSESettings][SRToolkit.utils.settings.RMSESettings] or a dict.
         bed: [BEDSettings][SRToolkit.utils.settings.BEDSettings] or a dict.
         holdout: [HoldoutSettings][SRToolkit.utils.settings.HoldoutSettings] or a dict.
@@ -549,6 +617,7 @@ class Settings:
         evaluator: EvaluatorSettings | Mapping[str, Any] | None = None,
         estimation: EstimationSettings | Mapping[str, Any] | None = None,
         minimize: MinimizeSettings | Mapping[str, Any] | None = None,
+        least_squares: LeastSquaresSettings | Mapping[str, Any] | None = None,
         rmse: RMSESettings | Mapping[str, Any] | None = None,
         bed: BEDSettings | Mapping[str, Any] | None = None,
         holdout: HoldoutSettings | Mapping[str, Any] | None = None,
@@ -558,6 +627,7 @@ class Settings:
             "evaluator": evaluator,
             "estimation": estimation,
             "minimize": minimize,
+            "least_squares": least_squares,
             "rmse": rmse,
             "bed": bed,
             "holdout": holdout,
@@ -585,6 +655,11 @@ class Settings:
     def minimize(self) -> MinimizeSettings:
         """The ``minimize`` section."""
         return self._sections["minimize"]  # type: ignore[return-value]
+
+    @property
+    def least_squares(self) -> LeastSquaresSettings:
+        """The ``least_squares`` section."""
+        return self._sections["least_squares"]  # type: ignore[return-value]
 
     @property
     def rmse(self) -> RMSESettings:

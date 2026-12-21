@@ -41,7 +41,7 @@ the [quickstart](../guides/quickstart.md) shows the whole loop.
 | parse, convert and inspect an expression | [Expression][SRToolkit.utils.expression.Expression], [expression trees][SRToolkit.utils.expression_tree] |
 | evaluate an expression on data | [compile_expr][SRToolkit.utils.expression_compiler.compile_expr] |
 | simplify an expression | [simplify][SRToolkit.utils.expression_simplifier.simplify] |
-| fit an expression's constants | [ParameterEstimator][SRToolkit.evaluation.parameter_estimator.ParameterEstimator], [Constant][SRToolkit.utils.free_constants.Constant] |
+| fit an expression's constants | [ScipyMinimize][SRToolkit.evaluation.parameter_estimator.ScipyMinimize], [ParameterEstimator][SRToolkit.evaluation.parameter_estimator.ParameterEstimator] (to plug in your own), [Constant][SRToolkit.utils.free_constants.Constant] |
 | compare two expressions | [edit_distance][SRToolkit.utils.measures.edit_distance], [tree_edit_distance][SRToolkit.utils.measures.tree_edit_distance], [bed][SRToolkit.utils.measures.bed] |
 
 **Sharing**

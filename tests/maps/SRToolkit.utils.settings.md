@@ -6,7 +6,10 @@ Not tested anywhere, on purpose: the wording of error messages beyond the field 
 (decided); `Settings().get(SettingsSection)` (decided: misuse); `format_version=True` / `1.0` loading
 (decided: hand-edited files only); NaN or inf inside `bed_gt` (decided: accepted, BED handles it); the
 stored type of float fields (decided: only equality by value is pinned). What the evaluator, the
-parameter estimator and BED ranking do with these settings is tested in those modules.
+parameter estimator and BED ranking do with these settings is tested in those modules. Error-message
+wording beyond the `<section>.<field>` name (the `[Settings]` prefix and the exact field spelling in
+the `estimation.num_starts`, `least_squares.method`, `least_squares.max_nfev` and `least_squares.loss`
+messages) is not pinned: six mutants that change only that text survive (decided: equivalent).
 
 ## SettingsSection, SettingsSection.changed, SettingsSection.to_dict, SettingsSection.from_dict, SettingsSection.__eq__
 
@@ -23,22 +26,26 @@ parameter estimator and BED ranking do with these settings is tested in those mo
 - TypeError: unknown field or wrong type. → `section_from_dict_rejects_invalid[unknown_field]`, `section_from_dict_rejects_invalid[wrong_type]`
 - ValueError: value out of range. → `section_from_dict_rejects_invalid[out_of_range]`
 
-## EvaluatorSettings, EstimationSettings, MinimizeSettings, RMSESettings
+## EvaluatorSettings, EstimationSettings, MinimizeSettings, LeastSquaresSettings, RMSESettings
 
 **Behaviour**
 - Each field has its documented default. → `sections_have_documented_defaults`, `default_simplify_rules_are_default_rules`
 - Each section's `name` is its key in `Settings`. → `builtin_section_names`
 - `method` in any letter case is stored in SciPy's spelling. → `method_is_stored_in_scipy_spelling`
+- `estimator_class` keeps an alias (`minimize`, `least_squares`) or an import path, not imported yet. → `estimator_accepts_aliases_and_import_paths`
 
 **Edge cases**
 - `max_constants=0` and `max_expr_length=0` are accepted; negative means no limit. → `sections_accept_domain_boundaries`
-- Smallest allowed values and every literal choice are accepted. → `sections_accept_domain_boundaries`
+- Smallest allowed values and every literal choice are accepted (`least_squares`: `dogbox`, each robust loss). → `sections_accept_domain_boundaries`
 - A numpy int is stored as a Python int. → `numpy_ints_are_stored_as_int`
+- `f_scale=2` (an int) is accepted. → `sections_accept_domain_boundaries`
 - `tol=1` equals `tol=1.0`; an `np.float32` tol survives JSON. → `float_fields_compare_by_value`
 
 **Raises**
-- TypeError: wrong type, bools in int and float fields included. → `evaluator_rejects_invalid`, `minimize_rejects_invalid`, `rejects_invalid_num_starts`
-- ValueError: out of range, `max_consecutive_skips=0`, unknown or unsupported method. → `evaluator_rejects_invalid`, `minimize_rejects_invalid`, `rejects_invalid_num_starts`
+- TypeError: wrong type, bools in int and float fields included. → `evaluator_rejects_invalid`, `minimize_rejects_invalid`, `least_squares_rejects_invalid`, `rejects_invalid_num_starts`, `rejects_invalid_estimator`
+- ValueError: out of range, `max_consecutive_skips=0`, unknown or unsupported method (`lm` for least squares), unknown loss, empty estimator. → `evaluator_rejects_invalid`, `minimize_rejects_invalid`, `least_squares_rejects_invalid`, `rejects_invalid_num_starts`, `rejects_invalid_estimator`
+- ValueError: an estimator that is no alias and has no dot (`lsq`). → `rejects_unknown_estimator_name`
+- ValueError: a case variant of an alias (`Minimize`), by decision. → `estimator_alias_is_case_sensitive`
 
 **Regressions**
 - A non-str `backend` or `fold_constants` raised ValueError, not TypeError. → `rejects_non_str_choice`
@@ -72,10 +79,10 @@ parameter estimator and BED ranking do with these settings is tested in those mo
 - ValueError: unknown metric or scope; a ranking name (`"bed"`) is rejected (decided).
   → `invalid_values_raise[metric-unknown]`, `invalid_values_raise[metric-bed]`
 
-## Settings, Settings.evaluator, Settings.estimation, Settings.minimize, Settings.rmse, Settings.bed, Settings.holdout, Settings.__eq__, Settings.__repr__, Settings.__reduce__, Settings.__setattr__
+## Settings, Settings.evaluator, Settings.estimation, Settings.minimize, Settings.least_squares, Settings.rmse, Settings.bed, Settings.holdout, Settings.__eq__, Settings.__repr__, Settings.__reduce__, Settings.__setattr__
 
 **Behaviour**
-- A section is the given instance, a dict over defaults, or the defaults. → `section_properties_return_given_or_default`
+- A section is the given instance, a dict over defaults, or the defaults; `least_squares` included. → `section_properties_return_given_or_default`
 - `holdout=` as a dict over the defaults. → `section_properties_return_given_or_default[holdout_dict]`
 - `repr` shows only the changed fields of changed sections. → `repr_shows_only_changed_sections`
 - Equal iff their `to_dict` forms are equal. → `settings_equality`

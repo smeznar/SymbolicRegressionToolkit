@@ -33,6 +33,7 @@ from SRToolkit.evaluation.callbacks import (
 )
 from SRToolkit.evaluation.evaluator import Evaluator, evaluate_metric
 from SRToolkit.evaluation.model_store import ModelStore
+from SRToolkit.evaluation.parameter_estimator import ScipyMinimize
 from SRToolkit.evaluation.ranking import RankingFunction, RankingResult, RMSERanking
 from SRToolkit.evaluation.results import Results
 from SRToolkit.utils.expression import Expression, canonicalise
@@ -3539,3 +3540,85 @@ class TestStopOnSignals:
         finally:
             for sig, handler in old.items():
                 signal.signal(sig, handler)
+
+
+_ON_DEVICE = {"deterministic": True}
+
+
+class _DeviceMinimize(ScipyMinimize):
+    """ScipyMinimize whose flag depends on the device of the session (set in prepare)."""
+
+    def prepare(self):
+        super().prepare()
+        self.deterministic = _ON_DEVICE["deterministic"]
+
+
+class _NonDeterministicRanking(_FixedRanking):
+    @property
+    def deterministic(self):
+        return False
+
+
+class _ReadOnlyRecordingRMSE(RMSERanking):
+    """Records whether the data its setup receives is writable."""
+
+    def setup(self, X, y, ground_truth, background_knowledge, seed, settings):
+        self.writeable = (X.flags.writeable, y.flags.writeable)
+        super().setup(X, y, ground_truth, background_knowledge, seed, settings)
+
+
+def _estimator_settings(cls):
+    return Settings(estimation={"estimator_class": f"{__name__}.{cls.__qualname__}"})
+
+
+class TestDeterministic:
+    """EvalResult.deterministic follows the run's ranking."""
+
+    @pytest.mark.parametrize(
+        "kwargs, expected",
+        [
+            ({}, True),
+            ({"ranking_function": _NonDeterministicRanking(RankingResult(score=0.5))}, False),
+        ],
+        ids=["default", "nondet-ranking"],
+    )
+    def test_result_deterministic_follows_ranking(self, kwargs, expected):
+        """get_results marks the run not deterministic iff its ranking is not. (clause)"""
+        se = Evaluator(_CX, _CY, seed=0, **kwargs)
+        se.evaluate_expr(["C", "*", "X_0"])
+        assert se.get_results()[0].deterministic is expected
+
+    def test_resumed_run_stays_not_deterministic(self, tmp_path, monkeypatch):
+        """A run with one non-deterministic session stays not deterministic. (clause)"""
+        path, settings = tmp_path / "run.db", _estimator_settings(_DeviceMinimize)
+        monkeypatch.setitem(_ON_DEVICE, "deterministic", False)  # first session on a "GPU"
+        first = Evaluator(_CX, _CY, seed=0, success_threshold=-1, settings=settings, checkpoint=path)
+        first.evaluate_expr(["C", "*", "X_0"])
+        first.close()
+        monkeypatch.setitem(_ON_DEVICE, "deterministic", True)  # resumed on a "CPU"
+        resumed = Evaluator(_CX, _CY, seed=0, success_threshold=-1, settings=settings, checkpoint=path, resume=True)
+        resumed.evaluate_expr(["X_0"])
+        results = resumed.get_results()
+        resumed.close()
+        assert (results[0].deterministic, Results.from_checkpoint(path)[0].deterministic) == (False, False)
+
+
+class TestReadOnlyData:
+    """The evaluator's data cannot be changed by the code it calls."""
+
+    @pytest.mark.parametrize("name", ["X", "y"])
+    def test_data_is_read_only_and_callers_arrays_stay_writable(self, name):
+        """evaluator.X and evaluator.y are read-only views of the caller's arrays. (clause)"""
+        data = {"X": _CX.copy(), "y": _CY.copy()}
+        se = Evaluator(data["X"], data["y"], seed=0)
+        with pytest.raises(ValueError, match="read-only"):
+            getattr(se, name)[0] = 99.0
+        data[name][0] = 99.0  # the caller's array stays writable
+        # Decided: views, not copies (no copy cost); a caller must not change their array during a run.
+        assert getattr(se, name).flat[0] == 99.0
+
+    def test_ranking_setup_gets_read_only_data(self):
+        """The ranking's setup receives read-only X and y. (clause)"""
+        ranking = _ReadOnlyRecordingRMSE()
+        Evaluator(_CX.copy(), _CY.copy(), seed=0, ranking_function=ranking)
+        assert ranking.writeable == (False, False)

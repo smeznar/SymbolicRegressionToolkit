@@ -11,7 +11,7 @@ import pytest
 from SRToolkit.dataset.background_knowledge import BackgroundKnowledge
 from SRToolkit.dataset.data_split import DataSplit
 from SRToolkit.evaluation.evaluator import Evaluator
-from SRToolkit.evaluation.parameter_estimator import ParameterEstimator
+from SRToolkit.evaluation.parameter_estimator import ParameterEstimator, ScipyMinimize, StartResult
 from SRToolkit.evaluation.ranking import RankingFunction, RankingResult, RMSERanking
 from SRToolkit.evaluation.result_augmentation import (
     ExpressionSimplifier,
@@ -130,6 +130,33 @@ def _holdout(models, **kwargs):
 
 def max_abs_error(predict, X, y):
     return float(np.max(np.abs(y - predict(X))))
+
+
+class _FixedEstimator(ParameterEstimator):
+    """Puts every free parameter at 2 and reports an own loss that is not the objective."""
+
+    def fit_one(self, problem, x0, rng):
+        return StartResult(np.full(problem.n_free, 2.0), loss=-1.0)
+
+
+class _NonDeterministicMinimize(ScipyMinimize):
+    """ScipyMinimize declared not deterministic, as a GPU estimator would be."""
+
+    deterministic = False
+
+
+class _NonDeterministicRanking(_RecordingRanking):
+    name = "non_deterministic"
+
+    @property
+    def deterministic(self):
+        return False
+
+
+def _estimator(spec):
+    return Settings(
+        estimation={"estimator_class": spec if isinstance(spec, str) else f"{__name__}.{spec.__qualname__}"}
+    )
 
 
 def _fails_on_negative(predict, X, y):
@@ -788,19 +815,66 @@ class TestHoldoutMetric:
         # Differential: equals a ParameterEstimator with the same settings and seed; with max_iter=0 the
         # constant stays at its start, far from the exact fit.
         settings = Settings(minimize={"max_iter": 0})
-        expected, _ = ParameterEstimator(_XH, _TRUTH, _sl, 0, settings, uniform_default((-5, 5))).estimate_parameters(
+        expected, _ = ScipyMinimize(_XH, _TRUTH, _sl, 0, settings, uniform_default((-5, 5))).estimate_parameters(
             _BEST_EXPR
         )
         assert expected > 1e-3
         result = _holdout([_best_fit()], data=(_XH, _TRUTH), settings=settings, refit_constants=True)
         assert _value(result) == pytest.approx(expected, rel=1e-9)
 
+    def test_refit_uses_named_estimator(self):
+        """The refit uses the estimator the settings name. (clause)"""
+        # _FixedEstimator puts C = 2 on y = 3x: residuals -x, RMSE sqrt(14/3); its own loss -1 is not stored.
+        result = _result_of(ModelResult(["C", "*", "X_0"], 0.0, parameters=np.array([3.0])))
+        HoldoutMetric(
+            (_X3, 3 * _X3[:, 0]),
+            scope="all",
+            background_knowledge=BackgroundKnowledge(_sl1),
+            settings=_estimator(_FixedEstimator),
+            refit_constants=True,
+        ).write_results(result)
+        assert _value(result) == pytest.approx(np.sqrt(14 / 3), rel=1e-12)
+
+    # Data: X_1 = [3, 1, 5], held-out targets _Y_OFF; _best_fit has its search constant, the other
+    # model none (fitted on the held-out data unless it has no constants).
+    @pytest.mark.parametrize(
+        "models, kwargs, expected",
+        [
+            ([_best_fit], {"refit_constants": True}, "absent"),
+            ([_best_fit], {"refit_constants": True, "settings": _estimator(_NonDeterministicMinimize)}, False),
+            ([_best_fit], {"metric": _NonDeterministicRanking()}, False),
+            ([lambda: ModelResult(_BEST_EXPR, 0.1)], {"settings": _estimator(_NonDeterministicMinimize)}, False),
+            (
+                [lambda: ModelResult(_OTHER_EXPR, 0.1)],
+                {"refit_constants": True, "settings": _estimator(_NonDeterministicMinimize)},
+                "absent",
+            ),
+            ([], {"refit_constants": True, "settings": _estimator(_NonDeterministicMinimize)}, "absent"),
+        ],
+        ids=[
+            "refit-default",
+            "refit-nondet",
+            "ranking-nondet",
+            "fit-missing-params-nondet",
+            "no-fit-nondet",
+            "no-models-nondet",
+        ],
+    )
+    def test_entry_marked_when_not_reproducible(self, models, kwargs, expected):
+        """deterministic: False only if a stored value came from a nondet fit. (clause)"""
+        entry = _holdout([make() for make in models], **kwargs).augmentations["HoldoutMetric"]
+        assert entry.get("deterministic", "absent") == expected
+
     def test_constant_free_model_scored_directly(self):
         """A model without constants is evaluated as is. (boundary)"""
-        with patch.object(HoldoutMetric, "_fit_parameters", side_effect=AssertionError("fitted")) as fit:
-            result = _holdout([ModelResult(["X_1", "+", "X_1", "-", "X_0"], 0.1)])
+        # a fit by the non-deterministic estimator would mark the entry, so no mark means no fit
+        result = _holdout(
+            [ModelResult(["X_1", "+", "X_1", "-", "X_0"], 0.1)],
+            refit_constants=True,
+            settings=_estimator(_NonDeterministicMinimize),
+        )
         assert _value(result) == pytest.approx(np.sqrt(2.0))
-        fit.assert_not_called()  # nothing to fit
+        assert "deterministic" not in result.all_models[0].augmentations["HoldoutMetric"]
 
     def test_ranking_metric_setup_and_score(self):
         """A ranking is set up on the held-out task and scores models. (clause)"""
@@ -976,6 +1050,21 @@ class TestHoldoutMetric:
             HoldoutMetric(**{"data": (_XH, _Y_OFF), **kwargs})
 
     @pytest.mark.parametrize(
+        "kwargs, error, match",
+        [
+            ({"refit_constants": True, "estimator": "no_such_pkg.Est"}, ImportError, "no_such_pkg"),
+            ({"refit_constants": False, "estimator": "no_such_pkg.Est"}, ImportError, "no_such_pkg"),
+        ],
+        ids=["refit-unimportable", "no-refit"],
+    )
+    def test_bad_estimator_raises_at_construction(self, kwargs, error, match):
+        """A string metric with an unresolvable estimator fails in __init__. (clause)"""
+        with pytest.raises(error, match=match):
+            HoldoutMetric(
+                (_XH, _Y_OFF), settings=_estimator(kwargs["estimator"]), refit_constants=kwargs["refit_constants"]
+            )
+
+    @pytest.mark.parametrize(
         "fmt, key", [(HoldoutMetric.format_eval_result, "best_value"), (HoldoutMetric.format_model_result, "value")]
     )
     def test_format_marks_refit(self, fmt, key):
@@ -984,6 +1073,14 @@ class TestHoldoutMetric:
         plain = fmt({key: 1.5, "metric": "rmse", "refit_constants": False})
         assert "refit" in marked and "refit" not in plain
         assert plain == marked.replace(" (refit)", "")  # the marker is the only difference
+
+    def test_format_marks_not_reproducible(self):
+        """The line ends in " (not reproducible)" for deterministic: False. (clause)"""
+        plain = HoldoutMetric.format_eval_result({"best_value": 1.5, "metric": "rmse", "refit_constants": True})
+        marked = HoldoutMetric.format_eval_result(
+            {"best_value": 1.5, "metric": "rmse", "refit_constants": True, "deterministic": False}
+        )
+        assert marked == plain + " (not reproducible)"
 
     def test_to_dict_writes_data_file(self, tmp_path, monkeypatch):
         """to_dict writes {name}_holdout.npz and refers to it absolutely. (clause)"""
@@ -1019,6 +1116,23 @@ class TestHoldoutMetric:
             refit_constants=refit,
         ).write_results(result)
         np.testing.assert_allclose(_values(result), [2.0, 4.0])
+
+    # A constant fitted to [0, 0, 0, 10]: the max abs error is lowest (5) at C = 5, the MAE (2.5) at the
+    # median C = 0, the RMSE at the mean C = 2.5, whose r2 is 0. Fits by another objective differ:
+    # the RMSE fit has max abs error 7.5 and MAE 3.75; the MAE fit has r2 -1/3.
+    @pytest.mark.parametrize(
+        "metric, expected, tol",
+        [(max_abs_error, 5.0, 0.05), ("mae", 2.5, 0.05), ("r2", 0.0, 1e-6)],
+        ids=["callable", "mae", "r2"],
+    )
+    def test_refit_minimises_metric(self, metric, expected, tol):
+        """A refit minimises the metric; r2 is refitted by the RMSE. (clause)"""
+        X, y = np.zeros((4, 1)), np.array([0.0, 0.0, 0.0, 10.0])
+        result = _result_of(ModelResult(["C"], 0.0, parameters=np.array([0.0])))
+        HoldoutMetric(
+            (X, y), metric=metric, scope="all", background_knowledge=BackgroundKnowledge(_sl1), refit_constants=True
+        ).write_results(result)
+        assert _value(result) == pytest.approx(expected, abs=tol)
 
     def test_ranking_metric_gets_each_models_specs(self):
         """A ranking scores each model with its own specs. (clause)"""

@@ -26,6 +26,15 @@ Tests: `tests/evaluation/test_ranking.py`
 **Not tested, on purpose**
 - score with a token list. (decided: score takes an Expression)
 
+## RankingFunction.deterministic, RMSERanking.deterministic
+
+**Behaviour**
+- A ranking that does not override it says True (custom, BED). → `rankings_are_deterministic_by_default`
+- RMSERanking passes the estimator's flag through, also one set in prepare. → `rmse_deterministic_follows_estimator`
+
+**Not tested, on purpose**
+- RMSERanking.deterministic before setup. (decided: undefined, "valid after setup")
+
 ## RankingFunction.default_success_threshold, RankingFunction.describe
 
 **Behaviour**
@@ -53,6 +62,7 @@ Tests: `tests/evaluation/test_ranking.py`
 **Behaviour**
 - y = 2x + 1 is fitted exactly by C*X_0+C: parameters [2, 1], RMSE 0. → `rmse_exact_fit`
 - Score, parameters and extra equal the estimator's fit; settings reach it. → `rmse_score_matches_estimator`
+- setup builds the estimator the settings name (alias or path); score is the RMSE. → `rmse_setup_uses_named_estimator`
 - The fit respects spec bounds, else default_constant's. → `rmse_score_fits_within_spec_bounds`
 - Fixed values appear in parameters, in label order. → `rmse_parameters_include_fixed_values`
 - Same seed gives the same fit starts, another seed others. → `rmse_seed_fixes_fit_starts`
@@ -66,6 +76,7 @@ Tests: `tests/evaluation/test_ranking.py`
 **Raises**
 - ValueError: y unusable (wrong length, none and no ground truth). → `rmse_setup_invalid_raises`
 - ExpressionParseError: unparsable ground truth. → `rmse_setup_invalid_raises`
+- ImportError: an estimator path that cannot be imported. → `rmse_setup_bad_estimator_raises[unimportable]`
 
 **Not tested, on purpose**
 - backend / symbol_library forwarding. (decided: equivalent, the Expression carries its library)

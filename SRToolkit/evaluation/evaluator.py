@@ -577,14 +577,14 @@ class Evaluator:
             sequence), or, with a ``checkpoint``, ``metadata``, ``samplers``, the ranking or a
             constraint cannot be saved.
         ExpressionParseError: If ``ground_truth`` does not parse.
-        ImportError: If an import-path ``ranking_function`` cannot be imported.
+        ImportError: If an import-path ``ranking_function`` or estimator cannot be imported.
         FileExistsError: If ``checkpoint`` exists and ``resume`` is ``False``.
         FileNotFoundError: If ``resume=True`` and ``checkpoint`` does not exist.
         sqlite3.OperationalError: If the ``checkpoint`` file cannot be created or opened.
 
     Attributes:
-        X: The input data.
-        y: The targets as given, or ``None``.
+        X: The input data, read-only (the array you passed stays writable).
+        y: The targets, read-only, or ``None``.
         symbol_library: The symbol library.
         ranking: The active [RankingFunction][SRToolkit.evaluation.ranking.RankingFunction].
         settings: The settings.
@@ -662,6 +662,13 @@ class Evaluator:
 
         if np.ndim(X) != 2:
             raise ValueError(f"[Evaluator] X must be a 2D array (n_samples, n_features), got shape {np.shape(X)}.")
+        # Read-only views, so no ranking, approach or callback can change the run's data (the
+        # fingerprint hashes it once); the caller's arrays stay writable.
+        X = np.asarray(X).view()
+        X.flags.writeable = False
+        if y is not None:
+            y = np.asarray(y).view()
+            y.flags.writeable = False
         if symbol_library is None:
             try:
                 symbol_library = SymbolLibrary.get_active()
@@ -767,6 +774,8 @@ class Evaluator:
         self._stored_forms: dict[
             tuple[tuple[str, ...], str], tuple[tuple[str, ...], tuple[Constant, ...] | None, str | None]
         ] = {}
+        # False once any session's ranking was not deterministic (a resume ANDs in the saved flag).
+        self._deterministic = self.ranking.deterministic
         if checkpoint is not None:
             # Computed before the store, so that unsaveable values leave no checkpoint file behind.
             fingerprint = self._fingerprint()
@@ -796,6 +805,9 @@ class Evaluator:
             if self.resumed_from is not None:
                 self._callback_states = self.resumed_from.callbacks
             self._earlier_time = self._store.get_header("wall_time") or 0.0
+            self._deterministic = self._deterministic and self._store.get_header("results", {}).get(
+                "deterministic", True
+            )
             saved_reason = self._store.get_header("stop_reason")
             if saved_reason not in (None, "interrupted"):  # finished: kept whole, and stays stopped
                 self.stop_reason = saved_reason
@@ -865,6 +877,7 @@ class Evaluator:
             "metadata": to_json_safe(self.metadata, "metadata"),
             "default_constant": self.default_constant.to_dict(),
             "symbol_library": self.symbol_library.to_dict(),
+            "deterministic": self._deterministic,
         }
 
     @property
@@ -1824,8 +1837,9 @@ class Evaluator:
 
         Returns:
             ``results`` (or the new ``Results``) with this run appended, its ``wall_time`` set, its
-            ``symbol_library`` the evaluator's, and its ``stop_reason`` the evaluator's, or
-            ``"returned"`` if evaluation has not stopped.
+            ``symbol_library`` the evaluator's, its ``stop_reason`` the evaluator's, or
+            ``"returned"`` if evaluation has not stopped, and its ``deterministic`` ``False`` if the
+            ranking of any session of the run was not deterministic.
 
         Raises:
             ValueError: If ``keep_all_models`` is ``False`` and ``top_k <= 0``.
@@ -1869,4 +1883,5 @@ class Evaluator:
             self.symbol_library,
         )
         results.results[-1].wall_time = wall_time
+        results.results[-1].deterministic = self._deterministic
         return results

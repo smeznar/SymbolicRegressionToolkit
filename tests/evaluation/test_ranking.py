@@ -9,7 +9,12 @@ import pytest
 from SRToolkit.dataset.background_knowledge import BackgroundKnowledge
 from SRToolkit.dataset.sampling import UniformSampling
 from SRToolkit.evaluation.evaluator import Evaluator
-from SRToolkit.evaluation.parameter_estimator import ParameterEstimator
+from SRToolkit.evaluation.parameter_estimator import (
+    ParameterEstimator,
+    ScipyLeastSquares,
+    ScipyMinimize,
+    StartResult,
+)
 from SRToolkit.evaluation.ranking import (
     BEDRanking,
     RankingFunction,
@@ -69,6 +74,25 @@ class _MinimalRanking(RankingFunction):
 
     def score(self, expr):
         return RankingResult(score=0.0)
+
+
+class _FixedEstimator(ParameterEstimator):
+    """Puts every free parameter at 2 and reports an own loss that is not the objective."""
+
+    def fit_one(self, problem, x0, rng):
+        return StartResult(np.full(problem.n_free, 2.0), loss=-1.0)
+
+
+class _PrepareNonDeterministic(ScipyMinimize):
+    """ScipyMinimize that declares itself not deterministic per instance, in prepare."""
+
+    def prepare(self):
+        super().prepare()
+        self.deterministic = False
+
+
+def _estimator(cls):
+    return Settings(estimation={"estimator_class": f"{cls.__module__}.{cls.__qualname__}"})
 
 
 @dataclass(frozen=True, eq=False)
@@ -138,6 +162,11 @@ class TestRankingFunction:
         assert json.loads(json.dumps(d)) == {"ranking_class": f"{ranking.__module__}.{ranking.__qualname__}"}
         assert type(RankingFunction.from_dict(d)) is ranking
 
+    @pytest.mark.parametrize("ranking", [_MinimalRanking, BEDRanking], ids=["custom", "bed"])
+    def test_rankings_are_deterministic_by_default(self, ranking):
+        """A ranking that does not override deterministic says True. (clause)"""
+        assert ranking().deterministic is True
+
     def test_from_dict_accepts_alias(self):
         """from_dict also takes a built-in alias. (clause)"""
         assert type(RankingFunction.from_dict({"ranking_class": "bed"})) is BEDRanking
@@ -200,12 +229,39 @@ class TestRMSERanking:
         settings = Settings(minimize={"max_iter": 5})
         expr = ["C", "*", "X_0", "+", "C", "*", "X_1"]
         result = _setup(RMSERanking(), X, y, None, lib, seed=1, settings=settings).score(Expression(expr, lib))
-        rmse, params, info = ParameterEstimator(X, y, lib, seed=1, settings=settings).estimate_parameters_with_info(
-            expr
-        )
+        rmse, params, info = ScipyMinimize(X, y, lib, seed=1, settings=settings).estimate_parameters_with_info(expr)
         assert result.score == rmse
         np.testing.assert_array_equal(result.parameters, params)
         assert result.extra == info
+
+    # X = [1, 2, 3], y = 3x, C*X_0: least squares fits C = 3 exactly (RMSE 0); _FixedEstimator puts
+    # C = 2, residuals -x, RMSE sqrt(14/3), and its own loss -1 is not the score.
+    @pytest.mark.parametrize(
+        "settings, cls, score, parameters",
+        [
+            (Settings(estimation={"estimator_class": "least_squares"}), ScipyLeastSquares, 0.0, [3.0]),
+            (_estimator(_FixedEstimator), _FixedEstimator, np.sqrt(14 / 3), [2.0]),
+        ],
+        ids=["alias-least_squares", "import-path"],
+    )
+    def test_rmse_setup_uses_named_estimator(self, settings, cls, score, parameters):
+        """setup builds the estimator the settings name; score is the RMSE. (clause)"""
+        y = 3 * _X3[:, 0]
+        result = _setup(RMSERanking(), _X3, y, None, seed=1, settings=settings).score(Expression(["C", "*", "X_0"]))
+        _, _, info = cls(_X3, y, seed=1, settings=settings).estimate_parameters_with_info(["C", "*", "X_0"])
+        assert result.score == pytest.approx(score, abs=1e-6)
+        np.testing.assert_allclose(result.parameters, parameters, atol=1e-6)
+        assert result.extra == info
+
+    @pytest.mark.parametrize(
+        "settings, expected",
+        [(Settings(), True), (_estimator(_PrepareNonDeterministic), False)],
+        ids=["default", "set-in-prepare"],
+    )
+    def test_rmse_deterministic_follows_estimator(self, settings, expected):
+        """deterministic is the estimator's, also when set in prepare. (clause)"""
+        ranking = _setup(RMSERanking(), _X3, 2 * _X3[:, 0], None, settings=settings)
+        assert ranking.deterministic is expected
 
     def test_rmse_seed_fixes_fit_starts(self, fit_starts):
         """Same seed and expression: same starts; another seed: others. (clause)"""
@@ -249,6 +305,18 @@ class TestRMSERanking:
         """Unusable y / ground truth raise a clear error. (clause)"""
         with pytest.raises(exc, match=match):
             _raw_setup(RMSERanking(), _X10, y, ground_truth)
+
+    @pytest.mark.parametrize(
+        "estimator, error, match",
+        [
+            ("no_such_pkg.Est", ImportError, "no_such_pkg"),
+        ],
+        ids=["unimportable"],
+    )
+    def test_rmse_setup_bad_estimator_raises(self, estimator, error, match):
+        """An estimator path that is not importable raises. (clause)"""
+        with pytest.raises(error, match=match):
+            _setup(RMSERanking(), _X3, _X3[:, 0], None, settings=Settings(estimation={"estimator_class": estimator}))
 
     def test_rmse_ignores_ground_truth_when_y_given(self):
         """With y given, ground_truth is not used or parsed. (detail)"""

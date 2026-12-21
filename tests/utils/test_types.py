@@ -751,6 +751,7 @@ def full_result():
         limits=[_SEGMENT, {**_SEGMENT, "calls": 4}],
         skips={"evaluated": 2},
         symbol_library=SymbolLibrary.from_symbol_list(["+", "*", "C"], 1),
+        deterministic=False,
     )
 
 
@@ -782,6 +783,7 @@ class TestSpecEvalResultSerialization:
             "checkpoint",
             "limits",
             "skips",
+            "deterministic",
         ):
             assert getattr(back, name) == getattr(result, name), name
         assert (back.symbol_library is None) == (result.symbol_library is None)
@@ -815,6 +817,14 @@ class TestSpecEvalResultSerialization:
         assert back.symbol_library is None
         assert back.best_expr == "C*X_0+C"
 
+    @pytest.mark.parametrize("version", [4, 5], ids=["format-4", "format-5"])
+    def test_from_dict_without_deterministic_loads_true(self, version):
+        """A result saved before the field existed loads as deterministic. (clause)"""
+        data = saved(full_result())  # saved with deterministic=False
+        data["format_version"] = version
+        del data["deterministic"]
+        assert EvalResult.from_dict(data).deterministic is True
+
     # Reason: clause (symbol_library is not compared by ==, so a reloaded result equals the original).
     def test_reloaded_result_with_library_equals_original(self):
         result = R([M(["X_0"], 0.5)], [0], symbol_library=SymbolLibrary.from_symbol_list(["+"], 1))
@@ -822,6 +832,10 @@ class TestSpecEvalResultSerialization:
         assert back.symbol_library is not result.symbol_library
         assert back == result
         assert back != R([M(["X_0"], 0.5)], [0], symbol_library=result.symbol_library, approach_name="other")
+
+    def test_eval_results_differ_by_deterministic(self):
+        """== compares deterministic (only symbol_library is excluded). (detail)"""
+        assert R([M(["X_0"], 0.5)], [0]) != R([M(["X_0"], 0.5)], [0], deterministic=False)
 
     def test_from_dict_recomputes_summaries(self):
         """Detail: the saved summaries are for reading the file; from_dict derives them again."""

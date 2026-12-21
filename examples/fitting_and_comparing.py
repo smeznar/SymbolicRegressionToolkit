@@ -6,7 +6,7 @@ The runnable version of the "Fitting and Comparing Expressions" guide
 
 import numpy as np
 
-from SRToolkit.evaluation import ParameterEstimator
+from SRToolkit.evaluation import ScipyMinimize
 from SRToolkit.utils import Expression, SymbolLibrary, compile_expr
 from SRToolkit.utils.free_constants import Constant
 from SRToolkit.utils.measures import bed, edit_distance, r2, tree_edit_distance
@@ -18,7 +18,7 @@ y = 4.9 * X[:, 0] ** 2 + 2.0
 
 # ----------------------------------------------- Fitting constants -----------------------------------------------
 # estimate_parameters returns the RMSE and the fitted constants, in the order they appear in the expression.
-estimator = ParameterEstimator(X, y, library, seed=0)
+estimator = ScipyMinimize(X, y, library, seed=0)
 print(estimator.estimate_parameters(["C", "*", "X_0", "^2", "+", "C"]))  # the right form: RMSE ~ 0
 print(estimator.estimate_parameters(["C", "*", "exp", "(", "C", "*", "X_0", ")"]))  # a wrong form
 

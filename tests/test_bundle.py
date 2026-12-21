@@ -35,6 +35,7 @@ from SRToolkit.bundle._install import _repack
 from SRToolkit.bundle._relocate import _auto_bind, _class_refs, _import_class, bundle_class_index
 from SRToolkit.dataset.sampling import Sampler, UniformSampling
 from SRToolkit.utils.grammar import Grammar, Rule
+from SRToolkit.utils.settings import Settings
 
 APPROACH = "from .ops import f\n\n\nclass MyGP:\n    def run(self):\n        return f()\n"
 OPS = "class Helper:\n    pass\n\n\ndef f():\n    return 42\n"
@@ -606,6 +607,15 @@ class TestBindConfig:
             "name": "alice.approach.MyGP",
         }
         assert config == before
+
+    def test_bind_config_rewrites_estimator_setting(self, alice):
+        """A custom estimator in saved settings is rebound like any _class path. (clause)"""
+        config = {
+            "_bundle": "alice-gp",
+            "settings": Settings(estimation={"estimator_class": "x.approach.MyGP"}).to_dict(),
+        }
+        bound = bind_config(config)
+        assert bound["settings"]["sections"]["estimation"]["estimator_class"] == f"{ALICE}.approach.MyGP"
 
     def test_bind_config_skips_nested_bundle_dict(self, alice):
         """A sub-dict with its own _bundle is returned unchanged. (clause)"""
