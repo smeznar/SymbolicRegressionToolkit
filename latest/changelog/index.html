@@ -3962,6 +3962,7 @@
 </ul>
 <h4 id="fixed">Fixed</h4>
 <ul>
+<li><code>Dataset.evaluate_approach</code> on a BED dataset without <code>success_threshold</code> no longer raises <code>AttributeError</code>; the experiment events give callbacks the threshold the evaluator uses.</li>
 <li>A dataset from <code>Benchmark.create_dataset(name, n_samples=..., seed=...)</code> reloaded with the stored data instead of the drawn data (e.g. in grid jobs) when the stored data was cached. Re-saving after <code>Dataset.resample_inplace(n, seed=...)</code> had the same problem; it now raises.</li>
 <li>Simplifying (<code>simplify</code>, the <code>simplify_expr</code> setting, the <code>ExpressionSimplifier</code> augmenter) in a process forked after SRToolkit was imported, e.g. a <code>multiprocessing</code> pool with the <code>"fork"</code> start method, no longer hangs, and <code>simplify</code> no longer warns there.</li>
 </ul>
