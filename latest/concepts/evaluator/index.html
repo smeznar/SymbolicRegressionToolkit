@@ -4072,6 +4072,9 @@ it with <code>resume=True</code>. A resume must match the saved run in:</p>
 </ul>
 <p>Otherwise it raises <code>ValueError</code> naming what differs (a setting as <code>&lt;section&gt;.&lt;field&gt;</code>).
 <code>snapshot_interval</code> and the approach are not checked, and other callbacks only warn.</p>
+<p>SRToolkit 2.0 fitted constants with another default estimator, so a run it saved resumes only with
+that one: <code>Settings(estimation={"estimator_class": "minimize", "num_starts": 1})</code>, or the run's own
+<code>num_starts</code> if it set one.</p>
 <p>Resuming continues from the run's last <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Snapshot&lt;/span&gt;
 
 

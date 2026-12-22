@@ -3674,25 +3674,25 @@ body, <span class="arithmatex">\(h = 4.9\, t^2 + 2\)</span>:</p>
 <a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a><span class="n">y</span> <span class="o">=</span> <span class="mf">4.9</span> <span class="o">*</span> <span class="n">X</span><span class="p">[:,</span> <span class="mi">0</span><span class="p">]</span> <span class="o">**</span> <span class="mi">2</span> <span class="o">+</span> <span class="mf">2.0</span>
 </code></pre></div>
 <h2 id="fitting-constants">Fitting constants</h2>
-<p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ScipyMinimize&lt;/span&gt;" href="../../references/evaluation/parameter_estimator/#SRToolkit.evaluation.parameter_estimator.ScipyMinimize">ScipyMinimize</a>, the default
+<p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;LevenbergMarquardt&lt;/span&gt;" href="../../references/evaluation/parameter_estimator/#SRToolkit.evaluation.parameter_estimator.LevenbergMarquardt">LevenbergMarquardt</a>, the default
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.evaluation.parameter_estimator&lt;/span&gt;" href="../../references/evaluation/parameter_estimator/#SRToolkit.evaluation.parameter_estimator">parameter estimator</a>, fits an expression's constants to
 <code>(X, y)</code> by minimising the RMSE, and returns the RMSE with the fitted values (in the order of the
 expression's parameters):</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.evaluation</span><span class="w"> </span><span class="kn">import</span> <span class="n">ScipyMinimize</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.evaluation</span><span class="w"> </span><span class="kn">import</span> <span class="n">LevenbergMarquardt</span>
 <a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>
-<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="n">estimator</span> <span class="o">=</span> <span class="n">ScipyMinimize</span><span class="p">(</span><span class="n">X</span><span class="p">,</span> <span class="n">y</span><span class="p">,</span> <span class="n">library</span><span class="p">,</span> <span class="n">seed</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="n">estimator</span> <span class="o">=</span> <span class="n">LevenbergMarquardt</span><span class="p">(</span><span class="n">X</span><span class="p">,</span> <span class="n">y</span><span class="p">,</span> <span class="n">library</span><span class="p">,</span> <span class="n">seed</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
 <a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="nb">print</span><span class="p">(</span><span class="n">estimator</span><span class="o">.</span><span class="n">estimate_parameters</span><span class="p">([</span><span class="s2">"C"</span><span class="p">,</span> <span class="s2">"*"</span><span class="p">,</span> <span class="s2">"X_0"</span><span class="p">,</span> <span class="s2">"^2"</span><span class="p">,</span> <span class="s2">"+"</span><span class="p">,</span> <span class="s2">"C"</span><span class="p">]))</span>
 <a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="nb">print</span><span class="p">(</span><span class="n">estimator</span><span class="o">.</span><span class="n">estimate_parameters</span><span class="p">([</span><span class="s2">"C"</span><span class="p">,</span> <span class="s2">"*"</span><span class="p">,</span> <span class="s2">"exp"</span><span class="p">,</span> <span class="s2">"("</span><span class="p">,</span> <span class="s2">"C"</span><span class="p">,</span> <span class="s2">"*"</span><span class="p">,</span> <span class="s2">"X_0"</span><span class="p">,</span> <span class="s2">")"</span><span class="p">]))</span>
 </code></pre></div>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>(6.050842578226194e-07, array([4.90000021, 1.99999917]))
-<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>(1.3994771559329933, array([3.35792836, 0.89333876]))
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>(0.0, array([4.9, 2. ]))
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>(1.3994771597809925, array([3.35799945, 0.89333042]))
 </code></pre></div>
 <p>With RMSE ranking (the default), the evaluator fits every candidate an approach proposes this way. Each constant starts from a
 draw from its prior and is fitted within its bounds; by default the prior is uniform on
 <span class="arithmatex">\([-5, 5]\)</span>, which are also the bounds. A seeded fit is reproducible.</p>
-<p>A fit can get stuck in a local minimum. <code>Settings(estimation={"num_starts": 5})</code>, passed as
-<code>settings=</code>, runs the optimiser from five starting points and keeps the best; the optimiser itself
-is set in the <code>minimize</code> section (see <a href="../../concepts/ranking-and-settings/">Settings</a>).</p>
+<p>A fit can get stuck in a local minimum, so each fit runs from two starting points and keeps the
+best. <code>Settings(estimation={"num_starts": 5})</code>, passed as <code>settings=</code>, runs five;
+<code>estimation.estimator_class</code> chooses another estimator, and each has a section of its own (see <a href="../../concepts/ranking-and-settings/">Settings</a>).</p>
 <h2 id="priors-bounds-and-fixed-values">Priors, bounds and fixed values</h2>
 <p>A labelled constant (<code>C_0</code>) can carry a <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Constant&lt;/span&gt;
 
@@ -3713,7 +3713,7 @@ not fitted, or other bounds and priors:</p>
 <a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a>                     <span class="n">free_constants</span><span class="o">=</span><span class="p">[</span><span class="n">Constant</span><span class="p">(</span><span class="n">label</span><span class="o">=</span><span class="s2">"C_0"</span><span class="p">,</span> <span class="n">bounds</span><span class="o">=</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">))])</span>
 <a id="__codelineno-3-10" name="__codelineno-3-10" href="#__codelineno-3-10"></a><span class="nb">print</span><span class="p">(</span><span class="n">estimator</span><span class="o">.</span><span class="n">estimate_parameters</span><span class="p">(</span><span class="n">bounded</span><span class="p">))</span>
 </code></pre></div>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>(1.7751418779532732e-10, array([4.9, 2. ]))
+<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>(5.908222664730044e-16, array([4.9, 2. ]))
 <a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>(15.303437656312164, array([1., 5.]))
 </code></pre></div>
 <p>With <code>C_0</code> held in <span class="arithmatex">\([0, 1]\)</span> it stops at 1, and the other constant at the default bound 5: bounds

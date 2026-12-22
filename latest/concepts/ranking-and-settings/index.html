@@ -3734,6 +3734,16 @@ its class attribute <code>name</code> is its key in <code>Settings</code>. The b
 <td>every parameter estimator</td>
 </tr>
 <tr>
+<td><code>levenberg_marquardt</code></td>
+<td><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;LevenbergMarquardtSettings&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt;" href="../../references/utils/settings/#SRToolkit.utils.settings.LevenbergMarquardtSettings">LevenbergMarquardtSettings</a></td>
+<td><code>LevenbergMarquardt</code> (default estimator)</td>
+</tr>
+<tr>
 <td><code>minimize</code></td>
 <td><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;MinimizeSettings&lt;/span&gt;
 
@@ -3741,7 +3751,7 @@ its class attribute <code>name</code> is its key in <code>Settings</code>. The b
   &lt;span class=&quot;doc doc-labels&quot;&gt;
       &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
   &lt;/span&gt;" href="../../references/utils/settings/#SRToolkit.utils.settings.MinimizeSettings">MinimizeSettings</a></td>
-<td><code>ScipyMinimize</code> (default estimator)</td>
+<td><code>ScipyMinimize</code></td>
 </tr>
 <tr>
 <td><code>least_squares</code></td>
@@ -3804,13 +3814,13 @@ equal when their saved forms are.</p>
 
 
 <p><span class="doc-section-title">Examples:</span></p>
-    <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="gp">&gt;&gt;&gt; </span><span class="n">settings</span> <span class="o">=</span> <span class="n">Settings</span><span class="p">(</span><span class="n">minimize</span><span class="o">=</span><span class="p">{</span><span class="s2">"max_iter"</span><span class="p">:</span> <span class="mi">200</span><span class="p">},</span> <span class="n">evaluator</span><span class="o">=</span><span class="n">EvaluatorSettings</span><span class="p">(</span><span class="n">simplify_expr</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>
-<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="gp">&gt;&gt;&gt; </span><span class="n">settings</span><span class="o">.</span><span class="n">minimize</span><span class="o">.</span><span class="n">max_iter</span><span class="p">,</span> <span class="n">settings</span><span class="o">.</span><span class="n">minimize</span><span class="o">.</span><span class="n">method</span>
-<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="go">(200, 'L-BFGS-B')</span>
-<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="gp">&gt;&gt;&gt; </span><span class="n">settings</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="n">minimize</span><span class="o">=</span><span class="p">{</span><span class="s2">"tol"</span><span class="p">:</span> <span class="mf">1e-8</span><span class="p">})</span><span class="o">.</span><span class="n">minimize</span><span class="o">.</span><span class="n">max_iter</span>
-<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="go">200</span>
-<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="gp">&gt;&gt;&gt; </span><span class="n">settings</span><span class="o">.</span><span class="n">to_dict</span><span class="p">()[</span><span class="s2">"sections"</span><span class="p">][</span><span class="s2">"minimize"</span><span class="p">]</span>
-<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="go">{'max_iter': 200}</span>
+    <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="gp">&gt;&gt;&gt; </span><span class="n">settings</span> <span class="o">=</span> <span class="n">Settings</span><span class="p">(</span><span class="n">estimation</span><span class="o">=</span><span class="p">{</span><span class="s2">"num_starts"</span><span class="p">:</span> <span class="mi">5</span><span class="p">},</span> <span class="n">evaluator</span><span class="o">=</span><span class="n">EvaluatorSettings</span><span class="p">(</span><span class="n">simplify_expr</span><span class="o">=</span><span class="kc">True</span><span class="p">))</span>
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="gp">&gt;&gt;&gt; </span><span class="n">settings</span><span class="o">.</span><span class="n">estimation</span><span class="o">.</span><span class="n">num_starts</span><span class="p">,</span> <span class="n">settings</span><span class="o">.</span><span class="n">estimation</span><span class="o">.</span><span class="n">estimator_class</span>
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="go">(5, 'levenberg_marquardt')</span>
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="gp">&gt;&gt;&gt; </span><span class="n">settings</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="n">estimation</span><span class="o">=</span><span class="p">{</span><span class="s2">"estimator_class"</span><span class="p">:</span> <span class="s2">"minimize"</span><span class="p">})</span><span class="o">.</span><span class="n">estimation</span><span class="o">.</span><span class="n">num_starts</span>
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="go">5</span>
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="gp">&gt;&gt;&gt; </span><span class="n">settings</span><span class="o">.</span><span class="n">to_dict</span><span class="p">()[</span><span class="s2">"sections"</span><span class="p">][</span><span class="s2">"estimation"</span><span class="p">]</span>
+<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="go">{'num_starts': 5}</span>
 </code></pre></div>
     <p>A custom section:</p>
     <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="gp">&gt;&gt;&gt; </span><span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span>

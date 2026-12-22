@@ -3704,10 +3704,17 @@ approach that writes labelled constants (the evaluator setting <code>canonicalis
 and returns them with their objective, the metric its caller reports (the RMSE by default). It
 may minimise the objective or a loss of its own (e.g. a regularised one), but the objective is
 always what is reported, so values from different estimators can be compared.</p>
-<p>The built-in estimators are
-<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ScipyMinimize&lt;/span&gt;" href="../../references/evaluation/parameter_estimator/#SRToolkit.evaluation.parameter_estimator.ScipyMinimize">ScipyMinimize</a> (alias <code>"minimize"</code>, the
-default) and <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ScipyLeastSquares&lt;/span&gt;" href="../../references/evaluation/parameter_estimator/#SRToolkit.evaluation.parameter_estimator.ScipyLeastSquares">ScipyLeastSquares</a>
-(alias <code>"least_squares"</code>); the <code>estimation.estimator_class</code> setting chooses the one that
+<p>The built-in estimators, by their alias, are:</p>
+<ul>
+<li><code>"levenberg_marquardt"</code> (default),
+  <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;LevenbergMarquardt&lt;/span&gt;" href="../../references/evaluation/parameter_estimator/#SRToolkit.evaluation.parameter_estimator.LevenbergMarquardt">LevenbergMarquardt</a>: least squares;</li>
+<li><code>"minimize"</code>, <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ScipyMinimize&lt;/span&gt;" href="../../references/evaluation/parameter_estimator/#SRToolkit.evaluation.parameter_estimator.ScipyMinimize">ScipyMinimize</a>: minimises
+  the objective itself, e.g. the MAE;</li>
+<li><code>"least_squares"</code>,
+  <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ScipyLeastSquares&lt;/span&gt;" href="../../references/evaluation/parameter_estimator/#SRToolkit.evaluation.parameter_estimator.ScipyLeastSquares">ScipyLeastSquares</a>: SciPy's least
+  squares, with robust losses.</li>
+</ul>
+<p>The <code>estimation.estimator_class</code> setting chooses the one that
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;RMSERanking&lt;/span&gt;" href="../../references/evaluation/ranking/#SRToolkit.evaluation.ranking.RMSERanking">RMSERanking</a> and
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;HoldoutMetric&lt;/span&gt;" href="../../references/evaluation/result_augmentation/#SRToolkit.evaluation.result_augmentation.HoldoutMetric">HoldoutMetric</a> use (see
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;estimator_class&lt;/span&gt;" href="../../references/evaluation/parameter_estimator/#SRToolkit.evaluation.parameter_estimator.estimator_class">estimator_class</a>). To fit another way,
@@ -3722,8 +3729,10 @@ the default spec <code>default_constant</code> (a complete template), by default
 keeps its <code>value</code> and is not fitted; the returned vector holds it in place.</p>
 <p><strong>Starting points.</strong> A free parameter starts at its spec's <code>value</code> if given, otherwise at a
 draw from its prior. A draw outside the spec's bounds is clipped to the nearest bound. Each
-parameter is fitted within its bounds; an infinite end leaves that side unbounded.</p>
-<p><strong>Multiple starts.</strong> Each fit runs <code>estimation.num_starts</code> starts (default 1). The first start
+parameter is fitted within its bounds; an infinite end leaves that side unbounded.
+<code>LevenbergMarquardt</code> draws more points and starts from the best of them, except in a start that
+uses a spec's <code>value</code>.</p>
+<p><strong>Multiple starts.</strong> Each fit runs <code>estimation.num_starts</code> starts (default 2). The first start
 is the one above, the same starting point as a single-start fit with the same seed, so a fit with
 <code>num_starts=k</code> includes the fit with <code>num_starts=1</code>. Every further start draws every free
 parameter from its prior, ignoring any spec <code>value</code> (fixed parameters stay fixed). A start
