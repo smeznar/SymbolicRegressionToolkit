@@ -16,6 +16,7 @@ from SRToolkit.evaluation.parameter_estimator import (
     ScipyLeastSquares,
     ScipyMinimize,
     StartResult,
+    ThoroughLevenbergMarquardt,
     estimator_class,
 )
 from SRToolkit.utils.expression import Expression
@@ -199,6 +200,16 @@ class _KeptLM(LevenbergMarquardt):
         return self.results
 
 
+class _KeptThorough(_KeptLM, ThoroughLevenbergMarquardt):
+    """ThoroughLevenbergMarquardt that keeps what _KeptLM does."""
+
+    def points_per_start(self):
+        """The recorded values of the first parameter, one array per start."""
+        ends = np.cumsum([r.info["evaluations"] for r in self.results])
+        assert ends[-1] == len(self.points)
+        return np.split(np.array(self.points)[:, 0], ends[:-1])
+
+
 @pytest.fixture
 def least_squares_calls():
     """Record every scipy ``least_squares`` call: kwargs, residual calls (point, residuals) and result."""
@@ -272,29 +283,40 @@ class TestConstructor:
                 },
                 {"minimize", "levenberg_marquardt"},
             ),
+            (
+                ThoroughLevenbergMarquardt,
+                {
+                    "minimize": {"max_iter": 7},
+                    "levenberg_marquardt": {"max_steps": 7},
+                    "least_squares": {"max_nfev": 7},
+                },
+                {"minimize", "least_squares"},
+            ),
         ],
-        ids=["lm-minimize", "minimize-lm", "least_squares-both"],
+        ids=["lm-minimize", "minimize-lm", "least_squares-both", "thorough-both"],
     )
     def test_ignored_section_warns(self, cls, sections, ignored):
         """Changing another built-in estimator's section warns, naming it. (clause)"""
         with pytest.warns(UserWarning) as caught:
             cls(_X, _y_linear, settings=Settings(**sections))
         messages = [str(w.message) for w in caught]
-        others = {"levenberg_marquardt", "minimize", "least_squares"} - {cls.name}
-        assert {name for name in others if any(name in m for m in messages)} == ignored
+        # One warning per ignored section. A message may also name the section that is read.
+        assert len(messages) == len(ignored)
+        assert all(any(name in m for m in messages) for name in ignored)
         assert all("estimation.estimator_class" in m for m in messages)
 
     @pytest.mark.parametrize(
         "cls, sections",
         [
             (LevenbergMarquardt, {"levenberg_marquardt": {"max_steps": 7}}),
+            (ThoroughLevenbergMarquardt, {"levenberg_marquardt": {"max_steps": 7}}),
             (LevenbergMarquardt, {"minimize": {"method": "L-BFGS-B"}, "least_squares": {}}),
             (LevenbergMarquardt, {"bed": {"num_points_sampled": 7}, "evaluator": {"max_constants": 3}}),
             # Custom estimators, subclasses of built-in ones included, may read any section. (detail)
             (_Capture, {"minimize": {"max_iter": 7}}),
             (_KeptMinimize, {"levenberg_marquardt": {"max_steps": 7}}),
         ],
-        ids=["own-section", "foreign-at-default", "other-section", "custom", "builtin-subclass"],
+        ids=["own-section", "thorough-reads-lm", "foreign-at-default", "other-section", "custom", "builtin-subclass"],
     )
     def test_no_warning_for(self, cls, sections):
         """Settings that are read, unchanged or for a custom estimator are silent. (clause)"""
@@ -601,6 +623,9 @@ class TestEstimateParameters:
             (LevenbergMarquardt, _X, _spec(["C_0", "*", "X_0"], value=1e155, bounds=(-1e300, 1e300))),
             # finite residuals at C_0 = 0, but a derivative (1e308 times the prior's width) that overflows
             (LevenbergMarquardt, np.full((4, 1), 1e308), _spec(["C_0", "*", "X_0"], value=0.0)),
+            (ThoroughLevenbergMarquardt, _X, _LOG_UNDEFINED),
+            # no value: the outlier-proof starts overflow too
+            (ThoroughLevenbergMarquardt, _X, _spec(["C_0", "*", "X_0"], prior=_Const(1e155), bounds=(-1e300, 1e300))),
         ],
         ids=[
             "minimize-infinite-rmse",
@@ -608,6 +633,8 @@ class TestEstimateParameters:
             "lm-undefined",
             "lm-overflow",
             "lm-derivative-overflow",
+            "thorough-undefined",
+            "thorough-overflow",
         ],
     )
     def test_fit_emits_no_runtime_warning(self, cls, X, expr):
@@ -747,16 +774,45 @@ class TestSeeding:
 
 
 class TestMultipleStarts:
-    def test_first_start_is_single_start_fit(self, fit_starts):
-        """num_starts=k starts where the single-start fit does. (clause)"""
-        expr = ["C", "*", "X_0", "+", "C"]
+    @pytest.mark.parametrize(
+        "base, attributes, num_starts, expected",
+        [
+            (ParameterEstimator, {}, None, 2),
+            (ParameterEstimator, {"default_num_starts": 5}, None, 5),
+            (ParameterEstimator, {"default_num_starts": 5}, 3, 3),
+            (ThoroughLevenbergMarquardt, {}, None, 400),
+        ],
+        ids=["base-2", "custom-5", "setting-wins-3", "thorough-400"],
+    )
+    def test_default_num_starts_used_when_none(self, base, attributes, num_starts, expected):
+        """num_starts=None runs the estimator's default_num_starts. (clause)"""
+        shapes = []
+
+        def fit(self, problem, x0s, rngs):
+            shapes.append((x0s.shape, len(rngs)))
+            return [StartResult(x0s[0], 0.0)]
+
+        cls = type("_Starts", (base,), {"fit": fit, **attributes})
+        settings = Settings(estimation={"num_starts": num_starts})
+        cls(_X, _y_linear, seed=0, settings=settings).estimate_parameters(["C", "*", "X_0"])
+        assert shapes == [((expected, 1), expected)]
+
+    @pytest.mark.parametrize(
+        "expr",
+        [["C", "*", "X_0", "+", "C"], _spec(["C_0", "*", "X_0", "+", "C"], prior=_WideDraw())],
+        ids=["ppf", "no-ppf"],
+    )
+    def test_first_start_is_single_start_fit(self, fit_starts, expr):
+        """num_starts=k starts where the fits with fewer starts do. (clause)"""
         y = np.sin(_X[:, 0])
-        rmse_1, _ = ScipyMinimize(_X, y, seed=5, settings=_ONE_START).estimate_parameters(expr)
-        settings = Settings(estimation={"num_starts": 3})
-        rmse_3, _ = ScipyMinimize(_X, y, seed=5, settings=settings).estimate_parameters(expr)
-        assert len(fit_starts) == 4
-        np.testing.assert_array_equal(fit_starts[1], fit_starts[0])
-        assert rmse_3 <= rmse_1
+        errors = []
+        for num_starts in (1, 2, 4):
+            settings = Settings(estimation={"num_starts": num_starts})
+            errors.append(ScipyMinimize(_X, y, seed=5, settings=settings).estimate_parameters(expr)[0])
+        one, two, four = fit_starts[:1], fit_starts[1:3], fit_starts[3:]
+        np.testing.assert_array_equal(two[:1], one)
+        np.testing.assert_array_equal(four[:2], two)
+        assert errors[2] <= errors[1] <= errors[0]
 
     def test_further_starts_draw_from_prior(self, fit_starts):
         """Further starts ignore the spec value; fixed stays fixed. (clause)"""
@@ -809,26 +865,33 @@ class TestEstimateParametersInfo:
         assert ScipyMinimize(_X, _y_linear, seed=0).estimate_parameters_with_info(expr)[2] == {}
 
     @pytest.mark.parametrize(
-        "infos, expected",
+        "outputs, num_starts, expected",
         [
             (
                 [
-                    {"evaluations": 2, "iterations": 1, "converged": False, "message": "a", "extra": 1},
-                    {"evaluations": 5, "iterations": 3, "converged": True, "extra": 2},
+                    ([2.0], 2.0, {"evaluations": 2, "iterations": 1, "converged": False, "message": "a", "extra": 1}),
+                    ([1.0], 1.0, {"evaluations": 5, "iterations": 3, "converged": True, "extra": 2}),
                 ],
+                2,
                 {"evaluations": 7, "iterations": 4, "converged": True, "extra": 2, "best_start": 1},
             ),
             (
-                [{"converged": False, "message": "a"}, {"converged": True}],
+                [([2.0], 2.0, {"converged": False, "message": "a"}), ([1.0], 1.0, {"converged": True})],
+                2,
                 {"converged": True, "best_start": 1},
             ),
+            (
+                [([2.0], 2.0, {"evaluations": 2, "iterations": 1, "converged": True})],
+                3,
+                {"evaluations": 2, "iterations": 1, "converged": True, "best_start": 0},
+            ),
         ],
-        ids=["reported", "not-reported"],
+        ids=["reported", "not-reported", "stopped-early"],
     )
-    def test_info_combines_starts(self, infos, expected):
+    def test_info_combines_starts(self, outputs, num_starts, expected):
         """Best start's info, counts summed where reported, best_start added. (clause)"""
         # The base class's own objective computation of the result is not counted (7, not 8). (detail)
-        pe = _returning([([2.0], 2.0, infos[0]), ([1.0], 1.0, infos[1])], 2)
+        pe = _returning(outputs, num_starts)
         assert pe.estimate_parameters_with_info(["C", "*", "X_0"])[2] == expected
 
 
@@ -902,7 +965,7 @@ class TestFitContract:
     @pytest.mark.parametrize(
         "outputs, num_starts, tokens",
         [
-            ([([2.0], 0.0)], 2, ["C", "*", "X_0"]),
+            ([], 2, ["C", "*", "X_0"]),
             ([([2.0], 0.0), ([2.0], 0.0)], 1, ["C", "*", "X_0"]),
             ([([2.0], 0.0)], 1, ["C", "*", "X_0", "+", "C"]),
             ([([2.0, 0.0, 1.0], 0.0)], 1, ["C", "*", "X_0", "+", "C"]),
@@ -910,7 +973,7 @@ class TestFitContract:
             ([([2.0], None)], 1, ["C", "*", "X_0"]),
             ([([2.0], "low")], 1, ["C", "*", "X_0"]),
         ],
-        ids=["too-few-results", "too-many-results", "short", "long", "2-D", "loss-None", "loss-str"],
+        ids=["no-results", "too-many-results", "short", "long", "2-D", "loss-None", "loss-str"],
     )
     def test_broken_contract_raises(self, outputs, num_starts, tokens):
         """Wrong result count, parameter shape or loss raises, naming it. (clause)"""
@@ -1394,24 +1457,33 @@ class TestLevenbergMarquardt:
         assert info["converged"] is False and info["iterations"] == 1
         assert info["evaluations"] == 2 + max_steps  # the start, one finite difference, the steps
 
-    @pytest.mark.parametrize("prior", [None, _WideDraw()], ids=["ppf", "no-ppf"])
-    def test_lm_fit_depends_only_on_seed(self, prior):
+    @pytest.mark.parametrize(
+        "cls, num_starts, prior",
+        [(_KeptLM, 2, None), (_KeptLM, 2, _WideDraw()), (_KeptThorough, 3, None)],
+        ids=["ppf", "no-ppf", "thorough"],
+    )
+    def test_lm_fit_depends_only_on_seed(self, cls, num_starts, prior):
         """The same seed gives the same fit, whatever was fitted before. (implied)"""
         expr = _spec(self.SIN, prior=prior)
 
         def estimator(seed):
             # One step, so that the result still depends on the best of the drawn points.
-            settings = Settings(levenberg_marquardt={"screening_points": 10, "max_steps": 1})
-            return LevenbergMarquardt(_X_SIN, _y_SIN, SymbolLibrary.default_symbols(1), seed=seed, settings=settings)
+            section = {"screening_points": 10, "max_steps": 1}
+            settings = Settings(estimation={"num_starts": num_starts}, levenberg_marquardt=section)
+            return cls(_X_SIN, _y_SIN, SymbolLibrary.default_symbols(1), seed=seed, settings=settings)
+
+        def fitted(pe):
+            error, params = pe.estimate_parameters(expr)
+            return error, params.tolist(), [point.tolist() for point in pe.points]
 
         # Several seeds: with one, unseeded screening could go unnoticed because the drawn start is the best point.
-        fresh = [estimator(seed).estimate_parameters(expr) for seed in range(5)]
+        fresh = [fitted(estimator(seed)) for seed in range(5)]
         used = [estimator(seed) for seed in range(5)]
         for pe in used:
             pe.estimate_parameters(["C", "+", "X_0"])
-        assert [pe.estimate_parameters(expr) for pe in used] == fresh
-        assert [pe.estimate_parameters(expr) for pe in used] == fresh
-        assert len({error for error, _ in fresh}) == 5
+        assert [fitted(pe) for pe in used] == fresh
+        assert [fitted(pe) for pe in used] == fresh
+        assert len({points[0][0] for _, _, points in fresh}) == 5
 
     @pytest.mark.parametrize("unit", [1.0, 1e-3], ids=["unit-1", "small-data"])
     @pytest.mark.parametrize(
@@ -1484,13 +1556,159 @@ class TestLevenbergMarquardt:
         error, _, info = pe.estimate_parameters_with_info(["C", "*", "X_0"])
         assert np.isnan(error) and info["converged"] is False
 
-    def test_undefined_everywhere_fails(self):
+    @pytest.mark.parametrize(
+        "cls, num_starts, expected",
+        [
+            (LevenbergMarquardt, 2, {"evaluations": 2, "iterations": 0}),  # each start is evaluated once
+            (ThoroughLevenbergMarquardt, 4, {"starts": 4, "exact": False}),  # there is no best result to start near
+        ],
+        ids=["lm", "thorough"],
+    )
+    def test_undefined_everywhere_fails(self, cls, num_starts, expected):
         """No finite point: the fit fails without raising. (detail)"""
-        pe = LevenbergMarquardt(_X, _y_linear, seed=0)
+        pe = cls(_X, _y_linear, seed=0, settings=Settings(estimation={"num_starts": num_starts}))
         error, params, info = pe.estimate_parameters_with_info(_LOG_UNDEFINED)
         assert not np.isfinite(error) and params.shape == (1,)
         assert info["converged"] is False and info["message"]
-        assert (info["evaluations"], info["iterations"]) == (2, 0)  # each of the 2 starts is evaluated once
+        assert {key: info[key] for key in expected} == expected
+
+
+# C*X_0 on 2*X_0 + r with r orthogonal to X_0 = (1, 3, 5, 7): the lowest RMSE is that of r. In units of 1e6, so
+# that an absolute threshold fails.
+_X_EXACT = 1e6 * _X[:, :1]
+
+
+def _exact_targets(factor):
+    """Targets whose lowest RMSE is ``factor`` times 1e-9 standard deviations of them."""
+    r = np.array([3.0, -1.0, 0.0, 0.0])
+    # std(y) = 2 std(X_0) = 2 sqrt(5) and RMS(r) = sqrt(10 / 4). Twice 1e-9 std(y) is below 1e-9 RMS(y), 2 sqrt(21).
+    return 1e6 * (_y_linear + factor * 1e-9 * 2.0 * np.sqrt(5.0) / np.sqrt(2.5) * r)
+
+
+class TestThoroughLevenbergMarquardt:
+    """ThoroughLevenbergMarquardt adds outlier-proof starts and starts near the best result."""
+
+    SIN = ["sin", "(", "C_0", "*", "X_0", ")"]  # _SIN_EXPR with a label, to take specs
+
+    @pytest.mark.parametrize(
+        "X, y, expr, num_starts, expected",
+        [
+            (_X_EXACT, _exact_targets(0.5), ["C", "*", "X_0"], 4, {"starts": 1, "exact": True, "best_start": 0}),
+            (_X_EXACT, _exact_targets(2.0), ["C", "*", "X_0"], 4, {"starts": 4, "exact": False}),
+            (
+                _X_SIN,
+                _y_SIN,
+                _spec(SIN, value=9.0, bounds=(0.0, 10.0), prior=UniformSampling(2.0, 4.0)),
+                9,
+                {"starts": 2, "exact": True, "best_start": 1},
+            ),
+        ],
+        ids=["below", "above", "second-start"],
+    )
+    def test_thorough_stops_at_exact_fit(self, X, y, expr, num_starts, expected):
+        """Stops once the RMSE is at most 1e-9 std of y, else runs all starts. (clause)"""
+        # second-start: from C = 9 the fit ends in a local minimum. The best of 50 draws from [2, 4] is next to C = 3.
+        settings = Settings(estimation={"num_starts": num_starts})
+        pe = ThoroughLevenbergMarquardt(X, y, SymbolLibrary.default_symbols(1), seed=0, settings=settings)
+        info = pe.estimate_parameters_with_info(expr)[2]
+        assert {key: info[key] for key in expected} == expected
+
+    @pytest.mark.parametrize("value", [None, 9.0], ids=["drawn", "value"])
+    def test_thorough_first_start_is_that_of_lm(self, value):
+        """The first start computes the points of LevenbergMarquardt's. (clause)"""
+        # The begin depends on screening_points: several seeds, as the best of 50 points can be among the first 3.
+        section = {"max_steps": 2, "screening_points": 3}
+        expr = _spec(self.SIN, value=value, bounds=(0.0, 10.0), prior=UniformSampling(0.0, 10.0))
+        for seed in range(5):
+            lm, thorough = (
+                cls(
+                    _X_SIN,
+                    _y_SIN,
+                    SymbolLibrary.default_symbols(1),
+                    seed=seed,
+                    settings=Settings(estimation={"num_starts": num_starts}, levenberg_marquardt=section),
+                )
+                for cls, num_starts in ((_KeptLM, 1), (_KeptThorough, 3))
+            )
+            lm.estimate_parameters(expr)
+            thorough.estimate_parameters(expr)
+            assert len(lm.points) > 2  # the begin, a finite difference and a step
+            np.testing.assert_array_equal(thorough.points[: len(lm.points)], lm.points)
+
+    @pytest.mark.parametrize("unit", [1.0, 1e-6])
+    def test_drawn_start_resists_outliers_then_fits_squares(self, unit):
+        """A drawn start first ignores huge errors, then fits the squares. (clause)"""
+        # From C = 50 the squared error of [0, 0, 0, 0, 0, 1000] only falls upwards, to the mean 1000 / 6, while a
+        # loss that the 1000 cannot dominate is pulled down by the five zeros. SSE at the mean: 833333, so the last
+        # step d, with 6 d^2 <= ftol * SSE, is below 12, of which the damping leaves 0.1 %. The same in any unit.
+        pe = _KeptThorough(
+            np.zeros((6, 1)),
+            unit * np.array([0.0, 0.0, 0.0, 0.0, 0.0, 1000.0]),
+            SymbolLibrary.default_symbols(1),
+            seed=0,
+            settings=Settings(estimation={"num_starts": 2}),
+        )
+        pe.estimate_parameters(_spec(["C_0"], prior=_Const(50.0 * unit), bounds=(-1e4, 1e4)))
+        plain, resistant = (points / unit for points in pe.points_per_start())
+        assert plain[0] == resistant[0] == pytest.approx(50.0)
+        assert plain.min() > 49.9 and resistant.min() < 45.0
+        np.testing.assert_allclose([r.parameters[0] / unit for r in pe.results], 1000.0 / 6.0, atol=0.1)
+
+    def test_further_starts_alternate_between_prior_and_best(self):
+        """After the first, starts alternate: from the prior, near the best. (clause)"""
+        # The best fit is C = 3, where start 1 begins; fits from the prior's range [8, 9] end in local minima there.
+        y = _y_SIN + np.random.default_rng(0).normal(0.0, 0.1, len(_y_SIN))
+        settings = Settings(estimation={"num_starts": 5})
+        pe = _KeptThorough(_X_SIN, y, SymbolLibrary.default_symbols(1), seed=0, settings=settings)
+        expr = _spec(self.SIN, value=3.0, prior=UniformSampling(8.0, 9.0), bounds=(0.0, 10.0))
+        info = pe.estimate_parameters_with_info(expr)[2]
+        ends = np.array([r.parameters[0] for r in pe.results])
+        np.testing.assert_allclose(ends[[0, 2, 4]], 3.0, atol=0.5)
+        assert min(ends[[1, 3]]) > 7.0
+        assert set(info) == {"converged", "evaluations", "iterations", "starts", "exact", "best_start"}
+        assert (info["starts"], info["exact"], info["evaluations"]) == (5, False, len(pe.points))
+
+    def test_best_result_refined_whatever_the_tolerances(self):
+        """The best result is refined even if ftol and xtol are loose. (clause)"""
+        # The mean is 2.5 (SSE 75). From -1.5 the first step lowers the SSE from 75 + 4 * 4^2 = 139 by 46 %, within
+        # ftol, so it is the default estimator's last; its damping leaves 0.1 % of the distance of 4.
+        settings = _ONE_START.replace(levenberg_marquardt={"ftol": 0.5, "xtol": 0.5})
+        lm, thorough = (
+            cls(_X_STEP, _y_STEP, SymbolLibrary.default_symbols(1), seed=0, settings=settings).estimate_parameters(
+                _spec(["C_0"], value=-1.5)
+            )[1][0]
+            for cls in (LevenbergMarquardt, ThoroughLevenbergMarquardt)
+        )
+        assert abs(lm - 2.5) > 1e-3
+        assert abs(thorough - 2.5) < 1e-6
+
+    @pytest.mark.parametrize(
+        "slope, bound, rmse", [(2.0, 1.0, _SQRT21), (-2.0, 0.0, 2.0 * _SQRT21)], ids=["upper", "lower"]
+    )
+    def test_thorough_starts_stay_within_bounds(self, slope, bound, rmse):
+        """Every start stays in the bounds, those near the best too. (clause)"""
+        # C*X_0 on slope*X_0 with C in [0, 1]: the best fit is on a bound, so half the points around it are outside.
+        pe = _KeptThorough(_X, slope * _X[:, 0], seed=0, settings=Settings(estimation={"num_starts": 5}))
+        error, params = pe.estimate_parameters(_BOUNDED_01)
+        assert len(pe.results) == 5
+        assert all(0.0 <= c[0] <= 1.0 for c in [*pe.points, *(r.parameters for r in pe.results)])
+        assert params[0] == pytest.approx(bound) and error == pytest.approx(rmse)
+
+    def test_start_near_best_is_screened(self):
+        """A start near the best begins at the best of screening_points. (detail)"""
+        # The error of a constant grows with its distance from the mean, 2.5. The closest of 50 points around it is
+        # about 25 times (uniform) or more closer than a single one, on average.
+        distances = {}
+        for points in (1, 50):
+            settings = Settings(estimation={"num_starts": 3}, levenberg_marquardt={"screening_points": points})
+            fits = [
+                _KeptThorough(_X_STEP, _y_STEP, SymbolLibrary.default_symbols(1), seed=seed, settings=settings)
+                for seed in range(10)
+            ]
+            for pe in fits:
+                pe.estimate_parameters(["C"])
+            distances[points] = np.mean([abs(pe.points_per_start()[2][0] - 2.5) for pe in fits])
+        assert 0.0 < 5.0 * distances[50] < distances[1]
 
 
 class TestEstimatorClass:
@@ -1498,11 +1716,12 @@ class TestEstimatorClass:
         "spec, cls",
         [
             ("levenberg_marquardt", LevenbergMarquardt),
+            ("thorough", ThoroughLevenbergMarquardt),
             ("minimize", ScipyMinimize),
             ("least_squares", ScipyLeastSquares),
             ("SRToolkit.evaluation.parameter_estimator.ScipyLeastSquares", ScipyLeastSquares),
         ],
-        ids=["levenberg_marquardt", "minimize", "least_squares", "import-path"],
+        ids=["levenberg_marquardt", "thorough", "minimize", "least_squares", "import-path"],
     )
     def test_spec_resolves_to_class(self, spec, cls):
         """An alias or a module.ClassName path gives the class, whose name is the alias. (clause)"""

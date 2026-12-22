@@ -4,6 +4,7 @@ Modules:
     parameter_estimator: [ParameterEstimator][SRToolkit.evaluation.parameter_estimator.ParameterEstimator] — the
         base class of constant fitting, with the built-in estimators
         [LevenbergMarquardt][SRToolkit.evaluation.parameter_estimator.LevenbergMarquardt] (the default),
+        [ThoroughLevenbergMarquardt][SRToolkit.evaluation.parameter_estimator.ThoroughLevenbergMarquardt],
         [ScipyMinimize][SRToolkit.evaluation.parameter_estimator.ScipyMinimize] and
         [ScipyLeastSquares][SRToolkit.evaluation.parameter_estimator.ScipyLeastSquares].
     evaluator: [Evaluator][SRToolkit.evaluation.evaluator.Evaluator] — scores candidate
@@ -42,6 +43,7 @@ from .parameter_estimator import (
     ScipyLeastSquares,
     ScipyMinimize,
     StartResult,
+    ThoroughLevenbergMarquardt,
     estimator_class,
 )
 from .ranking import BEDRanking, RankingFunction, RankingResult, RMSERanking
@@ -55,6 +57,7 @@ from .results import ResultAugmenter, Results
 __all__ = [
     "ParameterEstimator",
     "LevenbergMarquardt",
+    "ThoroughLevenbergMarquardt",
     "ScipyMinimize",
     "ScipyLeastSquares",
     "FitProblem",

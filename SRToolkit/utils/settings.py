@@ -289,7 +289,7 @@ _MINIMIZE_METHODS = {
 }  # fmt: skip
 
 # The aliases of the built-in estimators (the keys of parameter_estimator's alias table).
-_ESTIMATOR_ALIASES = ("levenberg_marquardt", "minimize", "least_squares")
+_ESTIMATOR_ALIASES = ("levenberg_marquardt", "thorough", "minimize", "least_squares")
 
 
 @dataclass(frozen=True, eq=False)
@@ -298,25 +298,29 @@ class EstimationSettings(SettingsSection):
 
     Attributes:
         estimator_class: The estimator that fits constants: ``"levenberg_marquardt"`` (default),
-            ``"minimize"``, ``"least_squares"`` or the ``"module.ClassName"`` import path of a
+            ``"thorough"``, ``"minimize"``, ``"least_squares"`` or the ``"module.ClassName"``
+            import path of a
             [ParameterEstimator][SRToolkit.evaluation.parameter_estimator.ParameterEstimator]
             subclass, imported when the estimator is used. Each built-in estimator reads the section
-            named like its alias; changing the section of another one has no effect, and creating
-            the estimator warns about it.
-        num_starts: How many starts each fit runs, a positive int. More starts help when the error
-            is undefined in parts of the constants' range (e.g. ``sqrt(C - X_0)`` for ``C`` below
-            the data); each fit costs about ``num_starts`` times as much. How the best start is
-            chosen and seeded: see the [module][SRToolkit.evaluation.parameter_estimator].
-            Default ``2``.
+            named like its alias, except ``"thorough"``, which reads ``levenberg_marquardt``.
+            Changing a section the estimator does not read has no effect, and creating the estimator
+            warns about it.
+        num_starts: How many starts each fit runs at most, a positive int, or ``None`` (default) for
+            the estimator's own number: 400 for ``"thorough"``, 2 for the other built-in ones. More
+            starts help when the error is undefined in parts of the constants' range (e.g.
+            ``sqrt(C - X_0)`` for ``C`` below the data); each fit costs up to about ``num_starts``
+            times as much. How the best start is chosen and seeded: see the
+            [module][SRToolkit.evaluation.parameter_estimator].
 
     Raises:
-        TypeError: If ``estimator_class`` is not a string or ``num_starts`` is not an int.
+        TypeError: If ``estimator_class`` is not a string or ``num_starts`` is neither an int nor
+            ``None``.
         ValueError: If ``estimator_class`` is neither a built-in alias nor an import path, or
             ``num_starts`` is below 1.
 
     See Also:
         - [LevenbergMarquardtSettings][SRToolkit.utils.settings.LevenbergMarquardtSettings]: the
-          settings of ``"levenberg_marquardt"``.
+          settings of ``"levenberg_marquardt"`` and ``"thorough"``.
         - [MinimizeSettings][SRToolkit.utils.settings.MinimizeSettings]: the settings of
           ``"minimize"``.
         - [LeastSquaresSettings][SRToolkit.utils.settings.LeastSquaresSettings]: the settings of
@@ -326,7 +330,7 @@ class EstimationSettings(SettingsSection):
     name: ClassVar[str] = "estimation"
 
     estimator_class: str = "levenberg_marquardt"
-    num_starts: int = 2
+    num_starts: int | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.estimator_class, str):
@@ -336,19 +340,24 @@ class EstimationSettings(SettingsSection):
                 f"[Settings] estimation.estimator_class must be one of {list(_ESTIMATOR_ALIASES)} or the import "
                 f"path of a ParameterEstimator, got {self.estimator_class!r}."
             )
-        object.__setattr__(self, "num_starts", _check_int(self.num_starts, "estimation.num_starts", 1))
+        if self.num_starts is not None:
+            object.__setattr__(self, "num_starts", _check_int(self.num_starts, "estimation.num_starts", 1))
 
 
 @dataclass(frozen=True, eq=False)
 class LevenbergMarquardtSettings(SettingsSection):
     """Settings of [LevenbergMarquardt][SRToolkit.evaluation.parameter_estimator.LevenbergMarquardt], the default.
 
+    [ThoroughLevenbergMarquardt][SRToolkit.evaluation.parameter_estimator.ThoroughLevenbergMarquardt]
+    reads them too.
+
     Attributes:
         ftol: Stop when a step lowers the sum of squared residuals by at most this fraction, a
             positive finite number. Default ``1e-3``.
         xtol: Stop when a step changes every constant by at most this fraction of its value, a
             positive finite number. Default ``1e-8``.
-        max_steps: Maximum steps tried per start, a positive int. Default ``100``.
+        max_steps: Maximum steps tried per fit, a positive int; a start is one fit, or up to three
+            for ``"thorough"``. Default ``100``.
         screening_points: How many points each start is chosen from (the best one is used), a
             positive int; ``1`` turns this screening off. Default ``50``.
         screening_rows: How many evenly spaced rows of the data the points are compared on, a

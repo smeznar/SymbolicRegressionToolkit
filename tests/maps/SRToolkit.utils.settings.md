@@ -32,7 +32,7 @@ messages) is not pinned: six mutants that change only that text survive (decided
 - Each field has its documented default. → `sections_have_documented_defaults`, `default_simplify_rules_are_default_rules`
 - Each section's `name` is its key in `Settings`. → `builtin_section_names`
 - `method` in any letter case is stored in SciPy's spelling. → `method_is_stored_in_scipy_spelling`
-- `estimator_class` keeps an alias (`levenberg_marquardt`, `minimize`, `least_squares`) or an import path, not imported yet. → `estimator_accepts_aliases_and_import_paths`
+- `estimator_class` keeps an alias (`levenberg_marquardt`, `thorough`, `minimize`, `least_squares`) or an import path, not imported yet. → `estimator_accepts_aliases_and_import_paths`
 
 **Edge cases**
 - `max_constants=0` and `max_expr_length=0` are accepted; negative means no limit. → `sections_accept_domain_boundaries`

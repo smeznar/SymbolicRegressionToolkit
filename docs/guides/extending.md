@@ -140,7 +140,7 @@ best start is then chosen by it, and the RMSE of its constants is still what is 
 Prefer `problem.objective`, `problem.residuals` and the bounds over `problem.X` and `problem.y`,
 so the estimator also works on other kinds of problems later. To fit with gradients or on a
 GPU, compile `problem.expr` yourself, or override `fit` to handle all starts at once. The built-in
-estimators are `"levenberg_marquardt"` (the default), `"minimize"` and `"least_squares"`; see the
+estimators are `"levenberg_marquardt"` (the default), `"thorough"`, `"minimize"` and `"least_squares"`; see the
 [module][SRToolkit.evaluation.parameter_estimator] for the details.
 
 ## A callback

@@ -13,7 +13,8 @@ fit is not pinned (a golden snapshot would be a change detector).
 - Attributes hold the arguments as passed, the data as read-only views. → `attributes_hold_passed_arguments`
 - None gives the active library, Settings() and uniform_default((-5, 5)). → `none_arguments_use_defaults`
 - prepare runs once; a subclass may set deterministic per instance. → `prepare_runs_once_and_may_set_deterministic`
-- Changing another built-in estimator's section warns, naming it. → `ignored_section_warns`
+- Changing a built-in section that the estimator does not read warns, naming it. → `ignored_section_warns`
+- `num_starts=None` runs `default_num_starts` starts: 2, 400 for `"thorough"`, or a subclass's own. → `default_num_starts_used_when_none`
 - Settings that are read, or left at their defaults, do not warn. → `no_warning_for`
 
 **Edge cases**
@@ -58,7 +59,7 @@ fit is not pinned (a golden snapshot would be a change detector).
 - seed=None draws fresh starts. → `no_seed_gives_fresh_starts`
 - Starts are equal across processes with different hash seeds. → `starts_reproducible_across_processes`
 - An estimator's own draws never change the starts; each start has its own rng. → `estimator_draws_do_not_change_starts`
-- num_starts=k: the first start is the single-start fit's. → `first_start_is_single_start_fit`
+- num_starts=k: the first starts are those of a fit with fewer starts, also for a prior without ppf. → `first_start_is_single_start_fit`
 - Further starts ignore spec values and draw from the prior; fixed stay fixed. → `further_starts_draw_from_prior`
 - Further starts recover a fit whose first start is undefined. → `further_starts_recover_undefined_first_start`
 
@@ -89,7 +90,7 @@ fit is not pinned (a golden snapshot would be a change detector).
 **Behaviour**
 - objective and parameters equal estimate_parameters'. → `matches_estimate_parameters`
 - info is empty when the optimizer did not run. → `info_empty_without_free_parameters`
-- The best start's info; evaluations and iterations sum over starts; best_start added. → `info_combines_starts`
+- The best start's info; evaluations and iterations sum over starts; best_start added, also after stopping early. → `info_combines_starts`
 
 **Raises**
 - Same errors as estimate_parameters, through this entry point. → `invalid_expr_raises[str-expr-estimate_parameters_with_info]`, `invalid_expr_raises[malformed-estimate_parameters_with_info]`
@@ -104,7 +105,7 @@ fit is not pinned (a golden snapshot would be a change detector).
 - A metric may be a callable, which is minimised and reported. → `callable_metric_is_minimised_and_reported`
 
 **Raises**
-- ValueError: wrong result count, parameter shape or loss, naming the estimator. → `broken_contract_raises`
+- ValueError: no results or too many, a wrong parameter shape or loss, naming the estimator. → `broken_contract_raises`
 - ValueError / TypeError: a non-callable metric, or a name not in FIT_METRICS (r2, nrmse). → `invalid_metric_raises`
 
 **Regressions**
@@ -188,6 +189,29 @@ fit is not pinned (a golden snapshot would be a change detector).
 - Numerical tuning: damping factors, difference step size, prior width as unit, the "exact fit" threshold. (not a contract)
 - A `StartResult.loss` scaled by the number of rows: it ranks the starts the same. (equivalent)
 - The text of the messages. (wording)
+
+## ThoroughLevenbergMarquardt, ThoroughLevenbergMarquardt.fit
+
+**Behaviour**
+- Stops at an exact fit (RMSE at most 1e-9 std of `y`), else runs every start; `starts` and `exact` say so. → `thorough_stops_at_exact_fit`
+- The first start is that of `LevenbergMarquardt`, with its settings section. → `thorough_first_start_is_that_of_lm`
+- A drawn start is fitted with a loss that huge errors cannot dominate, then by least squares. → `drawn_start_resists_outliers_then_fits_squares`
+- The other starts alternate, drawn first, then near the best (decided); evaluations are summed. → `further_starts_alternate_between_prior_and_best`
+- The best result is refined whatever `ftol` and `xtol` are. → `best_result_refined_whatever_the_tolerances`
+- A start near the best begins at the best of `screening_points` points around it. → `start_near_best_is_screened`
+
+**Guarantees**
+- Every start stays within the bounds. → `thorough_starts_stay_within_bounds`
+- The same seed gives the same fit, whatever was fitted before. → `lm_fit_depends_only_on_seed[thorough]`
+- Undefined or overflowing values emit no warning. → `fit_emits_no_runtime_warning[thorough-undefined]`, `fit_emits_no_runtime_warning[thorough-overflow]`
+
+**Edge cases**
+- Undefined everywhere: every start runs and fails, without raising. → `undefined_everywhere_fails[thorough]`
+
+**Not tested, on purpose**
+- Recovery rates and timing: benchmarks, not a contract. (decided)
+- How near a start near the best is, and which outlier-proof loss is used. (tuning)
+- A constant `y`, where only an RMSE of exactly 0 is an exact fit. (decided)
 
 ## ScipyMinimize, ScipyMinimize.prepare, ScipyMinimize.fit_one
 

@@ -71,7 +71,7 @@ class TestSections:
             (EvaluatorSettings, "backend", "stack"),
             (EvaluatorSettings, "ranking_seed", None),
             (EstimationSettings, "estimator_class", "levenberg_marquardt"),
-            (EstimationSettings, "num_starts", 2),
+            (EstimationSettings, "num_starts", None),
             (LevenbergMarquardtSettings, "ftol", 1e-3),
             (LevenbergMarquardtSettings, "xtol", 1e-8),
             (LevenbergMarquardtSettings, "max_steps", 100),
@@ -406,8 +406,8 @@ class TestEvaluatorSettings:
 class TestEstimationSettings:
     @pytest.mark.parametrize(
         "estimator",
-        ["levenberg_marquardt", "minimize", "least_squares", "no_such_pkg.Est"],
-        ids=["levenberg_marquardt", "minimize", "least_squares", "unimportable_path"],
+        ["levenberg_marquardt", "thorough", "minimize", "least_squares", "no_such_pkg.Est"],
+        ids=["levenberg_marquardt", "thorough", "minimize", "least_squares", "unimportable_path"],
     )
     def test_estimator_accepts_aliases_and_import_paths(self, estimator):
         """Aliases and import paths are kept; paths not imported yet. (clause)"""

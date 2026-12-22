@@ -3044,6 +3044,12 @@ class TestCheckpoints:
             ({}, {"settings": Settings(custom=_FingerprintSection(a=2.0))}, r"custom\.a"),
             ({}, {"settings": Settings(estimation={"num_starts": 1})}, r"estimation\.num_starts"),
             ({}, {"settings": Settings(estimation={"estimator_class": "minimize"})}, r"estimation\.estimator_class"),
+            # A number of starts left at None (2 for "minimize") is not that of a 2.0 run (1).
+            (
+                {"settings": Settings(estimation={"estimator_class": "minimize"})},
+                {"settings": Settings(estimation={"estimator_class": "minimize", "num_starts": 1})},
+                r"estimation\.num_starts",
+            ),
             # The limits are compared as the MaxConstants / MaxTokens they add, not as settings; the
             # settings after them are still compared.
             (
@@ -3129,6 +3135,7 @@ class TestCheckpoints:
             "custom-section",
             "num_starts",
             "estimator_class",
+            "minimize-default-num_starts",
             "limits-as-constraints",
             "given-ground-truth-constants-changed",
             "given-setting-changed",

@@ -46,7 +46,9 @@ $[-5, 5]$, which are also the bounds. A seeded fit is reproducible.
 
 A fit can get stuck in a local minimum, so each fit runs from two starting points and keeps the
 best. `Settings(estimation={"num_starts": 5})`, passed as `settings=`, runs five;
-`estimation.estimator_class` chooses another estimator, and each has a section of its own (see [Settings](../concepts/ranking-and-settings.md)).
+`Settings(estimation={"estimator_class": "thorough"})` searches much longer (up to 400 starts, usually
+under a second per fit), for expressions whose constants matter, e.g. the final ones of a run.
+`estimation.estimator_class` can name other estimators too, and most have a section of its own (see [Settings](../concepts/ranking-and-settings.md)).
 
 ## Priors, bounds and fixed values
 
