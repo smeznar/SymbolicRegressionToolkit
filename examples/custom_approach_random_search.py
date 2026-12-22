@@ -90,6 +90,6 @@ print("\nGrammarSearch:", [result.best_expr for result in results])
 grid = ExperimentGrid(
     datasets=dataset, approaches=[RandomSearch(), ProGED()], num_experiments=3, results_dir=str(OUT / "random_search")
 )
-for job in grid.create_jobs():  # finished jobs are not run again
+for job in grid.jobs(state="remaining"):  # finished jobs are not run again
     job.run()
 grid.progress()

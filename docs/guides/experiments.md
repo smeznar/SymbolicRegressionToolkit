@@ -38,20 +38,36 @@ different names, so two variants of one approach are told apart by `name`. Seeds
 ## Running jobs and tracking progress
 
 ```python
-for job in grid.create_jobs():  # jobs that are not done yet
+for job in grid.jobs(state="remaining"):  # jobs that are neither done nor running
     job.run()
 
 grid.progress()
 ```
 
 ```text
-Dataset           ProGED  ProGED-noskip
----------------------------------------
-NG-1                 2/2            2/2
-NG-8                 2/2            2/2
+8 jobs: 2 datasets × 2 approaches × 2 seeds
+done 8 (100%)
+
+Dataset  ProGED  ProGED-noskip
+------------------------------
+NG-1        2/2            2/2
+NG-8        2/2            2/2
+------------------------------
+Total       4/4            4/4
 ```
 
-`progress()` also lists jobs that are running, were interrupted or crashed.
+A cell counts its done jobs out of all, then `▸n` running and `✗n` interrupted or crashed ones. A table
+wider than the terminal, or `progress(by=None)`, gets one row per dataset, noise condition and
+approach instead.
+Below the table, `progress()` lists the running, interrupted and crashed jobs, with their
+evaluations, best error and wall time so far. [jobs][SRToolkit.experiments.experiment_grid.ExperimentGrid.jobs]
+and `progress` take the same filters, by state, dataset, approach, seed and noise:
+
+```python
+grid.progress(approach="ProGED", state="remaining", by="dataset")  # datasets in the columns
+crashed = grid.jobs(state="crashed", dataset="NG-8")
+```
+
 `load_results` returns the [Results][SRToolkit.evaluation.results.Results] of one dataset and
 approach (see [Analysing Results](analysing-results.md)):
 
@@ -85,8 +101,8 @@ results = grid.load_results("NG-8", proged.name, noise_level=0.01, noise_kind="g
 
 Level 0 is the clean data; every kind is combined with every other level. Each job draws its
 noise with its own seed, so the runs of one condition see different noise, and the test split
-stays clean. `progress()` shows one row per dataset and condition, e.g. `NG-8_gaussian0.01`, the
-name of its result folder. The default success threshold (`1e-7` for RMSE) cannot be reached on
+stays clean. `progress()` shows one row per dataset and condition, and `progress(by="noise")` puts
+the conditions in the columns. The default success threshold (`1e-7` for RMSE) cannot be reached on
 noisy data, so compare the conditions by the test scores, or give the datasets a threshold near
 the noise level.
 
@@ -189,7 +205,8 @@ python -m SRToolkit.experiments progress --grid runs/feynman/grid.json
 ```
 
 A job that was cut off by the scheduler resumes when its line runs again: regenerate the file
-with `commands` (it lists unfinished jobs only) and submit it again. All options are in the
+with `commands` (by default it lists the jobs that are neither done nor running; `--state crashed`
+lists only crashed ones) and submit it again. All options are in the
 [command line reference](../references/experiments/cli.md).
 
 ## Saving and sharing a grid

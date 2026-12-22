@@ -90,6 +90,10 @@ tests in test_ranking.py and test_parameter_estimator.py), BED point selection (
 - ValueError / FileExistsError for the documented bad calls, before anything runs. → `evaluate_approach_invalid_raises`
 - ValueError for num_experiments < 1 (regression). → `num_experiments_below_one_raises`
 
+**Regressions**
+- A BED dataset without success_threshold raised AttributeError; it runs, and the start event carries the
+  evaluator's threshold. → `bed_without_threshold_event_has_evaluators`
+
 ## Dataset.extend_run
 
 **Behaviour**

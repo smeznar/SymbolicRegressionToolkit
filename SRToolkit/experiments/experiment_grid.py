@@ -12,7 +12,7 @@
 
     grid = ExperimentGrid(Nguyen(), [ProGED(), EDHiE()], num_experiments=5, results_dir="runs")
     grid.adapt_if_missing()
-    for job in grid.create_jobs():
+    for job in grid.jobs(state="remaining"):
         job.run()
     results = grid.load_results("NG-1", "ProGED")
 
@@ -57,15 +57,17 @@ adapted on the first dataset listed for that path and reused by the others, with
 import contextlib
 import dataclasses
 import json
+import numbers
 import os
 import shlex
+import shutil
 import sqlite3
 import warnings
 from collections import Counter
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 try:
     import fcntl
@@ -87,10 +89,18 @@ from SRToolkit.evaluation.model_store import (
 )
 from SRToolkit.evaluation.ranking import build_ranking
 from SRToolkit.evaluation.results import Results
+from SRToolkit.utils.serialization import from_json_safe
 
 # Lock files this process holds. status() must not open them: on NFS, flock is emulated by fcntl
 # locks, and closing any descriptor of a file drops all of this process's locks on it.
 _held_locks: set[str] = set()
+
+# The job states, and the groups of them, a state filter accepts.
+_JOB_STATES: dict[str, tuple[str, ...]] = {
+    **{s: (s,) for s in ("done", "running", "not started", "interrupted", "crashed")},
+    "unfinished": ("interrupted", "crashed"),
+    "remaining": ("not started", "interrupted", "crashed"),
+}
 
 
 def _warn_missing_class_deps(configs: list[dict]) -> None:
@@ -143,8 +153,29 @@ def _check_noise_axes(where: str, levels: Sequence[float], kinds: Sequence[str])
 
 
 def _condition_name(dataset_name: str, noise_level: float, noise_kind: str) -> str:
-    # The dataset's name under a noise condition: its result folder and its label in progress().
+    # The dataset's name under a noise condition: its result folder.
     return dataset_name if noise_level == 0 else f"{dataset_name}_{noise_kind}{noise_level!r}"
+
+
+def _job_states(state: str | Sequence[str] | None) -> set[str] | None:
+    # The job states a state filter of ExperimentGrid.jobs names; None for no filter.
+    if state is None:
+        return None
+    states: set[str] = set()
+    for name in [state] if isinstance(state, str) else state:
+        if name not in _JOB_STATES:
+            raise ValueError(f"[ExperimentGrid] Unknown job state {name!r}; expected one of {list(_JOB_STATES)}.")
+        states.update(_JOB_STATES[name])
+    return states
+
+
+def _aligned(rows: list[list[str]], right_from: int) -> list[str]:
+    # The rows as lines of columns two spaces apart; columns from index right_from on are right-aligned.
+    widths = [max(len(row[i]) for row in rows) for i in range(len(rows[0]))]
+    return [
+        "  ".join(text.rjust(w) if i >= right_from else text.ljust(w) for i, (text, w) in enumerate(zip(row, widths)))
+        for row in rows
+    ]
 
 
 def _bind_or_warn(config: dict) -> dict:
@@ -646,7 +677,7 @@ class ExperimentGrid:
     that runs one approach on one dataset with one seed and saves its result to
     ``results_dir/{dataset}/{approach}/exp_{seed}.json`` (``{dataset}_{kind}{level}`` in place of
     ``{dataset}`` with noise). Run the jobs locally with
-    [create_jobs][SRToolkit.experiments.experiment_grid.ExperimentGrid.create_jobs] or on a
+    [jobs][SRToolkit.experiments.experiment_grid.ExperimentGrid.jobs] or on a
     cluster with [save_commands][SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands]
     (see [experiment_grid][SRToolkit.experiments.experiment_grid] for the workflow). Every
     (dataset, approach) pair runs with the same seeds ``initial_seed``, ...,
@@ -708,7 +739,7 @@ class ExperimentGrid:
         >>> from SRToolkit.approaches import ProGED
         >>> from SRToolkit.dataset import Nguyen
         >>> grid = ExperimentGrid(Nguyen(), ProGED(), num_experiments=3, results_dir="runs")  # doctest: +SKIP
-        >>> for job in grid.create_jobs():  # doctest: +SKIP
+        >>> for job in grid.jobs(state="remaining"):  # doctest: +SKIP
         ...     job.run()
         >>> results = grid.load_results("NG-1", "ProGED")  # doctest: +SKIP
     """
@@ -924,7 +955,7 @@ class ExperimentGrid:
         """Adapt, in this process, every ``"once"``-scoped pair whose state file is missing.
 
         Call it before running the jobs of
-        [create_jobs][SRToolkit.experiments.experiment_grid.ExperimentGrid.create_jobs] in
+        [jobs][SRToolkit.experiments.experiment_grid.ExperimentGrid.jobs] in
         parallel; [save_commands][SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands]
         writes the same work as parallel commands instead.
 
@@ -1005,60 +1036,120 @@ class ExperimentGrid:
         )
         return ExperimentJob(dataset=dataset_dict, approach=approach_config, info=info, callbacks=self.callback_configs)
 
-    def create_jobs(self, skip_completed: bool = True) -> list[ExperimentJob]:
-        """Return the grid's jobs, one per (dataset, noise condition, approach, seed).
+    def _select(
+        self,
+        state: str | Sequence[str] | None,
+        dataset: str | Sequence[str] | None,
+        approach: str | Sequence[str] | None,
+        seed: int | Sequence[int] | None,
+        noise: float | Sequence[float] | None,
+        noise_kind: str | Sequence[str] | None,
+    ) -> list[tuple[ExperimentJob, str]]:
+        # The (job, status) pairs that pass the filters of jobs(), in its order.
+        approach_names = [config["name"] for config in self.approach_configs]
+        seeds = list(range(self.initial_seed, self.initial_seed + self.num_experiments))
+        states = _job_states(state)
 
-        Neither adapts nor loads data: to run the jobs in parallel, call
+        def wanted(name: str, value: Any, allowed: list) -> list | None:
+            # The filter's values as a list, checked against the grid's; None for no filter.
+            values = None if value is None else [value] if isinstance(value, (str, numbers.Number)) else list(value)
+            unknown = [v for v in values or [] if v not in allowed]
+            if unknown:
+                raise ValueError(f"[ExperimentGrid] {name} {unknown} not in the grid; it has {allowed}.")
+            # The grid's own equal values (7.0 -> 7), each once, so job paths and seeds keep their types.
+            return None if values is None else list(dict.fromkeys(allowed[allowed.index(v)] for v in values))
+
+        datasets = wanted("dataset", dataset, list(self.datasets))
+        approaches = wanted("approach", approach, approach_names)
+        seeds_wanted = wanted("seed", seed, seeds)
+        levels = wanted("noise", noise, self.noise_levels)
+        kinds = wanted("noise_kind", noise_kind, self.noise_kinds)
+
+        selected: list[tuple[ExperimentJob, str]] = []
+        for approach_name in approach_names if approaches is None else approaches:
+            for dataset_name in self.datasets if datasets is None else datasets:
+                for level, kind in self._conditions():
+                    if levels is not None and level not in levels:
+                        continue
+                    if kinds is not None and level != 0 and kind not in kinds:
+                        continue
+                    for s in seeds if seeds_wanted is None else seeds_wanted:
+                        job = self.build_job(dataset_name, approach_name, s, level, kind)
+                        status = job.status
+                        if states is None or status in states:
+                            selected.append((job, status))
+        return selected
+
+    def jobs(
+        self,
+        state: str | Sequence[str] | None = None,
+        dataset: str | Sequence[str] | None = None,
+        approach: str | Sequence[str] | None = None,
+        seed: int | Sequence[int] | None = None,
+        noise: float | Sequence[float] | None = None,
+        noise_kind: str | Sequence[str] | None = None,
+    ) -> list[ExperimentJob]:
+        """Return the grid's jobs, one per (dataset, noise condition, approach, seed), filtered.
+
+        Each filter takes one value or a list of them; ``None`` (default) does not filter and an
+        empty list selects no job. Neither adapts nor loads data: to run the jobs in parallel, call
         [adapt_if_missing][SRToolkit.experiments.experiment_grid.ExperimentGrid.adapt_if_missing]
         and [materialize_data][SRToolkit.experiments.experiment_grid.ExperimentGrid.materialize_data]
         first.
 
         Args:
-            skip_completed: If ``True`` (default), leave out done and running jobs (see
-                [status][SRToolkit.experiments.experiment_grid.ExperimentJob.status]); running an
-                interrupted or crashed job resumes it. ``False``: every job; running a done one
-                does nothing unless ``rerun=True``.
+            state: Job states (see
+                [status][SRToolkit.experiments.experiment_grid.ExperimentJob.status]): ``"done"``,
+                ``"running"``, ``"not started"``, ``"interrupted"``, ``"crashed"``, or the groups
+                ``"unfinished"`` (interrupted and crashed) and ``"remaining"`` (not started,
+                interrupted and crashed: the jobs to run, since running an unfinished job resumes
+                it).
+            dataset: Dataset names.
+            approach: Approach names.
+            seed: Seeds.
+            noise: Noise levels; ``0`` selects the jobs without noise.
+            noise_kind: Noise kinds of the jobs with noise; jobs without noise are kept.
 
         Returns:
-            The [ExperimentJob][SRToolkit.experiments.experiment_grid.ExperimentJob]-s, grouped by
-            approach, then by dataset, then by noise condition, in seed order.
+            The [ExperimentJob][SRToolkit.experiments.experiment_grid.ExperimentJob]s, grouped by
+            approach, then dataset, then noise condition (no noise first, then each kind with each
+            level, in the grid's order), in seed order.
+
+        Raises:
+            ValueError: If a state is unknown, or a name, seed, level or kind is not in the grid.
 
         See Also:
             - [save_commands][SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands]:
-              the same jobs as commands for a cluster.
+              write jobs as commands for a cluster.
+            - [progress][SRToolkit.experiments.experiment_grid.ExperimentGrid.progress]: print the
+              progress of the jobs, with the same filters.
+
+        Examples:
+            >>> for job in grid.jobs(state="remaining"):  # doctest: +SKIP
+            ...     job.run()
+            >>> grid.jobs(state="crashed", approach="ProGED", noise=0.01)  # doctest: +SKIP
         """
-        jobs: list[ExperimentJob] = []
-        for approach_config in self.approach_configs:
-            for dataset_name in self.datasets:
-                for level, kind in self._conditions():
-                    for i in range(self.num_experiments):
-                        job = self.build_job(dataset_name, approach_config["name"], self.initial_seed + i, level, kind)
-                        if skip_completed and job.status in ("done", "running"):
-                            continue
-                        jobs.append(job)
-        return jobs
+        return [job for job, _ in self._select(state, dataset, approach, seed, noise, noise_kind)]
 
     def save_commands(
         self,
         path: str,
+        jobs: Sequence[ExperimentJob] | None = None,
+        rerun: bool = False,
         python_executable: str = "python",
-        skip_completed: bool = True,
         materialize_data: bool = True,
     ) -> str | None:
-        """Write the grid's jobs as shell commands for a cluster, one per line.
+        """Write jobs of the grid as shell commands for a cluster, one per line.
 
         Saves the grid to ``results_dir/grid.json`` first (see
-        [save][SRToolkit.experiments.experiment_grid.ExperimentGrid.save]); the commands
-        read it. The lines of a file are independent and can run in parallel. **If a prepare file
-        is written, run it to completion before the commands file.**
+        [save][SRToolkit.experiments.experiment_grid.ExperimentGrid.save]); the commands read it.
+        The lines of a file are independent and can run in parallel. **If a prepare file is
+        written, run it to completion before the commands file.**
 
-        - ``path``: one ``run_job`` line per job that
-          [create_jobs][SRToolkit.experiments.experiment_grid.ExperimentGrid.create_jobs] returns
-          with the same ``skip_completed``::
+        - ``path``: one ``run_job`` line per job, with ``--noise LEVEL --noise-kind KIND`` for a
+          job with noise; a done job's line does nothing unless ``rerun``::
 
               python -m SRToolkit.experiments run_job --grid /path/grid.json --dataset NG-1 --approach ProGED --seed 0
-
-          with ``--noise LEVEL --noise-kind KIND`` added for a job with noise.
 
         - ``prepare_<name of path>`` next to it, only if some ``"once"``-scoped approaches still
           need their adapted state: one ``adapt`` line per (approach, dataset) pair::
@@ -1067,21 +1158,25 @@ class ExperimentGrid:
 
         Args:
             path: Path of the commands file; missing parent directories are created.
+            jobs: Jobs of this grid, from
+                [jobs][SRToolkit.experiments.experiment_grid.ExperimentGrid.jobs]. ``None``
+                (default): ``jobs(state="remaining")``, those neither done nor running.
+            rerun: If ``True``, add ``--rerun`` to the lines of the jobs done when the file is
+                written, so running them deletes their results and runs them afresh. Default
+                ``False``.
             python_executable: Python executable used in the commands. Default ``"python"``.
-            skip_completed: If ``True`` (default), leave out done and running jobs. ``False``:
-                every job, with ``--rerun`` on the done ones, so running the file reruns them.
             materialize_data: If ``True`` (default), first fetch every dataset's data into the
                 cache on this machine (see
                 [materialize_data][SRToolkit.experiments.experiment_grid.ExperimentGrid.materialize_data]),
                 so workers without network access only read it.
 
         Returns:
-            The path of the prepare file if one was written, otherwise ``None``. If every job is
-            skipped, the commands file holds only its comment header.
+            The path of the prepare file if one was written, otherwise ``None``.
 
-        See Also:
-            - [create_jobs][SRToolkit.experiments.experiment_grid.ExperimentGrid.create_jobs]: run
-              the jobs in this process.
+        Examples:
+            >>> grid.save_commands("commands.txt")  # doctest: +SKIP
+            >>> grid.save_commands("crashed.txt", jobs=grid.jobs(state="crashed"))  # doctest: +SKIP
+            >>> grid.save_commands("rerun.txt", jobs=grid.jobs(approach="ProGED"), rerun=True)  # doctest: +SKIP
         """
         self.save()
         if materialize_data:
@@ -1109,7 +1204,7 @@ class ExperimentGrid:
         if prepare_path is not None:
             header.append(f"# Run '{os.path.basename(prepare_path)}' to completion FIRST, then these commands.")
         lines = list(header)
-        for job in self.create_jobs(skip_completed):
+        for job in self.jobs(state="remaining") if jobs is None else jobs:
             lines.append(
                 f"{python_executable} -m SRToolkit.experiments run_job "
                 f"--grid {grid_path} "
@@ -1121,7 +1216,7 @@ class ExperimentGrid:
                     if job.info.noise_level
                     else ""
                 )
-                + (" --rerun" if not skip_completed and job.status == "done" else "")
+                + (" --rerun" if rerun and job.status == "done" else "")
             )
 
         os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
@@ -1132,60 +1227,161 @@ class ExperimentGrid:
                 f.write("\n".join(prepare_lines) + "\n")
         return prepare_path
 
-    def progress(self) -> None:
-        """Print a dataset × approach progress table to stdout.
+    def progress(
+        self,
+        state: str | Sequence[str] | None = ("running", "unfinished"),
+        dataset: str | Sequence[str] | None = None,
+        approach: str | Sequence[str] | None = None,
+        seed: int | Sequence[int] | None = None,
+        noise: float | Sequence[float] | None = None,
+        noise_kind: str | Sequence[str] | None = None,
+        by: Literal["approach", "dataset", "noise"] | None = "approach",
+    ) -> None:
+        """Print the progress of the grid's jobs: a summary, a table and a list of jobs.
 
-        A grid with noise has one row per dataset and noise condition, named as its result folder
-        (e.g. ``NG-1_gaussian0.01``). Each cell shows ``done/total`` for that row and approach (see
-        [status][SRToolkit.experiments.experiment_grid.ExperimentJob.status]). If any job is
-        running, interrupted or crashed, a blank line follows, then their counts (zero counts left
-        out) and one line per interrupted or crashed job, named by its row, in table order;
-        running these again resumes them.
+        The summary counts the selected jobs by state (see
+        [status][SRToolkit.experiments.experiment_grid.ExperimentJob.status]). The table has one
+        column per value of ``by`` and one row per combination of the other axes (the noise axis
+        only if the grid has several noise conditions, whatever the filters). If it is wider than
+        the terminal (80 characters when the output is not a terminal), or ``by`` is ``None``, it
+        has one row per combination of all axes and one ``Progress`` column instead. A cell shows
+        ``done/total`` over its seeds, then ``▸n`` for running and ``✗n`` for interrupted or crashed
+        jobs. Below it, one line per selected job in ``state``, by dataset, noise condition,
+        approach and seed, with its evaluations out of the run's ``max_evaluations`` (if it has
+        one), best error and wall time so far, read from its checkpoint if it has one (a running
+        job's lags by up to 30 seconds).
+
+        Args:
+            state: States of the listed jobs, as in ``jobs``; the summary and table count every
+                selected job. Default: running, interrupted and crashed jobs. ``None``: every
+                selected job; ``[]``: none.
+            dataset: Dataset names, as in
+                [jobs][SRToolkit.experiments.experiment_grid.ExperimentGrid.jobs].
+            approach: Approach names, as in ``jobs``.
+            seed: Seeds, as in ``jobs``.
+            noise: Noise levels, as in ``jobs``; ``0`` selects the jobs without noise.
+            noise_kind: Noise kinds of the jobs with noise, as in ``jobs``.
+            by: The axis in the table's columns: ``"approach"`` (default), ``"dataset"`` or
+                ``"noise"``; ``None`` for one ``Progress`` column.
+
+        Raises:
+            ValueError: If ``by`` or a state is unknown, or a name, seed, level or kind is not in
+                the grid.
 
         Example output::
 
-            Dataset              ProGED   EDHiE
-            -----------------------------------
-            NG-1                    5/5     3/5
-            NG-1_gaussian0.01       2/5     0/5
+            20 jobs: 2 datasets × 2 noise conditions × 1 approach × 5 seeds
+            done 13 (65%) · running 2 · crashed 1 · not started 4
 
-            running 2, crashed 1
-            crashed      NG-1_gaussian0.01 / ProGED / seed 3
+            Dataset  Noise          ProGED
+            ------------------------------
+            NG-1     none              5/5
+            NG-1     gaussian 0.01  2/5 ✗1
+            NG-2     none           3/5 ▸2
+            NG-2     gaussian 0.01     3/5
+            ------------------------------
+            Total                    13/20
+
+            crashed  NG-1  gaussian 0.01  ProGED  seed 3  640/1,000 evaluations · best 0.0071 · 2m40s
+            running  NG-2  none           ProGED  seed 3  412/1,000 evaluations · best 0.0213 · 1m05s
+            running  NG-2  none           ProGED  seed 4  97/1,000 evaluations · best 0.18 · 14s
         """
-        approach_names = [cfg["name"] for cfg in self.approach_configs]
-        statuses = {}
-        for name in self.datasets:
-            for level, kind in self._conditions():
-                for approach_name in approach_names:
-                    for seed in range(self.initial_seed, self.initial_seed + self.num_experiments):
-                        job = self.build_job(name, approach_name, seed, level, kind)
-                        statuses[_condition_name(name, level, kind), approach_name, seed] = job.status
-        dataset_names = list(dict.fromkeys(row for row, _, _ in statuses))
+        if by not in ("approach", "dataset", "noise", None):
+            raise ValueError(f"[ExperimentGrid] by must be 'approach', 'dataset', 'noise' or None, got {by!r}.")
+        listed = _job_states(state)
+        selected = self._select(None, dataset, approach, seed, noise, noise_kind)
+        if not selected:
+            print("No jobs selected.")
+            return
 
-        total_str = str(self.num_experiments)
-        ds_w = max(len(n) for n in dataset_names + ["Dataset"]) + 2
-        col_w = max(len(n) for n in approach_names + [f"{total_str}/{total_str}"]) + 2
+        # Each job's axis values as (sort position, label); the noise axis only with several conditions.
+        conditions = self._conditions()
+        approach_names = [config["name"] for config in self.approach_configs]
+        dataset_names = list(self.datasets)
+        shown = ["dataset", "noise", "approach"] if len(conditions) > 1 else ["dataset", "approach"]
+        entries = []
+        for job, status in selected:
+            level, kind = job.info.noise_level, job.info.noise_kind
+            values = {
+                "dataset": (dataset_names.index(job.dataset_name), job.dataset_name),
+                "noise": (
+                    conditions.index((level, kind) if level else conditions[0]),
+                    f"{kind} {level:g}" if level else "none",
+                ),
+                "approach": (approach_names.index(job.approach_name), job.approach_name),
+            }
+            entries.append((job, status, values))
 
-        header = f"{'Dataset':<{ds_w}}" + "".join(f"{ap:>{col_w}}" for ap in approach_names)
-        separator = "-" * ds_w + "".join("-" * col_w for _ in approach_names)
-        print(header)
-        print(separator)
+        def cell(count: Callable[[str], int]) -> str:
+            text = f"{count('done')}/{count('total')}"
+            if count("running"):
+                text += f" ▸{count('running')}"
+            if count("interrupted") + count("crashed"):
+                text += f" ✗{count('interrupted') + count('crashed')}"
+            return text
 
-        done = Counter((ds, ap) for (ds, ap, _), status in statuses.items() if status == "done")
-        for dataset_name in dataset_names:
-            row = f"{dataset_name:<{ds_w}}"
-            for approach_name in approach_names:
-                row += f"{done[dataset_name, approach_name]}/{self.num_experiments}".rjust(col_w)
-            print(row)
+        def table_lines(row_axes: list[str], column: Callable[[dict], tuple[int, str]]) -> list[str]:
+            # The table's aligned lines: rows by row_axes, columns by column(values), and a total row.
+            cells: Counter[tuple[tuple, tuple[int, str], str]] = Counter()
+            for _, status, values in entries:
+                row = tuple(values[a] for a in row_axes)
+                cells[row, column(values), status] += 1
+                cells[row, column(values), "total"] += 1
+            rows = sorted({row for row, _, _ in cells})
+            columns = sorted({c for _, c, _ in cells})
+            table = [[a.capitalize() for a in row_axes] + [label for _, label in columns]]
+            for row in rows:
+                table.append([label for _, label in row] + [cell(lambda s: cells[row, c, s]) for c in columns])
+            if len(rows) > 1:
+                total = [cell(lambda s: sum(cells[r, c, s] for r in rows)) for c in columns]
+                table.append(["Total"] + [""] * (len(row_axes) - 1) + total)
+            lines = _aligned(table, len(row_axes))
+            rule = "-" * len(lines[0])
+            return [lines[0], rule, *lines[1 : 1 + len(rows)]] + ([rule, lines[-1]] if len(rows) > 1 else [])
 
-        counts: Counter[str] = Counter(statuses.values())
-        unfinished = [f"{name} {counts[name]}" for name in ("running", "interrupted", "crashed") if counts[name]]
-        if unfinished:
+        lines = [] if by is None else table_lines([a for a in shown if a != by], lambda values: values[by])
+        if not lines or len(lines[0]) > shutil.get_terminal_size().columns:
+            lines = table_lines(shown, lambda values: (0, "Progress"))
+
+        names = {"dataset": ("dataset", "datasets"), "noise": ("noise condition", "noise conditions"),
+                 "approach": ("approach", "approaches")}  # fmt: skip
+        sizes = [(len({values[a] for _, _, values in entries}), *names[a]) for a in shown]
+        sizes.append((len({job.seed for job, _, _ in entries}), "seed", "seeds"))
+        counts = Counter(status for _, status, _ in entries)
+        print(f"{len(entries)} jobs: " + " × ".join(f"{n} {one if n == 1 else many}" for n, one, many in sizes))
+        print(
+            f"done {counts['done']} ({counts['done'] / len(entries):.0%})"
+            + "".join(f" · {s} {counts[s]}" for s in ("running", "interrupted", "crashed", "not started") if counts[s])
+        )
+        print()
+        print("\n".join(lines))
+
+        listing = []
+        for job, status, values in sorted(entries, key=lambda e: ([e[2][a][0] for a in shown], e[0].seed)):
+            if listed is not None and status not in listed:
+                continue
+            details = ""
+            try:
+                store = ModelStore(job.checkpoint_path, "read")
+                try:
+                    calls = len(store.trace)
+                    budget = from_json_safe(store.get_header("limits"))[-1]["max_evaluations"]
+                    best = store.min_error
+                    minutes, secs = divmod(int(store.get_header("wall_time") or 0), 60)
+                finally:
+                    store.close()
+                hours, minutes = divmod(minutes, 60)
+                details = " · ".join(
+                    [f"{calls:,}/{budget:,} evaluations" if budget >= 0 else f"{calls:,} evaluations"]
+                    + ([f"best {best:.3g}"] if best != float("inf") else [])
+                    + [f"{hours}h{minutes:02d}m" if hours else f"{minutes}m{secs:02d}s" if minutes else f"{secs}s"]
+                )
+            except (OSError, ValueError, TypeError, KeyError, IndexError, sqlite3.Error):  # none, or unreadable
+                pass
+            listing.append([status] + [values[a][1] for a in shown] + [f"seed {job.seed}", details])
+        if listing:
             print()
-            print(", ".join(unfinished))
-            for (dataset_name, approach_name, seed), status in statuses.items():
-                if status in ("interrupted", "crashed"):
-                    print(f"{status:<13}{dataset_name} / {approach_name} / seed {seed}")
+            print("\n".join(line.rstrip() for line in _aligned(listing, len(listing[0]))))
 
     def load_results(
         self, dataset_name: str, approach_name: str, noise_level: float = 0.0, noise_kind: str = "gaussian"

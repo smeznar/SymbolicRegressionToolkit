@@ -206,7 +206,7 @@ from SRToolkit.experiments import ExperimentGrid
 
 baseline, proged = RandomSearch(), ProGED()
 grid = ExperimentGrid(datasets=[task], approaches=[baseline, proged], num_experiments=5, results_dir="runs/pendulum")
-for job in grid.create_jobs():
+for job in grid.jobs(state="remaining"):
     job.run()
 grid.progress()
 
@@ -218,9 +218,12 @@ for approach in [baseline, proged]:
 ```
 
 ```text
-Dataset     RandomSearch        ProGED
---------------------------------------
-pendulum             5/5           5/5
+10 jobs: 1 dataset × 2 approaches × 5 seeds
+done 10 (100%)
+
+Dataset   RandomSearch  ProGED
+------------------------------
+pendulum           5/5     5/5
 
 RandomSearch 1 of 5 found the law
 ProGED 3 of 5 found the law

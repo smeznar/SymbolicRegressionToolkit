@@ -328,7 +328,7 @@ class TestSaveRoundTrip:
         np.testing.assert_array_equal(Dataset.from_dict(loaded.datasets["c"]).X, np.arange(8.0).reshape(4, 2) + 40.0)
         assert ("results/a/ProGED/exp_0.json" in _names(out)) is results
         assert (tmp_path / "recipient_run" / "a" / "ProGED" / "exp_0.json").exists() is results
-        assert [j.dataset_name for j in loaded.create_jobs()] == jobs
+        assert [j.dataset_name for j in loaded.jobs(state="remaining")] == jobs
 
     def test_archive_layout(self, tmp_path):
         """The archive has the documented members, config and manifest. (clause)"""

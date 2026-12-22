@@ -5,7 +5,7 @@ Tests: `tests/experiments/test_experiment_grid.py`
 The command-line interface (`SRToolkit.experiments.__main__`) is tested in `tests/experiments/test_main.py`.
 
 Not tested anywhere, on purpose: the exact wording of messages (tests match the key words a user needs);
-the `stacklevel` of warnings; the column padding of `progress`; the indentation of `grid.json`;
+the `stacklevel` of warnings; the indentation of `grid.json`;
 `already_compacted` in `extend` (only saves time).
 
 ## ExperimentInfo, ExperimentInfo.to_dict, ExperimentInfo.from_dict
@@ -203,39 +203,85 @@ the `stacklevel` of warnings; the column padding of `progress`; the indentation 
 - An int or numpy level equal to a grid level used another folder (`1`, `np.float64(1.0)`).
   → `noise_level_type_does_not_change_folder`
 
-## ExperimentGrid.create_jobs
+## ExperimentGrid.jobs
 
 **Behaviour**
-- Lists every (approach, dataset, seed) triple in that order. → `create_jobs_covers_cross_product_in_order`
-- skip_completed leaves out done and running jobs only. → `create_jobs_skips_done_and_running`
+- Lists every job by approach, dataset, noise condition, seed. → `jobs_covers_cross_product_in_order`
+- Noise conditions: none first, then each kind with each level, in the grid's order.
+  → `jobs_covers_cross_product_in_order[kind-then-level-in-grid-order]`
+- state keeps jobs in the named states; "unfinished" and "remaining" expand; a list combines. → `jobs_filters_by_state`
+- dataset / approach / seed / noise take a value or a list; noise=0 selects the clean jobs. → `jobs_filters_by_axis`
+- noise_kind keeps the jobs without noise. → `jobs_filters_by_axis[kind-keeps-clean]`
 - Covers every noise condition. → `noise_conditions_jobs_and_paths`
+- Neither adapts nor loads data. → `data_is_cached_unless_disabled[jobs]`
+
+**Guarantees**
+- Overlapping states (a state and a group holding it) list each job once.
+  → `jobs_filters_by_state[overlapping-states]`
+
+**Edge cases**
+- An empty list selects no job. → `empty_filter_selects_no_job`
+
+**Raises**
+- ValueError: an unknown state, or a name, seed, level or kind not in the grid, naming the argument.
+  → `jobs_rejects_unknown_filter_values`
 
 **Not tested, on purpose**
-- The order of the noise conditions (kind-major). (decided: undocumented; tests compare sets)
+- noise=0 or noise_kind in a grid without that condition raises, not selects nothing. (decided: keep;
+  covered by the not-in-the-grid rule)
+
+**Regressions**
+- A seed equal to a grid seed but of another type (7.0) gave the path exp_7.0.json; a repeated value selected a job
+  twice. → `jobs_uses_the_grids_values_once`
 
 ## ExperimentGrid.save_commands
 
 **Behaviour**
-- One run_job line per job; --rerun on done ones when not skipped; a header-only file if all are skipped. → `save_commands_writes_one_line_per_job`
+- One run_job line per given job (default: remaining ones); --rerun on done ones only with rerun.
+  → `save_commands_writes_one_line_per_job`
 - Only missing "once" states go to the prepare file as adapt lines; a missing parent directory is created.
   → `save_commands_writes_prepare_file`
 - No state to create: no prepare file, returns None. → `save_commands_without_pending_adaptation_has_no_prepare`
 - Caches the data unless materialize_data=False. → `data_is_cached_unless_disabled[save_commands]`, `data_is_cached_unless_disabled[save_commands-disabled]`
 - Noisy jobs' lines carry --noise LEVEL --noise-kind KIND, clean ones neither. → `noise_commands_and_progress`
 
+**Edge cases**
+- jobs=[] writes only the comment header. (decided) → `save_commands_writes_one_line_per_job[empty-jobs]`
+
 **Regressions**
-- A job that finished while the commands were written gets no --rerun line when done jobs are skipped.
+- A job that finished while the commands were written gets no --rerun line without rerun.
   → `save_commands_skipping_done_jobs_never_reruns`
 
 ## ExperimentGrid.progress
 
 **Behaviour**
-- Prints an aligned done/total table with right-aligned counts, then the unfinished jobs. → `progress_prints_table_and_unfinished_jobs`
-- One row per dataset and noise condition, named as its folder; unfinished lines name that row.
+- Prints the summary (zero counts left out, done always), an aligned table with ▸/✗ markers, then the jobs
+  in `state` with evaluations, best error and wall time from their checkpoints. → `progress_prints_summary_table_and_jobs`
+- state=None lists every selected job, [] none; summary and table unchanged.
+  → `progress_prints_summary_table_and_jobs[state-none-lists-all]`, `progress_prints_summary_table_and_jobs[state-empty-lists-none]`
+- A running job's line shows calls/budget from its checkpoint. → `progress_prints_summary_table_and_jobs[running-with-checkpoint]`
+- by="dataset" puts datasets in columns; filters narrow summary and table. → `progress_prints_summary_table_and_jobs[filtered-by-dataset]`
+- With several noise conditions: a noise axis, "N noise conditions", noise labels in the list, a Total row.
   → `noise_commands_and_progress`
+- by="noise" puts the noise conditions in columns, dataset and approach in rows. → `noise_commands_and_progress`
+
+**Edge cases**
+- No job selected: prints only "No jobs selected.". (decided) → `empty_filter_selects_no_job`
+- A checkpoint that cannot be read gives a line without details. (decided) → `progress_unreadable_checkpoint_shows_no_details`
+- Wall time as Ns, MmSSs, HhMMm. (decided) → `progress_wall_time_formats`
+- by=None, or a table wider than the terminal: one row per combination of all axes, one Progress column.
+  → `progress_long_table`
+
+**Raises**
+- ValueError: an unknown by or state, or a value not in the grid. → `progress_rejects_invalid_arguments`
 
 **Not tested, on purpose**
-- Unfinished jobs are listed dataset first. (decided: leave)
+- A listed job whose checkpoint has no model yet shows no "best". (decided: hard to reach through the API)
+- The noise axis follows the grid, not the filters. (decided: stated in the docstring; no dedicated test)
+
+**Regressions**
+- A listed job whose checkpoint was deleted after its status was read (it finished) crashed progress with
+  FileNotFoundError; it gets no details. → `progress_listed_job_without_checkpoint`
 
 ## ExperimentGrid.load_results
 

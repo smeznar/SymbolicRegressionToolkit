@@ -34,6 +34,7 @@ from SRToolkit.approaches import Approach, ProGED
 from SRToolkit.dataset import Benchmark, Dataset, data_cache
 from SRToolkit.dataset.sampling import UniformSampling
 from SRToolkit.evaluation.callbacks import ExperimentEvent
+from SRToolkit.evaluation.model_store import ModelStore
 from SRToolkit.evaluation.results import Results
 from SRToolkit.experiments import ExperimentGrid, ExperimentInfo, ExperimentJob
 from SRToolkit.utils import SymbolLibrary
@@ -220,18 +221,42 @@ def _before_lock(monkeypatch, action):
     monkeypatch.setattr(fcntl, "flock", flock)
 
 
-def _grid_with_statuses(tmp_path, monkeypatch):
+def _grid_with_statuses(tmp_path, monkeypatch, budget=-1):
     """A grid of seeds 7-11: 7 done, 8 crashed, 9 running (lock held by the caller), 10 interrupted,
-    11 not started."""
+    11 not started. ``budget`` is the dataset's max_evaluations."""
     isolate_cache(monkeypatch, tmp_path / "cache")
     run = tmp_path / "run"
-    grid = make_grid(str(run), approaches=[ScriptedApproach(raise_seed=8, kill_seed=10)], num_experiments=5)
+    grid = make_grid(
+        str(run), datasets=[make_dataset(max_evaluations=budget)],
+        approaches=[ScriptedApproach(raise_seed=8, kill_seed=10)], num_experiments=5,
+    )  # fmt: skip
     grid.build_job("ds1", "scripted", 7).run()
     with pytest.raises(RuntimeError, match="boom"):
         grid.build_job("ds1", "scripted", 8).run()
     with pytest.raises(KeyboardInterrupt):
         grid.build_job("ds1", "scripted", 10).run()
     return grid, run / "ds1" / "scripted" / "exp_9.lock"
+
+
+def _running_with_checkpoint(tmp_path, monkeypatch):
+    """_grid_with_statuses with budget 1000, but seed 10 (3 calls checkpointed) is the running one."""
+    grid, _ = _grid_with_statuses(tmp_path, monkeypatch, budget=1000)
+    return grid, tmp_path / "run" / "ds1" / "scripted" / "exp_10.lock"
+
+
+def _unreadable_checkpoint(tmp_path, monkeypatch):
+    """_grid_with_statuses with garbage in the checkpoint of the crashed seed 8."""
+    grid, lock = _grid_with_statuses(tmp_path, monkeypatch)
+    (tmp_path / "run" / "ds1" / "scripted" / "exp_8.sqlite").write_text("not a database")
+    return grid, lock
+
+
+def _best_after_three_calls(dataset):
+    """The best error after SCRIPTED_CALLS[:3], as progress shows it: X_0 + C, with the least-squares
+    C = mean(y - X_0) clipped to the constant bounds (the RMSE is convex in C)."""
+    residual = dataset.y - dataset.X[:, 0]
+    c = np.clip(residual.mean(), *dataset.constant_bounds)
+    return f"{np.sqrt(np.mean((residual - c) ** 2)):.3g}"
 
 
 def _clear_log():
@@ -349,7 +374,7 @@ def _done_grid(tmp_path, monkeypatch):
 
 
 def _triples(grid):
-    return [(job.approach_name, job.dataset_name, job.seed) for job in grid.create_jobs(skip_completed=False)]
+    return [(job.approach_name, job.dataset_name, job.seed) for job in grid.jobs()]
 
 
 def _no_fcntl(monkeypatch):
@@ -895,13 +920,13 @@ class TestGridSetup:
         capsys.readouterr()
         grid = ExperimentGrid(*given, 2, str(tmp_path / "run"), initial_seed=7)
         assert capsys.readouterr().out == ""  # adding a benchmark lists nothing
-        jobs = grid.create_jobs()
+        jobs = grid.jobs(state="remaining")
         assert (sorted({(j.approach_name, j.dataset_name) for j in jobs}), len(jobs)) == (pairs, 2 * len(pairs))
 
     def test_grid_defaults(self, tmp_path):
         """Seeds start at 0; jobs get the documented default settings. (clause)"""
         grid = ExperimentGrid(make_dataset(), ScriptedApproach(), 2, str(tmp_path / "run"))
-        jobs = grid.create_jobs()
+        jobs = grid.jobs(state="remaining")
         assert [job.seed for job in jobs] == [0, 1]
         assert dataclasses.replace(jobs[0].info, result_path=None) == ExperimentInfo(
             0, None, 20, None, False, 300.0, True
@@ -1026,11 +1051,12 @@ class TestGridSetup:
             (lambda grid, tmp_path: grid.materialize_data(), True),
             (lambda grid, tmp_path: grid.save_commands(str(tmp_path / "cmds.txt")), True),
             (lambda grid, tmp_path: grid.save_commands(str(tmp_path / "cmds.txt"), materialize_data=False), False),
+            (lambda grid, tmp_path: grid.jobs(), False),
         ],
-        ids=["materialize_data", "save_commands", "save_commands-disabled"],
+        ids=["materialize_data", "save_commands", "save_commands-disabled", "jobs"],
     )
     def test_data_is_cached_unless_disabled(self, tmp_path, monkeypatch, fill, cached):
-        """materialize_data and save_commands cache the data, unless disabled. (clause)"""
+        """save_commands caches the data unless disabled; jobs never. (clause)"""
         isolate_cache(monkeypatch, tmp_path)
         grid = make_grid(str(tmp_path / "run"), approaches=[ScriptedApproach()])
         assert not data_cache.dataset_path("unit_test", "1.0.0", "ds1").exists()
@@ -1151,42 +1177,134 @@ class TestGridJobs:
         with pytest.raises(ValueError, match="seed"):
             grid.build_job("ds1", "scripted", seed)
 
-    def test_create_jobs_covers_cross_product_in_order(self, tmp_path):
-        """create_jobs lists every triple: approach, dataset, seed order. (clause)"""
+    @pytest.mark.parametrize(
+        "grid_kwargs, key, expected",
+        [
+            (
+                {"datasets": [make_dataset("ds1"), make_dataset("ds2")], "approaches": [ScriptedApproach(), SteppedApproach()]},
+                lambda j: (j.approach_name, j.dataset_name, j.seed),
+                [
+                    ("scripted", "ds1", 7), ("scripted", "ds1", 8), ("scripted", "ds2", 7), ("scripted", "ds2", 8),
+                    ("stepped", "ds1", 7), ("stepped", "ds1", 8), ("stepped", "ds2", 7), ("stepped", "ds2", 8),
+                ],
+            ),
+            (
+                {"approaches": [ScriptedApproach()], "noise_levels": [0, 0.1]},
+                lambda j: (j.info.noise_level, j.seed),
+                [(0.0, 7), (0.0, 8), (0.1, 7), (0.1, 8)],
+            ),
+            (
+                {"approaches": [ScriptedApproach()], "num_experiments": 1, "noise_levels": [0, 0.1, 0.01],
+                 "noise_kinds": ["laplace", "gaussian"]},
+                lambda j: (j.info.noise_level, j.info.noise_kind if j.info.noise_level else "none"),
+                [(0.0, "none"), (0.1, "laplace"), (0.01, "laplace"), (0.1, "gaussian"), (0.01, "gaussian")],
+            ),
+        ],
+        ids=["datasets-approaches-seeds", "clean-before-noise", "kind-then-level-in-grid-order"],
+    )  # fmt: skip
+    def test_jobs_covers_cross_product_in_order(self, tmp_path, grid_kwargs, key, expected):
+        """Every job, by approach, dataset, noise condition, seed. (clause)"""
+        grid = make_grid(str(tmp_path / "run"), **grid_kwargs)
+        assert [key(job) for job in grid.jobs()] == expected
+
+    @pytest.mark.parametrize(
+        "state, seeds",
+        [
+            (None, [7, 8, 9, 10, 11]),
+            ("remaining", [8, 10, 11]),
+            ("unfinished", [8, 10]),
+            (["done", "running"], [7, 9]),
+            ("not started", [11]),
+            (["crashed", "unfinished"], [8, 10]),
+        ],
+        ids=["all", "remaining", "unfinished", "list", "one-state", "overlapping-states"],
+    )
+    def test_jobs_filters_by_state(self, tmp_path, monkeypatch, state, seeds):
+        """state keeps jobs in the named states; groups expand. (clause)"""
+        grid, lock = _grid_with_statuses(tmp_path, monkeypatch)  # 7 done, 8 crashed, 9 running, 10 interrupted
+        with held_lock(lock):
+            jobs = grid.jobs(state=state)
+        assert [job.seed for job in jobs] == seeds
+
+    @pytest.mark.parametrize(
+        "filters, expected",
+        [
+            ({"dataset": "ds2", "seed": [8], "noise": [0]}, [("scripted", "ds2", 8, 0.0, "gaussian"), ("stepped", "ds2", 8, 0.0, "gaussian")]),
+            ({"approach": "stepped", "dataset": "ds1", "noise": 0}, [("stepped", "ds1", 7, 0.0, "gaussian"), ("stepped", "ds1", 8, 0.0, "gaussian")]),
+            (
+                {"approach": "scripted", "dataset": "ds1", "seed": 7, "noise_kind": "laplace"},
+                [("scripted", "ds1", 7, 0.0, "gaussian"), ("scripted", "ds1", 7, 0.1, "laplace")],
+            ),
+            (
+                {"approach": "scripted", "dataset": "ds1", "seed": 7, "noise": 0.1},
+                [("scripted", "ds1", 7, 0.1, "gaussian"), ("scripted", "ds1", 7, 0.1, "laplace")],
+            ),
+            ({"approach": "scripted", "dataset": "ds1", "seed": 7, "noise": 0.1, "noise_kind": "laplace"}, [("scripted", "ds1", 7, 0.1, "laplace")]),
+            ({"approach": "scripted", "dataset": "ds1", "seed": np.int64(8), "noise": np.float64(0)}, [("scripted", "ds1", 8, 0.0, "gaussian")]),
+        ],
+        ids=["dataset-and-seed", "approach-and-no-noise", "kind-keeps-clean", "level-every-kind", "level-and-kind", "numpy-scalars"],
+    )  # fmt: skip
+    def test_jobs_filters_by_axis(self, tmp_path, filters, expected):
+        """Axis filters take a value or list; noise_kind keeps clean jobs. (clause)"""
         grid = make_grid(
             str(tmp_path / "run"),
             datasets=[make_dataset("ds1"), make_dataset("ds2")],
             approaches=[ScriptedApproach(), SteppedApproach()],
+            noise_levels=[0, 0.1],
+            noise_kinds=["gaussian", "laplace"],
         )
-        assert [(j.approach_name, j.dataset_name, j.seed) for j in grid.create_jobs()] == [
-            ("scripted", "ds1", 7), ("scripted", "ds1", 8), ("scripted", "ds2", 7), ("scripted", "ds2", 8),
-            ("stepped", "ds1", 7), ("stepped", "ds1", 8), ("stepped", "ds2", 7), ("stepped", "ds2", 8),
-        ]  # fmt: skip
+        jobs = grid.jobs(**filters)
+        assert [
+            (j.approach_name, j.dataset_name, j.seed, j.info.noise_level, j.info.noise_kind) for j in jobs
+        ] == expected
 
-    @pytest.mark.parametrize("skip, seeds", [(True, [8, 10, 11]), (False, [7, 8, 9, 10, 11])], ids=["skip", "all"])
-    def test_create_jobs_skips_done_and_running(self, tmp_path, monkeypatch, skip, seeds):
-        """skip_completed leaves out done and running jobs only. (clause)"""
-        grid, lock = _grid_with_statuses(tmp_path, monkeypatch)  # 7 done, 8 crashed, 9 running, 10 interrupted
-        with held_lock(lock):
-            jobs = grid.create_jobs() if skip else grid.create_jobs(skip_completed=False)
-        assert [job.seed for job in jobs] == seeds
+    def test_jobs_uses_the_grids_values_once(self, tmp_path):
+        """Equal values of other types and repeats select a job once, with the grid's seed. (regression)"""
+        grid = make_grid(str(tmp_path / "run"), approaches=[ScriptedApproach()])
+        jobs = grid.jobs(seed=[7.0, np.int64(7), 7], noise=[np.float64(0), 0])
+        assert [(type(job.seed), os.path.basename(job.result_path)) for job in jobs] == [(int, "exp_7.json")]
+
+    @pytest.mark.parametrize(
+        "filters, match",
+        [
+            ({"state": "finished"}, "Unknown job state 'finished'"),
+            ({"dataset": ["ds1", "ds9"]}, r"dataset \['ds9'\] not in the grid"),
+            ({"approach": "x"}, "approach"),
+            ({"seed": 0}, "seed"),
+            ({"noise": 0.5}, "noise"),
+            ({"noise_kind": "uniform"}, "noise_kind"),
+        ],
+        ids=["state", "dataset", "approach", "seed", "noise", "noise-kind"],
+    )
+    def test_jobs_rejects_unknown_filter_values(self, tmp_path, filters, match):
+        """A value not in the grid raises ValueError. (clause)"""
+        grid = make_grid(str(tmp_path / "run"), approaches=[ScriptedApproach()], noise_levels=[0, 0.1])
+        with pytest.raises(ValueError, match=match):
+            grid.jobs(**filters)
 
 
 class TestGridCommands:
     @pytest.mark.parametrize(
-        "done, skip, seeds",
-        [((7,), True, ["8"]), ((7,), False, ["7 --rerun", "8"]), ((7, 8), True, [])],
-        ids=["skip-done", "all-reruns-done", "every-job-skipped"],
+        "done, select, rerun, seeds",
+        [
+            ((7,), lambda grid: None, False, ["8"]),
+            ((7,), lambda grid: grid.jobs(), False, ["7", "8"]),
+            ((7,), lambda grid: grid.jobs(), True, ["7 --rerun", "8"]),
+            ((7, 8), lambda grid: None, False, []),
+            ((), lambda grid: [], False, []),
+        ],
+        ids=["remaining-by-default", "given-jobs", "rerun-marks-done", "no-job", "empty-jobs"],
     )
-    def test_save_commands_writes_one_line_per_job(self, tmp_path, done, skip, seeds):
-        """One run_job line per job, --rerun on done ones if not skipped. (clause)"""
+    def test_save_commands_writes_one_line_per_job(self, tmp_path, done, select, rerun, seeds):
+        """One run_job line per given job (default: remaining); rerun: --rerun on done ones. (clause)"""
         run = tmp_path / "run"
         grid = make_grid(str(run), approaches=[ScriptedApproach()])
         for seed in done:
             grid.build_job("ds1", "scripted", seed).run()
         commands = tmp_path / "cmds.txt"
-        kwargs = {} if skip else {"skip_completed": False}  # skipping is the default
-        returned = grid.save_commands(str(commands), python_executable="py", materialize_data=False, **kwargs)
+        returned = grid.save_commands(
+            str(commands), jobs=select(grid), rerun=rerun, python_executable="py", materialize_data=False
+        )
         prefix = (
             f"py -m SRToolkit.experiments run_job --grid {run / 'grid.json'} --dataset ds1 --approach scripted --seed "
         )
@@ -1225,31 +1343,182 @@ class TestGridCommands:
         assert not (tmp_path / "prepare_cmds.txt").exists()
 
     @pytest.mark.parametrize(
-        "setup, expected",
+        "setup, kwargs, expected",
         [
             (
                 _grid_with_statuses,
+                {},
                 [
-                    ["Dataset", "scripted"], ["ds1", "1/5"], [], ["running", "1,", "interrupted", "1,", "crashed", "1"],
-                    ["crashed", "ds1", "/", "scripted", "/", "seed", "8"],
-                    ["interrupted", "ds1", "/", "scripted", "/", "seed", "10"],
+                    "5 jobs: 1 dataset × 1 approach × 5 seeds",
+                    "done 1 (20%) · running 1 · interrupted 1 · crashed 1 · not started 1",
+                    "",
+                    "Dataset   scripted",
+                    "------------------",
+                    "ds1      1/5 ▸1 ✗2",
+                    "",
+                    "crashed      ds1  scripted  seed 8   3 evaluations · best <best> · Ns",
+                    "running      ds1  scripted  seed 9",
+                    "interrupted  ds1  scripted  seed 10  3 evaluations · best <best> · Ns",
                 ],
             ),
-            (_done_grid, [["Dataset", "scripted", "stepped"], ["ds1", "1/1", "1/1"]]),
+            (
+                _grid_with_statuses,
+                {"state": None},
+                [
+                    "5 jobs: 1 dataset × 1 approach × 5 seeds",
+                    "done 1 (20%) · running 1 · interrupted 1 · crashed 1 · not started 1",
+                    "",
+                    "Dataset   scripted",
+                    "------------------",
+                    "ds1      1/5 ▸1 ✗2",
+                    "",
+                    "done         ds1  scripted  seed 7",
+                    "crashed      ds1  scripted  seed 8   3 evaluations · best <best> · Ns",
+                    "running      ds1  scripted  seed 9",
+                    "interrupted  ds1  scripted  seed 10  3 evaluations · best <best> · Ns",
+                    "not started  ds1  scripted  seed 11",
+                ],
+            ),
+            (
+                _grid_with_statuses,
+                {"state": []},
+                [
+                    "5 jobs: 1 dataset × 1 approach × 5 seeds",
+                    "done 1 (20%) · running 1 · interrupted 1 · crashed 1 · not started 1",
+                    "",
+                    "Dataset   scripted",
+                    "------------------",
+                    "ds1      1/5 ▸1 ✗2",
+                ],
+            ),
+            (
+                _running_with_checkpoint,
+                {},
+                [
+                    "5 jobs: 1 dataset × 1 approach × 5 seeds",
+                    "done 1 (20%) · running 1 · crashed 1 · not started 2",
+                    "",
+                    "Dataset   scripted",
+                    "------------------",
+                    "ds1      1/5 ▸1 ✗1",
+                    "",
+                    "crashed  ds1  scripted  seed 8   3/1,000 evaluations · best <best> · Ns",
+                    "running  ds1  scripted  seed 10  3/1,000 evaluations · best <best> · Ns",
+                ],
+            ),
+            (
+                _grid_with_statuses,
+                {"state": "not started", "seed": [10, 11], "by": "dataset"},
+                [
+                    "2 jobs: 1 dataset × 1 approach × 2 seeds",
+                    "done 0 (0%) · interrupted 1 · not started 1",
+                    "",
+                    "Approach     ds1",
+                    "----------------",
+                    "scripted  0/2 ✗1",
+                    "",
+                    "not started  ds1  scripted  seed 11",
+                ],
+            ),
+            (
+                _done_grid,
+                {},
+                [
+                    "2 jobs: 1 dataset × 2 approaches × 1 seed",
+                    "done 2 (100%)",
+                    "",
+                    "Dataset  scripted  stepped",
+                    "--------------------------",
+                    "ds1           1/1      1/1",
+                ],
+            ),
         ],
-        ids=["mixed", "all-done"],
+        ids=["mixed", "filtered-by-dataset", "all-done", "state-none-lists-all", "state-empty-lists-none",
+             "running-with-checkpoint"],
     )  # fmt: skip
-    def test_progress_prints_table_and_unfinished_jobs(self, tmp_path, monkeypatch, capsys, setup, expected):
-        """progress prints an aligned done/total table, then unfinished jobs. (clause)"""
+    def test_progress_prints_summary_table_and_jobs(self, tmp_path, monkeypatch, capsys, setup, kwargs, expected):
+        """Summary, aligned table with markers, then listed jobs with checkpoint details. (clause)"""
         grid, lock = setup(tmp_path, monkeypatch)
         with held_lock(lock) if lock else contextlib.nullcontext():
             capsys.readouterr()
-            grid.progress()
-        out = capsys.readouterr().out.splitlines()
-        assert set(out[1]) == {"-"}
-        assert out[2].endswith(expected[1][-1])  # counts are right-aligned
-        assert len({len(line) for line in out[:3]}) == 1  # header, rule and the one dataset row line up
-        assert [line.split() for line in [out[0], *out[2:]]] == expected
+            grid.progress(**kwargs)
+        best = _best_after_three_calls(make_dataset())
+        out = re.sub(r"\d+s$", "Ns", capsys.readouterr().out, flags=re.M).splitlines()
+        assert out == [line.replace("<best>", best) for line in expected]
+
+    @pytest.mark.parametrize(
+        "kwargs, match",
+        [({"by": "seed"}, "by"), ({"state": "finished"}, "finished"), ({"dataset": "zz"}, "dataset")],
+        ids=["unknown-by", "unknown-state", "dataset-not-in-grid"],
+    )
+    def test_progress_rejects_invalid_arguments(self, tmp_path, kwargs, match):
+        """An unknown by or state, or a value not in the grid, raises. (clause)"""
+        grid = make_grid(str(tmp_path / "run"), approaches=[ScriptedApproach()])
+        with pytest.raises(ValueError, match=match):
+            grid.progress(**kwargs)
+
+    @pytest.mark.parametrize(
+        "filters", [{"approach": []}, {"dataset": []}, {"seed": []}], ids=["approach", "dataset", "seed"]
+    )
+    def test_empty_filter_selects_no_job(self, tmp_path, capsys, filters):
+        """An empty list selects nothing; progress says so. (implied)"""
+        grid = make_grid(str(tmp_path / "run"), approaches=[ScriptedApproach()])
+        grid.progress(**filters)
+        assert (grid.jobs(**filters), capsys.readouterr().out) == ([], "No jobs selected.\n")
+
+    def test_progress_listed_job_without_checkpoint(self, tmp_path, monkeypatch, capsys):
+        """A listed job whose checkpoint is gone (e.g. it just finished) gets no details. (regression)"""
+        grid = make_grid(str(tmp_path / "run"), approaches=[ScriptedApproach()], num_experiments=1)
+        monkeypatch.setattr(ExperimentJob, "status", property(lambda job: "running"))
+        grid.progress()
+        assert capsys.readouterr().out.splitlines()[-1] == "running  ds1  scripted  seed 7"
+
+    def test_progress_unreadable_checkpoint_shows_no_details(self, tmp_path, monkeypatch, capsys):
+        """A listed job with an unreadable checkpoint gets no details. (detail)"""
+        grid, lock = _unreadable_checkpoint(tmp_path, monkeypatch)
+        with held_lock(lock):
+            capsys.readouterr()
+            grid.progress(state="crashed")
+        assert capsys.readouterr().out.splitlines()[-2:] == ["", "crashed  ds1  scripted  seed 8"]
+
+    @pytest.mark.parametrize(
+        "seconds, shown",
+        [(59, "59s"), (60, "1m00s"), (3599, "59m59s"), (3600, "1h00m")],
+        ids=["seconds", "one-minute", "under-an-hour", "one-hour"],
+    )
+    def test_progress_wall_time_formats(self, tmp_path, capsys, seconds, shown):
+        """Wall time shows as Ns under a minute, MmSSs, then HhMMm. (detail)"""
+        grid = make_grid(str(tmp_path / "run"), approaches=[ScriptedApproach(raise_seed=7)], num_experiments=1)
+        with pytest.raises(RuntimeError, match="boom"):
+            grid.build_job("ds1", "scripted", 7).run()
+        store = ModelStore(str(tmp_path / "run" / "ds1" / "scripted" / "exp_7.sqlite"), "resume")
+        store.set_header("wall_time", seconds)
+        store.commit()
+        store.close()
+        capsys.readouterr()
+        grid.progress(state="crashed")
+        best = _best_after_three_calls(make_dataset())
+        assert capsys.readouterr().out.splitlines()[-1] == (
+            f"crashed  ds1  scripted  seed 7  3 evaluations · best {best} · {shown}"
+        )
+
+    @pytest.mark.parametrize(
+        "by, columns, long",
+        [(None, "200", True), ("approach", "17", True), ("approach", "18", False)],
+        ids=["by-none", "too-wide", "fits"],
+    )
+    def test_progress_long_table(self, tmp_path, monkeypatch, capsys, by, columns, long):
+        """by=None, or a table wider than the terminal: one row per combination. (clause)"""
+        grid, lock = _grid_with_statuses(tmp_path, monkeypatch)  # the wide table is 18 characters wide
+        monkeypatch.setenv("COLUMNS", columns)
+        with held_lock(lock):
+            capsys.readouterr()
+            grid.progress(state=[], by=by)
+        table = capsys.readouterr().out.splitlines()[3:]
+        if long:
+            assert table == ["Dataset  Approach   Progress", "-" * 28, "ds1      scripted  1/5 ▸1 ✗2"]
+        else:
+            assert table == ["Dataset   scripted", "-" * 18, "ds1      1/5 ▸1 ✗2"]
 
     @pytest.mark.parametrize("done", [(7, 9), ()], ids=["two-of-three-done", "none-done"])
     def test_load_results_merges_done_experiments(self, tmp_path, done):
@@ -1268,7 +1537,7 @@ class TestGridCommands:
             grid.load_results(dataset, approach)
 
     def test_save_commands_skipping_done_jobs_never_reruns(self, tmp_path, monkeypatch):
-        """A job finished while writing gets no --rerun line when skipping. (regression)"""
+        """A job finished while writing gets no --rerun line without rerun. (regression)"""
         grid = make_grid(str(tmp_path / "run"), num_experiments=1)
         reads = iter(["not started", "done"])  # finished between the two reads
         monkeypatch.setattr(ExperimentJob, "status", property(lambda job: next(reads, "done")))
@@ -1288,7 +1557,7 @@ class TestGridRecipe:
         text = json.dumps(grid.to_dict())
         assert str(tmp_path) not in text
         rebuilt = ExperimentGrid.from_dict(json.loads(text), results_dir=run, adapted_states=states)
-        assert [j.info for j in rebuilt.create_jobs()] == [j.info for j in grid.create_jobs()]
+        assert [j.info for j in rebuilt.jobs(state="remaining")] == [j.info for j in grid.jobs(state="remaining")]
         _clear_log()
         rebuilt.build_job("ds1", "scripted", 7).run()
         assert len(EventLog.events) == len(SCRIPTED_CALLS)  # the callbacks travel with the recipe
@@ -1303,7 +1572,7 @@ class TestGridRecipe:
         grid.add_approach(ScriptedApproach())
         grid.save()
         loaded = ExperimentGrid.from_dict(str(run / "grid.json"))
-        assert [j.info for j in loaded.create_jobs()] == [j.info for j in grid.create_jobs()]
+        assert [j.info for j in loaded.jobs(state="remaining")] == [j.info for j in grid.jobs(state="remaining")]
 
     def test_from_dict_path_defaults_and_overrides(self, tmp_path, monkeypatch):
         """A grid.json gives results_dir and states unless they are given. (clause)"""
@@ -1383,7 +1652,7 @@ class TestGridRecipe:
         change(d, monkeypatch)  # newer-srtk_version: the recipe's version is now above the installed one
         with pytest.warns(UserWarning, match=re.escape(match)):
             grid = ExperimentGrid.from_dict(d, results_dir=run)
-        assert len(grid.create_jobs()) == 2
+        assert len(grid.jobs(state="remaining")) == 2
 
     def test_from_dict_builtin_alias_not_warned(self, tmp_path):
         """A dotless *_class alias is not reported as unimportable. (implied)"""
@@ -1393,7 +1662,7 @@ class TestGridRecipe:
         with warnings.catch_warnings():
             warnings.simplefilter("error")
             grid = ExperimentGrid.from_dict(d, results_dir=run)
-        assert len(grid.create_jobs()) == 2
+        assert len(grid.jobs(state="remaining")) == 2
 
     def test_from_dict_warning_lists_each_missing_class_once(self, tmp_path):
         """One warning lists every unimportable class, each once. (detail)"""
@@ -1435,7 +1704,7 @@ class TestGridNoise:
         """Level 0 once, then every kind with every other level. (clause)"""
         run = tmp_path / "run"
         grid = _noise_grid(run, noise_levels=[0, 0.01, 0.1, 0.01], noise_kinds=["laplace", "gaussian", "laplace"])
-        jobs = grid.create_jobs()
+        jobs = grid.jobs(state="remaining")
         assert sorted(_folder(job, run) for job in jobs) == [
             "ds1", "ds1_gaussian0.01", "ds1_gaussian0.1", "ds1_laplace0.01", "ds1_laplace0.1",
         ]  # fmt: skip
@@ -1444,7 +1713,7 @@ class TestGridNoise:
         }  # fmt: skip
         assert (grid.noise_levels, grid.noise_kinds) == ([0.0, 0.01, 0.1], ["laplace", "gaussian"])
         no_clean = _noise_grid(tmp_path / "run2", noise_levels=[0.1])  # noise_kinds=None: gaussian
-        assert [_folder(job, tmp_path / "run2") for job in no_clean.create_jobs()] == ["ds1_gaussian0.1"]
+        assert [_folder(job, tmp_path / "run2") for job in no_clean.jobs(state="remaining")] == ["ds1_gaussian0.1"]
 
     def test_noisy_job_data_and_results(self, tmp_path):
         """A job adds noise to y seeded by its seed; its result records it. (clause)"""
@@ -1476,12 +1745,14 @@ class TestGridNoise:
         grid.save()
         loaded = ExperimentGrid.from_dict(str(run / "grid.json"))
         assert (loaded.noise_levels, loaded.noise_kinds) == ([0.0, 0.01], ["uniform"])
-        assert [job.result_path for job in loaded.create_jobs()] == [job.result_path for job in grid.create_jobs()]
+        assert [job.result_path for job in loaded.jobs(state="remaining")] == [
+            job.result_path for job in grid.jobs(state="remaining")
+        ]
         old = {k: v for k, v in grid.to_dict().items() if not k.startswith("noise")}
         assert ExperimentGrid.from_dict(old, results_dir=str(run)).noise_levels == [0.0]
 
     def test_noise_commands_and_progress(self, tmp_path, capsys):
-        """Commands carry --noise/--noise-kind; progress has a row per condition. (clause)"""
+        """Commands carry --noise/--noise-kind; progress has a noise axis. (clause)"""
         run = tmp_path / "run"
         grid = make_grid(str(run), approaches=[ScriptedApproach(raise_seed=8)], noise_levels=[0, 0.01])
         commands = tmp_path / "cmds.txt"
@@ -1495,11 +1766,36 @@ class TestGridNoise:
             grid.build_job("ds1", "scripted", 8, 0.01).run()
         capsys.readouterr()
         grid.progress()
-        rows = [line.split() for line in capsys.readouterr().out.splitlines()[2:]]
-        assert rows == [
-            ["ds1", "0/2"], ["ds1_gaussian0.01", "1/2"], [], ["crashed", "1"],
-            ["crashed", "ds1_gaussian0.01", "/", "scripted", "/", "seed", "8"],
-        ]  # fmt: skip
+        out = re.sub(r"\d+s$", "Ns", capsys.readouterr().out, flags=re.M).splitlines()
+        best = _best_after_three_calls(make_dataset().with_noise(0.01, seed=8))
+        assert out == [
+            "4 jobs: 1 dataset × 2 noise conditions × 1 approach × 2 seeds",
+            "done 1 (25%) · crashed 1 · not started 2",
+            "",
+            "Dataset  Noise          scripted",
+            "--------------------------------",
+            "ds1      none                0/2",
+            "ds1      gaussian 0.01    1/2 ✗1",
+            "--------------------------------",
+            "Total                     1/4 ✗1",
+            "",
+            f"crashed  ds1  gaussian 0.01  scripted  seed 8  3 evaluations · best {best} · Ns",
+        ]
+        grid.progress(by="noise", state=[])
+        assert capsys.readouterr().out.splitlines()[3:] == [
+            "Dataset  Approach  none  gaussian 0.01",
+            "--------------------------------------",
+            "ds1      scripted   0/2         1/2 ✗1",
+        ]
+        grid.progress(noise=0.01, state=[])  # the grid decides the noise column, the selection the count
+        assert capsys.readouterr().out.splitlines() == [
+            "2 jobs: 1 dataset × 1 noise condition × 1 approach × 2 seeds",
+            "done 1 (50%) · crashed 1",
+            "",
+            "Dataset  Noise          scripted",
+            "--------------------------------",
+            "ds1      gaussian 0.01    1/2 ✗1",
+        ]
 
     def test_noise_conditions_share_adapted_state(self, tmp_path):
         """All conditions of a dataset share its adapted state. (clause)"""
@@ -1508,7 +1804,7 @@ class TestGridNoise:
             tmp_path / "run", approaches=[OnceApproach()], adapted_states={"once": {"ds1": state}},
             noise_levels=[0, 0.1],
         )  # fmt: skip
-        assert [job.info.adapted_state_path for job in grid.create_jobs()] == [state, state]
+        assert [job.info.adapted_state_path for job in grid.jobs(state="remaining")] == [state, state]
         prepare = grid.save_commands(str(tmp_path / "cmds.txt"), materialize_data=False)
         lines = [line.split() for line in open(prepare).read().splitlines() if line and not line.startswith("#")]
         assert [line[3:] for line in lines] == [
@@ -1520,7 +1816,7 @@ class TestGridNoise:
         run = tmp_path / "run"
         _noise_grid(run).build_job("ds1", "scripted", 7).run()
         grid = _noise_grid(run, noise_levels=[0, 0.1])
-        assert [_folder(job, run) for job in grid.create_jobs()] == ["ds1_gaussian0.1"]
+        assert [_folder(job, run) for job in grid.jobs(state="remaining")] == ["ds1_gaussian0.1"]
         assert len(grid.load_results("ds1", "scripted")) == 1
 
     def test_level_zero_accepts_any_dataset(self, tmp_path):
@@ -1528,7 +1824,7 @@ class TestGridNoise:
         run = tmp_path / "run"
         noisy = _noisy_dataset()
         grid = _noise_grid(run, datasets=[_bed_dataset(), noisy], noise_levels=[0])
-        assert sorted(_folder(job, run) for job in grid.create_jobs()) == sorted(["b", noisy.dataset_name])
+        assert sorted(_folder(job, run) for job in grid.jobs(state="remaining")) == sorted(["b", noisy.dataset_name])
 
     @pytest.mark.parametrize(
         "dataset, match", [(_bed_dataset, "does not use y"), (_noisy_dataset, "already")], ids=["bed", "noise-on-noise"]

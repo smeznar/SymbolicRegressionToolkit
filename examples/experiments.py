@@ -28,8 +28,9 @@ grid = ExperimentGrid(
 )
 
 # ---------------------------------------------- Running jobs and tracking progress ------------------------------
-# create_jobs returns the jobs that are not done; an interrupted or crashed job resumes from its checkpoint.
-for job in grid.create_jobs():
+# jobs(state="remaining") returns the jobs that are neither done nor running; an interrupted or crashed job
+# resumes from its checkpoint.
+for job in grid.jobs(state="remaining"):
     print("Running", job)
     job.run()
 
@@ -64,7 +65,7 @@ commands = [line for line in (OUT / "edhie" / "commands.txt").read_text().splitl
 print(f"\n{len(commands)} commands to run", *commands[:1], sep="\n")
 
 # Here they run in this process instead.
-for job in grid.create_jobs():
+for job in grid.jobs(state="remaining"):
     job.run()
 grid.progress()
 

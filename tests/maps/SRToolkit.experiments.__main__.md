@@ -21,10 +21,11 @@ needs); what the four subcommands do beyond the CLI (tested in `tests/experiment
 - adapt without a pair fills every missing state, and only those. → `adapt_all_missing_pairs`
 - adapt with a pair adapts it alone; only --force overwrites its state. → `adapt_one_pair`
 - adapt skips a pair whose approach does not adapt once. → `adapt_skips_pair_not_adapting_once`
-- commands writes one line per job not done or running; --all every job. → `commands_lists_jobs_not_done_or_running`
+- commands writes one line per selected job (default: not done or running); --state / --seed filter; --rerun
+  marks done ones. → `commands_lists_selected_jobs`
 - commands writes prepare_<out> and a message naming it only when needed. → `commands_writes_prepare_file`
 - commands fetches every dataset into the cache first. → `commands_fetches_datasets_into_cache`
-- progress prints the grid's table and its unfinished jobs. → `progress_prints_grid_progress`
+- progress prints what grid.progress prints, with the same filters and --by (`none`: by=None). → `progress_prints_grid_progress`
 
 **Guarantees**
 - Each line written by commands is a run_job call that runs its job. → `commands_line_runs_its_job`
@@ -35,7 +36,9 @@ needs); what the four subcommands do beyond the CLI (tested in `tests/experiment
 
 **Raises**
 - SystemExit(2): a bad command line (no or unknown subcommand, a missing option, a non-integer
-  seed, a non-number noise level). → `invalid_command_line_exits_2`
+  seed, a non-number noise level, an unknown --state or --by choice). → `invalid_command_line_exits_2`
+- ValueError: a --dataset, --approach, --seed, --noise or --noise-kind value not in the grid, in commands
+  and progress (each option reaches the grid). → `filters_reach_the_grid`
 - SystemExit(2): adapt with --force without a pair, or only one of --dataset / --approach; the
   message goes to stderr. → `adapt_usage_errors`
 

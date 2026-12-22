@@ -116,6 +116,8 @@ class TestEntryPoint:
             (["commands", "--out", "C"], "--grid"),
             (["commands", "--grid", "G"], "--out"),
             (["progress"], "--grid"),
+            (["progress", "--grid", "G", "--state", "finished"], "--state"),
+            (["progress", "--grid", "G", "--by", "seed"], "--by"),
         ],
         ids=[
             "no-subcommand",
@@ -130,6 +132,8 @@ class TestEntryPoint:
             "commands-missing-grid",
             "commands-missing-out",
             "progress-missing-grid",
+            "progress-unknown-state",
+            "progress-unknown-by",
         ],
     )
     def test_invalid_command_line_exits_2(self, tmp_path, monkeypatch, capsys, argv, names):
@@ -304,10 +308,17 @@ class TestAdapt:
 
 class TestCommands:
     @pytest.mark.parametrize(
-        "flags, seeds", [([], ["9"]), (["--all"], ["7 --rerun", "8", "9"])], ids=["default", "all"]
+        "flags, seeds",
+        [
+            ([], ["9"]),
+            (["--state", "all"], ["7", "8", "9"]),
+            (["--state", "done", "running", "--rerun"], ["7 --rerun", "8"]),
+            (["--state", "not-started", "--seed", "8", "9"], ["9"]),
+        ],
+        ids=["default", "all", "rerun-done", "filters"],
     )
-    def test_commands_lists_jobs_not_done_or_running(self, tmp_path, monkeypatch, flags, seeds):
-        """One line per job not done or running; --all: every job. (clause)"""
+    def test_commands_lists_selected_jobs(self, tmp_path, monkeypatch, flags, seeds):
+        """One line per selected job (default: not done or running); --rerun marks done ones. (clause)"""
         isolate_cache(monkeypatch, tmp_path / "cache")
         run = tmp_path / "run"
         make_grid(str(run), approaches=[ScriptedApproach()], num_experiments=3).save()
@@ -371,8 +382,17 @@ class TestCommands:
 
 
 class TestProgress:
-    def test_progress_prints_grid_progress(self, tmp_path, monkeypatch, capsys):
-        """progress prints the grid's table and its unfinished jobs. (clause)"""
+    @pytest.mark.parametrize(
+        "flags, kwargs",
+        [
+            ([], {}),
+            (["--state", "all", "--seed", "7", "8", "--by", "dataset"], {"state": None, "seed": [7, 8], "by": "dataset"}),
+            (["--by", "none"], {"by": None}),
+        ],
+        ids=["default", "filters", "by-none"],
+    )  # fmt: skip
+    def test_progress_prints_grid_progress(self, tmp_path, monkeypatch, capsys, flags, kwargs):
+        """progress prints what grid.progress prints, with the same filters. (clause)"""
         isolate_cache(monkeypatch, tmp_path / "cache")
         run = tmp_path / "run"
         approach = ScriptedApproach(kill_seed=8, raise_seed=9)
@@ -382,8 +402,31 @@ class TestProgress:
         with pytest.raises(RuntimeError, match="boom"):
             _cli_run_job(monkeypatch, run, seed=9)
         capsys.readouterr()
-        ExperimentGrid.from_dict(str(run / "grid.json")).progress()
+        ExperimentGrid.from_dict(str(run / "grid.json")).progress(**kwargs)
         expected = capsys.readouterr().out
-        assert _cli(monkeypatch, "progress", "--grid", str(run / "grid.json")) == 0
-        out = capsys.readouterr().out
-        assert (out, ["ds1", "1/3"] in [line.split() for line in out.splitlines()]) == (expected, True)
+        assert _cli(monkeypatch, "progress", "--grid", str(run / "grid.json"), *flags) == 0
+        assert capsys.readouterr().out == expected
+
+
+class TestFilters:
+    @pytest.mark.parametrize(
+        "flag, value, match",
+        [
+            ("--dataset", "zz", "dataset"),
+            ("--approach", "zz", "approach"),
+            ("--seed", "99", "seed"),
+            ("--noise", "0.5", "noise"),
+            ("--noise-kind", "laplace", "noise_kind"),
+        ],
+        ids=["dataset", "approach", "seed", "noise", "noise-kind"],
+    )
+    @pytest.mark.parametrize(
+        "subcommand", [["commands", "--out", "commands.sh"], ["progress"]], ids=["commands", "progress"]
+    )
+    def test_filters_reach_the_grid(self, tmp_path, monkeypatch, subcommand, flag, value, match):
+        """Each filter option is handed on to the grid's job selection. (implied)"""
+        isolate_cache(monkeypatch, tmp_path / "cache")
+        monkeypatch.chdir(tmp_path)
+        make_grid(str(tmp_path / "run"), approaches=[ScriptedApproach()], noise_levels=[0, 0.01]).save()
+        with pytest.raises(ValueError, match=match):
+            _cli(monkeypatch, *subcommand, "--grid", str(tmp_path / "run" / "grid.json"), flag, value)

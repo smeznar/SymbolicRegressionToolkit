@@ -14,14 +14,22 @@ Every subcommand takes ``--grid PATH``, the ``grid.json`` written by
 - ``adapt``: pre-adapt ``"once"``-scoped approaches: every pair whose adapted state is missing, or
   the one pair given by ``--dataset`` and ``--approach`` (with ``--force``, re-adapt it and
   overwrite its state). Pairs whose approach does not adapt once are skipped.
-- ``commands``: write ``--out``, a file of ``run_job`` lines, one per job that is not done or
-  running, so interrupted and crashed jobs are included and resume (with ``--all``, one per job,
-  done ones with ``--rerun``). It first re-saves ``grid.json`` to its results directory and
-  fetches every dataset into the cache. If some pairs still need adapting, it also writes
-  ``prepare_<name of out>`` next to it, which must be run to completion first.
-- ``progress``: print a dataset × approach table of done jobs (one row per dataset and noise
-  condition), then the counts of running, interrupted and crashed jobs and a list of the
-  interrupted and crashed ones.
+- ``commands``: write ``--out``, a file of ``run_job`` lines, one per selected job; by default
+  the jobs neither done nor running, so interrupted and crashed jobs resume. A done job's line
+  does nothing unless ``--rerun`` is given, which makes it run afresh. It first re-saves
+  ``grid.json`` to its results directory and fetches every dataset into the cache. If some pairs
+  still need adapting, it also writes ``prepare_<name of out>`` next to it, which must be run to
+  completion first.
+- ``progress``: print the jobs' counts by state and a table of done and total jobs per approach
+  (or per value of the axis ``--by`` names; one row per combination with ``--by none`` or when
+  the table is wider than the terminal), then one line per job in ``--state`` (default:
+  running, interrupted and crashed) with its evaluations, best error and wall time so far.
+
+``commands`` and ``progress`` select jobs with ``--state``, ``--dataset``, ``--approach``,
+``--seed``, ``--noise`` and ``--noise-kind``, each taking one or more values, as
+[ExperimentGrid.jobs][SRToolkit.experiments.experiment_grid.ExperimentGrid.jobs] does; a state is
+written ``not-started`` here, and ``--state all`` selects every state. In ``progress``, ``--state``
+chooses only the listed jobs; the counts and table cover every selected job.
 
 Usage errors (a missing or invalid option, ``--force`` without a pair) exit with status 2. Any
 other error (an unknown name or seed, an invalid grid, a failing search) ends with a traceback
@@ -34,6 +42,8 @@ python -m SRToolkit.experiments run_job --grid out/grid.json --dataset NG-1 --ap
 python -m SRToolkit.experiments run_job --grid out/grid.json --dataset NG-1 --approach ProGED --seed 42 \
     --noise 0.01 --noise-kind gaussian
 python -m SRToolkit.experiments progress --grid out/grid.json
+python -m SRToolkit.experiments progress --grid out/grid.json --approach ProGED --by noise
+python -m SRToolkit.experiments commands --grid out/grid.json --out out/rerun.txt --state crashed
 ```
 
 See Also:
@@ -43,8 +53,8 @@ See Also:
       runs (resuming, rerunning, interruption).
     - [ExperimentGrid.adapt_one][SRToolkit.experiments.experiment_grid.ExperimentGrid.adapt_one]:
       what ``adapt`` runs for each pair.
-    - [ExperimentGrid.progress][SRToolkit.experiments.experiment_grid.ExperimentGrid.progress]: the
-      table ``progress`` prints.
+    - [ExperimentGrid.progress][SRToolkit.experiments.experiment_grid.ExperimentGrid.progress]: what
+      ``progress`` prints.
 """
 
 import argparse
@@ -87,13 +97,41 @@ def _cmd_adapt(args: argparse.Namespace) -> None:
         print("[adapt] Finished adapting all approaches.")
 
 
+def _filters(args: argparse.Namespace) -> dict:
+    # The job filters of ExperimentGrid.jobs from the parsed options ("all" states: no filter).
+    states = None if "all" in args.state else [s.replace("-", " ") for s in args.state]
+    return {
+        "state": states,
+        "dataset": args.dataset,
+        "approach": args.approach,
+        "seed": args.seed,
+        "noise": args.noise,
+        "noise_kind": args.noise_kind,
+    }
+
+
+def _add_filters(parser: argparse.ArgumentParser, default_states: list[str]) -> None:
+    # Add the job-filter options that _filters reads.
+    parser.add_argument(
+        "--state",
+        nargs="+",
+        default=default_states,
+        choices=["done", "running", "not-started", "interrupted", "crashed", "unfinished", "remaining", "all"],
+        metavar="STATE",
+        help="Job states: done, running, not-started, interrupted, crashed, unfinished (interrupted and crashed), "
+        f"remaining (not-started and unfinished) or all (default: {' '.join(default_states)}).",
+    )
+    parser.add_argument("--dataset", nargs="+", metavar="NAME", help="Only these datasets.")
+    parser.add_argument("--approach", nargs="+", metavar="NAME", help="Only these approaches.")
+    parser.add_argument("--seed", nargs="+", type=int, metavar="N", help="Only these seeds.")
+    parser.add_argument("--noise", nargs="+", type=float, metavar="LEVEL", help="Only these noise levels (0: none).")
+    parser.add_argument("--noise-kind", nargs="+", metavar="KIND", help="Only these noise kinds (of jobs with noise).")
+
+
 def _cmd_commands(args: argparse.Namespace) -> None:
     grid = ExperimentGrid.from_dict(args.grid)
-    skip = not args.all
     prepare_path = grid.save_commands(
-        path=args.out,
-        python_executable=args.python,
-        skip_completed=skip,
+        path=args.out, jobs=grid.jobs(**_filters(args)), rerun=args.rerun, python_executable=args.python
     )
     if prepare_path is not None:
         print(f"[commands] Prepare commands written to {prepare_path} — run them to completion FIRST.")
@@ -101,7 +139,7 @@ def _cmd_commands(args: argparse.Namespace) -> None:
 
 
 def _cmd_progress(args: argparse.Namespace) -> None:
-    ExperimentGrid.from_dict(args.grid).progress()
+    ExperimentGrid.from_dict(args.grid).progress(**_filters(args), by=None if args.by == "none" else args.by)
 
 
 def main() -> None:
@@ -155,7 +193,7 @@ def main() -> None:
     # ---- commands ----
     p_cmds = subparsers.add_parser(
         "commands",
-        help="Write a file of run_job lines, one per job that is not done or running.",
+        help="Write a file of run_job lines, one per selected job (default: those not done or running).",
     )
     p_cmds.add_argument("--grid", required=True, metavar="PATH", help="Path to the grid.json file.")
     p_cmds.add_argument(
@@ -170,19 +208,27 @@ def main() -> None:
         metavar="EXECUTABLE",
         help='Python executable to use in commands (default: "python").',
     )
+    _add_filters(p_cmds, ["remaining"])
     p_cmds.add_argument(
-        "--all",
+        "--rerun",
         action="store_true",
-        help="Include done jobs (with --rerun) and running ones (default: skip them).",
+        help="Add --rerun to the lines of done jobs, so they run afresh (default: those lines do nothing).",
     )
     p_cmds.set_defaults(func=_cmd_commands)
 
     # ---- progress ----
     p_prog = subparsers.add_parser(
         "progress",
-        help="Print a dataset × approach table of done jobs, then the running, interrupted and crashed ones.",
+        help="Print a summary and a table of the jobs' progress, then the jobs in --state.",
     )
     p_prog.add_argument("--grid", required=True, metavar="PATH", help="Path to the grid.json file.")
+    _add_filters(p_prog, ["running", "unfinished"])
+    p_prog.add_argument(
+        "--by",
+        default="approach",
+        choices=["approach", "dataset", "noise", "none"],
+        help="The axis in the table's columns, or none for one row per combination (default: approach).",
+    )
     p_prog.set_defaults(func=_cmd_progress)
 
     args = parser.parse_args()
