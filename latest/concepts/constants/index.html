@@ -3708,6 +3708,9 @@ always what is reported, so values from different estimators can be compared.</p
 <ul>
 <li><code>"levenberg_marquardt"</code> (default),
   <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;LevenbergMarquardt&lt;/span&gt;" href="../../references/evaluation/parameter_estimator/#SRToolkit.evaluation.parameter_estimator.LevenbergMarquardt">LevenbergMarquardt</a>: least squares;</li>
+<li><code>"thorough"</code>,
+  <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ThoroughLevenbergMarquardt&lt;/span&gt;" href="../../references/evaluation/parameter_estimator/#SRToolkit.evaluation.parameter_estimator.ThoroughLevenbergMarquardt">ThoroughLevenbergMarquardt</a>:
+  least squares with many more starts, slower and more likely to find the best fit;</li>
 <li><code>"minimize"</code>, <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ScipyMinimize&lt;/span&gt;" href="../../references/evaluation/parameter_estimator/#SRToolkit.evaluation.parameter_estimator.ScipyMinimize">ScipyMinimize</a>: minimises
   the objective itself, e.g. the MAE;</li>
 <li><code>"least_squares"</code>,
@@ -3732,15 +3735,17 @@ draw from its prior. A draw outside the spec's bounds is clipped to the nearest 
 parameter is fitted within its bounds; an infinite end leaves that side unbounded.
 <code>LevenbergMarquardt</code> draws more points and starts from the best of them, except in a start that
 uses a spec's <code>value</code>.</p>
-<p><strong>Multiple starts.</strong> Each fit runs <code>estimation.num_starts</code> starts (default 2). The first start
-is the one above, the same starting point as a single-start fit with the same seed, so a fit with
-<code>num_starts=k</code> includes the fit with <code>num_starts=1</code>. Every further start draws every free
-parameter from its prior, ignoring any spec <code>value</code> (fixed parameters stay fixed). A start
-fails if its loss (what the estimator minimised) is not finite or its parameters are out of
-bounds. The result is the start with the lowest loss that did not fail (the earliest on ties), or
-the first start if all failed, and its objective is what is reported: computed once, for that
-start only, and <code>nan</code> or <code>inf</code> if the expression is undefined there. The cost grows about
-linearly with <code>num_starts</code>.</p>
+<p><strong>Multiple starts.</strong> Each fit runs <code>estimation.num_starts</code> starts, by default the estimator's
+<code>default_num_starts</code> (400 for <code>"thorough"</code>, 2 for the others); an estimator may stop earlier, as
+<code>"thorough"</code> does at an exact fit. The first start is the one above, the same starting point as a
+single-start fit with the same seed, so a fit with <code>num_starts=k</code> includes the fit with
+<code>num_starts=1</code>. Every further start draws every free parameter from its prior, ignoring any spec
+<code>value</code> (fixed parameters stay fixed), except that <code>"thorough"</code> begins about half of them near
+its best result so far. A start fails if its loss (what the estimator minimised) is not finite or
+its parameters are out of bounds. The result is the start with the lowest loss that did not fail
+(the earliest on ties), or the first start if all failed, and its objective is what is reported:
+computed once, for that start only, and <code>nan</code> or <code>inf</code> if the expression is undefined there. The
+cost grows about linearly with the number of starts run.</p>
 <p><strong>Seeding.</strong> The starting points of a fit are drawn from a generator seeded with a hash of
 <code>seed</code>, the expression's tokens and its specs (in any order). Each start also gets its own
 random generator, for an estimator's own random draws, from a separate branch of the same seed, so

@@ -3797,7 +3797,7 @@ best start is then chosen by it, and the RMSE of its constants is still what is 
 Prefer <code>problem.objective</code>, <code>problem.residuals</code> and the bounds over <code>problem.X</code> and <code>problem.y</code>,
 so the estimator also works on other kinds of problems later. To fit with gradients or on a
 GPU, compile <code>problem.expr</code> yourself, or override <code>fit</code> to handle all starts at once. The built-in
-estimators are <code>"levenberg_marquardt"</code> (the default), <code>"minimize"</code> and <code>"least_squares"</code>; see the
+estimators are <code>"levenberg_marquardt"</code> (the default), <code>"thorough"</code>, <code>"minimize"</code> and <code>"least_squares"</code>; see the
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.evaluation.parameter_estimator&lt;/span&gt;" href="../../references/evaluation/parameter_estimator/#SRToolkit.evaluation.parameter_estimator">module</a> for the details.</p>
 <h2 id="a-callback">A callback</h2>
 <p>This callback stops a run that has not improved for <code>patience</code> evaluations:</p>

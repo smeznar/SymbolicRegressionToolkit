@@ -3692,7 +3692,9 @@ draw from its prior and is fitted within its bounds; by default the prior is uni
 <span class="arithmatex">\([-5, 5]\)</span>, which are also the bounds. A seeded fit is reproducible.</p>
 <p>A fit can get stuck in a local minimum, so each fit runs from two starting points and keeps the
 best. <code>Settings(estimation={"num_starts": 5})</code>, passed as <code>settings=</code>, runs five;
-<code>estimation.estimator_class</code> chooses another estimator, and each has a section of its own (see <a href="../../concepts/ranking-and-settings/">Settings</a>).</p>
+<code>Settings(estimation={"estimator_class": "thorough"})</code> searches much longer (up to 400 starts, usually
+under a second per fit), for expressions whose constants matter, e.g. the final ones of a run.
+<code>estimation.estimator_class</code> can name other estimators too, and most have a section of its own (see <a href="../../concepts/ranking-and-settings/">Settings</a>).</p>
 <h2 id="priors-bounds-and-fixed-values">Priors, bounds and fixed values</h2>
 <p>A labelled constant (<code>C_0</code>) can carry a <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Constant&lt;/span&gt;
 
