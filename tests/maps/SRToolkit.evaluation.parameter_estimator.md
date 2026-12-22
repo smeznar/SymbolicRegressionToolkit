@@ -13,6 +13,11 @@ fit is not pinned (a golden snapshot would be a change detector).
 - Attributes hold the arguments as passed, the data as read-only views. → `attributes_hold_passed_arguments`
 - None gives the active library, Settings() and uniform_default((-5, 5)). → `none_arguments_use_defaults`
 - prepare runs once; a subclass may set deterministic per instance. → `prepare_runs_once_and_may_set_deterministic`
+- Changing another built-in estimator's section warns, naming it. → `ignored_section_warns`
+- Settings that are read, or left at their defaults, do not warn. → `no_warning_for`
+
+**Edge cases**
+- Custom estimators, subclasses of built-in ones included, never warn (decided). → `no_warning_for[custom]`, `no_warning_for[builtin-subclass]`
 
 **Raises**
 - TypeError: settings not a Settings, default_constant not a Constant, a float or bool seed. → `invalid_argument_raises`
@@ -137,6 +142,52 @@ fit is not pinned (a golden snapshot would be a change detector).
 **Behaviour**
 - Keeps the point iff its value is finite, strictly lower and in bounds; none gives (None, inf). → `offer_keeps_best_finite_in_bounds`
 - The kept point is a copy. → `offer_stores_a_copy`
+
+## LevenbergMarquardt, LevenbergMarquardt.prepare, LevenbergMarquardt.fit
+
+**Behaviour**
+- Fits within bounds and reports convergence, also from a start on a bound. → `lm_fits_within_bounds`
+- Squares are minimised whatever the metric; the metric is reported. → `lm_minimises_squares_whatever_the_metric`
+- Screening finds a better start, with and without a prior ppf. → `screening_picks_better_start`
+- `screening_points=1` begins at the drawn start itself. → `screening_picks_better_start`
+- Further draws outside the bounds are clipped to the nearest bound. → `screened_draws_clipped_to_bounds`
+- Points are compared on `screening_rows` evenly spaced rows; negative is all. → `screening_compares_on_screening_rows`
+- A start at a spec's value begins exactly there; further starts are screened. → `value_start_not_screened`
+- The first of k starts gives exactly the single-start fit. → `lm_first_start_is_single_start_fit`
+- info: converged, evaluations (without screening), iterations, message if not converged. → `lm_info_reports_run`
+- A step within `ftol` or `xtol` ends the fit, a larger one does not. → `tolerances_stop_fit`
+- `max_steps` ends the fit; it counts the steps tried, also those not taken. → `lm_info_reports_run[max_steps-1]`, `rejected_step_counts_towards_max_steps`
+
+**Guarantees**
+- The same seed gives the same fit, whatever was fitted before. → `lm_fit_depends_only_on_seed`
+- A constant held at its bound does not stop the others. → `other_constants_fitted_with_one_at_its_bound`
+- Small-valued data are fitted equally well. → `lm_fits_within_bounds`, `other_constants_fitted_with_one_at_its_bound`
+
+**Edge cases**
+- A start at the exact fit, or very far from it (1e9). → `lm_fits_within_bounds`
+- A start at the best fit of a wrong form converges there. → `lm_minimises_squares_whatever_the_metric[at-optimum]`
+- A prior of zero width does not stop the fit. → `lm_fits_within_bounds`
+- One screening row. → `screening_compares_on_screening_rows[1-row]`
+- The first and the last row are among the `screening_rows` (decided). → `screening_compares_on_screening_rows[3-rows]`
+- A product of constants with the wrong sign still fits (decided). → `fits_from_a_hard_start[wrong-sign]`
+- A start undefined on one side still fits (decided). → `fits_from_a_hard_start[undefined-side]`
+- Undefined everywhere: fails without raising or warning, one evaluation per start. → `undefined_everywhere_fails`, `fit_emits_no_runtime_warning[lm-undefined]`
+- Overflowing residuals or derivatives emit no warning. → `fit_emits_no_runtime_warning[lm-overflow]`, `fit_emits_no_runtime_warning[lm-derivative-overflow]`
+
+**Regressions**
+- Constants with narrow bounds or tiny values, and large float32 targets, were returned as drawn, as converged. → `lm_fits_whatever_the_scale`
+- A last step within `xtol` was not taken, which could leave an exact form above the success threshold. → `tolerances_stop_fit[xtol-above]`
+- A start could begin where the expression is undefined on a row that was not screened, and fail. → `screened_point_undefined_on_other_rows_skipped`
+- Data without rows raised ZeroDivisionError. → `no_rows_fails`
+
+**Not tested, on purpose**
+- The overflow warning on construction with targets above about 1e154. (decided: likely misuse)
+- Running on one thread (timing). (decided)
+- How good the default fits are: benchmarks, not a contract. (decided)
+- The retry after a singular matrix: only reachable with subnormal residuals. (decided)
+- Numerical tuning: damping factors, difference step size, prior width as unit, the "exact fit" threshold. (not a contract)
+- A `StartResult.loss` scaled by the number of rows: it ranks the starts the same. (equivalent)
+- The text of the messages. (wording)
 
 ## ScipyMinimize, ScipyMinimize.prepare, ScipyMinimize.fit_one
 

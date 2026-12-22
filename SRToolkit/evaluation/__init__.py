@@ -3,6 +3,7 @@
 Modules:
     parameter_estimator: [ParameterEstimator][SRToolkit.evaluation.parameter_estimator.ParameterEstimator] — the
         base class of constant fitting, with the built-in estimators
+        [LevenbergMarquardt][SRToolkit.evaluation.parameter_estimator.LevenbergMarquardt] (the default),
         [ScipyMinimize][SRToolkit.evaluation.parameter_estimator.ScipyMinimize] and
         [ScipyLeastSquares][SRToolkit.evaluation.parameter_estimator.ScipyLeastSquares].
     evaluator: [Evaluator][SRToolkit.evaluation.evaluator.Evaluator] — scores candidate
@@ -36,6 +37,7 @@ from .evaluator import Evaluator, evaluate_metric
 from .parameter_estimator import (
     BestPoint,
     FitProblem,
+    LevenbergMarquardt,
     ParameterEstimator,
     ScipyLeastSquares,
     ScipyMinimize,
@@ -52,6 +54,7 @@ from .results import ResultAugmenter, Results
 
 __all__ = [
     "ParameterEstimator",
+    "LevenbergMarquardt",
     "ScipyMinimize",
     "ScipyLeastSquares",
     "FitProblem",

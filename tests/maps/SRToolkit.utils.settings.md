@@ -26,13 +26,13 @@ messages) is not pinned: six mutants that change only that text survive (decided
 - TypeError: unknown field or wrong type. → `section_from_dict_rejects_invalid[unknown_field]`, `section_from_dict_rejects_invalid[wrong_type]`
 - ValueError: value out of range. → `section_from_dict_rejects_invalid[out_of_range]`
 
-## EvaluatorSettings, EstimationSettings, MinimizeSettings, LeastSquaresSettings, RMSESettings
+## EvaluatorSettings, EstimationSettings, LevenbergMarquardtSettings, MinimizeSettings, LeastSquaresSettings, RMSESettings
 
 **Behaviour**
 - Each field has its documented default. → `sections_have_documented_defaults`, `default_simplify_rules_are_default_rules`
 - Each section's `name` is its key in `Settings`. → `builtin_section_names`
 - `method` in any letter case is stored in SciPy's spelling. → `method_is_stored_in_scipy_spelling`
-- `estimator_class` keeps an alias (`minimize`, `least_squares`) or an import path, not imported yet. → `estimator_accepts_aliases_and_import_paths`
+- `estimator_class` keeps an alias (`levenberg_marquardt`, `minimize`, `least_squares`) or an import path, not imported yet. → `estimator_accepts_aliases_and_import_paths`
 
 **Edge cases**
 - `max_constants=0` and `max_expr_length=0` are accepted; negative means no limit. → `sections_accept_domain_boundaries`
@@ -42,6 +42,7 @@ messages) is not pinned: six mutants that change only that text survive (decided
 - `tol=1` equals `tol=1.0`; an `np.float32` tol survives JSON. → `float_fields_compare_by_value`
 
 **Raises**
+- `levenberg_marquardt`: invalid fields raise, as below. → `levenberg_marquardt_rejects_invalid`
 - TypeError: wrong type, bools in int and float fields included. → `evaluator_rejects_invalid`, `minimize_rejects_invalid`, `least_squares_rejects_invalid`, `rejects_invalid_num_starts`, `rejects_invalid_estimator`
 - ValueError: out of range, `max_consecutive_skips=0`, unknown or unsupported method (`lm` for least squares), unknown loss, empty estimator. → `evaluator_rejects_invalid`, `minimize_rejects_invalid`, `least_squares_rejects_invalid`, `rejects_invalid_num_starts`, `rejects_invalid_estimator`
 - ValueError: an estimator that is no alias and has no dot (`lsq`). → `rejects_unknown_estimator_name`
@@ -79,9 +80,10 @@ messages) is not pinned: six mutants that change only that text survive (decided
 - ValueError: unknown metric or scope; a ranking name (`"bed"`) is rejected (decided).
   → `invalid_values_raise[metric-unknown]`, `invalid_values_raise[metric-bed]`
 
-## Settings, Settings.evaluator, Settings.estimation, Settings.minimize, Settings.least_squares, Settings.rmse, Settings.bed, Settings.holdout, Settings.__eq__, Settings.__repr__, Settings.__reduce__, Settings.__setattr__
+## Settings, Settings.evaluator, Settings.estimation, Settings.levenberg_marquardt, Settings.minimize, Settings.least_squares, Settings.rmse, Settings.bed, Settings.holdout, Settings.__eq__, Settings.__repr__, Settings.__reduce__, Settings.__setattr__
 
 **Behaviour**
+- `levenberg_marquardt` is stored, with its smallest values, and saved. → `levenberg_marquardt_section_is_stored_and_saved`
 - A section is the given instance, a dict over defaults, or the defaults; `least_squares` included. → `section_properties_return_given_or_default`
 - `holdout=` as a dict over the defaults. → `section_properties_return_given_or_default[holdout_dict]`
 - `repr` shows only the changed fields of changed sections. → `repr_shows_only_changed_sections`

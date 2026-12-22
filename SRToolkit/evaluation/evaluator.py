@@ -220,6 +220,10 @@ it with ``resume=True``. A resume must match the saved run in:
 Otherwise it raises ``ValueError`` naming what differs (a setting as ``<section>.<field>``).
 ``snapshot_interval`` and the approach are not checked, and other callbacks only warn.
 
+SRToolkit 2.0 fitted constants with another default estimator, so a run it saved resumes only with
+that one: ``Settings(estimation={"estimator_class": "minimize", "num_starts": 1})``, or the run's own
+``num_starts`` if it set one.
+
 Resuming continues from the run's last [snapshot][SRToolkit.evaluation.model_store.Snapshot], the
 approach's state saved between two steps. Approaches that support snapshots (see
 [Approach][SRToolkit.approaches.approach.Approach]) save one every ``snapshot_interval``
@@ -563,7 +567,8 @@ class Evaluator:
         settings: The run's [Settings][SRToolkit.utils.settings.Settings]. ``None``: the defaults.
         checkpoint: A file to store the models and trace in (see
             [Checkpoints][SRToolkit.evaluation.evaluator]). ``None`` (default): in memory.
-        resume: Continue the run saved in ``checkpoint``. If it already meets a limit, the
+        resume: Continue the run saved in ``checkpoint``, with the same data and settings (see
+            [Checkpoints][SRToolkit.evaluation.evaluator]). If it already meets a limit, the
             evaluator starts stopped.
         snapshot_interval: Seconds between snapshots in a run with a ``checkpoint``. ``None``: a
             snapshot only when the step loop ends.
@@ -571,8 +576,8 @@ class Evaluator:
     Raises:
         ValueError: If ``X`` does not have one column per variable of ``symbol_library``,
             ``max_evaluations`` is ``0``, the ranking lacks data it needs (e.g. RMSE with neither
-            ``y`` nor ``ground_truth``), ``resume=True`` meets a checkpoint of another run, or
-            another argument is out of range; the message names it.
+            ``y`` nor ``ground_truth``), ``resume=True`` meets a checkpoint of another run or
+            one with other settings, or another argument is out of range; the message names it.
         TypeError: If an argument has the wrong type (e.g. a single constraint instead of a
             sequence), or, with a ``checkpoint``, ``metadata``, ``samplers``, the ranking or a
             constraint cannot be saved.
@@ -796,6 +801,11 @@ class Evaluator:
             if changed:
                 self._store.close()
                 hint = " Change limits with Dataset.extend_run." if set(changed) <= _LIMIT_KEYS else ""
+                if "estimation.estimator_class" in set(changed) - saved.keys():  # so it was "minimize"
+                    hint = (
+                        ' The saved run used estimation.estimator_class="minimize", the default of SRToolkit 2.0: '
+                        "choose it, with the run's own estimation.num_starts (1 by default in 2.0)."
+                    )
                 raise ValueError(
                     f"[Evaluator] Cannot resume {os.fspath(checkpoint)!r}: these parameters differ from the "
                     f"saved run: {', '.join(changed)}.{hint}"
@@ -868,6 +878,13 @@ class Evaluator:
                 if section == "evaluator" and field in ("max_constants", "max_expr_length"):
                     continue
                 parts[f"{section}.{field}"] = value
+        # These two are recorded when they differ from the defaults of 2.0, so that a checkpoint from
+        # 2.0 is resumed only with the estimator it was run with.
+        for field, old_default in (("estimator_class", "minimize"), ("num_starts", 1)):
+            value = getattr(self.settings.estimation, field)
+            parts.pop(f"estimation.{field}", None)
+            if value != old_default:
+                parts[f"estimation.{field}"] = value
         return {name: _fingerprint_hash(value, name) for name, value in parts.items()}
 
     def _results_header(self) -> dict[str, Any]:

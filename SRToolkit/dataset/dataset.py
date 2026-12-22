@@ -1177,7 +1177,7 @@ class Dataset:
             >>> _ = evaluator.evaluate_expr(["C", "*", "X_0"])
             >>> results = evaluator.get_results()
             >>> results.augment(dataset.holdout_metric(metric="r2"))
-            >>> results[0].augmentations["test_r2"]["best_value"]
+            >>> round(results[0].augmentations["test_r2"]["best_value"], 6)
             1.0
         """
         if self.test is None:

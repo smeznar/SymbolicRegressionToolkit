@@ -222,6 +222,7 @@ the file (about 8 s: simplify and the Hypothesis tests dominate).
 - Models committed after the snapshot are cut back by a resume. → `crash_resumes_from_last_snapshot`
 - A resumed run remembers its best error. → `resume_restores_best_error`
 - A snapshot holds the state, callback states, global RNGs and skips. → `snapshot_holds_state_callbacks_rngs_and_skips`
+- A 2.0 checkpoint resumes only with `minimize` and its own `num_starts`, 1 by default; the error names both. → `resume_of_2_0_checkpoint_needs_its_estimator`
 - A resume must match the saved run in every part that changes it; defaults and unchecked parts are accepted. → `resume_compares_the_fingerprint`
 - A snapshot is due after the interval once a call was counted (default 300 s). → `snapshot_due`
 - wall_time stops at the stop and adds up across sessions; a resumed finished run adds none. → `wall_time_ends_at_the_stop_and_adds_up_across_sessions`

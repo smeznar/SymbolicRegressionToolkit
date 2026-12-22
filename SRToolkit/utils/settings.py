@@ -9,7 +9,8 @@ its class attribute ``name`` is its key in ``Settings``. The built-in sections a
 |---|---|---|
 | ``evaluator`` | [EvaluatorSettings][SRToolkit.utils.settings.EvaluatorSettings] | the evaluator |
 | ``estimation`` | [EstimationSettings][SRToolkit.utils.settings.EstimationSettings] | every parameter estimator |
-| ``minimize`` | [MinimizeSettings][SRToolkit.utils.settings.MinimizeSettings] | ``ScipyMinimize`` (default estimator) |
+| ``levenberg_marquardt`` | [LevenbergMarquardtSettings][SRToolkit.utils.settings.LevenbergMarquardtSettings] | ``LevenbergMarquardt`` (default estimator) |
+| ``minimize`` | [MinimizeSettings][SRToolkit.utils.settings.MinimizeSettings] | ``ScipyMinimize`` |
 | ``least_squares`` | [LeastSquaresSettings][SRToolkit.utils.settings.LeastSquaresSettings] | ``ScipyLeastSquares`` |
 | ``rmse`` | [RMSESettings][SRToolkit.utils.settings.RMSESettings] | RMSE ranking |
 | ``bed`` | [BEDSettings][SRToolkit.utils.settings.BEDSettings] | BED ranking |
@@ -30,13 +31,13 @@ Only the fields that differ from their defaults are saved (``to_dict``), and two
 equal when their saved forms are.
 
 Examples:
-    >>> settings = Settings(minimize={"max_iter": 200}, evaluator=EvaluatorSettings(simplify_expr=True))
-    >>> settings.minimize.max_iter, settings.minimize.method
-    (200, 'L-BFGS-B')
-    >>> settings.replace(minimize={"tol": 1e-8}).minimize.max_iter
-    200
-    >>> settings.to_dict()["sections"]["minimize"]
-    {'max_iter': 200}
+    >>> settings = Settings(estimation={"num_starts": 5}, evaluator=EvaluatorSettings(simplify_expr=True))
+    >>> settings.estimation.num_starts, settings.estimation.estimator_class
+    (5, 'levenberg_marquardt')
+    >>> settings.replace(estimation={"estimator_class": "minimize"}).estimation.num_starts
+    5
+    >>> settings.to_dict()["sections"]["estimation"]
+    {'num_starts': 5}
 
     A custom section:
 
@@ -288,7 +289,7 @@ _MINIMIZE_METHODS = {
 }  # fmt: skip
 
 # The aliases of the built-in estimators (the keys of parameter_estimator's alias table).
-_ESTIMATOR_ALIASES = ("minimize", "least_squares")
+_ESTIMATOR_ALIASES = ("levenberg_marquardt", "minimize", "least_squares")
 
 
 @dataclass(frozen=True, eq=False)
@@ -296,16 +297,17 @@ class EstimationSettings(SettingsSection):
     """Settings of every [parameter estimator][SRToolkit.evaluation.parameter_estimator].
 
     Attributes:
-        estimator_class: The estimator that fits constants: ``"minimize"`` (default), ``"least_squares"``
-            or the ``"module.ClassName"`` import path of a
+        estimator_class: The estimator that fits constants: ``"levenberg_marquardt"`` (default),
+            ``"minimize"``, ``"least_squares"`` or the ``"module.ClassName"`` import path of a
             [ParameterEstimator][SRToolkit.evaluation.parameter_estimator.ParameterEstimator]
-            subclass. An import path is resolved when the estimator is used (see
-            [estimator_class][SRToolkit.evaluation.parameter_estimator.estimator_class]).
+            subclass, imported when the estimator is used. Each built-in estimator reads the section
+            named like its alias; changing the section of another one has no effect, and creating
+            the estimator warns about it.
         num_starts: How many starts each fit runs, a positive int. More starts help when the error
             is undefined in parts of the constants' range (e.g. ``sqrt(C - X_0)`` for ``C`` below
             the data); each fit costs about ``num_starts`` times as much. How the best start is
             chosen and seeded: see the [module][SRToolkit.evaluation.parameter_estimator].
-            Default ``1``.
+            Default ``2``.
 
     Raises:
         TypeError: If ``estimator_class`` is not a string or ``num_starts`` is not an int.
@@ -313,6 +315,8 @@ class EstimationSettings(SettingsSection):
             ``num_starts`` is below 1.
 
     See Also:
+        - [LevenbergMarquardtSettings][SRToolkit.utils.settings.LevenbergMarquardtSettings]: the
+          settings of ``"levenberg_marquardt"``.
         - [MinimizeSettings][SRToolkit.utils.settings.MinimizeSettings]: the settings of
           ``"minimize"``.
         - [LeastSquaresSettings][SRToolkit.utils.settings.LeastSquaresSettings]: the settings of
@@ -321,8 +325,8 @@ class EstimationSettings(SettingsSection):
 
     name: ClassVar[str] = "estimation"
 
-    estimator_class: str = "minimize"
-    num_starts: int = 1
+    estimator_class: str = "levenberg_marquardt"
+    num_starts: int = 2
 
     def __post_init__(self) -> None:
         if not isinstance(self.estimator_class, str):
@@ -336,8 +340,56 @@ class EstimationSettings(SettingsSection):
 
 
 @dataclass(frozen=True, eq=False)
+class LevenbergMarquardtSettings(SettingsSection):
+    """Settings of [LevenbergMarquardt][SRToolkit.evaluation.parameter_estimator.LevenbergMarquardt], the default.
+
+    Attributes:
+        ftol: Stop when a step lowers the sum of squared residuals by at most this fraction, a
+            positive finite number. Default ``1e-3``.
+        xtol: Stop when a step changes every constant by at most this fraction of its value, a
+            positive finite number. Default ``1e-8``.
+        max_steps: Maximum steps tried per start, a positive int. Default ``100``.
+        screening_points: How many points each start is chosen from (the best one is used), a
+            positive int; ``1`` turns this screening off. Default ``50``.
+        screening_rows: How many evenly spaced rows of the data the points are compared on, a
+            positive int; negative uses every row. Default ``200``.
+
+    Raises:
+        TypeError: If ``ftol`` / ``xtol`` is not a number or another field is not an int.
+        ValueError: If ``ftol`` / ``xtol`` is not positive and finite, ``max_steps`` or
+            ``screening_points`` is below 1, or ``screening_rows`` is ``0``.
+
+    See Also:
+        - [EstimationSettings][SRToolkit.utils.settings.EstimationSettings]: the estimator and
+          the number of starts per fit.
+    """
+
+    name: ClassVar[str] = "levenberg_marquardt"
+
+    ftol: float = 1e-3
+    xtol: float = 1e-8
+    max_steps: int = 100
+    screening_points: int = 50
+    screening_rows: int = 200
+
+    def __post_init__(self) -> None:
+        for name in ("ftol", "xtol"):
+            _check_positive_real(getattr(self, name), f"{self.name}.{name}")
+        for name in ("max_steps", "screening_points"):
+            object.__setattr__(self, name, _check_int(getattr(self, name), f"{self.name}.{name}", 1))
+        rows = _check_int(self.screening_rows, f"{self.name}.screening_rows")
+        if rows == 0:
+            raise ValueError(
+                f"[Settings] {self.name}.screening_rows must be positive, or negative for all rows, got 0."
+            )
+        object.__setattr__(self, "screening_rows", rows)
+
+
+@dataclass(frozen=True, eq=False)
 class MinimizeSettings(SettingsSection):
-    """Settings of [ScipyMinimize][SRToolkit.evaluation.parameter_estimator.ScipyMinimize], the default estimator.
+    """Settings of [ScipyMinimize][SRToolkit.evaluation.parameter_estimator.ScipyMinimize].
+
+    Used only when ``estimation.estimator_class`` is ``"minimize"``, which is not the default.
 
     Attributes:
         method: A ``scipy.optimize.minimize`` method that needs no Jacobian and takes bounds:
@@ -390,6 +442,8 @@ class LeastSquaresSettings(SettingsSection):
     """Settings of [ScipyLeastSquares][SRToolkit.evaluation.parameter_estimator.ScipyLeastSquares].
 
     The options are passed to ``scipy.optimize.least_squares`` unchanged; the defaults are this library's.
+
+    Used only when ``estimation.estimator_class`` is ``"least_squares"``, which is not the default.
 
     Attributes:
         method: ``"trf"`` (default) or ``"dogbox"`` (``"lm"`` is not supported: it takes no bounds).
@@ -551,6 +605,7 @@ _BUILT_IN: dict[str, type[SettingsSection]] = {
     "rmse": RMSESettings,
     "bed": BEDSettings,
     "holdout": HoldoutSettings,
+    "levenberg_marquardt": LevenbergMarquardtSettings,
 }
 
 
@@ -596,6 +651,8 @@ class Settings:
         rmse: [RMSESettings][SRToolkit.utils.settings.RMSESettings] or a dict.
         bed: [BEDSettings][SRToolkit.utils.settings.BEDSettings] or a dict.
         holdout: [HoldoutSettings][SRToolkit.utils.settings.HoldoutSettings] or a dict.
+        levenberg_marquardt:
+            [LevenbergMarquardtSettings][SRToolkit.utils.settings.LevenbergMarquardtSettings] or a dict.
         **custom: Custom sections, each an instance of its class under its ``name``.
 
     Raises:
@@ -621,6 +678,7 @@ class Settings:
         rmse: RMSESettings | Mapping[str, Any] | None = None,
         bed: BEDSettings | Mapping[str, Any] | None = None,
         holdout: HoldoutSettings | Mapping[str, Any] | None = None,
+        levenberg_marquardt: LevenbergMarquardtSettings | Mapping[str, Any] | None = None,
         **custom: SettingsSection,
     ) -> None:
         given = {
@@ -631,6 +689,7 @@ class Settings:
             "rmse": rmse,
             "bed": bed,
             "holdout": holdout,
+            "levenberg_marquardt": levenberg_marquardt,
             **custom,
         }
         sections = {name: _as_section(name, value, None) for name, value in given.items() if value is not None}
@@ -675,6 +734,11 @@ class Settings:
     def holdout(self) -> HoldoutSettings:
         """The ``holdout`` section."""
         return self._sections["holdout"]  # type: ignore[return-value]
+
+    @property
+    def levenberg_marquardt(self) -> LevenbergMarquardtSettings:
+        """The ``levenberg_marquardt`` section."""
+        return self._sections["levenberg_marquardt"]  # type: ignore[return-value]
 
     def get[S: SettingsSection](self, cls: type[S]) -> S:
         """Return the section stored under ``cls.name``, or ``cls()`` (its defaults) if there is none.

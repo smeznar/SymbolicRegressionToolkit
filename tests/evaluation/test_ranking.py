@@ -226,7 +226,7 @@ class TestRMSERanking:
         X = np.array([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0], [7.0, 1.0]])
         y = np.sin(X[:, 0]) + 0.3 * X[:, 1]
         lib = SymbolLibrary.default_symbols(2)
-        settings = Settings(minimize={"max_iter": 5})
+        settings = Settings(estimation={"estimator_class": "minimize"}, minimize={"max_iter": 5})
         expr = ["C", "*", "X_0", "+", "C", "*", "X_1"]
         result = _setup(RMSERanking(), X, y, None, lib, seed=1, settings=settings).score(Expression(expr, lib))
         rmse, params, info = ScipyMinimize(X, y, lib, seed=1, settings=settings).estimate_parameters_with_info(expr)
@@ -266,9 +266,9 @@ class TestRMSERanking:
     def test_rmse_seed_fixes_fit_starts(self, fit_starts):
         """Same seed and expression: same starts; another seed: others. (clause)"""
         expr = Expression(["C", "*", "X_0", "+", "C"])
-        _setup(RMSERanking(), _X10, _X10[:, 0], None, seed=1).score(expr)
-        _setup(RMSERanking(), _X10, _X10[:, 0], None, seed=1).score(expr)
-        _setup(RMSERanking(), _X10, _X10[:, 0], None, seed=2).score(expr)
+        settings = Settings(estimation={"estimator_class": "minimize", "num_starts": 1})
+        for seed in (1, 1, 2):
+            _setup(RMSERanking(), _X10, _X10[:, 0], None, seed=seed, settings=settings).score(expr)
         np.testing.assert_array_equal(fit_starts[0], fit_starts[1])
         assert not np.array_equal(fit_starts[0], fit_starts[2])
 

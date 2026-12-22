@@ -93,7 +93,8 @@ words a user needs. (wording)
 - refit_constants fits C on held-out data; a missing one is fitted too. → `refit_fits_constants_on_holdout`
 - settings reach the held-out fit. → `refit_uses_settings`
 - The refit uses the estimator the settings name. → `refit_uses_named_estimator`
-- A refit minimises the metric (callable, mae); r2 is refitted by the RMSE. → `refit_minimises_metric`
+- With `minimize`, a refit minimises the metric (callable, mae); r2 is refitted by the RMSE. → `refit_minimises_metric`
+- The default estimator refits by the squared error whatever the metric. → `refit_minimises_metric[mae-default]`
 - deterministic: False only if a stored value came from a nondet fit/ranking. → `entry_marked_when_not_reproducible`
 - A ranking metric is set up on the held-out task and scores models. → `ranking_metric_setup_and_score`
 - ranking_seed overrides seed for a ranking. → `ranking_seed_overrides_seed_for_ranking`

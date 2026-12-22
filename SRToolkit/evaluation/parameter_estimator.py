@@ -6,10 +6,17 @@ and returns them with their objective, the metric its caller reports (the RMSE b
 may minimise the objective or a loss of its own (e.g. a regularised one), but the objective is
 always what is reported, so values from different estimators can be compared.
 
-The built-in estimators are
-[ScipyMinimize][SRToolkit.evaluation.parameter_estimator.ScipyMinimize] (alias ``"minimize"``, the
-default) and [ScipyLeastSquares][SRToolkit.evaluation.parameter_estimator.ScipyLeastSquares]
-(alias ``"least_squares"``); the ``estimation.estimator_class`` setting chooses the one that
+The built-in estimators, by their alias, are:
+
+- ``"levenberg_marquardt"`` (default),
+  [LevenbergMarquardt][SRToolkit.evaluation.parameter_estimator.LevenbergMarquardt]: least squares;
+- ``"minimize"``, [ScipyMinimize][SRToolkit.evaluation.parameter_estimator.ScipyMinimize]: minimises
+  the objective itself, e.g. the MAE;
+- ``"least_squares"``,
+  [ScipyLeastSquares][SRToolkit.evaluation.parameter_estimator.ScipyLeastSquares]: SciPy's least
+  squares, with robust losses.
+
+The ``estimation.estimator_class`` setting chooses the one that
 [RMSERanking][SRToolkit.evaluation.ranking.RMSERanking] and
 [HoldoutMetric][SRToolkit.evaluation.result_augmentation.HoldoutMetric] use (see
 [estimator_class][SRToolkit.evaluation.parameter_estimator.estimator_class]). To fit another way,
@@ -27,8 +34,10 @@ keeps its ``value`` and is not fitted; the returned vector holds it in place.
 **Starting points.** A free parameter starts at its spec's ``value`` if given, otherwise at a
 draw from its prior. A draw outside the spec's bounds is clipped to the nearest bound. Each
 parameter is fitted within its bounds; an infinite end leaves that side unbounded.
+``LevenbergMarquardt`` draws more points and starts from the best of them, except in a start that
+uses a spec's ``value``.
 
-**Multiple starts.** Each fit runs ``estimation.num_starts`` starts (default 1). The first start
+**Multiple starts.** Each fit runs ``estimation.num_starts`` starts (default 2). The first start
 is the one above, the same starting point as a single-start fit with the same seed, so a fit with
 ``num_starts=k`` includes the fit with ``num_starts=1``. Every further start draws every free
 parameter from its prior, ignoring any spec ``value`` (fixed parameters stay fixed). A start
@@ -78,6 +87,7 @@ Examples:
 """
 
 import hashlib
+import warnings
 from abc import ABC
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -91,7 +101,7 @@ from SRToolkit.utils.expression import Expression, _as_expression
 from SRToolkit.utils.expression_compiler import compile_expr, compile_expr_rmse
 from SRToolkit.utils.free_constants import Constant, _check_default_constant, _spec_key, uniform_default
 from SRToolkit.utils.measures import REGRESSION_METRICS, PredictFn
-from SRToolkit.utils.settings import LeastSquaresSettings, MinimizeSettings, Settings
+from SRToolkit.utils.settings import LeastSquaresSettings, LevenbergMarquardtSettings, MinimizeSettings, Settings
 from SRToolkit.utils.symbol_library import SymbolLibrary
 
 # The allowed minimize methods that take the option "gtol"; the others warn about it.
@@ -274,8 +284,9 @@ class ParameterEstimator(ABC):
         settings: The run's [Settings][SRToolkit.utils.settings.Settings]; the base class reads
             ``estimation.num_starts`` and ``evaluator.backend``, the estimator its own section.
             ``estimation.estimator_class`` is not read: it names the class to build (see
-            [estimator_class][SRToolkit.evaluation.parameter_estimator.estimator_class]).
-            ``None``: the defaults.
+            [estimator_class][SRToolkit.evaluation.parameter_estimator.estimator_class]). A built-in
+            estimator emits a ``UserWarning`` if the section of another built-in one is changed, as
+            that has no effect. ``None``: the defaults.
         default_constant: The default spec, a complete
             [Constant][SRToolkit.utils.free_constants.Constant] template. ``None``:
             [uniform_default((-5, 5))][SRToolkit.utils.free_constants.uniform_default].
@@ -309,8 +320,8 @@ class ParameterEstimator(ABC):
         - [EstimationSettings][SRToolkit.utils.settings.EstimationSettings]: the estimator and the
           number of starts.
         - [Constant][SRToolkit.utils.free_constants.Constant]: per-constant specs.
-        - [ScipyMinimize][SRToolkit.evaluation.parameter_estimator.ScipyMinimize]: the default
-          estimator.
+        - [LevenbergMarquardt][SRToolkit.evaluation.parameter_estimator.LevenbergMarquardt]: the
+          default estimator.
         - [estimator_class][SRToolkit.evaluation.parameter_estimator.estimator_class]: the class
           an ``estimation.estimator_class`` setting names.
     """
@@ -332,7 +343,7 @@ class ParameterEstimator(ABC):
         if type(self).fit is ParameterEstimator.fit and type(self).fit_one is ParameterEstimator.fit_one:
             raise TypeError(
                 f"[{cls}] implements neither fit_one nor fit; ParameterEstimator is a base class, use e.g. "
-                "ScipyMinimize."
+                "LevenbergMarquardt."
             )
         if symbol_library is None:
             symbol_library = SymbolLibrary.get_or_default()
@@ -365,6 +376,15 @@ class ParameterEstimator(ABC):
         self.seed = seed
         self.settings = settings
         self.default_constant = default_constant
+        if type(self) in _ESTIMATOR_ALIASES.values():  # a custom estimator may read any section
+            for alias in _ESTIMATOR_ALIASES:
+                if alias != self.name and getattr(settings, alias).changed():
+                    warnings.warn(
+                        f"[{cls}] The {alias!r} settings are ignored: this estimator reads {self.name!r}. To use them, "
+                        f"set estimation.estimator_class to {alias!r}.",
+                        UserWarning,
+                        stacklevel=2,
+                    )
         self.prepare()
 
     def prepare(self) -> None:
@@ -442,7 +462,7 @@ class ParameterEstimator(ABC):
         Examples:
             >>> X = np.array([[1, 2], [8, 4], [5, 4], [7, 9]])
             >>> y = np.array([3, 0, 3, 11])
-            >>> pe = ScipyMinimize(X, y)
+            >>> pe = LevenbergMarquardt(X, y)
             >>> rmse, constants = pe.estimate_parameters(["C", "*", "X_1", "-", "X_0"])
             >>> print(rmse < 1e-6, 1.99 < constants[0] < 2.01)
             True True
@@ -485,10 +505,10 @@ class ParameterEstimator(ABC):
         Examples:
             >>> X = np.array([[1, 2], [8, 4], [5, 4], [7, 9]])
             >>> y = np.array([3, 0, 3, 11])
-            >>> pe = ScipyMinimize(X, y, seed=1)
+            >>> pe = LevenbergMarquardt(X, y, seed=1)
             >>> rmse, constants, info = pe.estimate_parameters_with_info(["C", "*", "X_1", "-", "X_0"])
             >>> sorted(info)
-            ['converged', 'evaluations', 'iterations']
+            ['best_start', 'converged', 'evaluations', 'iterations']
             >>> info["converged"], info["evaluations"] >= info["iterations"]
             (True, True)
         """
@@ -574,8 +594,157 @@ def _starting_point(specs: Sequence[Constant], rng: np.random.Generator, use_val
     return x0
 
 
+class LevenbergMarquardt(ParameterEstimator):
+    """Fits constants by least squares with the Levenberg–Marquardt method (alias ``"levenberg_marquardt"``, the default).
+
+    Constructed like [ParameterEstimator][SRToolkit.evaluation.parameter_estimator.ParameterEstimator].
+    Minimises the sum of squared residuals within the bounds, whatever the objective: with
+    ``metric="mae"`` it reports the MAE of the least-squares fit, not the lowest MAE. Runs on one
+    thread. Settings: the ``levenberg_marquardt`` section
+    ([LevenbergMarquardtSettings][SRToolkit.utils.settings.LevenbergMarquardtSettings]).
+
+    Each start is screened: it begins at the best of ``screening_points`` points (its starting point
+    and further draws from the priors), compared by squared error on ``screening_rows`` rows. If a
+    constant has a starting ``value``, the first start begins exactly there, without screening.
+
+    The ``info`` of a start holds ``converged``, ``evaluations`` (residual computations,
+    finite-difference ones included, screening not), ``iterations`` (Jacobians computed) and, when
+    not converged, ``message``.
+
+    See Also:
+        - [ScipyLeastSquares][SRToolkit.evaluation.parameter_estimator.ScipyLeastSquares]: SciPy's
+          least squares, with robust losses.
+        - [ScipyMinimize][SRToolkit.evaluation.parameter_estimator.ScipyMinimize]: minimises the
+          objective itself, e.g. for ``"mae"``.
+    """
+
+    name = "levenberg_marquardt"
+
+    def prepare(self) -> None:
+        """Read the ``levenberg_marquardt`` section."""
+        self._section = self.settings.get(LevenbergMarquardtSettings)
+        # An error this small is rounding: stop there. In float64, as float32 targets could overflow.
+        y = self.y.astype(np.float64)
+        self._perfect = 1e-30 * float(np.sum((y - np.mean(y)) ** 2))
+
+    def fit(self, problem: FitProblem, x0s: np.ndarray, rngs: list[np.random.Generator]) -> list[StartResult]:
+        """Fit from each starting point, screened unless it uses a spec's ``value``."""
+        rows, X, y = self._section.screening_rows, problem.X, problem.y
+        if 0 < rows < len(y):
+            chosen = np.linspace(0, len(y) - 1, rows).astype(int)
+            X, y = X[chosen], y[chosen]
+        screen = FitProblem(problem.expr, problem.specs, X, y, problem.backend, "rmse")
+        # Constants are measured in the width of their prior, so that they can be damped equally.
+        scale = np.ones(problem.n_free)
+        for j, i in enumerate(problem.free):
+            try:
+                low, high = problem.specs[i].prior.ppf(np.array([0.1, 0.9]))  # type: ignore[union-attr]
+                scale[j] = (high - low) or 1.0
+            except NotImplementedError:
+                pass
+        has_value = any(problem.specs[i].value is not None for i in problem.free)
+        results = []
+        with np.errstate(all="ignore"):
+            for k, (x0, rng) in enumerate(zip(x0s, rngs)):
+                if k > 0 or not has_value:  # only the first start uses the values
+                    x0 = self._best_point(problem, screen, x0, rng)
+                results.append(self._minimise(problem, x0, scale))
+        return results
+
+    def _best_point(
+        self, problem: FitProblem, screen: FitProblem, x0: np.ndarray, rng: np.random.Generator
+    ) -> np.ndarray:
+        """Return the best of ``x0`` and ``screening_points - 1`` draws on the screening rows, defined on all rows."""
+        n_draws = self._section.screening_points - 1
+        draws = np.empty((n_draws, screen.n_free))
+        for j, i in enumerate(screen.free):
+            prior = screen.specs[i].prior
+            assert prior is not None  # set by resolve
+            try:
+                draws[:, j] = prior.ppf(rng.random(n_draws))
+            except NotImplementedError:
+                draws[:, j] = prior(n_draws, rng=rng)
+        points = [x0, *np.clip(draws, screen.lower, screen.upper)]
+        losses = np.array([screen.objective(point) for point in points])
+        for i in np.argsort(losses, kind="stable"):
+            if np.isfinite(losses[i]) and np.isfinite(problem.objective(points[i])):
+                return points[i]
+        return x0
+
+    def _minimise(self, problem: FitProblem, x: np.ndarray, scale: np.ndarray) -> StartResult:
+        """Run the bounded Levenberg–Marquardt fit from ``x``, with steps in units of ``scale``."""
+        s, lower, upper = self._section, problem.lower, problem.upper
+        r = problem.residuals(x)
+        cost = _dot(r, r)
+        evaluations, iterations, steps, damping, converged = 1, 0, 0, 1e-3, False
+        if len(r) == 0 or not np.isfinite(cost):
+            failed = {"converged": False, "evaluations": 1, "iterations": 0, "message": "Not finite at the start."}
+            return StartResult(x, np.nan, failed)
+        while not converged and steps < s.max_steps:
+            if cost <= self._perfect:
+                converged = True
+                break
+            iterations += 1
+            J = np.zeros((len(x), len(r)))  # one row per constant; 0 (no step) where undefined on both sides
+            for j in range(len(x)):
+                # Small for a constant with a narrow prior, and never past both bounds.
+                h = min(1.5e-8 * max(min(1.0, scale[j]), abs(x[j])), (upper[j] - lower[j]) / 2)
+                for step in (h, -h):
+                    moved = x.copy()
+                    moved[j] += step
+                    if not lower[j] <= moved[j] <= upper[j]:
+                        continue
+                    evaluations += 1
+                    column = (problem.residuals(moved) - r) * (scale[j] / (moved[j] - x[j]))
+                    if np.isfinite(_dot(column, column)):
+                        J[j] = column
+                        break
+            # einsum, not @: BLAS may start a thread per core for these tiny products.
+            A, g = np.einsum("ij,kj->ik", J, J), np.einsum("ij,j->i", J, r)
+            free = (np.diag(A) > 0) & ~((x <= lower) & (g > 0)) & ~((x >= upper) & (g < 0))
+            if not free.any():  # flat, or held at the bounds
+                converged = True
+                break
+            A, g = A[np.ix_(free, free)], g[free]
+            # The same damping for all constants: damping each by its own diagonal entry sends a
+            # product of constants with the wrong sign to the saddle point at zero.
+            unit = np.max(np.diag(A)) * np.eye(len(g))
+            while steps < s.max_steps:
+                steps += 1
+                try:
+                    step = np.linalg.solve(A + damping * unit, g)
+                except np.linalg.LinAlgError:
+                    damping *= 10
+                    continue
+                new = x.copy()
+                new[free] -= scale[free] * step
+                new = np.clip(new, lower, upper)
+                small = bool(np.all(np.abs(new - x) <= s.xtol * (s.xtol * scale + np.abs(x))))
+                evaluations += 1
+                r_new = problem.residuals(new)
+                cost_new = _dot(r_new, r_new)
+                if cost_new < cost:  # False for nan
+                    converged = small or cost - cost_new <= s.ftol * cost
+                    x, r, cost = new, r_new, cost_new
+                    damping = max(damping / 10, 1e-12)
+                    break
+                if small:
+                    converged = True
+                    break
+                damping *= 10
+        info: dict[str, Any] = {"converged": converged, "evaluations": evaluations, "iterations": iterations}
+        if not converged:
+            info["message"] = f"Stopped after max_steps={s.max_steps} steps."
+        return StartResult(x, float(np.sqrt(cost / len(r))), info)
+
+
+def _dot(a: np.ndarray, b: np.ndarray) -> float:
+    """Return the dot product, computed without BLAS (see ``LevenbergMarquardt``)."""
+    return float(np.einsum("i,i->", a, b))
+
+
 class ScipyMinimize(ParameterEstimator):
-    """Fits constants with ``scipy.optimize.minimize`` on the objective (alias ``"minimize"``, the default).
+    """Fits constants with ``scipy.optimize.minimize`` on the objective (alias ``"minimize"``).
 
     Constructed like [ParameterEstimator][SRToolkit.evaluation.parameter_estimator.ParameterEstimator].
     Gradients are by finite differences. Each start returns the best finite, in-bounds point the
@@ -590,6 +759,8 @@ class ScipyMinimize(ParameterEstimator):
     See Also:
         - [ScipyLeastSquares][SRToolkit.evaluation.parameter_estimator.ScipyLeastSquares]: fits the
           residuals by least squares instead.
+        - [LevenbergMarquardt][SRToolkit.evaluation.parameter_estimator.LevenbergMarquardt]: the
+          default estimator, also least squares.
     """
 
     name = "minimize"
@@ -635,8 +806,11 @@ class ScipyLeastSquares(ParameterEstimator):
     Constructed like [ParameterEstimator][SRToolkit.evaluation.parameter_estimator.ParameterEstimator].
     Minimises the sum of squared residuals (``loss="linear"``) or a robust ``loss`` of them,
     whatever the objective; the best start is chosen by that loss, and the objective of its
-    parameters is reported. The Jacobian is by finite differences. Settings: the
-    ``least_squares`` section ([LeastSquaresSettings][SRToolkit.utils.settings.LeastSquaresSettings]).
+    parameters is reported. The Jacobian is by finite differences. Settings: the ``least_squares``
+    section ([LeastSquaresSettings][SRToolkit.utils.settings.LeastSquaresSettings]).
+
+    SciPy's linear algebra may use a thread per core without being faster: set the environment
+    variable ``OMP_NUM_THREADS=1`` when several runs share a machine.
 
     The ``info`` of a start holds ``converged`` (``status > 0``), ``evaluations`` (residual
     computations, finite-difference ones included), ``iterations`` (Jacobian evaluations, one per
@@ -649,7 +823,9 @@ class ScipyLeastSquares(ParameterEstimator):
 
     See Also:
         - [ScipyMinimize][SRToolkit.evaluation.parameter_estimator.ScipyMinimize]: minimises the
-          objective directly (the default).
+          objective directly.
+        - [LevenbergMarquardt][SRToolkit.evaluation.parameter_estimator.LevenbergMarquardt]: the
+          default estimator; plain least squares, on one thread.
     """
 
     name = "least_squares"
@@ -713,6 +889,7 @@ class ScipyLeastSquares(ParameterEstimator):
 
 
 _ESTIMATOR_ALIASES: dict[str, type[ParameterEstimator]] = {
+    LevenbergMarquardt.name: LevenbergMarquardt,
     ScipyMinimize.name: ScipyMinimize,
     ScipyLeastSquares.name: ScipyLeastSquares,
 }
@@ -722,8 +899,8 @@ def estimator_class(spec: str) -> type[ParameterEstimator]:
     """Return the estimator class that ``spec`` (the ``estimation.estimator_class`` setting) names.
 
     Args:
-        spec: A built-in alias, matched exactly (``"minimize"``, ``"least_squares"``), or the
-            ``"module.ClassName"`` import path of a
+        spec: A built-in alias (``"levenberg_marquardt"``, ``"minimize"`` or
+            ``"least_squares"``), or the ``"module.ClassName"`` import path of a
             [ParameterEstimator][SRToolkit.evaluation.parameter_estimator.ParameterEstimator]
             subclass.
 

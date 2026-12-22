@@ -132,6 +132,10 @@ def max_abs_error(predict, X, y):
     return float(np.max(np.abs(y - predict(X))))
 
 
+# One start of scipy.optimize.minimize, whose calls the tests can record.
+_MINIMIZE = Settings(estimation={"estimator_class": "minimize", "num_starts": 1})
+
+
 class _FixedEstimator(ParameterEstimator):
     """Puts every free parameter at 2 and reports an own loss that is not the objective."""
 
@@ -376,8 +380,9 @@ class TestAllAugmenters:
                     "metric": "mae",
                     "refit_constants": True,
                     "seed": 3,
-                    "settings": Settings(minimize={"max_iter": 0}),
-                    "background_knowledge": BackgroundKnowledge(_sl, constant_bounds=(2.5, 3.0)),
+                    # No iterations: the refit stays at its start, which depends on the seed.
+                    "settings": _MINIMIZE.replace(minimize={"max_iter": 0}),
+                    "background_knowledge": BackgroundKnowledge(_sl, constant_bounds=(-4.0, 4.0)),
                 },
                 id="holdout",
             ),
@@ -814,7 +819,7 @@ class TestHoldoutMetric:
         """Settings reach the held-out fit of a string metric. (clause)"""
         # Differential: equals a ParameterEstimator with the same settings and seed; with max_iter=0 the
         # constant stays at its start, far from the exact fit.
-        settings = Settings(minimize={"max_iter": 0})
+        settings = _MINIMIZE.replace(minimize={"max_iter": 0})
         expected, _ = ScipyMinimize(_XH, _TRUTH, _sl, 0, settings, uniform_default((-5, 5))).estimate_parameters(
             _BEST_EXPR
         )
@@ -903,17 +908,17 @@ class TestHoldoutMetric:
 
     def test_refit_seed_ignores_ranking_seed(self, fit_starts):
         """A string-metric refit is seeded by seed only, not ranking_seed. (detail)"""
-        _holdout([_best_fit()], refit_constants=True, seed=0, settings=Settings(evaluator={"ranking_seed": 5}))
-        _holdout([_best_fit()], refit_constants=True, seed=0)
-        _holdout([_best_fit()], refit_constants=True, seed=1)
+        _holdout([_best_fit()], refit_constants=True, seed=0, settings=_MINIMIZE.replace(evaluator={"ranking_seed": 5}))
+        _holdout([_best_fit()], refit_constants=True, seed=0, settings=_MINIMIZE)
+        _holdout([_best_fit()], refit_constants=True, seed=1, settings=_MINIMIZE)
         assert len(fit_starts) == 3
         np.testing.assert_array_equal(fit_starts[0], fit_starts[1])
         assert not np.array_equal(fit_starts[0], fit_starts[2])
 
     def test_seed_none_gives_fresh_starts(self, fit_starts):
         """seed=None draws fresh random starts, as ParameterEstimator. (detail)"""
-        _holdout([_best_fit()], refit_constants=True, seed=None)
-        _holdout([_best_fit()], refit_constants=True, seed=None)
+        _holdout([_best_fit()], refit_constants=True, seed=None, settings=_MINIMIZE)
+        _holdout([_best_fit()], refit_constants=True, seed=None, settings=_MINIMIZE)
         assert len(fit_starts) == 2
         assert not np.array_equal(fit_starts[0], fit_starts[1])
 
@@ -1121,16 +1126,26 @@ class TestHoldoutMetric:
     # median C = 0, the RMSE at the mean C = 2.5, whose r2 is 0. Fits by another objective differ:
     # the RMSE fit has max abs error 7.5 and MAE 3.75; the MAE fit has r2 -1/3.
     @pytest.mark.parametrize(
-        "metric, expected, tol",
-        [(max_abs_error, 5.0, 0.05), ("mae", 2.5, 0.05), ("r2", 0.0, 1e-6)],
-        ids=["callable", "mae", "r2"],
+        "metric, settings, expected, tol",
+        [
+            (max_abs_error, _MINIMIZE, 5.0, 0.05),
+            ("mae", _MINIMIZE, 2.5, 0.05),
+            ("r2", _MINIMIZE, 0.0, 1e-6),
+            ("mae", None, 3.75, 1e-6),
+        ],
+        ids=["callable", "mae", "r2", "mae-default"],
     )
-    def test_refit_minimises_metric(self, metric, expected, tol):
-        """A refit minimises the metric; r2 is refitted by the RMSE. (clause)"""
+    def test_refit_minimises_metric(self, metric, settings, expected, tol):
+        """ "minimize" refits by the metric (r2: the RMSE), the default by squares. (clause)"""
         X, y = np.zeros((4, 1)), np.array([0.0, 0.0, 0.0, 10.0])
         result = _result_of(ModelResult(["C"], 0.0, parameters=np.array([0.0])))
         HoldoutMetric(
-            (X, y), metric=metric, scope="all", background_knowledge=BackgroundKnowledge(_sl1), refit_constants=True
+            (X, y),
+            metric=metric,
+            scope="all",
+            background_knowledge=BackgroundKnowledge(_sl1),
+            settings=settings,
+            refit_constants=True,
         ).write_results(result)
         assert _value(result) == pytest.approx(expected, abs=tol)
 
@@ -1158,9 +1173,9 @@ class TestHoldoutMetric:
     def test_each_expression_fitted_once(self, fit_starts):
         """Models with the same tokens and specs are fitted once. (detail)"""
         # Decided: a cache keyed by (tokens, specs); the number of fits is observed through minimize.
-        _holdout([ModelResult(_BEST_EXPR, 0.1)])
+        _holdout([ModelResult(_BEST_EXPR, 0.1)], settings=_MINIMIZE)
         fits_for_one = len(fit_starts)
-        _holdout([ModelResult(_BEST_EXPR, 0.1), ModelResult(_BEST_EXPR, 0.2)])
+        _holdout([ModelResult(_BEST_EXPR, 0.1), ModelResult(_BEST_EXPR, 0.2)], settings=_MINIMIZE)
         assert fits_for_one > 0
         assert len(fit_starts) - fits_for_one == fits_for_one
 

@@ -517,9 +517,10 @@ class HoldoutMetric(ResultAugmenter):
         seed: Seed for constant fitting and the ranking setup (e.g. BED point sampling). For a
             ranking, ``settings.evaluator.ranking_seed`` overrides it when set.
         refit_constants: Fit every model's constants on the held-out data instead of reusing the
-            search's, minimising ``metric`` (the RMSE for ``"r2"`` and ``"nrmse"``; a callable must then be
-            lower-is-better), with the estimator ``settings.estimation.estimator_class`` names. Only for
-            built-in or callable metrics.
+            search's. The default estimator minimises the squared error whatever ``metric`` is; to
+            minimise ``metric`` itself (the RMSE for ``"r2"`` and ``"nrmse"``), set
+            ``settings.estimation.estimator_class`` to ``"minimize"``. Only for built-in metrics and
+            lower-is-better callables.
         name: Key under which the data is stored in ``augmentations``.
 
     Raises:

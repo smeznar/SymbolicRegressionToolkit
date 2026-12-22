@@ -2994,7 +2994,13 @@ class TestCheckpoints:
             ({}, {"y": _CY + 1}, r"\by\b"),
             ({}, {"ground_truth": ["C", "*", "X_0"]}, "ground_truth"),
             ({}, {"ranking_function": _CountingRMSE()}, "ranking_function"),
-            ({}, {"settings": Settings(minimize={"max_iter": 50})}, r"minimize\.max_iter"),
+            # Settings are compared whether the ranking reads them or not: this one is not read, so it warns.
+            pytest.param(
+                {},
+                {"settings": Settings(minimize={"max_iter": 50})},
+                r"minimize\.max_iter",
+                marks=pytest.mark.filterwarnings("ignore:.*minimize:UserWarning"),
+            ),
             ({}, {"settings": Settings(evaluator={"simplify_expr": True})}, r"evaluator\.simplify_expr"),
             ({}, {"settings": Settings(evaluator={"canonicalise_constants": True})}, "canonicalise_constants"),
             (
@@ -3006,10 +3012,11 @@ class TestCheckpoints:
                 {},
                 {
                     "settings": Settings(
-                        evaluator={"fold_constants": "none", "simplify_expr": False}, minimize={"max_iter": 50}
+                        evaluator={"fold_constants": "none", "simplify_expr": False},
+                        levenberg_marquardt={"max_steps": 50},
                     )
                 },
-                "max_iter",
+                "max_steps",
             ),
             ({}, {"required_constraints": [MaxTreeDepth(10)]}, "required_constraints"),
             ({}, {"advisory_constraints": [MaxTreeDepth(10)]}, "advisory_constraints"),
@@ -3035,6 +3042,8 @@ class TestCheckpoints:
                 "ground_truth_constants",
             ),
             ({}, {"settings": Settings(custom=_FingerprintSection(a=2.0))}, r"custom\.a"),
+            ({}, {"settings": Settings(estimation={"num_starts": 1})}, r"estimation\.num_starts"),
+            ({}, {"settings": Settings(estimation={"estimator_class": "minimize"})}, r"estimation\.estimator_class"),
             # The limits are compared as the MaxConstants / MaxTokens they add, not as settings; the
             # settings after them are still compared.
             (
@@ -3049,9 +3058,9 @@ class TestCheckpoints:
                 "ground_truth_constants",
             ),
             (
-                {"settings": Settings(minimize={"max_iter": 50})},
-                {"settings": Settings(minimize={"max_iter": 60})},
-                r"minimize\.max_iter",
+                {"settings": Settings(levenberg_marquardt={"max_steps": 50})},
+                {"settings": Settings(levenberg_marquardt={"max_steps": 60})},
+                r"levenberg_marquardt\.max_steps",
             ),
             # Accepted: a setting left out, passed at its default or as None is no change (regression:
             # the fingerprint hashed settings as passed). The defaults are the evaluator's own, simplify's
@@ -3102,7 +3111,7 @@ class TestCheckpoints:
             "y",
             "ground_truth",
             "ranking",
-            "setting",
+            "unused-setting",
             "evaluator-setting",
             "canonicalise",
             "rules",
@@ -3118,6 +3127,8 @@ class TestCheckpoints:
             "constant_bounds",
             "ground_truth_constants",
             "custom-section",
+            "num_starts",
+            "estimator_class",
             "limits-as-constraints",
             "given-ground-truth-constants-changed",
             "given-setting-changed",
@@ -3151,6 +3162,32 @@ class TestCheckpoints:
             Evaluator(**{**base, **resumed}, checkpoint=path, resume=True).close()
         assert info is None or "differ from the saved run" in str(info.value)
         Evaluator(**{**base, **started}, checkpoint=path, resume=True).close()  # the file is kept
+
+    @pytest.mark.parametrize(
+        "own, saved_parts, refused, match",
+        [
+            (1, set(), {}, r'estimation\.estimator_class, estimation\.num_starts\b.*"minimize"'),
+            (
+                2,
+                {"estimation.num_starts"},
+                {"estimator_class": "minimize", "num_starts": 1},
+                r"saved run: estimation\.num_starts\b",
+            ),
+        ],
+        ids=["default", "own-num_starts"],
+    )
+    def test_resume_of_2_0_checkpoint_needs_its_estimator(self, tmp_path, own, saved_parts, refused, match):
+        """A 2.0 run resumes only with "minimize" and its own num_starts, 1 by default. (clause)"""
+        path = tmp_path / "run.sqlite"
+        settings = Settings(estimation={"estimator_class": "minimize", "num_starts": own})
+        se = Evaluator(_CX, _CY, seed=0, settings=settings, checkpoint=path)
+        saved = se._store.get_header("fingerprint", {})
+        se.close()
+        # The file is as 2.0 wrote it: no estimator, and num_starts only if the run set it.
+        assert {part for part in saved if part.startswith("estimation.")} == saved_parts
+        with pytest.raises(ValueError, match=match):
+            Evaluator(_CX, _CY, seed=0, settings=Settings(estimation=refused), checkpoint=path, resume=True)
+        Evaluator(_CX, _CY, seed=0, settings=settings, checkpoint=path, resume=True).close()
 
     @pytest.mark.parametrize(
         "prepare, kwargs, exc, match, left",

@@ -18,6 +18,7 @@ from SRToolkit.utils.settings import (
     EvaluatorSettings,
     HoldoutSettings,
     LeastSquaresSettings,
+    LevenbergMarquardtSettings,
     MinimizeSettings,
     RMSESettings,
     Settings,
@@ -69,8 +70,13 @@ class TestSections:
             (EvaluatorSettings, "max_expr_length", -1),
             (EvaluatorSettings, "backend", "stack"),
             (EvaluatorSettings, "ranking_seed", None),
-            (EstimationSettings, "estimator_class", "minimize"),
-            (EstimationSettings, "num_starts", 1),
+            (EstimationSettings, "estimator_class", "levenberg_marquardt"),
+            (EstimationSettings, "num_starts", 2),
+            (LevenbergMarquardtSettings, "ftol", 1e-3),
+            (LevenbergMarquardtSettings, "xtol", 1e-8),
+            (LevenbergMarquardtSettings, "max_steps", 100),
+            (LevenbergMarquardtSettings, "screening_points", 50),
+            (LevenbergMarquardtSettings, "screening_rows", 200),
             (MinimizeSettings, "method", "L-BFGS-B"),
             (MinimizeSettings, "tol", 1e-6),
             (MinimizeSettings, "gtol", 1e-3),
@@ -111,8 +117,9 @@ class TestSections:
             (RMSESettings, "rmse"),
             (BEDSettings, "bed"),
             (HoldoutSettings, "holdout"),
+            (LevenbergMarquardtSettings, "levenberg_marquardt"),
         ],
-        ids=["evaluator", "estimation", "minimize", "least_squares", "rmse", "bed", "holdout"],
+        ids=["evaluator", "estimation", "minimize", "least_squares", "rmse", "bed", "holdout", "levenberg_marquardt"],
     )
     def test_builtin_section_names(self, cls, name):
         """Each built-in section's name is its key in Settings. (clause)"""
@@ -399,8 +406,8 @@ class TestEvaluatorSettings:
 class TestEstimationSettings:
     @pytest.mark.parametrize(
         "estimator",
-        ["minimize", "least_squares", "no_such_pkg.Est"],
-        ids=["minimize", "least_squares", "unimportable_path"],
+        ["levenberg_marquardt", "minimize", "least_squares", "no_such_pkg.Est"],
+        ids=["levenberg_marquardt", "minimize", "least_squares", "unimportable_path"],
     )
     def test_estimator_accepts_aliases_and_import_paths(self, estimator):
         """Aliases and import paths are kept; paths not imported yet. (clause)"""
@@ -564,6 +571,52 @@ class TestLeastSquaresSettings:
         """Wrong types raise TypeError, bad values ValueError. (clause)"""
         with pytest.raises(exc, match=match):
             LeastSquaresSettings(**kwargs)
+
+
+class TestLevenbergMarquardtSettings:
+    def test_levenberg_marquardt_section_is_stored_and_saved(self):
+        """The section takes a dict, the smallest values included, and survives saving. (clause)"""
+        fields = {"ftol": 0.1, "xtol": 0.1, "max_steps": 1, "screening_points": 1, "screening_rows": -1}
+        settings = Settings(levenberg_marquardt=fields)
+        assert settings.levenberg_marquardt == LevenbergMarquardtSettings(**fields)
+        assert settings.to_dict()["sections"] == {"levenberg_marquardt": fields}
+        assert Settings.from_dict(settings.to_dict()) == settings
+
+    @pytest.mark.parametrize(
+        "field, value, exc",
+        [
+            ("ftol", 0, ValueError),
+            ("ftol", -1e-3, ValueError),
+            ("xtol", float("inf"), ValueError),
+            ("xtol", float("nan"), ValueError),
+            ("max_steps", 0, ValueError),
+            ("screening_points", 0, ValueError),
+            ("screening_rows", 0, ValueError),
+            ("ftol", "1e-3", TypeError),
+            ("ftol", True, TypeError),
+            ("max_steps", 1.5, TypeError),
+            ("screening_points", None, TypeError),
+            ("screening_rows", True, TypeError),
+        ],
+        ids=[
+            "ftol-0",
+            "ftol-negative",
+            "xtol-inf",
+            "xtol-nan",
+            "max_steps-0",
+            "screening_points-0",
+            "screening_rows-0",
+            "ftol-str",
+            "ftol-bool",
+            "max_steps-float",
+            "screening_points-none",
+            "screening_rows-bool",
+        ],
+    )
+    def test_levenberg_marquardt_rejects_invalid(self, field, value, exc):
+        """Wrong types raise TypeError, bad values ValueError. (clause)"""
+        with pytest.raises(exc, match=f"levenberg_marquardt.{field}"):
+            LevenbergMarquardtSettings(**{field: value})
 
 
 # --------------------------------------------------------------------------- #

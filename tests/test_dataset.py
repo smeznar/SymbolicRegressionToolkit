@@ -1312,7 +1312,7 @@ class TestCreateEvaluator:
             y=None,
             ground_truth=_GT,
             samplers=_samplers(),
-            settings=Settings(minimize={"tol": 1e-3}),
+            settings=Settings(levenberg_marquardt={"max_steps": 7}),
             advisory_constraints=[MaxTreeDepth(4)],
             required_constraints=[NoNesting("sin")],
             description="Toy",
@@ -1327,7 +1327,7 @@ class TestCreateEvaluator:
         assert ds.y is None  # with rmse and a ground truth, the evaluator computes the targets
         assert (se.describe(), se.priors()) == (ds.describe(), ds.priors())
         assert se.background_knowledge.to_dict() == ds.background_knowledge.to_dict()
-        assert se.settings.minimize == ds.settings.minimize
+        assert se.settings.levenberg_marquardt == ds.settings.levenberg_marquardt
         # the evaluator adds no limits of its own: they are in required_constraints
         assert (se.settings.evaluator.max_constants, se.settings.evaluator.max_expr_length) == (-1, -1)
         assert se.evaluate_expr(_GT).error == pytest.approx(0.0, abs=1e-12)
@@ -1426,7 +1426,10 @@ class TestHoldoutMetric:
         assert name == "test_rmse_refit"
         assert result.augmentations[name]["best_value"] == pytest.approx(best, rel=1e-4)
         no_fit, _ = _holdout_entry(
-            _t1(seed=0), ["C", "*", "X_0"], refit_constants=True, settings=Settings(minimize={"max_iter": 0})
+            _t1(seed=0),
+            ["C", "*", "X_0"],
+            refit_constants=True,
+            settings=Settings(estimation={"estimator_class": "minimize", "num_starts": 1}, minimize={"max_iter": 0}),
         )
         assert no_fit.augmentations[name]["best_value"] > best * (1 + 1e-3)
 

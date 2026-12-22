@@ -22,31 +22,31 @@ y = 4.9 * X[:, 0] ** 2 + 2.0
 
 ## Fitting constants
 
-[ScipyMinimize][SRToolkit.evaluation.parameter_estimator.ScipyMinimize], the default
+[LevenbergMarquardt][SRToolkit.evaluation.parameter_estimator.LevenbergMarquardt], the default
 [parameter estimator][SRToolkit.evaluation.parameter_estimator], fits an expression's constants to
 `(X, y)` by minimising the RMSE, and returns the RMSE with the fitted values (in the order of the
 expression's parameters):
 
 ```python
-from SRToolkit.evaluation import ScipyMinimize
+from SRToolkit.evaluation import LevenbergMarquardt
 
-estimator = ScipyMinimize(X, y, library, seed=0)
+estimator = LevenbergMarquardt(X, y, library, seed=0)
 print(estimator.estimate_parameters(["C", "*", "X_0", "^2", "+", "C"]))
 print(estimator.estimate_parameters(["C", "*", "exp", "(", "C", "*", "X_0", ")"]))
 ```
 
 ```text
-(6.050842578226194e-07, array([4.90000021, 1.99999917]))
-(1.3994771559329933, array([3.35792836, 0.89333876]))
+(0.0, array([4.9, 2. ]))
+(1.3994771597809925, array([3.35799945, 0.89333042]))
 ```
 
 With RMSE ranking (the default), the evaluator fits every candidate an approach proposes this way. Each constant starts from a
 draw from its prior and is fitted within its bounds; by default the prior is uniform on
 $[-5, 5]$, which are also the bounds. A seeded fit is reproducible.
 
-A fit can get stuck in a local minimum. `Settings(estimation={"num_starts": 5})`, passed as
-`settings=`, runs the optimiser from five starting points and keeps the best; the optimiser itself
-is set in the `minimize` section (see [Settings](../concepts/ranking-and-settings.md)).
+A fit can get stuck in a local minimum, so each fit runs from two starting points and keeps the
+best. `Settings(estimation={"num_starts": 5})`, passed as `settings=`, runs five;
+`estimation.estimator_class` chooses another estimator, and each has a section of its own (see [Settings](../concepts/ranking-and-settings.md)).
 
 ## Priors, bounds and fixed values
 
@@ -68,7 +68,7 @@ print(estimator.estimate_parameters(bounded))
 ```
 
 ```text
-(1.7751418779532732e-10, array([4.9, 2. ]))
+(5.908222664730044e-16, array([4.9, 2. ]))
 (15.303437656312164, array([1., 5.]))
 ```
 
