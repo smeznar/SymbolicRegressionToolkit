@@ -3622,7 +3622,7 @@
 <p><strong>Typical workflow.</strong> Locally::</p>
 <div class="highlight"><pre><span></span><code>grid = ExperimentGrid(Nguyen(), [ProGED(), EDHiE()], num_experiments=5, results_dir="runs")
 grid.adapt_if_missing()
-for job in grid.create_jobs():
+for job in grid.jobs(state="remaining"):
     job.run()
 results = grid.load_results("NG-1", "ProGED")
 </code></pre></div>
@@ -3721,15 +3721,22 @@ adapted on the first dataset listed for that path and reused by the others, with
 <li><code>adapt</code>: pre-adapt <code>"once"</code>-scoped approaches: every pair whose adapted state is missing, or
   the one pair given by <code>--dataset</code> and <code>--approach</code> (with <code>--force</code>, re-adapt it and
   overwrite its state). Pairs whose approach does not adapt once are skipped.</li>
-<li><code>commands</code>: write <code>--out</code>, a file of <code>run_job</code> lines, one per job that is not done or
-  running, so interrupted and crashed jobs are included and resume (with <code>--all</code>, one per job,
-  done ones with <code>--rerun</code>). It first re-saves <code>grid.json</code> to its results directory and
-  fetches every dataset into the cache. If some pairs still need adapting, it also writes
-  <code>prepare_&lt;name of out&gt;</code> next to it, which must be run to completion first.</li>
-<li><code>progress</code>: print a dataset × approach table of done jobs (one row per dataset and noise
-  condition), then the counts of running, interrupted and crashed jobs and a list of the
-  interrupted and crashed ones.</li>
+<li><code>commands</code>: write <code>--out</code>, a file of <code>run_job</code> lines, one per selected job; by default
+  the jobs neither done nor running, so interrupted and crashed jobs resume. A done job's line
+  does nothing unless <code>--rerun</code> is given, which makes it run afresh. It first re-saves
+  <code>grid.json</code> to its results directory and fetches every dataset into the cache. If some pairs
+  still need adapting, it also writes <code>prepare_&lt;name of out&gt;</code> next to it, which must be run to
+  completion first.</li>
+<li><code>progress</code>: print the jobs' counts by state and a table of done and total jobs per approach
+  (or per value of the axis <code>--by</code> names; one row per combination with <code>--by none</code> or when
+  the table is wider than the terminal), then one line per job in <code>--state</code> (default:
+  running, interrupted and crashed) with its evaluations, best error and wall time so far.</li>
 </ul>
+<p><code>commands</code> and <code>progress</code> select jobs with <code>--state</code>, <code>--dataset</code>, <code>--approach</code>,
+<code>--seed</code>, <code>--noise</code> and <code>--noise-kind</code>, each taking one or more values, as
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;jobs&lt;/span&gt;" href="../../references/experiments/experiment_grid/#SRToolkit.experiments.experiment_grid.ExperimentGrid.jobs">ExperimentGrid.jobs</a> does; a state is
+written <code>not-started</code> here, and <code>--state all</code> selects every state. In <code>progress</code>, <code>--state</code>
+chooses only the listed jobs; the counts and table cover every selected job.</p>
 <p>Usage errors (a missing or invalid option, <code>--force</code> without a pair) exit with status 2. Any
 other error (an unknown name or seed, an invalid grid, a failing search) ends with a traceback
 and exit status 1; a crashed job keeps its checkpoint and resumes when run again.</p>
@@ -3738,6 +3745,8 @@ and exit status 1; a crashed job keeps its checkpoint and resumes when run again
 <a id="SRToolkit.experiments.__main__--__codelineno-0-3" name="SRToolkit.experiments.__main__--__codelineno-0-3" href="#SRToolkit.experiments.__main__--__codelineno-0-3"></a>python<span class="w"> </span>-m<span class="w"> </span>SRToolkit.experiments<span class="w"> </span>run_job<span class="w"> </span>--grid<span class="w"> </span>out/grid.json<span class="w"> </span>--dataset<span class="w"> </span>NG-1<span class="w"> </span>--approach<span class="w"> </span>ProGED<span class="w"> </span>--seed<span class="w"> </span><span class="m">42</span>
 <a id="SRToolkit.experiments.__main__--__codelineno-0-4" name="SRToolkit.experiments.__main__--__codelineno-0-4" href="#SRToolkit.experiments.__main__--__codelineno-0-4"></a>python<span class="w"> </span>-m<span class="w"> </span>SRToolkit.experiments<span class="w"> </span>run_job<span class="w"> </span>--grid<span class="w"> </span>out/grid.json<span class="w"> </span>--dataset<span class="w"> </span>NG-1<span class="w"> </span>--approach<span class="w"> </span>ProGED<span class="w"> </span>--seed<span class="w"> </span><span class="m">42</span><span class="w">     </span>--noise<span class="w"> </span><span class="m">0</span>.01<span class="w"> </span>--noise-kind<span class="w"> </span>gaussian
 <a id="SRToolkit.experiments.__main__--__codelineno-0-5" name="SRToolkit.experiments.__main__--__codelineno-0-5" href="#SRToolkit.experiments.__main__--__codelineno-0-5"></a>python<span class="w"> </span>-m<span class="w"> </span>SRToolkit.experiments<span class="w"> </span>progress<span class="w"> </span>--grid<span class="w"> </span>out/grid.json
+<a id="SRToolkit.experiments.__main__--__codelineno-0-6" name="SRToolkit.experiments.__main__--__codelineno-0-6" href="#SRToolkit.experiments.__main__--__codelineno-0-6"></a>python<span class="w"> </span>-m<span class="w"> </span>SRToolkit.experiments<span class="w"> </span>progress<span class="w"> </span>--grid<span class="w"> </span>out/grid.json<span class="w"> </span>--approach<span class="w"> </span>ProGED<span class="w"> </span>--by<span class="w"> </span>noise
+<a id="SRToolkit.experiments.__main__--__codelineno-0-7" name="SRToolkit.experiments.__main__--__codelineno-0-7" href="#SRToolkit.experiments.__main__--__codelineno-0-7"></a>python<span class="w"> </span>-m<span class="w"> </span>SRToolkit.experiments<span class="w"> </span>commands<span class="w"> </span>--grid<span class="w"> </span>out/grid.json<span class="w"> </span>--out<span class="w"> </span>out/rerun.txt<span class="w"> </span>--state<span class="w"> </span>crashed
 </code></pre></div>
 
 
@@ -3750,8 +3759,8 @@ and exit status 1; a crashed job keeps its checkpoint and resumes when run again
   runs (resuming, rerunning, interruption).</li>
 <li><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;adapt_one&lt;/span&gt;" href="../../references/experiments/experiment_grid/#SRToolkit.experiments.experiment_grid.ExperimentGrid.adapt_one">ExperimentGrid.adapt_one</a>:
   what <code>adapt</code> runs for each pair.</li>
-<li><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;progress&lt;/span&gt;" href="../../references/experiments/experiment_grid/#SRToolkit.experiments.experiment_grid.ExperimentGrid.progress">ExperimentGrid.progress</a>: the
-  table <code>progress</code> prints.</li>
+<li><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;progress&lt;/span&gt;" href="../../references/experiments/experiment_grid/#SRToolkit.experiments.experiment_grid.ExperimentGrid.progress">ExperimentGrid.progress</a>: what
+  <code>progress</code> prints.</li>
 </ul>
 </details>
 
