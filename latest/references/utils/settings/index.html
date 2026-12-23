@@ -2298,6 +2298,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#SRToolkit.utils.settings.RefitSettings" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;RefitSettings
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#SRToolkit.utils.settings.Settings" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2391,6 +2402,17 @@
     <span class="md-ellipsis">
       
         <code class="doc-symbol doc-symbol-toc doc-symbol-attribute"></code>&nbsp;levenberg_marquardt
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#SRToolkit.utils.settings.Settings.refit" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-attribute"></code>&nbsp;refit
       
     </span>
   </a>
@@ -3952,6 +3974,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#SRToolkit.utils.settings.RefitSettings" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;RefitSettings
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#SRToolkit.utils.settings.Settings" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4045,6 +4078,17 @@
     <span class="md-ellipsis">
       
         <code class="doc-symbol doc-symbol-toc doc-symbol-attribute"></code>&nbsp;levenberg_marquardt
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#SRToolkit.utils.settings.Settings.refit" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-attribute"></code>&nbsp;refit
       
     </span>
   </a>
@@ -4231,6 +4275,16 @@ its class attribute <code>name</code> is its key in <code>Settings</code>. The b
   &lt;/span&gt;" href="#SRToolkit.utils.settings.HoldoutSettings">HoldoutSettings</a></td>
 <td>test-split scoring after each run</td>
 </tr>
+<tr>
+<td><code>refit</code></td>
+<td><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;RefitSettings&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt;" href="#SRToolkit.utils.settings.RefitSettings">RefitSettings</a></td>
+<td>refitting the best expressions after each run</td>
+</tr>
 </tbody>
 </table>
 <p>A section that is not given holds its defaults, so <code>Settings()</code> is the default run. Each
@@ -4385,6 +4439,18 @@ equal when their saved forms are.</p>
           </div>
         </li>
         <li class="doc-section-item field-body">
+          <b><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;RefitSettings&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt; (&lt;code&gt;SRToolkit.utils.settings.RefitSettings&lt;/code&gt;)" href="#SRToolkit.utils.settings.RefitSettings">RefitSettings</a></code></b>
+          –
+          <div class="doc-md-description">
+            <p>How a finished run's best expressions are refitted on its training data.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
           <b><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Settings&lt;/span&gt; (&lt;code&gt;SRToolkit.utils.settings.Settings&lt;/code&gt;)" href="#SRToolkit.utils.settings.Settings">Settings</a></code></b>
           –
           <div class="doc-md-description">
@@ -4532,33 +4598,33 @@ attribute).</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>SRToolkit/utils/settings.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-131">131</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-132">132</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-133">133</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-134">134</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-135">135</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-136">136</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-137">137</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-138">138</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-139">139</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-140">140</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-141">141</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-142">142</a></span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-142">142</a></span>
 <span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-143">143</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-144">144</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-131" name="SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-131"></a><span class="k">def</span><span class="w"> </span><span class="nf">changed</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
-<a id="SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-132" name="SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-132"></a><span class="w">    </span><span class="sd">"""Return the fields whose saved form differs from their default's, as ``{field: value}``."""</span>
-<a id="SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-133" name="SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-133"></a>    <span class="n">result</span> <span class="o">=</span> <span class="p">{}</span>
-<a id="SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-134" name="SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-134"></a>    <span class="k">for</span> <span class="n">f</span> <span class="ow">in</span> <span class="n">dataclasses</span><span class="o">.</span><span class="n">fields</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>  <span class="c1"># type: ignore[arg-type]</span>
-<a id="SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-135" name="SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-135"></a>        <span class="n">value</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">f</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>
-<a id="SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-136" name="SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-136"></a>        <span class="k">if</span> <span class="n">f</span><span class="o">.</span><span class="n">default</span> <span class="ow">is</span> <span class="ow">not</span> <span class="n">dataclasses</span><span class="o">.</span><span class="n">MISSING</span><span class="p">:</span>
-<a id="SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-137" name="SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-137"></a>            <span class="n">default</span> <span class="o">=</span> <span class="n">f</span><span class="o">.</span><span class="n">default</span>
-<a id="SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-138" name="SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-138"></a>        <span class="k">else</span><span class="p">:</span>
-<a id="SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-139" name="SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-139"></a>            <span class="k">assert</span> <span class="n">f</span><span class="o">.</span><span class="n">default_factory</span> <span class="ow">is</span> <span class="ow">not</span> <span class="n">dataclasses</span><span class="o">.</span><span class="n">MISSING</span>  <span class="c1"># every settings field has a default</span>
-<a id="SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-140" name="SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-140"></a>            <span class="n">default</span> <span class="o">=</span> <span class="n">f</span><span class="o">.</span><span class="n">default_factory</span><span class="p">()</span>
-<a id="SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-141" name="SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-141"></a>        <span class="n">encoded</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_encode</span><span class="p">(</span><span class="n">f</span><span class="p">,</span> <span class="n">value</span><span class="p">),</span> <span class="n">sort_keys</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-<a id="SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-142" name="SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-142"></a>        <span class="k">if</span> <span class="n">encoded</span> <span class="o">!=</span> <span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_encode</span><span class="p">(</span><span class="n">f</span><span class="p">,</span> <span class="n">default</span><span class="p">),</span> <span class="n">sort_keys</span><span class="o">=</span><span class="kc">True</span><span class="p">):</span>
-<a id="SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-143" name="SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-143"></a>            <span class="n">result</span><span class="p">[</span><span class="n">f</span><span class="o">.</span><span class="n">name</span><span class="p">]</span> <span class="o">=</span> <span class="n">value</span>
-<a id="SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-144" name="SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-144"></a>    <span class="k">return</span> <span class="n">result</span>
+<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-144">144</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-145">145</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-146">146</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-147">147</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-148">148</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-149">149</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-150">150</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-151">151</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-152">152</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-153">153</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-154">154</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-155">155</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-142" name="SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-142"></a><span class="k">def</span><span class="w"> </span><span class="nf">changed</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
+<a id="SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-143" name="SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-143"></a><span class="w">    </span><span class="sd">"""Return the fields whose saved form differs from their default's, as ``{field: value}``."""</span>
+<a id="SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-144" name="SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-144"></a>    <span class="n">result</span> <span class="o">=</span> <span class="p">{}</span>
+<a id="SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-145" name="SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-145"></a>    <span class="k">for</span> <span class="n">f</span> <span class="ow">in</span> <span class="n">dataclasses</span><span class="o">.</span><span class="n">fields</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>  <span class="c1"># type: ignore[arg-type]</span>
+<a id="SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-146" name="SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-146"></a>        <span class="n">value</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">f</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>
+<a id="SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-147" name="SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-147"></a>        <span class="k">if</span> <span class="n">f</span><span class="o">.</span><span class="n">default</span> <span class="ow">is</span> <span class="ow">not</span> <span class="n">dataclasses</span><span class="o">.</span><span class="n">MISSING</span><span class="p">:</span>
+<a id="SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-148" name="SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-148"></a>            <span class="n">default</span> <span class="o">=</span> <span class="n">f</span><span class="o">.</span><span class="n">default</span>
+<a id="SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-149" name="SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-149"></a>        <span class="k">else</span><span class="p">:</span>
+<a id="SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-150" name="SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-150"></a>            <span class="k">assert</span> <span class="n">f</span><span class="o">.</span><span class="n">default_factory</span> <span class="ow">is</span> <span class="ow">not</span> <span class="n">dataclasses</span><span class="o">.</span><span class="n">MISSING</span>  <span class="c1"># every settings field has a default</span>
+<a id="SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-151" name="SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-151"></a>            <span class="n">default</span> <span class="o">=</span> <span class="n">f</span><span class="o">.</span><span class="n">default_factory</span><span class="p">()</span>
+<a id="SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-152" name="SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-152"></a>        <span class="n">encoded</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_encode</span><span class="p">(</span><span class="n">f</span><span class="p">,</span> <span class="n">value</span><span class="p">),</span> <span class="n">sort_keys</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<a id="SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-153" name="SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-153"></a>        <span class="k">if</span> <span class="n">encoded</span> <span class="o">!=</span> <span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_encode</span><span class="p">(</span><span class="n">f</span><span class="p">,</span> <span class="n">default</span><span class="p">),</span> <span class="n">sort_keys</span><span class="o">=</span><span class="kc">True</span><span class="p">):</span>
+<a id="SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-154" name="SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-154"></a>            <span class="n">result</span><span class="p">[</span><span class="n">f</span><span class="o">.</span><span class="n">name</span><span class="p">]</span> <span class="o">=</span> <span class="n">value</span>
+<a id="SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-155" name="SRToolkit.utils.settings.SettingsSection.changed--source--__codelineno-0-155"></a>    <span class="k">return</span> <span class="n">result</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
@@ -4584,19 +4650,19 @@ attribute).</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>SRToolkit/utils/settings.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.to_dict--source--__codelineno-0-146">146</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.to_dict--source--__codelineno-0-147">147</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.to_dict--source--__codelineno-0-148">148</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.to_dict--source--__codelineno-0-149">149</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.to_dict--source--__codelineno-0-150">150</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.to_dict--source--__codelineno-0-151">151</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.to_dict--source--__codelineno-0-152">152</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.utils.settings.SettingsSection.to_dict--source--__codelineno-0-146" name="SRToolkit.utils.settings.SettingsSection.to_dict--source--__codelineno-0-146"></a><span class="k">def</span><span class="w"> </span><span class="nf">to_dict</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
-<a id="SRToolkit.utils.settings.SettingsSection.to_dict--source--__codelineno-0-147" name="SRToolkit.utils.settings.SettingsSection.to_dict--source--__codelineno-0-147"></a><span class="w">    </span><span class="sd">"""Return the changed fields (see ``changed``) in their saved, JSON-compatible form.</span>
-<a id="SRToolkit.utils.settings.SettingsSection.to_dict--source--__codelineno-0-148" name="SRToolkit.utils.settings.SettingsSection.to_dict--source--__codelineno-0-148"></a>
-<a id="SRToolkit.utils.settings.SettingsSection.to_dict--source--__codelineno-0-149" name="SRToolkit.utils.settings.SettingsSection.to_dict--source--__codelineno-0-149"></a><span class="sd">    A field with a codec is saved through its value's ``to_dict``.</span>
-<a id="SRToolkit.utils.settings.SettingsSection.to_dict--source--__codelineno-0-150" name="SRToolkit.utils.settings.SettingsSection.to_dict--source--__codelineno-0-150"></a><span class="sd">    """</span>
-<a id="SRToolkit.utils.settings.SettingsSection.to_dict--source--__codelineno-0-151" name="SRToolkit.utils.settings.SettingsSection.to_dict--source--__codelineno-0-151"></a>    <span class="n">fields</span> <span class="o">=</span> <span class="p">{</span><span class="n">f</span><span class="o">.</span><span class="n">name</span><span class="p">:</span> <span class="n">f</span> <span class="k">for</span> <span class="n">f</span> <span class="ow">in</span> <span class="n">dataclasses</span><span class="o">.</span><span class="n">fields</span><span class="p">(</span><span class="bp">self</span><span class="p">)}</span>  <span class="c1"># type: ignore[arg-type]</span>
-<a id="SRToolkit.utils.settings.SettingsSection.to_dict--source--__codelineno-0-152" name="SRToolkit.utils.settings.SettingsSection.to_dict--source--__codelineno-0-152"></a>    <span class="k">return</span> <span class="p">{</span><span class="n">k</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">_encode</span><span class="p">(</span><span class="n">fields</span><span class="p">[</span><span class="n">k</span><span class="p">],</span> <span class="n">v</span><span class="p">)</span> <span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="n">v</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">changed</span><span class="p">()</span><span class="o">.</span><span class="n">items</span><span class="p">()}</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.to_dict--source--__codelineno-0-157">157</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.to_dict--source--__codelineno-0-158">158</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.to_dict--source--__codelineno-0-159">159</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.to_dict--source--__codelineno-0-160">160</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.to_dict--source--__codelineno-0-161">161</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.to_dict--source--__codelineno-0-162">162</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.to_dict--source--__codelineno-0-163">163</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.utils.settings.SettingsSection.to_dict--source--__codelineno-0-157" name="SRToolkit.utils.settings.SettingsSection.to_dict--source--__codelineno-0-157"></a><span class="k">def</span><span class="w"> </span><span class="nf">to_dict</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
+<a id="SRToolkit.utils.settings.SettingsSection.to_dict--source--__codelineno-0-158" name="SRToolkit.utils.settings.SettingsSection.to_dict--source--__codelineno-0-158"></a><span class="w">    </span><span class="sd">"""Return the changed fields (see ``changed``) in their saved, JSON-compatible form.</span>
+<a id="SRToolkit.utils.settings.SettingsSection.to_dict--source--__codelineno-0-159" name="SRToolkit.utils.settings.SettingsSection.to_dict--source--__codelineno-0-159"></a>
+<a id="SRToolkit.utils.settings.SettingsSection.to_dict--source--__codelineno-0-160" name="SRToolkit.utils.settings.SettingsSection.to_dict--source--__codelineno-0-160"></a><span class="sd">    A field with a codec is saved through its value's ``to_dict``.</span>
+<a id="SRToolkit.utils.settings.SettingsSection.to_dict--source--__codelineno-0-161" name="SRToolkit.utils.settings.SettingsSection.to_dict--source--__codelineno-0-161"></a><span class="sd">    """</span>
+<a id="SRToolkit.utils.settings.SettingsSection.to_dict--source--__codelineno-0-162" name="SRToolkit.utils.settings.SettingsSection.to_dict--source--__codelineno-0-162"></a>    <span class="n">fields</span> <span class="o">=</span> <span class="p">{</span><span class="n">f</span><span class="o">.</span><span class="n">name</span><span class="p">:</span> <span class="n">f</span> <span class="k">for</span> <span class="n">f</span> <span class="ow">in</span> <span class="n">dataclasses</span><span class="o">.</span><span class="n">fields</span><span class="p">(</span><span class="bp">self</span><span class="p">)}</span>  <span class="c1"># type: ignore[arg-type]</span>
+<a id="SRToolkit.utils.settings.SettingsSection.to_dict--source--__codelineno-0-163" name="SRToolkit.utils.settings.SettingsSection.to_dict--source--__codelineno-0-163"></a>    <span class="k">return</span> <span class="p">{</span><span class="n">k</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">_encode</span><span class="p">(</span><span class="n">fields</span><span class="p">[</span><span class="n">k</span><span class="p">],</span> <span class="n">v</span><span class="p">)</span> <span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="n">v</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">changed</span><span class="p">()</span><span class="o">.</span><span class="n">items</span><span class="p">()}</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
@@ -4670,18 +4736,7 @@ wrong type.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>SRToolkit/utils/settings.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-154">154</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-155">155</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-156">156</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-157">157</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-158">158</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-159">159</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-160">160</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-161">161</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-162">162</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-163">163</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-164">164</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-165">165</a></span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-165">165</a></span>
 <span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-166">166</a></span>
 <span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-167">167</a></span>
 <span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-168">168</a></span>
@@ -4693,30 +4748,41 @@ wrong type.</p>
 <span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-174">174</a></span>
 <span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-175">175</a></span>
 <span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-176">176</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-177">177</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-154" name="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-154"></a><span class="nd">@classmethod</span>
-<a id="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-155" name="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-155"></a><span class="k">def</span><span class="w"> </span><span class="nf">from_dict</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">data</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">Self</span><span class="p">:</span>
-<a id="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-156" name="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-156"></a><span class="w">    </span><span class="sd">"""Build the section from the output of ``to_dict``.</span>
-<a id="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-157" name="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-157"></a>
-<a id="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-158" name="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-158"></a><span class="sd">    Args:</span>
-<a id="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-159" name="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-159"></a><span class="sd">        data: Saved field values by field name; missing fields take their defaults.</span>
-<a id="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-160" name="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-160"></a>
-<a id="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-161" name="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-161"></a><span class="sd">    Returns:</span>
-<a id="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-162" name="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-162"></a><span class="sd">        The section.</span>
-<a id="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-163" name="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-163"></a>
-<a id="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-164" name="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-164"></a><span class="sd">    Raises:</span>
-<a id="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-165" name="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-165"></a><span class="sd">        TypeError: If ``data`` names a field the section does not have, or a value has the</span>
-<a id="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-166" name="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-166"></a><span class="sd">            wrong type.</span>
-<a id="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-167" name="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-167"></a><span class="sd">        ValueError: If a value is out of range.</span>
-<a id="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-168" name="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-168"></a><span class="sd">    """</span>
-<a id="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-169" name="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-169"></a>    <span class="n">fields</span> <span class="o">=</span> <span class="p">{</span><span class="n">f</span><span class="o">.</span><span class="n">name</span><span class="p">:</span> <span class="n">f</span> <span class="k">for</span> <span class="n">f</span> <span class="ow">in</span> <span class="n">dataclasses</span><span class="o">.</span><span class="n">fields</span><span class="p">(</span><span class="bp">cls</span><span class="p">)}</span>  <span class="c1"># type: ignore[arg-type]</span>
-<a id="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-170" name="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-170"></a>    <span class="n">unknown</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span><span class="nb">set</span><span class="p">(</span><span class="n">data</span><span class="p">)</span> <span class="o">-</span> <span class="nb">set</span><span class="p">(</span><span class="n">fields</span><span class="p">))</span>
-<a id="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-171" name="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-171"></a>    <span class="k">if</span> <span class="n">unknown</span><span class="p">:</span>
-<a id="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-172" name="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-172"></a>        <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"[Settings] Section </span><span class="si">{</span><span class="bp">cls</span><span class="o">.</span><span class="n">name</span><span class="si">!r}</span><span class="s2"> has no field(s) </span><span class="si">{</span><span class="n">unknown</span><span class="si">}</span><span class="s2">."</span><span class="p">)</span>
-<a id="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-173" name="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-173"></a>    <span class="n">values</span> <span class="o">=</span> <span class="p">{}</span>
-<a id="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-174" name="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-174"></a>    <span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="n">v</span> <span class="ow">in</span> <span class="n">data</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
-<a id="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-175" name="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-175"></a>        <span class="n">codec</span> <span class="o">=</span> <span class="n">fields</span><span class="p">[</span><span class="n">k</span><span class="p">]</span><span class="o">.</span><span class="n">metadata</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"codec"</span><span class="p">)</span>
-<a id="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-176" name="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-176"></a>        <span class="n">values</span><span class="p">[</span><span class="n">k</span><span class="p">]</span> <span class="o">=</span> <span class="n">codec</span><span class="o">.</span><span class="n">from_dict</span><span class="p">(</span><span class="n">v</span><span class="p">)</span> <span class="k">if</span> <span class="n">codec</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">v</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">from_json_safe</span><span class="p">(</span><span class="n">v</span><span class="p">)</span>
-<a id="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-177" name="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-177"></a>    <span class="k">return</span> <span class="bp">cls</span><span class="p">(</span><span class="o">**</span><span class="n">values</span><span class="p">)</span>
+<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-177">177</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-178">178</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-179">179</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-180">180</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-181">181</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-182">182</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-183">183</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-184">184</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-185">185</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-186">186</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-187">187</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-188">188</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-165" name="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-165"></a><span class="nd">@classmethod</span>
+<a id="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-166" name="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-166"></a><span class="k">def</span><span class="w"> </span><span class="nf">from_dict</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">data</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">Self</span><span class="p">:</span>
+<a id="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-167" name="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-167"></a><span class="w">    </span><span class="sd">"""Build the section from the output of ``to_dict``.</span>
+<a id="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-168" name="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-168"></a>
+<a id="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-169" name="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-169"></a><span class="sd">    Args:</span>
+<a id="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-170" name="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-170"></a><span class="sd">        data: Saved field values by field name; missing fields take their defaults.</span>
+<a id="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-171" name="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-171"></a>
+<a id="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-172" name="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-172"></a><span class="sd">    Returns:</span>
+<a id="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-173" name="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-173"></a><span class="sd">        The section.</span>
+<a id="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-174" name="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-174"></a>
+<a id="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-175" name="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-175"></a><span class="sd">    Raises:</span>
+<a id="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-176" name="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-176"></a><span class="sd">        TypeError: If ``data`` names a field the section does not have, or a value has the</span>
+<a id="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-177" name="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-177"></a><span class="sd">            wrong type.</span>
+<a id="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-178" name="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-178"></a><span class="sd">        ValueError: If a value is out of range.</span>
+<a id="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-179" name="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-179"></a><span class="sd">    """</span>
+<a id="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-180" name="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-180"></a>    <span class="n">fields</span> <span class="o">=</span> <span class="p">{</span><span class="n">f</span><span class="o">.</span><span class="n">name</span><span class="p">:</span> <span class="n">f</span> <span class="k">for</span> <span class="n">f</span> <span class="ow">in</span> <span class="n">dataclasses</span><span class="o">.</span><span class="n">fields</span><span class="p">(</span><span class="bp">cls</span><span class="p">)}</span>  <span class="c1"># type: ignore[arg-type]</span>
+<a id="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-181" name="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-181"></a>    <span class="n">unknown</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span><span class="nb">set</span><span class="p">(</span><span class="n">data</span><span class="p">)</span> <span class="o">-</span> <span class="nb">set</span><span class="p">(</span><span class="n">fields</span><span class="p">))</span>
+<a id="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-182" name="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-182"></a>    <span class="k">if</span> <span class="n">unknown</span><span class="p">:</span>
+<a id="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-183" name="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-183"></a>        <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"[Settings] Section </span><span class="si">{</span><span class="bp">cls</span><span class="o">.</span><span class="n">name</span><span class="si">!r}</span><span class="s2"> has no field(s) </span><span class="si">{</span><span class="n">unknown</span><span class="si">}</span><span class="s2">."</span><span class="p">)</span>
+<a id="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-184" name="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-184"></a>    <span class="n">values</span> <span class="o">=</span> <span class="p">{}</span>
+<a id="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-185" name="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-185"></a>    <span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="n">v</span> <span class="ow">in</span> <span class="n">data</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+<a id="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-186" name="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-186"></a>        <span class="n">codec</span> <span class="o">=</span> <span class="n">fields</span><span class="p">[</span><span class="n">k</span><span class="p">]</span><span class="o">.</span><span class="n">metadata</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"codec"</span><span class="p">)</span>
+<a id="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-187" name="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-187"></a>        <span class="n">values</span><span class="p">[</span><span class="n">k</span><span class="p">]</span> <span class="o">=</span> <span class="n">codec</span><span class="o">.</span><span class="n">from_dict</span><span class="p">(</span><span class="n">v</span><span class="p">)</span> <span class="k">if</span> <span class="n">codec</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">v</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">from_json_safe</span><span class="p">(</span><span class="n">v</span><span class="p">)</span>
+<a id="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-188" name="SRToolkit.utils.settings.SettingsSection.from_dict--source--__codelineno-0-188"></a>    <span class="k">return</span> <span class="bp">cls</span><span class="p">(</span><span class="o">**</span><span class="n">values</span><span class="p">)</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
@@ -5727,7 +5793,7 @@ or <code>bed_gt</code> is not 2-D with <code>num_consts_sampled</code> columns.<
   </span>
 
 </h2>
-<div class="doc-signature highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">HoldoutSettings</span><span class="p">(</span><span class="n">enabled</span><span class="p">:</span> <span class="n"><span title="bool">bool</span></span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span> <span class="n">metric</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">scope</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">=</span> <span class="s1">'pareto'</span><span class="p">)</span>
+<div class="doc-signature highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">HoldoutSettings</span><span class="p">(</span><span class="n">enabled</span><span class="p">:</span> <span class="n"><span title="bool">bool</span></span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span> <span class="n">metric</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">scope</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="n"><span title="collections.abc.Sequence">Sequence</span></span><span class="p">[</span><span class="n"><span title="str">str</span></span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="s1">'top'</span><span class="p">,</span> <span class="s1">'pareto'</span><span class="p">))</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -5742,10 +5808,18 @@ or <code>bed_gt</code> is not 2-D with <code>num_consts_sampled</code> columns.<
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ExperimentGrid&lt;/span&gt;" href="../../experiments/experiment_grid/#SRToolkit.experiments.experiment_grid.ExperimentGrid">ExperimentGrid</a> add the score to every
 finished run of a dataset with a <code>test</code> split, with the
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;HoldoutMetric&lt;/span&gt;" href="../../evaluation/result_augmentation/#SRToolkit.evaluation.result_augmentation.HoldoutMetric">HoldoutMetric</a> that
-<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;holdout_metric&lt;/span&gt;" href="../../dataset/dataset/#SRToolkit.dataset.dataset.Dataset.holdout_metric">Dataset.holdout_metric</a> builds. Automatic
-scoring never refits constants. If the score cannot be set up (e.g. the metric needs targets
-and the test split has none), the run warns (<code>UserWarning</code>) and stays unscored. Changing this
-section does not block resuming or extending a run.</p>
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;holdout_metric&lt;/span&gt;" href="../../dataset/dataset/#SRToolkit.dataset.dataset.Dataset.holdout_metric">Dataset.holdout_metric</a> builds. Scoring comes
+after the refit (see <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;RefitSettings&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt;" href="#SRToolkit.utils.settings.RefitSettings">RefitSettings</a>) and uses its
+constants; it never fits constants on the test split, so with a built-in <code>metric</code> a model
+whose constants were not fitted (e.g. from BED, not refitted) gets <code>nan</code>. If the score cannot
+be set up (e.g. the metric needs targets and the test split has none), the run warns
+(<code>UserWarning</code>) and stays unscored. Changing this section does not block resuming or extending
+a run.</p>
 
 
 <p><span class="doc-section-title">Attributes:</span></p>
@@ -5771,12 +5845,12 @@ or <code>None</code> to follow the dataset's ranking (see
         </li>
         <li class="doc-section-item field-body">
           <b><code><span title="SRToolkit.utils.settings.HoldoutSettings.scope">scope</span></code></b>
-              (<code><span title="str">str</span></code>)
+              (<code><span title="str">str</span> | <span title="collections.abc.Sequence">Sequence</span>[<span title="str">str</span>]</code>)
           –
           <div class="doc-md-description">
-            <p>Which models get a value: <code>"best"</code>, <code>"top"</code>, <code>"pareto"</code> or <code>"all"</code> (see
-<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.evaluation.result_augmentation&lt;/span&gt;" href="../../evaluation/result_augmentation/#SRToolkit.evaluation.result_augmentation">result_augmentation</a>). Default
-<code>"pareto"</code>.</p>
+            <p>Which models get a value: <code>"best"</code>, <code>"top"</code>, <code>"pareto"</code>, <code>"all"</code> or a list
+of them (see <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.evaluation.result_augmentation&lt;/span&gt;" href="../../evaluation/result_augmentation/#SRToolkit.evaluation.result_augmentation">result_augmentation</a>). Default
+<code>("top", "pareto")</code>.</p>
           </div>
         </li>
     </ul>
@@ -5788,8 +5862,7 @@ or <code>None</code> to follow the dataset's ranking (see
               <code><span title="TypeError">TypeError</span></code>
             –
           <div class="doc-md-description">
-            <p>If <code>enabled</code> is not a bool, or <code>metric</code> / <code>scope</code> is not a string
-(<code>metric</code> may be <code>None</code>).</p>
+            <p>If <code>enabled</code> is not a bool, or <code>metric</code> / <code>scope</code> has the wrong type.</p>
           </div>
         </li>
         <li class="doc-section-item field-body">
@@ -5809,6 +5882,149 @@ or <code>None</code> to follow the dataset's ranking (see
   result by hand with other options.</li>
 </ul>
 </details>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h2 id="SRToolkit.utils.settings.RefitSettings" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code>            <span class="doc doc-object-name doc-class-name">RefitSettings</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+</h2>
+<div class="doc-signature highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">RefitSettings</span><span class="p">(</span><span class="n">enabled</span><span class="p">:</span> <span class="n"><span title="bool">bool</span></span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span> <span class="n">scope</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="n"><span title="collections.abc.Sequence">Sequence</span></span><span class="p">[</span><span class="n"><span title="str">str</span></span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="s1">'top'</span><span class="p">,</span> <span class="s1">'pareto'</span><span class="p">),</span> <span class="n">steps</span><span class="p">:</span> <span class="n"><span title="collections.abc.Sequence">Sequence</span></span><span class="p">[</span><span class="n"><span title="collections.abc.Mapping">Mapping</span></span><span class="p">[</span><span class="n"><span title="str">str</span></span><span class="p">,</span> <span class="n"><span title="typing.Any">Any</span></span><span class="p">]]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+            <p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SettingsSection&lt;/span&gt; (&lt;code&gt;SRToolkit.utils.settings.SettingsSection&lt;/code&gt;)" href="#SRToolkit.utils.settings.SettingsSection">SettingsSection</a></code></p>
+
+
+
+        <p>How a finished run's best expressions are refitted on its training data.</p>
+<p>After every finished run of a dataset with <code>y</code>
+(<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;evaluate_approach&lt;/span&gt;" href="../../dataset/dataset/#SRToolkit.dataset.dataset.Dataset.evaluate_approach">Dataset.evaluate_approach</a>,
+<code>extend_run</code> and grid jobs), slower fits look for better constants. The results hold the new
+constants and errors, so the best expression and <code>success</code> can change (see
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.evaluation.evaluator&lt;/span&gt;" href="../../evaluation/evaluator/#SRToolkit.evaluation.evaluator">Reevaluation</a>). With a ranking without targets (e.g. BED) only
+the constants change; with others, only the best expression of a successful run is refitted.</p>
+<p>By default this takes about 15 s per unsuccessful run with 1000 rows; <code>enabled=False</code> turns it
+off. The run's seed and fitting settings are not used, so all approaches are refitted alike. If a
+refit fails, the run warns (<code>UserWarning</code>) and is kept. Changing this section does not block
+resuming or extending a run.</p>
+
+
+<p><span class="doc-section-title">Attributes:</span></p>
+    <ul>
+        <li class="doc-section-item field-body">
+          <b><code><span title="SRToolkit.utils.settings.RefitSettings.enabled">enabled</span></code></b>
+              (<code><span title="bool">bool</span></code>)
+          –
+          <div class="doc-md-description">
+            <p>Refit after each finished run. Default <code>True</code>.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+          <b><code><span title="SRToolkit.utils.settings.RefitSettings.scope">scope</span></code></b>
+              (<code><span title="str">str</span> | <span title="collections.abc.Sequence">Sequence</span>[<span title="str">str</span>]</code>)
+          –
+          <div class="doc-md-description">
+            <p>Which expressions to refit, if they have constants to fit: <code>"best"</code>, <code>"top"</code>,
+<code>"pareto"</code>, <code>"all"</code> or a list of them (see
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.evaluation.result_augmentation&lt;/span&gt;" href="../../evaluation/result_augmentation/#SRToolkit.evaluation.result_augmentation">result_augmentation</a>). Default <code>("top", "pareto")</code>.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+          <b><code><span title="SRToolkit.utils.settings.RefitSettings.steps">steps</span></code></b>
+              (<code><span title="collections.abc.Sequence">Sequence</span>[<span title="collections.abc.Mapping">Mapping</span>[<span title="str">str</span>, <span title="typing.Any">Any</span>]] | None</code>)
+          –
+          <div class="doc-md-description">
+            <p>The refits, a non-empty list of dicts. Each takes the best expressions of <code>scope</code>,
+ranked by the results of the step before. Keys of a step:</p>
+<ul>
+<li><code>"settings"</code>: the <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Settings&lt;/span&gt;" href="#SRToolkit.utils.settings.Settings">Settings</a> of the fit. What they
+  leave out holds the defaults, so name <code>"thorough"</code> to use that estimator.</li>
+<li><code>"expressions"</code>: how many to refit at most, a positive int, or <code>None</code> (default) for
+  all of <code>scope</code>.</li>
+</ul>
+<p>Default <code>None</code>: all of <code>scope</code> with 20 starts of <code>"thorough"</code>, then the 10 best
+with all its starts (400).</p>
+          </div>
+        </li>
+    </ul>
+
+
+<p><span class="doc-section-title">Raises:</span></p>
+    <ul>
+        <li class="doc-section-item field-body">
+              <code><span title="TypeError">TypeError</span></code>
+            –
+          <div class="doc-md-description">
+            <p>If a field or an entry of a step has the wrong type, or a step has an unknown key.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+              <code><span title="ValueError">ValueError</span></code>
+            –
+          <div class="doc-md-description">
+            <p>If a field or an entry of a step is not one of its values or out of range, or a
+step has no <code>"settings"</code>.</p>
+          </div>
+        </li>
+    </ul>
+
+
+<details class="see-also" open>
+  <summary>See Also</summary>
+  <ul>
+<li><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Refit&lt;/span&gt;" href="../../evaluation/result_augmentation/#SRToolkit.evaluation.result_augmentation.Refit">Refit</a>: refit any results by hand.</li>
+</ul>
+</details>
+
+<p><span class="doc-section-title">Examples:</span></p>
+    <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="gp">&gt;&gt;&gt; </span><span class="n">fit</span> <span class="o">=</span> <span class="n">Settings</span><span class="p">(</span><span class="n">estimation</span><span class="o">=</span><span class="p">{</span><span class="s2">"estimator_class"</span><span class="p">:</span> <span class="s2">"thorough"</span><span class="p">,</span> <span class="s2">"num_starts"</span><span class="p">:</span> <span class="mi">5</span><span class="p">})</span>
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="gp">&gt;&gt;&gt; </span><span class="n">settings</span> <span class="o">=</span> <span class="n">Settings</span><span class="p">(</span><span class="n">refit</span><span class="o">=</span><span class="p">{</span><span class="s2">"steps"</span><span class="p">:</span> <span class="p">[{</span><span class="s2">"expressions"</span><span class="p">:</span> <span class="mi">50</span><span class="p">,</span> <span class="s2">"settings"</span><span class="p">:</span> <span class="n">fit</span><span class="p">}]})</span>
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="gp">&gt;&gt;&gt; </span><span class="n">settings</span><span class="o">.</span><span class="n">refit</span><span class="o">.</span><span class="n">steps</span><span class="p">[</span><span class="mi">0</span><span class="p">][</span><span class="s2">"settings"</span><span class="p">]</span><span class="o">.</span><span class="n">estimation</span><span class="o">.</span><span class="n">num_starts</span>
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="go">5</span>
+</code></pre></div>
+
 
 
 
@@ -5892,7 +6108,12 @@ or <code>None</code> to follow the dataset's ranking (see
 
   &lt;span class=&quot;doc doc-labels&quot;&gt;
       &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt; (&lt;code&gt;SRToolkit.utils.settings.LevenbergMarquardtSettings&lt;/code&gt;)" href="#SRToolkit.utils.settings.LevenbergMarquardtSettings">LevenbergMarquardtSettings</a></span> <span class="o">|</span> <span class="n"><span title="collections.abc.Mapping">Mapping</span></span><span class="p">[</span><span class="n"><span title="str">str</span></span><span class="p">,</span> <span class="n"><span title="typing.Any">Any</span></span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">custom</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SettingsSection&lt;/span&gt; (&lt;code&gt;SRToolkit.utils.settings.SettingsSection&lt;/code&gt;)" href="#SRToolkit.utils.settings.SettingsSection">SettingsSection</a></span><span class="p">)</span>
+  &lt;/span&gt; (&lt;code&gt;SRToolkit.utils.settings.LevenbergMarquardtSettings&lt;/code&gt;)" href="#SRToolkit.utils.settings.LevenbergMarquardtSettings">LevenbergMarquardtSettings</a></span> <span class="o">|</span> <span class="n"><span title="collections.abc.Mapping">Mapping</span></span><span class="p">[</span><span class="n"><span title="str">str</span></span><span class="p">,</span> <span class="n"><span title="typing.Any">Any</span></span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">refit</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;RefitSettings&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt; (&lt;code&gt;SRToolkit.utils.settings.RefitSettings&lt;/code&gt;)" href="#SRToolkit.utils.settings.RefitSettings">RefitSettings</a></span> <span class="o">|</span> <span class="n"><span title="collections.abc.Mapping">Mapping</span></span><span class="p">[</span><span class="n"><span title="str">str</span></span><span class="p">,</span> <span class="n"><span title="typing.Any">Any</span></span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">custom</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SettingsSection&lt;/span&gt; (&lt;code&gt;SRToolkit.utils.settings.SettingsSection&lt;/code&gt;)" href="#SRToolkit.utils.settings.SettingsSection">SettingsSection</a></span><span class="p">)</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -6068,6 +6289,26 @@ dict.</p>
   &lt;span class=&quot;doc doc-labels&quot;&gt;
       &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
   &lt;/span&gt;" href="#SRToolkit.utils.settings.LevenbergMarquardtSettings">LevenbergMarquardtSettings</a> or a dict.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>refit</code></b>
+              (<code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;RefitSettings&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt; (&lt;code&gt;SRToolkit.utils.settings.RefitSettings&lt;/code&gt;)" href="#SRToolkit.utils.settings.RefitSettings">RefitSettings</a> | <span title="collections.abc.Mapping">Mapping</span>[<span title="str">str</span>, <span title="typing.Any">Any</span>] | None</code>, default:
+                  <code>None</code>
+)
+          –
+          <div class="doc-md-description">
+            <p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;RefitSettings&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt;" href="#SRToolkit.utils.settings.RefitSettings">RefitSettings</a> or a dict.</p>
           </div>
         </li>
         <li class="doc-section-item field-body">
@@ -6308,63 +6549,85 @@ unknown field, or a field value has the wrong type or cannot be saved.</p>
             <p>The <code>levenberg_marquardt</code> section.</p>
           </div>
         </li>
+        <li class="doc-section-item field-body">
+          <b><code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-attribute&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-attribute-name&quot;&gt;refit&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-property&quot;&gt;&lt;code&gt;property&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt; (&lt;code&gt;SRToolkit.utils.settings.Settings.refit&lt;/code&gt;)" href="#SRToolkit.utils.settings.Settings.refit">refit</a></code></b>
+              (<code><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;RefitSettings&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt; (&lt;code&gt;SRToolkit.utils.settings.RefitSettings&lt;/code&gt;)" href="#SRToolkit.utils.settings.RefitSettings">RefitSettings</a></code>)
+          –
+          <div class="doc-md-description">
+            <p>The <code>refit</code> section.</p>
+          </div>
+        </li>
     </ul>
 
                   <details class="mkdocstrings-source">
                     <summary>Source code in <code>SRToolkit/utils/settings.py</code></summary>
-                    <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.utils.settings.Settings--source--__codelineno-0-681">681</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings--source--__codelineno-0-682">682</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings--source--__codelineno-0-683">683</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings--source--__codelineno-0-684">684</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings--source--__codelineno-0-685">685</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings--source--__codelineno-0-686">686</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings--source--__codelineno-0-687">687</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings--source--__codelineno-0-688">688</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings--source--__codelineno-0-689">689</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings--source--__codelineno-0-690">690</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings--source--__codelineno-0-691">691</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings--source--__codelineno-0-692">692</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings--source--__codelineno-0-693">693</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings--source--__codelineno-0-694">694</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings--source--__codelineno-0-695">695</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings--source--__codelineno-0-696">696</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings--source--__codelineno-0-697">697</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings--source--__codelineno-0-698">698</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings--source--__codelineno-0-699">699</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings--source--__codelineno-0-700">700</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings--source--__codelineno-0-701">701</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings--source--__codelineno-0-702">702</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings--source--__codelineno-0-703">703</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings--source--__codelineno-0-704">704</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings--source--__codelineno-0-705">705</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings--source--__codelineno-0-706">706</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings--source--__codelineno-0-707">707</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.utils.settings.Settings--source--__codelineno-0-681" name="SRToolkit.utils.settings.Settings--source--__codelineno-0-681"></a><span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span>
-<a id="SRToolkit.utils.settings.Settings--source--__codelineno-0-682" name="SRToolkit.utils.settings.Settings--source--__codelineno-0-682"></a>    <span class="bp">self</span><span class="p">,</span>
-<a id="SRToolkit.utils.settings.Settings--source--__codelineno-0-683" name="SRToolkit.utils.settings.Settings--source--__codelineno-0-683"></a>    <span class="n">evaluator</span><span class="p">:</span> <span class="n">EvaluatorSettings</span> <span class="o">|</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<a id="SRToolkit.utils.settings.Settings--source--__codelineno-0-684" name="SRToolkit.utils.settings.Settings--source--__codelineno-0-684"></a>    <span class="n">estimation</span><span class="p">:</span> <span class="n">EstimationSettings</span> <span class="o">|</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<a id="SRToolkit.utils.settings.Settings--source--__codelineno-0-685" name="SRToolkit.utils.settings.Settings--source--__codelineno-0-685"></a>    <span class="n">minimize</span><span class="p">:</span> <span class="n">MinimizeSettings</span> <span class="o">|</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<a id="SRToolkit.utils.settings.Settings--source--__codelineno-0-686" name="SRToolkit.utils.settings.Settings--source--__codelineno-0-686"></a>    <span class="n">least_squares</span><span class="p">:</span> <span class="n">LeastSquaresSettings</span> <span class="o">|</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<a id="SRToolkit.utils.settings.Settings--source--__codelineno-0-687" name="SRToolkit.utils.settings.Settings--source--__codelineno-0-687"></a>    <span class="n">rmse</span><span class="p">:</span> <span class="n">RMSESettings</span> <span class="o">|</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<a id="SRToolkit.utils.settings.Settings--source--__codelineno-0-688" name="SRToolkit.utils.settings.Settings--source--__codelineno-0-688"></a>    <span class="n">bed</span><span class="p">:</span> <span class="n">BEDSettings</span> <span class="o">|</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<a id="SRToolkit.utils.settings.Settings--source--__codelineno-0-689" name="SRToolkit.utils.settings.Settings--source--__codelineno-0-689"></a>    <span class="n">holdout</span><span class="p">:</span> <span class="n">HoldoutSettings</span> <span class="o">|</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<a id="SRToolkit.utils.settings.Settings--source--__codelineno-0-690" name="SRToolkit.utils.settings.Settings--source--__codelineno-0-690"></a>    <span class="n">levenberg_marquardt</span><span class="p">:</span> <span class="n">LevenbergMarquardtSettings</span> <span class="o">|</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<a id="SRToolkit.utils.settings.Settings--source--__codelineno-0-691" name="SRToolkit.utils.settings.Settings--source--__codelineno-0-691"></a>    <span class="o">**</span><span class="n">custom</span><span class="p">:</span> <span class="n">SettingsSection</span><span class="p">,</span>
-<a id="SRToolkit.utils.settings.Settings--source--__codelineno-0-692" name="SRToolkit.utils.settings.Settings--source--__codelineno-0-692"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-<a id="SRToolkit.utils.settings.Settings--source--__codelineno-0-693" name="SRToolkit.utils.settings.Settings--source--__codelineno-0-693"></a>    <span class="n">given</span> <span class="o">=</span> <span class="p">{</span>
-<a id="SRToolkit.utils.settings.Settings--source--__codelineno-0-694" name="SRToolkit.utils.settings.Settings--source--__codelineno-0-694"></a>        <span class="s2">"evaluator"</span><span class="p">:</span> <span class="n">evaluator</span><span class="p">,</span>
-<a id="SRToolkit.utils.settings.Settings--source--__codelineno-0-695" name="SRToolkit.utils.settings.Settings--source--__codelineno-0-695"></a>        <span class="s2">"estimation"</span><span class="p">:</span> <span class="n">estimation</span><span class="p">,</span>
-<a id="SRToolkit.utils.settings.Settings--source--__codelineno-0-696" name="SRToolkit.utils.settings.Settings--source--__codelineno-0-696"></a>        <span class="s2">"minimize"</span><span class="p">:</span> <span class="n">minimize</span><span class="p">,</span>
-<a id="SRToolkit.utils.settings.Settings--source--__codelineno-0-697" name="SRToolkit.utils.settings.Settings--source--__codelineno-0-697"></a>        <span class="s2">"least_squares"</span><span class="p">:</span> <span class="n">least_squares</span><span class="p">,</span>
-<a id="SRToolkit.utils.settings.Settings--source--__codelineno-0-698" name="SRToolkit.utils.settings.Settings--source--__codelineno-0-698"></a>        <span class="s2">"rmse"</span><span class="p">:</span> <span class="n">rmse</span><span class="p">,</span>
-<a id="SRToolkit.utils.settings.Settings--source--__codelineno-0-699" name="SRToolkit.utils.settings.Settings--source--__codelineno-0-699"></a>        <span class="s2">"bed"</span><span class="p">:</span> <span class="n">bed</span><span class="p">,</span>
-<a id="SRToolkit.utils.settings.Settings--source--__codelineno-0-700" name="SRToolkit.utils.settings.Settings--source--__codelineno-0-700"></a>        <span class="s2">"holdout"</span><span class="p">:</span> <span class="n">holdout</span><span class="p">,</span>
-<a id="SRToolkit.utils.settings.Settings--source--__codelineno-0-701" name="SRToolkit.utils.settings.Settings--source--__codelineno-0-701"></a>        <span class="s2">"levenberg_marquardt"</span><span class="p">:</span> <span class="n">levenberg_marquardt</span><span class="p">,</span>
-<a id="SRToolkit.utils.settings.Settings--source--__codelineno-0-702" name="SRToolkit.utils.settings.Settings--source--__codelineno-0-702"></a>        <span class="o">**</span><span class="n">custom</span><span class="p">,</span>
-<a id="SRToolkit.utils.settings.Settings--source--__codelineno-0-703" name="SRToolkit.utils.settings.Settings--source--__codelineno-0-703"></a>    <span class="p">}</span>
-<a id="SRToolkit.utils.settings.Settings--source--__codelineno-0-704" name="SRToolkit.utils.settings.Settings--source--__codelineno-0-704"></a>    <span class="n">sections</span> <span class="o">=</span> <span class="p">{</span><span class="n">name</span><span class="p">:</span> <span class="n">_as_section</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">value</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span> <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">given</span><span class="o">.</span><span class="n">items</span><span class="p">()</span> <span class="k">if</span> <span class="n">value</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">}</span>
-<a id="SRToolkit.utils.settings.Settings--source--__codelineno-0-705" name="SRToolkit.utils.settings.Settings--source--__codelineno-0-705"></a>    <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="bp">cls</span> <span class="ow">in</span> <span class="n">_BUILT_IN</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
-<a id="SRToolkit.utils.settings.Settings--source--__codelineno-0-706" name="SRToolkit.utils.settings.Settings--source--__codelineno-0-706"></a>        <span class="n">sections</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="bp">cls</span><span class="p">())</span>
-<a id="SRToolkit.utils.settings.Settings--source--__codelineno-0-707" name="SRToolkit.utils.settings.Settings--source--__codelineno-0-707"></a>    <span class="nb">object</span><span class="o">.</span><span class="fm">__setattr__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">"_sections"</span><span class="p">,</span> <span class="n">sections</span><span class="p">)</span>
+                    <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.utils.settings.Settings--source--__codelineno-0-798">798</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings--source--__codelineno-0-799">799</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings--source--__codelineno-0-800">800</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings--source--__codelineno-0-801">801</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings--source--__codelineno-0-802">802</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings--source--__codelineno-0-803">803</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings--source--__codelineno-0-804">804</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings--source--__codelineno-0-805">805</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings--source--__codelineno-0-806">806</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings--source--__codelineno-0-807">807</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings--source--__codelineno-0-808">808</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings--source--__codelineno-0-809">809</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings--source--__codelineno-0-810">810</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings--source--__codelineno-0-811">811</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings--source--__codelineno-0-812">812</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings--source--__codelineno-0-813">813</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings--source--__codelineno-0-814">814</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings--source--__codelineno-0-815">815</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings--source--__codelineno-0-816">816</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings--source--__codelineno-0-817">817</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings--source--__codelineno-0-818">818</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings--source--__codelineno-0-819">819</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings--source--__codelineno-0-820">820</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings--source--__codelineno-0-821">821</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings--source--__codelineno-0-822">822</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings--source--__codelineno-0-823">823</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings--source--__codelineno-0-824">824</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings--source--__codelineno-0-825">825</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings--source--__codelineno-0-826">826</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.utils.settings.Settings--source--__codelineno-0-798" name="SRToolkit.utils.settings.Settings--source--__codelineno-0-798"></a><span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span>
+<a id="SRToolkit.utils.settings.Settings--source--__codelineno-0-799" name="SRToolkit.utils.settings.Settings--source--__codelineno-0-799"></a>    <span class="bp">self</span><span class="p">,</span>
+<a id="SRToolkit.utils.settings.Settings--source--__codelineno-0-800" name="SRToolkit.utils.settings.Settings--source--__codelineno-0-800"></a>    <span class="n">evaluator</span><span class="p">:</span> <span class="n">EvaluatorSettings</span> <span class="o">|</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<a id="SRToolkit.utils.settings.Settings--source--__codelineno-0-801" name="SRToolkit.utils.settings.Settings--source--__codelineno-0-801"></a>    <span class="n">estimation</span><span class="p">:</span> <span class="n">EstimationSettings</span> <span class="o">|</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<a id="SRToolkit.utils.settings.Settings--source--__codelineno-0-802" name="SRToolkit.utils.settings.Settings--source--__codelineno-0-802"></a>    <span class="n">minimize</span><span class="p">:</span> <span class="n">MinimizeSettings</span> <span class="o">|</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<a id="SRToolkit.utils.settings.Settings--source--__codelineno-0-803" name="SRToolkit.utils.settings.Settings--source--__codelineno-0-803"></a>    <span class="n">least_squares</span><span class="p">:</span> <span class="n">LeastSquaresSettings</span> <span class="o">|</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<a id="SRToolkit.utils.settings.Settings--source--__codelineno-0-804" name="SRToolkit.utils.settings.Settings--source--__codelineno-0-804"></a>    <span class="n">rmse</span><span class="p">:</span> <span class="n">RMSESettings</span> <span class="o">|</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<a id="SRToolkit.utils.settings.Settings--source--__codelineno-0-805" name="SRToolkit.utils.settings.Settings--source--__codelineno-0-805"></a>    <span class="n">bed</span><span class="p">:</span> <span class="n">BEDSettings</span> <span class="o">|</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<a id="SRToolkit.utils.settings.Settings--source--__codelineno-0-806" name="SRToolkit.utils.settings.Settings--source--__codelineno-0-806"></a>    <span class="n">holdout</span><span class="p">:</span> <span class="n">HoldoutSettings</span> <span class="o">|</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<a id="SRToolkit.utils.settings.Settings--source--__codelineno-0-807" name="SRToolkit.utils.settings.Settings--source--__codelineno-0-807"></a>    <span class="n">levenberg_marquardt</span><span class="p">:</span> <span class="n">LevenbergMarquardtSettings</span> <span class="o">|</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<a id="SRToolkit.utils.settings.Settings--source--__codelineno-0-808" name="SRToolkit.utils.settings.Settings--source--__codelineno-0-808"></a>    <span class="n">refit</span><span class="p">:</span> <span class="n">RefitSettings</span> <span class="o">|</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<a id="SRToolkit.utils.settings.Settings--source--__codelineno-0-809" name="SRToolkit.utils.settings.Settings--source--__codelineno-0-809"></a>    <span class="o">**</span><span class="n">custom</span><span class="p">:</span> <span class="n">SettingsSection</span><span class="p">,</span>
+<a id="SRToolkit.utils.settings.Settings--source--__codelineno-0-810" name="SRToolkit.utils.settings.Settings--source--__codelineno-0-810"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<a id="SRToolkit.utils.settings.Settings--source--__codelineno-0-811" name="SRToolkit.utils.settings.Settings--source--__codelineno-0-811"></a>    <span class="n">given</span> <span class="o">=</span> <span class="p">{</span>
+<a id="SRToolkit.utils.settings.Settings--source--__codelineno-0-812" name="SRToolkit.utils.settings.Settings--source--__codelineno-0-812"></a>        <span class="s2">"evaluator"</span><span class="p">:</span> <span class="n">evaluator</span><span class="p">,</span>
+<a id="SRToolkit.utils.settings.Settings--source--__codelineno-0-813" name="SRToolkit.utils.settings.Settings--source--__codelineno-0-813"></a>        <span class="s2">"estimation"</span><span class="p">:</span> <span class="n">estimation</span><span class="p">,</span>
+<a id="SRToolkit.utils.settings.Settings--source--__codelineno-0-814" name="SRToolkit.utils.settings.Settings--source--__codelineno-0-814"></a>        <span class="s2">"minimize"</span><span class="p">:</span> <span class="n">minimize</span><span class="p">,</span>
+<a id="SRToolkit.utils.settings.Settings--source--__codelineno-0-815" name="SRToolkit.utils.settings.Settings--source--__codelineno-0-815"></a>        <span class="s2">"least_squares"</span><span class="p">:</span> <span class="n">least_squares</span><span class="p">,</span>
+<a id="SRToolkit.utils.settings.Settings--source--__codelineno-0-816" name="SRToolkit.utils.settings.Settings--source--__codelineno-0-816"></a>        <span class="s2">"rmse"</span><span class="p">:</span> <span class="n">rmse</span><span class="p">,</span>
+<a id="SRToolkit.utils.settings.Settings--source--__codelineno-0-817" name="SRToolkit.utils.settings.Settings--source--__codelineno-0-817"></a>        <span class="s2">"bed"</span><span class="p">:</span> <span class="n">bed</span><span class="p">,</span>
+<a id="SRToolkit.utils.settings.Settings--source--__codelineno-0-818" name="SRToolkit.utils.settings.Settings--source--__codelineno-0-818"></a>        <span class="s2">"holdout"</span><span class="p">:</span> <span class="n">holdout</span><span class="p">,</span>
+<a id="SRToolkit.utils.settings.Settings--source--__codelineno-0-819" name="SRToolkit.utils.settings.Settings--source--__codelineno-0-819"></a>        <span class="s2">"levenberg_marquardt"</span><span class="p">:</span> <span class="n">levenberg_marquardt</span><span class="p">,</span>
+<a id="SRToolkit.utils.settings.Settings--source--__codelineno-0-820" name="SRToolkit.utils.settings.Settings--source--__codelineno-0-820"></a>        <span class="s2">"refit"</span><span class="p">:</span> <span class="n">refit</span><span class="p">,</span>
+<a id="SRToolkit.utils.settings.Settings--source--__codelineno-0-821" name="SRToolkit.utils.settings.Settings--source--__codelineno-0-821"></a>        <span class="o">**</span><span class="n">custom</span><span class="p">,</span>
+<a id="SRToolkit.utils.settings.Settings--source--__codelineno-0-822" name="SRToolkit.utils.settings.Settings--source--__codelineno-0-822"></a>    <span class="p">}</span>
+<a id="SRToolkit.utils.settings.Settings--source--__codelineno-0-823" name="SRToolkit.utils.settings.Settings--source--__codelineno-0-823"></a>    <span class="n">sections</span> <span class="o">=</span> <span class="p">{</span><span class="n">name</span><span class="p">:</span> <span class="n">_as_section</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">value</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span> <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">given</span><span class="o">.</span><span class="n">items</span><span class="p">()</span> <span class="k">if</span> <span class="n">value</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">}</span>
+<a id="SRToolkit.utils.settings.Settings--source--__codelineno-0-824" name="SRToolkit.utils.settings.Settings--source--__codelineno-0-824"></a>    <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="bp">cls</span> <span class="ow">in</span> <span class="n">_BUILT_IN</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+<a id="SRToolkit.utils.settings.Settings--source--__codelineno-0-825" name="SRToolkit.utils.settings.Settings--source--__codelineno-0-825"></a>        <span class="n">sections</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="bp">cls</span><span class="p">())</span>
+<a id="SRToolkit.utils.settings.Settings--source--__codelineno-0-826" name="SRToolkit.utils.settings.Settings--source--__codelineno-0-826"></a>    <span class="nb">object</span><span class="o">.</span><span class="fm">__setattr__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">"_sections"</span><span class="p">,</span> <span class="n">sections</span><span class="p">)</span>
 </code></pre></div></td></tr></table></div>
                   </details>
 
@@ -6610,6 +6873,35 @@ unknown field, or a field value has the wrong type or cannot be saved.</p>
 
 </div>
 
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="SRToolkit.utils.settings.Settings.refit" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code>            <span class="doc doc-object-name doc-attribute-name">refit</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-property"><code>property</code></small>
+  </span>
+
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="n">refit</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;RefitSettings&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt; (&lt;code&gt;SRToolkit.utils.settings.RefitSettings&lt;/code&gt;)" href="#SRToolkit.utils.settings.RefitSettings">RefitSettings</a></span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>The <code>refit</code> section.</p>
+
+    </div>
+
+</div>
+
 
 
 
@@ -6668,41 +6960,41 @@ unknown field, or a field value has the wrong type or cannot be saved.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>SRToolkit/utils/settings.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.utils.settings.Settings.get--source--__codelineno-0-752">752</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.get--source--__codelineno-0-753">753</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.get--source--__codelineno-0-754">754</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.get--source--__codelineno-0-755">755</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.get--source--__codelineno-0-756">756</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.get--source--__codelineno-0-757">757</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.get--source--__codelineno-0-758">758</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.get--source--__codelineno-0-759">759</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.get--source--__codelineno-0-760">760</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.get--source--__codelineno-0-761">761</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.get--source--__codelineno-0-762">762</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.get--source--__codelineno-0-763">763</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.get--source--__codelineno-0-764">764</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.get--source--__codelineno-0-765">765</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.get--source--__codelineno-0-766">766</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.get--source--__codelineno-0-767">767</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.get--source--__codelineno-0-768">768</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.get--source--__codelineno-0-769">769</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-752" name="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-752"></a><span class="k">def</span><span class="w"> </span><span class="nf">get</span><span class="p">[</span><span class="n">S</span><span class="p">:</span> <span class="n">SettingsSection</span><span class="p">](</span><span class="bp">self</span><span class="p">,</span> <span class="bp">cls</span><span class="p">:</span> <span class="nb">type</span><span class="p">[</span><span class="n">S</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">S</span><span class="p">:</span>
-<a id="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-753" name="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-753"></a><span class="w">    </span><span class="sd">"""Return the section stored under ``cls.name``, or ``cls()`` (its defaults) if there is none.</span>
-<a id="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-754" name="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-754"></a>
-<a id="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-755" name="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-755"></a><span class="sd">    Args:</span>
-<a id="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-756" name="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-756"></a><span class="sd">        cls: The section class.</span>
-<a id="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-757" name="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-757"></a>
-<a id="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-758" name="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-758"></a><span class="sd">    Returns:</span>
-<a id="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-759" name="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-759"></a><span class="sd">        The stored section, or ``cls()``.</span>
-<a id="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-760" name="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-760"></a>
-<a id="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-761" name="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-761"></a><span class="sd">    Raises:</span>
-<a id="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-762" name="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-762"></a><span class="sd">        TypeError: If the section stored under ``cls.name`` is not a ``cls``.</span>
-<a id="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-763" name="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-763"></a><span class="sd">    """</span>
-<a id="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-764" name="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-764"></a>    <span class="n">section</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_sections</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="bp">cls</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>
-<a id="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-765" name="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-765"></a>    <span class="k">if</span> <span class="n">section</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-<a id="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-766" name="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-766"></a>        <span class="k">return</span> <span class="bp">cls</span><span class="p">()</span>
-<a id="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-767" name="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-767"></a>    <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">section</span><span class="p">,</span> <span class="bp">cls</span><span class="p">):</span>
-<a id="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-768" name="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-768"></a>        <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"[Settings] Section </span><span class="si">{</span><span class="bp">cls</span><span class="o">.</span><span class="n">name</span><span class="si">!r}</span><span class="s2"> holds a </span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="n">section</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2">, not a </span><span class="si">{</span><span class="bp">cls</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2">."</span><span class="p">)</span>
-<a id="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-769" name="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-769"></a>    <span class="k">return</span> <span class="n">section</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.utils.settings.Settings.get--source--__codelineno-0-876">876</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.get--source--__codelineno-0-877">877</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.get--source--__codelineno-0-878">878</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.get--source--__codelineno-0-879">879</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.get--source--__codelineno-0-880">880</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.get--source--__codelineno-0-881">881</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.get--source--__codelineno-0-882">882</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.get--source--__codelineno-0-883">883</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.get--source--__codelineno-0-884">884</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.get--source--__codelineno-0-885">885</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.get--source--__codelineno-0-886">886</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.get--source--__codelineno-0-887">887</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.get--source--__codelineno-0-888">888</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.get--source--__codelineno-0-889">889</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.get--source--__codelineno-0-890">890</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.get--source--__codelineno-0-891">891</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.get--source--__codelineno-0-892">892</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.get--source--__codelineno-0-893">893</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-876" name="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-876"></a><span class="k">def</span><span class="w"> </span><span class="nf">get</span><span class="p">[</span><span class="n">S</span><span class="p">:</span> <span class="n">SettingsSection</span><span class="p">](</span><span class="bp">self</span><span class="p">,</span> <span class="bp">cls</span><span class="p">:</span> <span class="nb">type</span><span class="p">[</span><span class="n">S</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">S</span><span class="p">:</span>
+<a id="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-877" name="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-877"></a><span class="w">    </span><span class="sd">"""Return the section stored under ``cls.name``, or ``cls()`` (its defaults) if there is none.</span>
+<a id="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-878" name="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-878"></a>
+<a id="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-879" name="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-879"></a><span class="sd">    Args:</span>
+<a id="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-880" name="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-880"></a><span class="sd">        cls: The section class.</span>
+<a id="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-881" name="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-881"></a>
+<a id="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-882" name="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-882"></a><span class="sd">    Returns:</span>
+<a id="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-883" name="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-883"></a><span class="sd">        The stored section, or ``cls()``.</span>
+<a id="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-884" name="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-884"></a>
+<a id="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-885" name="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-885"></a><span class="sd">    Raises:</span>
+<a id="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-886" name="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-886"></a><span class="sd">        TypeError: If the section stored under ``cls.name`` is not a ``cls``.</span>
+<a id="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-887" name="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-887"></a><span class="sd">    """</span>
+<a id="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-888" name="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-888"></a>    <span class="n">section</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_sections</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="bp">cls</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>
+<a id="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-889" name="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-889"></a>    <span class="k">if</span> <span class="n">section</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+<a id="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-890" name="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-890"></a>        <span class="k">return</span> <span class="bp">cls</span><span class="p">()</span>
+<a id="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-891" name="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-891"></a>    <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">section</span><span class="p">,</span> <span class="bp">cls</span><span class="p">):</span>
+<a id="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-892" name="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-892"></a>        <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"[Settings] Section </span><span class="si">{</span><span class="bp">cls</span><span class="o">.</span><span class="n">name</span><span class="si">!r}</span><span class="s2"> holds a </span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="n">section</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2">, not a </span><span class="si">{</span><span class="bp">cls</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2">."</span><span class="p">)</span>
+<a id="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-893" name="SRToolkit.utils.settings.Settings.get--source--__codelineno-0-893"></a>    <span class="k">return</span> <span class="n">section</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
@@ -6776,49 +7068,49 @@ are kept.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>SRToolkit/utils/settings.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-771">771</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-772">772</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-773">773</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-774">774</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-775">775</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-776">776</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-777">777</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-778">778</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-779">779</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-780">780</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-781">781</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-782">782</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-783">783</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-784">784</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-785">785</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-786">786</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-787">787</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-788">788</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-789">789</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-790">790</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-791">791</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-792">792</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-771" name="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-771"></a><span class="k">def</span><span class="w"> </span><span class="nf">replace</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">**</span><span class="n">sections</span><span class="p">:</span> <span class="n">SettingsSection</span> <span class="o">|</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">Settings</span><span class="p">:</span>
-<a id="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-772" name="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-772"></a><span class="w">    </span><span class="sd">"""Return a copy with sections replaced or updated; ``self`` is unchanged.</span>
-<a id="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-773" name="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-773"></a>
-<a id="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-774" name="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-774"></a><span class="sd">    Args:</span>
-<a id="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-775" name="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-775"></a><span class="sd">        **sections: Sections by name. An instance replaces the section; a dict of fields</span>
-<a id="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-776" name="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-776"></a><span class="sd">            updates the current one (a custom section only if it is present). Reset a section</span>
-<a id="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-777" name="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-777"></a><span class="sd">            with an instance of its defaults (``None`` is not accepted). Sections not named</span>
-<a id="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-778" name="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-778"></a><span class="sd">            are kept.</span>
-<a id="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-779" name="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-779"></a>
-<a id="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-780" name="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-780"></a><span class="sd">    Returns:</span>
-<a id="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-781" name="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-781"></a><span class="sd">        The new settings.</span>
-<a id="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-782" name="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-782"></a>
-<a id="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-783" name="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-783"></a><span class="sd">    Raises:</span>
-<a id="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-784" name="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-784"></a><span class="sd">        ValueError: As for the constructor, or if a dict is given for an absent custom section.</span>
-<a id="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-785" name="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-785"></a><span class="sd">        TypeError: As for the constructor, or if a value is ``None``.</span>
-<a id="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-786" name="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-786"></a><span class="sd">    """</span>
-<a id="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-787" name="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-787"></a>    <span class="n">new</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_sections</span><span class="p">)</span>
-<a id="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-788" name="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-788"></a>    <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">sections</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
-<a id="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-789" name="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-789"></a>        <span class="n">new</span><span class="p">[</span><span class="n">name</span><span class="p">]</span> <span class="o">=</span> <span class="n">_as_section</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">value</span><span class="p">,</span> <span class="n">new</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">name</span><span class="p">))</span>
-<a id="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-790" name="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-790"></a>    <span class="n">result</span> <span class="o">=</span> <span class="n">Settings</span><span class="o">.</span><span class="fm">__new__</span><span class="p">(</span><span class="n">Settings</span><span class="p">)</span>
-<a id="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-791" name="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-791"></a>    <span class="nb">object</span><span class="o">.</span><span class="fm">__setattr__</span><span class="p">(</span><span class="n">result</span><span class="p">,</span> <span class="s2">"_sections"</span><span class="p">,</span> <span class="n">new</span><span class="p">)</span>
-<a id="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-792" name="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-792"></a>    <span class="k">return</span> <span class="n">result</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-895">895</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-896">896</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-897">897</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-898">898</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-899">899</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-900">900</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-901">901</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-902">902</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-903">903</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-904">904</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-905">905</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-906">906</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-907">907</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-908">908</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-909">909</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-910">910</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-911">911</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-912">912</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-913">913</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-914">914</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-915">915</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-916">916</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-895" name="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-895"></a><span class="k">def</span><span class="w"> </span><span class="nf">replace</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">**</span><span class="n">sections</span><span class="p">:</span> <span class="n">SettingsSection</span> <span class="o">|</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">Settings</span><span class="p">:</span>
+<a id="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-896" name="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-896"></a><span class="w">    </span><span class="sd">"""Return a copy with sections replaced or updated; ``self`` is unchanged.</span>
+<a id="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-897" name="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-897"></a>
+<a id="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-898" name="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-898"></a><span class="sd">    Args:</span>
+<a id="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-899" name="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-899"></a><span class="sd">        **sections: Sections by name. An instance replaces the section; a dict of fields</span>
+<a id="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-900" name="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-900"></a><span class="sd">            updates the current one (a custom section only if it is present). Reset a section</span>
+<a id="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-901" name="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-901"></a><span class="sd">            with an instance of its defaults (``None`` is not accepted). Sections not named</span>
+<a id="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-902" name="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-902"></a><span class="sd">            are kept.</span>
+<a id="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-903" name="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-903"></a>
+<a id="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-904" name="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-904"></a><span class="sd">    Returns:</span>
+<a id="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-905" name="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-905"></a><span class="sd">        The new settings.</span>
+<a id="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-906" name="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-906"></a>
+<a id="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-907" name="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-907"></a><span class="sd">    Raises:</span>
+<a id="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-908" name="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-908"></a><span class="sd">        ValueError: As for the constructor, or if a dict is given for an absent custom section.</span>
+<a id="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-909" name="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-909"></a><span class="sd">        TypeError: As for the constructor, or if a value is ``None``.</span>
+<a id="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-910" name="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-910"></a><span class="sd">    """</span>
+<a id="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-911" name="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-911"></a>    <span class="n">new</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_sections</span><span class="p">)</span>
+<a id="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-912" name="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-912"></a>    <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">sections</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+<a id="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-913" name="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-913"></a>        <span class="n">new</span><span class="p">[</span><span class="n">name</span><span class="p">]</span> <span class="o">=</span> <span class="n">_as_section</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">value</span><span class="p">,</span> <span class="n">new</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">name</span><span class="p">))</span>
+<a id="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-914" name="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-914"></a>    <span class="n">result</span> <span class="o">=</span> <span class="n">Settings</span><span class="o">.</span><span class="fm">__new__</span><span class="p">(</span><span class="n">Settings</span><span class="p">)</span>
+<a id="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-915" name="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-915"></a>    <span class="nb">object</span><span class="o">.</span><span class="fm">__setattr__</span><span class="p">(</span><span class="n">result</span><span class="p">,</span> <span class="s2">"_sections"</span><span class="p">,</span> <span class="n">new</span><span class="p">)</span>
+<a id="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-916" name="SRToolkit.utils.settings.Settings.replace--source--__codelineno-0-916"></a>    <span class="k">return</span> <span class="n">result</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
@@ -6858,41 +7150,41 @@ without changes are left out. The fields of a custom section also hold
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>SRToolkit/utils/settings.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-794">794</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-795">795</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-796">796</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-797">797</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-798">798</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-799">799</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-800">800</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-801">801</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-802">802</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-803">803</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-804">804</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-805">805</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-806">806</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-807">807</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-808">808</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-809">809</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-810">810</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-811">811</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-794" name="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-794"></a><span class="k">def</span><span class="w"> </span><span class="nf">to_dict</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
-<a id="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-795" name="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-795"></a><span class="w">    </span><span class="sd">"""Return the settings as a JSON-compatible dict (arrays as serialization markers).</span>
-<a id="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-796" name="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-796"></a>
-<a id="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-797" name="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-797"></a><span class="sd">    Returns:</span>
-<a id="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-798" name="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-798"></a><span class="sd">        ``{"format_version": 1, "sections": {name: fields}}`` with the changed fields of each</span>
-<a id="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-799" name="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-799"></a><span class="sd">        section (see [changed][SRToolkit.utils.settings.SettingsSection.changed]); sections</span>
-<a id="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-800" name="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-800"></a><span class="sd">        without changes are left out. The fields of a custom section also hold</span>
-<a id="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-801" name="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-801"></a><span class="sd">        ``"section_class"``, its import path (``module.QualName``).</span>
-<a id="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-802" name="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-802"></a><span class="sd">    """</span>
-<a id="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-803" name="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-803"></a>    <span class="n">out</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
-<a id="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-804" name="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-804"></a>    <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">section</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_sections</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
-<a id="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-805" name="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-805"></a>        <span class="n">fields</span> <span class="o">=</span> <span class="n">section</span><span class="o">.</span><span class="n">to_dict</span><span class="p">()</span>
-<a id="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-806" name="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-806"></a>        <span class="k">if</span> <span class="ow">not</span> <span class="n">fields</span><span class="p">:</span>
-<a id="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-807" name="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-807"></a>            <span class="k">continue</span>
-<a id="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-808" name="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-808"></a>        <span class="k">if</span> <span class="n">name</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">_BUILT_IN</span><span class="p">:</span>
-<a id="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-809" name="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-809"></a>            <span class="n">fields</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"section_class"</span><span class="p">:</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="n">section</span><span class="p">)</span><span class="o">.</span><span class="vm">__module__</span><span class="si">}</span><span class="s2">.</span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="n">section</span><span class="p">)</span><span class="o">.</span><span class="vm">__qualname__</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span> <span class="o">**</span><span class="n">fields</span><span class="p">}</span>
-<a id="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-810" name="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-810"></a>        <span class="n">out</span><span class="p">[</span><span class="n">name</span><span class="p">]</span> <span class="o">=</span> <span class="n">fields</span>
-<a id="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-811" name="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-811"></a>    <span class="k">return</span> <span class="p">{</span><span class="s2">"format_version"</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span> <span class="s2">"sections"</span><span class="p">:</span> <span class="n">out</span><span class="p">}</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-918">918</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-919">919</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-920">920</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-921">921</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-922">922</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-923">923</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-924">924</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-925">925</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-926">926</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-927">927</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-928">928</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-929">929</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-930">930</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-931">931</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-932">932</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-933">933</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-934">934</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-935">935</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-918" name="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-918"></a><span class="k">def</span><span class="w"> </span><span class="nf">to_dict</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
+<a id="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-919" name="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-919"></a><span class="w">    </span><span class="sd">"""Return the settings as a JSON-compatible dict (arrays as serialization markers).</span>
+<a id="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-920" name="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-920"></a>
+<a id="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-921" name="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-921"></a><span class="sd">    Returns:</span>
+<a id="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-922" name="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-922"></a><span class="sd">        ``{"format_version": 1, "sections": {name: fields}}`` with the changed fields of each</span>
+<a id="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-923" name="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-923"></a><span class="sd">        section (see [changed][SRToolkit.utils.settings.SettingsSection.changed]); sections</span>
+<a id="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-924" name="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-924"></a><span class="sd">        without changes are left out. The fields of a custom section also hold</span>
+<a id="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-925" name="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-925"></a><span class="sd">        ``"section_class"``, its import path (``module.QualName``).</span>
+<a id="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-926" name="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-926"></a><span class="sd">    """</span>
+<a id="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-927" name="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-927"></a>    <span class="n">out</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
+<a id="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-928" name="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-928"></a>    <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">section</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_sections</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+<a id="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-929" name="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-929"></a>        <span class="n">fields</span> <span class="o">=</span> <span class="n">section</span><span class="o">.</span><span class="n">to_dict</span><span class="p">()</span>
+<a id="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-930" name="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-930"></a>        <span class="k">if</span> <span class="ow">not</span> <span class="n">fields</span><span class="p">:</span>
+<a id="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-931" name="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-931"></a>            <span class="k">continue</span>
+<a id="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-932" name="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-932"></a>        <span class="k">if</span> <span class="n">name</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">_BUILT_IN</span><span class="p">:</span>
+<a id="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-933" name="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-933"></a>            <span class="n">fields</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"section_class"</span><span class="p">:</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="n">section</span><span class="p">)</span><span class="o">.</span><span class="vm">__module__</span><span class="si">}</span><span class="s2">.</span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="n">section</span><span class="p">)</span><span class="o">.</span><span class="vm">__qualname__</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span> <span class="o">**</span><span class="n">fields</span><span class="p">}</span>
+<a id="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-934" name="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-934"></a>        <span class="n">out</span><span class="p">[</span><span class="n">name</span><span class="p">]</span> <span class="o">=</span> <span class="n">fields</span>
+<a id="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-935" name="SRToolkit.utils.settings.Settings.to_dict--source--__codelineno-0-935"></a>    <span class="k">return</span> <span class="p">{</span><span class="s2">"format_version"</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span> <span class="s2">"sections"</span><span class="p">:</span> <span class="n">out</span><span class="p">}</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
@@ -6977,87 +7269,87 @@ section; as for the constructor.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>SRToolkit/utils/settings.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-813">813</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-814">814</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-815">815</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-816">816</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-817">817</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-818">818</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-819">819</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-820">820</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-821">821</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-822">822</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-823">823</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-824">824</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-825">825</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-826">826</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-827">827</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-828">828</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-829">829</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-830">830</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-831">831</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-832">832</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-833">833</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-834">834</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-835">835</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-836">836</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-837">837</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-838">838</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-839">839</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-840">840</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-841">841</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-842">842</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-843">843</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-844">844</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-845">845</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-846">846</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-847">847</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-848">848</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-849">849</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-850">850</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-851">851</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-852">852</a></span>
-<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-853">853</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-813" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-813"></a><span class="nd">@classmethod</span>
-<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-814" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-814"></a><span class="k">def</span><span class="w"> </span><span class="nf">from_dict</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">data</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">Settings</span><span class="p">:</span>
-<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-815" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-815"></a><span class="w">    </span><span class="sd">"""Rebuild settings from the output of ``to_dict``.</span>
-<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-816" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-816"></a>
-<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-817" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-817"></a><span class="sd">    A dict with a top-level ``_bundle`` key is first bound with</span>
-<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-818" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-818"></a><span class="sd">    [bind_config][SRToolkit.bundle.bind_config], so custom section classes resolve to an</span>
-<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-819" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-819"></a><span class="sd">    installed ``.srtk`` bundle.</span>
-<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-820" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-820"></a>
-<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-821" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-821"></a><span class="sd">    Args:</span>
-<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-822" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-822"></a><span class="sd">        data: The output of [to_dict][SRToolkit.utils.settings.Settings.to_dict].</span>
-<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-823" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-823"></a>
-<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-824" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-824"></a><span class="sd">    Returns:</span>
-<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-825" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-825"></a><span class="sd">        The settings.</span>
-<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-826" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-826"></a>
-<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-827" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-827"></a><span class="sd">    Raises:</span>
-<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-828" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-828"></a><span class="sd">        ValueError: If ``format_version`` is not ``1`` or a section without</span>
-<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-829" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-829"></a><span class="sd">            ``"section_class"`` is not built in; as for the constructor.</span>
-<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-830" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-830"></a><span class="sd">        ImportError: If a ``"section_class"`` cannot be imported.</span>
-<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-831" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-831"></a><span class="sd">        TypeError: If ``data`` is malformed or a ``"section_class"`` is not a settings</span>
-<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-832" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-832"></a><span class="sd">            section; as for the constructor.</span>
-<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-833" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-833"></a><span class="sd">    """</span>
-<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-834" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-834"></a>    <span class="n">data</span> <span class="o">=</span> <span class="n">_auto_bind</span><span class="p">(</span><span class="nb">dict</span><span class="p">(</span><span class="n">data</span><span class="p">))</span>
-<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-835" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-835"></a>    <span class="k">if</span> <span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"format_version"</span><span class="p">)</span> <span class="o">!=</span> <span class="mi">1</span><span class="p">:</span>
-<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-836" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-836"></a>        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"[Settings] Unsupported format_version: </span><span class="si">{</span><span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">'format_version'</span><span class="p">)</span><span class="si">!r}</span><span class="s2">. Expected 1."</span><span class="p">)</span>
-<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-837" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-837"></a>    <span class="n">sections</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
-<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-838" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-838"></a>    <span class="n">sections_data</span> <span class="o">=</span> <span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"sections"</span><span class="p">,</span> <span class="p">{})</span>
-<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-839" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-839"></a>    <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">sections_data</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">):</span>
-<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-840" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-840"></a>        <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"[Settings] 'sections' must be a dict, got </span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="n">sections_data</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2">."</span><span class="p">)</span>
-<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-841" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-841"></a>    <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">entry</span> <span class="ow">in</span> <span class="n">sections_data</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
-<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-842" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-842"></a>        <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">entry</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">):</span>
-<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-843" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-843"></a>            <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"[Settings] Section </span><span class="si">{</span><span class="n">name</span><span class="si">!r}</span><span class="s2"> must be a dict, got </span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="n">entry</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2">."</span><span class="p">)</span>
-<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-844" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-844"></a>        <span class="n">entry</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span><span class="n">entry</span><span class="p">)</span>
-<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-845" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-845"></a>        <span class="n">path</span> <span class="o">=</span> <span class="n">entry</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="s2">"section_class"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
-<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-846" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-846"></a>        <span class="k">if</span> <span class="n">path</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-847" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-847"></a>            <span class="n">section_cls</span> <span class="o">=</span> <span class="n">_import_class</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="s2">"settings section"</span><span class="p">,</span> <span class="n">SettingsSection</span><span class="p">)</span>
-<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-848" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-848"></a>        <span class="k">elif</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">_BUILT_IN</span><span class="p">:</span>
-<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-849" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-849"></a>            <span class="n">section_cls</span> <span class="o">=</span> <span class="n">_BUILT_IN</span><span class="p">[</span><span class="n">name</span><span class="p">]</span>
-<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-850" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-850"></a>        <span class="k">else</span><span class="p">:</span>
-<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-851" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-851"></a>            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"[Settings] Unknown section </span><span class="si">{</span><span class="n">name</span><span class="si">!r}</span><span class="s2"> without a section_class."</span><span class="p">)</span>
-<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-852" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-852"></a>        <span class="n">sections</span><span class="p">[</span><span class="n">name</span><span class="p">]</span> <span class="o">=</span> <span class="n">section_cls</span><span class="o">.</span><span class="n">from_dict</span><span class="p">(</span><span class="n">entry</span><span class="p">)</span>
-<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-853" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-853"></a>    <span class="k">return</span> <span class="bp">cls</span><span class="p">(</span><span class="o">**</span><span class="n">sections</span><span class="p">)</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-937">937</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-938">938</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-939">939</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-940">940</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-941">941</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-942">942</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-943">943</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-944">944</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-945">945</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-946">946</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-947">947</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-948">948</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-949">949</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-950">950</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-951">951</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-952">952</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-953">953</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-954">954</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-955">955</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-956">956</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-957">957</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-958">958</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-959">959</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-960">960</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-961">961</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-962">962</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-963">963</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-964">964</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-965">965</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-966">966</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-967">967</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-968">968</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-969">969</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-970">970</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-971">971</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-972">972</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-973">973</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-974">974</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-975">975</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-976">976</a></span>
+<span class="normal"><a href="#SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-977">977</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-937" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-937"></a><span class="nd">@classmethod</span>
+<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-938" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-938"></a><span class="k">def</span><span class="w"> </span><span class="nf">from_dict</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">data</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">Settings</span><span class="p">:</span>
+<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-939" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-939"></a><span class="w">    </span><span class="sd">"""Rebuild settings from the output of ``to_dict``.</span>
+<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-940" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-940"></a>
+<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-941" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-941"></a><span class="sd">    A dict with a top-level ``_bundle`` key is first bound with</span>
+<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-942" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-942"></a><span class="sd">    [bind_config][SRToolkit.bundle.bind_config], so custom section classes resolve to an</span>
+<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-943" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-943"></a><span class="sd">    installed ``.srtk`` bundle.</span>
+<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-944" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-944"></a>
+<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-945" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-945"></a><span class="sd">    Args:</span>
+<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-946" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-946"></a><span class="sd">        data: The output of [to_dict][SRToolkit.utils.settings.Settings.to_dict].</span>
+<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-947" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-947"></a>
+<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-948" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-948"></a><span class="sd">    Returns:</span>
+<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-949" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-949"></a><span class="sd">        The settings.</span>
+<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-950" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-950"></a>
+<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-951" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-951"></a><span class="sd">    Raises:</span>
+<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-952" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-952"></a><span class="sd">        ValueError: If ``format_version`` is not ``1`` or a section without</span>
+<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-953" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-953"></a><span class="sd">            ``"section_class"`` is not built in; as for the constructor.</span>
+<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-954" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-954"></a><span class="sd">        ImportError: If a ``"section_class"`` cannot be imported.</span>
+<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-955" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-955"></a><span class="sd">        TypeError: If ``data`` is malformed or a ``"section_class"`` is not a settings</span>
+<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-956" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-956"></a><span class="sd">            section; as for the constructor.</span>
+<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-957" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-957"></a><span class="sd">    """</span>
+<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-958" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-958"></a>    <span class="n">data</span> <span class="o">=</span> <span class="n">_auto_bind</span><span class="p">(</span><span class="nb">dict</span><span class="p">(</span><span class="n">data</span><span class="p">))</span>
+<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-959" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-959"></a>    <span class="k">if</span> <span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"format_version"</span><span class="p">)</span> <span class="o">!=</span> <span class="mi">1</span><span class="p">:</span>
+<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-960" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-960"></a>        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"[Settings] Unsupported format_version: </span><span class="si">{</span><span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s1">'format_version'</span><span class="p">)</span><span class="si">!r}</span><span class="s2">. Expected 1."</span><span class="p">)</span>
+<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-961" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-961"></a>    <span class="n">sections</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
+<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-962" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-962"></a>    <span class="n">sections_data</span> <span class="o">=</span> <span class="n">data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"sections"</span><span class="p">,</span> <span class="p">{})</span>
+<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-963" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-963"></a>    <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">sections_data</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">):</span>
+<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-964" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-964"></a>        <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"[Settings] 'sections' must be a dict, got </span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="n">sections_data</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2">."</span><span class="p">)</span>
+<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-965" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-965"></a>    <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">entry</span> <span class="ow">in</span> <span class="n">sections_data</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-966" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-966"></a>        <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">entry</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">):</span>
+<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-967" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-967"></a>            <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"[Settings] Section </span><span class="si">{</span><span class="n">name</span><span class="si">!r}</span><span class="s2"> must be a dict, got </span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="n">entry</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2">."</span><span class="p">)</span>
+<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-968" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-968"></a>        <span class="n">entry</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span><span class="n">entry</span><span class="p">)</span>
+<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-969" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-969"></a>        <span class="n">path</span> <span class="o">=</span> <span class="n">entry</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="s2">"section_class"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-970" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-970"></a>        <span class="k">if</span> <span class="n">path</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-971" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-971"></a>            <span class="n">section_cls</span> <span class="o">=</span> <span class="n">_import_class</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="s2">"settings section"</span><span class="p">,</span> <span class="n">SettingsSection</span><span class="p">)</span>
+<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-972" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-972"></a>        <span class="k">elif</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">_BUILT_IN</span><span class="p">:</span>
+<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-973" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-973"></a>            <span class="n">section_cls</span> <span class="o">=</span> <span class="n">_BUILT_IN</span><span class="p">[</span><span class="n">name</span><span class="p">]</span>
+<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-974" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-974"></a>        <span class="k">else</span><span class="p">:</span>
+<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-975" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-975"></a>            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"[Settings] Unknown section </span><span class="si">{</span><span class="n">name</span><span class="si">!r}</span><span class="s2"> without a section_class."</span><span class="p">)</span>
+<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-976" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-976"></a>        <span class="n">sections</span><span class="p">[</span><span class="n">name</span><span class="p">]</span> <span class="o">=</span> <span class="n">section_cls</span><span class="o">.</span><span class="n">from_dict</span><span class="p">(</span><span class="n">entry</span><span class="p">)</span>
+<a id="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-977" name="SRToolkit.utils.settings.Settings.from_dict--source--__codelineno-0-977"></a>    <span class="k">return</span> <span class="bp">cls</span><span class="p">(</span><span class="o">**</span><span class="n">sections</span><span class="p">)</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>

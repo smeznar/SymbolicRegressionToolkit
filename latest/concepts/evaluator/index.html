@@ -1230,6 +1230,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#SRToolkit.evaluation.evaluator--reevaluation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Reevaluation
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#SRToolkit.evaluation.evaluator--free-constants" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3679,6 +3690,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#SRToolkit.evaluation.evaluator--reevaluation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Reevaluation
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#SRToolkit.evaluation.evaluator--free-constants" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3878,6 +3900,27 @@ results as <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc
 <p>An approach loops while <code>should_stop</code> is <code>False</code>. If its search returns without any of these,
 the results record <code>"returned"</code>. Once evaluation has stopped, further <code>evaluate_expr</code>
 calls are not evaluated: they warn, return <code>None</code> and are not counted.</p>
+<h2 id="SRToolkit.evaluation.evaluator--reevaluation">Reevaluation</h2>
+<p>The search fits constants quickly and can miss good ones. Once evaluation has stopped,
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;reevaluate&lt;/span&gt;" href="../../references/evaluation/evaluator/#SRToolkit.evaluation.evaluator.Evaluator.reevaluate">reevaluate</a> scores expressions the run has
+already evaluated with other constants, e.g. from a longer fit. It uses the run's ranking and
+constraints, so better constants can change which expression is best and whether the run succeeded.
+A dataset with targets does this after every finished run, unless its refit is disabled (see
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;RefitSettings&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt;" href="../../references/utils/settings/#SRToolkit.utils.settings.RefitSettings">RefitSettings</a>). A ranking that does not use targets
+(<code>needs_targets</code> is <code>False</code>, e.g. BED) does not score fitted constants: they are stored, but
+the errors stay the same.</p>
+<p>Reevaluating is not a part of the search: it is not counted, recorded in <code>trace</code> or reported to
+the callbacks, and <code>models</code>, <code>stop_reason</code> and a checkpoint stay as the search left them. So a
+run can succeed although its <code>stop_reason</code> is <code>"max_evaluations"</code>. Only the results
+(<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;get_results&lt;/span&gt;" href="../../references/evaluation/evaluator/#SRToolkit.evaluation.evaluator.Evaluator.get_results">get_results</a>) get the new <code>error</code> and
+<code>parameters</code> of a model, with the old ones as <code>search_error</code> and <code>search_parameters</code>. Its
+<code>ranking_data</code> then comes from the new score (empty for RMSE, which has nothing left to fit), and
+its post-check <code>advisory_violations</code> are those of the new constants.</p>
 <h2 id="SRToolkit.evaluation.evaluator--free-constants">Free constants</h2>
 <p>An approach can give specs for the labelled constants of an expression (priors, bounds, fixed
 values; see <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.utils.free_constants&lt;/span&gt;" href="../../references/utils/free_constants/#SRToolkit.utils.free_constants">free_constants</a>) by passing an
@@ -4066,8 +4109,8 @@ it with <code>resume=True</code>. A resume must match the saved run in:</p>
   in any order);</li>
 <li><code>max_evaluations</code> and <code>success_threshold</code>, which only
   <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;extend_run&lt;/span&gt;" href="../../references/dataset/dataset/#SRToolkit.dataset.dataset.Dataset.extend_run">extending the run</a> changes;</li>
-<li>every setting that differs from its default, in every section but <code>holdout</code> (which only
-  scores the test split after the run), whether the ranking reads it or not. Settings are
+<li>every setting that differs from its default, in every section but <code>refit</code> and <code>holdout</code>
+  (which only refit and score the results after the run), whether the ranking reads it or not. Settings are
   compared by their saved form, so a setting written at its default is the same as one left out.</li>
 </ul>
 <p>Otherwise it raises <code>ValueError</code> naming what differs (a setting as <code>&lt;section&gt;.&lt;field&gt;</code>).

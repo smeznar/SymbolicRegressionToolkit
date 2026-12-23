@@ -1304,6 +1304,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#SRToolkit.evaluation.result_augmentation--refitting-the-best-expressions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Refitting the best expressions
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#SRToolkit.evaluation.result_augmentation--scoring-on-held-out-data" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3626,6 +3637,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#SRToolkit.evaluation.result_augmentation--refitting-the-best-expressions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Refitting the best expressions
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#SRToolkit.evaluation.result_augmentation--scoring-on-held-out-data" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3784,6 +3806,8 @@ and loaded as JSON, and can be rebuilt from a checkpoint file with
   of the found expressions.</li>
 <li><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ExpressionSimplifier&lt;/span&gt;" href="../../references/evaluation/result_augmentation/#SRToolkit.evaluation.result_augmentation.ExpressionSimplifier">ExpressionSimplifier</a>:
   simplified forms of the found expressions.</li>
+<li><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Refit&lt;/span&gt;" href="../../references/evaluation/result_augmentation/#SRToolkit.evaluation.result_augmentation.Refit">Refit</a>: the best expressions with constants
+  fitted again, more thoroughly.</li>
 <li><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;HoldoutMetric&lt;/span&gt;" href="../../references/evaluation/result_augmentation/#SRToolkit.evaluation.result_augmentation.HoldoutMetric">HoldoutMetric</a>: scores of the found
   models on held-out data.</li>
 </ul>
@@ -3806,30 +3830,45 @@ already used on the result or on a model in scope, the data goes under the first
 <code>name_2</code>, ... that is free on all of them, so applying an augmenter again keeps the earlier entry.
 The name is chosen per result: if only some results of a <code>Results</code> already use it, one
 <code>augment</code> call stores the data under different names in different results. Give the augmenter
-its own <code>name</code> to avoid that. <code>scope</code> is one of:</p>
+its own <code>name</code> to avoid that. <code>scope</code> is one of these, or a list of several, which covers the
+models of each:</p>
 <ul>
 <li><code>"best"</code>: only the best expression.</li>
 <li><code>"top"</code>: the best expression and each of the result's top models.</li>
 <li><code>"pareto"</code>: the best expression and each model on the result's
   <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;pareto_front&lt;/span&gt;" href="../../references/utils/types/#SRToolkit.utils.types.EvalResult.pareto_front">pareto_front</a>.</li>
+<li><code>"all"</code>: the best expression and every evaluated model. The result must keep all its models
+  (a search run with <code>keep_all_models=True</code>); otherwise the augmenter is skipped with a warning.</li>
 </ul>
-<p>On a result that keeps only its top models, a model that is both among them and on the front gets
-the data in both places, whichever of the two scopes is used.
-- <code>"all"</code>: the best expression and every evaluated model. The result must keep all its models
-  (a search run with <code>keep_all_models=True</code>); otherwise <code>write_results</code> raises <code>ValueError</code>.</p>
 <p>A result without models gets an entry without the best-expression key (e.g. no <code>best_value</code>).
-Augmenters are saved
-and loaded with the results (<code>to_dict</code> / <code>from_dict</code>); a <code>HoldoutMetric</code> only with a built-in
-(string) metric. Custom augmenters need no registration: subclass
+Augmenters can be saved and loaded with <code>to_dict</code> / <code>from_dict</code>, except a <code>HoldoutMetric</code>
+whose metric is not a built-in one. Custom augmenters need no registration: subclass
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ResultAugmenter&lt;/span&gt;" href="../../references/evaluation/results/#SRToolkit.evaluation.results.ResultAugmenter">ResultAugmenter</a>.</p>
+<h3 id="SRToolkit.evaluation.result_augmentation--refitting-the-best-expressions">Refitting the best expressions</h3>
+<p>A search fits the constants of every candidate quickly, so a right expression can end up with a bad
+error because the fit missed its constants. A dataset with targets <code>y</code> therefore refits the best
+expressions of every finished run and updates its results (see
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;RefitSettings&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt;" href="../../references/utils/settings/#SRToolkit.utils.settings.RefitSettings">RefitSettings</a>). Use <code>Refit</code> for results that were not
+refitted this way or to try another fit. Its error is the one the estimator reports on the training
+data (the RMSE for the built-in ones), not the error of the run's ranking. The default is the slow
+<code>"thorough"</code> estimator
+(<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ThoroughLevenbergMarquardt&lt;/span&gt;" href="../../references/evaluation/parameter_estimator/#SRToolkit.evaluation.parameter_estimator.ThoroughLevenbergMarquardt">ThoroughLevenbergMarquardt</a>).</p>
+<p>Like every augmenter, <code>Refit</code> only adds data: the errors, the best expression and <code>success</code> do
+not change. The constants of a model are kept where the refit is not better.</p>
 <h3 id="SRToolkit.evaluation.result_augmentation--scoring-on-held-out-data">Scoring on held-out data</h3>
 <p><code>HoldoutMetric</code> scores each model in one of three ways:</p>
 <ul>
 <li><strong>A built-in metric</strong> (<code>"rmse"</code>, <code>"r2"</code>, <code>"nrmse"</code>, <code>"mae"</code>, <code>"mse"</code>) <strong>or a callable</strong>
-  <code>metric(predict, X, y) -&gt; float</code>: the model is evaluated on the held-out <code>X</code> with the
-  constants fitted during the search and compared with the held-out <code>y</code>. This measures how well
-  the fitted model generalises. A model without fitted constants (e.g. from a BED search) is
-  first fitted on the held-out data.</li>
+  <code>metric(predict, X, y) -&gt; float</code>: the model is evaluated on the held-out <code>X</code> with its
+  fitted constants (those of the last <code>Refit</code>, if one was applied) and compared with the held-out
+  <code>y</code>. This measures how well the fitted model generalises. A
+  model without fitted constants (e.g. from a BED search that was not refitted) is first fitted on
+  the held-out data.</li>
 <li><strong>The same with</strong> <code>refit_constants=True</code>: every model's constants are fitted on the held-out
   data, which measures how well the expression's form fits new data. The values are marked as
   refit.</li>

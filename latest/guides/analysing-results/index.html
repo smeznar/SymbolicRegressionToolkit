@@ -3730,7 +3730,8 @@ on new data. The examples use three runs of ProGED on Nguyen-6:</p>
 <a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>sin(X_0*X_0/(X_0))  error=0.697  stop=max_evaluations
 </code></pre></div>
 <p>Each result also has <code>success</code>, <code>evaluation_calls</code>, <code>num_evaluated</code> and <code>wall_time</code>.
-<code>results.print_results()</code> prints them all, and <code>detailed=True</code> adds the top models.</p>
+<code>results.print_results()</code> prints them all, and <code>detailed=True</code> adds the models on the
+Pareto front (see below).</p>
 <h2 id="the-best-models">The best models</h2>
 <p><code>top_models(k)</code> returns the <code>k</code> best <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ModelResult&lt;/span&gt;
 
@@ -3757,8 +3758,18 @@ better than every shorter one.</p>
 <a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a>4 sin(X_0) 0.697
 <a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a>21 sin(X_0+(sin(X_0+X_0/X_0))/(X_0+X_0)) 0.694
 </code></pre></div>
+<p>These are the errors after the run: once a search ends, its best expressions are fitted again more
+thoroughly than the search can afford, which can change their order and turn the run into a success
+(see <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;RefitSettings&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt;" href="../../references/utils/settings/#SRToolkit.utils.settings.RefitSettings">RefitSettings</a>). A model improved this way keeps the
+error the search found as <code>search_error</code>.</p>
 <h2 id="how-fast-the-search-improved">How fast the search improved</h2>
-<p>Every evaluation is numbered, so a run can be read as an anytime curve:</p>
+<p>Every evaluation is numbered, so a run can be read as an anytime curve, which uses the errors the
+search found:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="nb">print</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">best_so_far</span><span class="p">()[:</span><span class="mi">4</span><span class="p">])</span>         <span class="c1"># (call, model index) at each improvement</span>
 <a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="nb">print</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">best_error_within</span><span class="p">([</span><span class="mi">10</span><span class="p">,</span> <span class="mi">100</span><span class="p">,</span> <span class="mi">1000</span><span class="p">]))</span>
 <a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a><span class="nb">print</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">calls_to_threshold</span><span class="p">(</span><span class="mf">0.7</span><span class="p">))</span>   <span class="c1"># first call below an error of 0.7</span>
@@ -3831,8 +3842,8 @@ The statuses are explained in <a href="../../concepts/evaluator/">The evaluator<
 <a id="__codelineno-13-14" name="__codelineno-13-14" href="#__codelineno-13-14"></a>Holdout r2 (best): 0.47015945143841986
 </code></pre></div>
 <p>The data is stored in each result's <code>augmentations</code>, by augmenter name, and saved with the
-results. By default an augmenter covers the best expression and the top models (<code>scope="top"</code>);
-<code>scope="pareto"</code> covers the models on the Pareto front and <code>scope="all"</code> every evaluated model. A
+results. By default an augmenter covers the best expression and the top models (<code>scope="top"</code>), and
+<code>HoldoutMetric</code> also those on the Pareto front; <code>scope="pareto"</code> covers the models on the Pareto front and <code>scope="all"</code> every evaluated model. A
 dataset with a test split scores every finished run on it automatically, under <code>test_&lt;metric&gt;</code>
 (see <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;HoldoutSettings&lt;/span&gt;
 
@@ -3841,8 +3852,8 @@ dataset with a test split scores every finished run on it automatically, under <
       &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
   &lt;/span&gt;" href="../../references/utils/settings/#SRToolkit.utils.settings.HoldoutSettings">HoldoutSettings</a>);
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;holdout_metric&lt;/span&gt;" href="../../references/dataset/dataset/#SRToolkit.dataset.dataset.Dataset.holdout_metric">dataset.holdout_metric</a> builds a
-<code>HoldoutMetric</code> to score results again with other options. For an augmenter of your own, see
-<a href="../../concepts/results/">Results</a>.</p>
+<code>HoldoutMetric</code> to score results again with other options.</p>
+<p>For an augmenter of your own, see <a href="../../concepts/results/">Results</a>.</p>
 <h2 id="next-steps">Next steps</h2>
 <ul>
 <li>Results of a whole grid of datasets and approaches:

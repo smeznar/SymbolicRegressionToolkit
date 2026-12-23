@@ -3767,13 +3767,14 @@ to handle all starts at once, e.g. vectorised on a GPU). It receives a
 and the loss it minimised, by which the best start is chosen. That loss is the objective
 (<code>problem.objective(parameters)</code>) or one of its own (e.g. a regularised one, for sparse
 regression); the base class computes the objective of the chosen start, which is what is
-reported. Prefer the problem's generic members, <code>objective</code>, <code>residuals</code>, <code>bounds</code>,
-<code>in_bounds</code>, <code>lower</code> and <code>upper</code>: an estimator that uses only these does not depend on the
-regression problem. <code>expr</code>, <code>X</code>, <code>y</code> and <code>predict</code> give full access to it. Read your own
-settings section in <code>prepare</code>. A fit may depend only on its arguments, the data, the settings
-and the start's <code>rng</code>: no state may carry over between fits. Everything an estimator receives
-and returns is NumPy; one written in another array library (e.g. JAX) converts the data in
-<code>prepare</code> and seeds its own generator from <code>rng</code>.</p>
+reported (<code>metric</code>, RMSE by default; an estimator can set <code>self.metric</code> in <code>prepare</code>). Prefer
+the problem's generic members, <code>objective</code>, <code>residuals</code>, <code>bounds</code>, <code>in_bounds</code>, <code>lower</code>
+and <code>upper</code>: an estimator that uses only these does not depend on the regression problem.
+<code>expr</code>, <code>X</code>, <code>y</code> and <code>predict</code> give full access to it. Read your own settings section in
+<code>prepare</code>. A fit may depend only on its arguments, the data, the settings and the start's <code>rng</code>:
+no state may carry over between fits. Everything an estimator receives and returns is NumPy; one
+written in another array library (e.g. JAX) converts the data in <code>prepare</code> and seeds its own
+generator from <code>rng</code>.</p>
 
 
 <p><span class="doc-section-title">Examples:</span></p>
