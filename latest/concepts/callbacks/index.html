@@ -3627,8 +3627,8 @@
 
         <p>Callbacks that watch or stop an SR run without changing the approach.</p>
 <p>Pass callbacks to <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;evaluate_approach&lt;/span&gt;" href="../../references/dataset/dataset/#SRToolkit.dataset.dataset.Dataset.evaluate_approach">Dataset.evaluate_approach</a>
-(or <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;extend_run&lt;/span&gt;" href="../../references/dataset/dataset/#SRToolkit.dataset.dataset.Dataset.extend_run">extend_run</a>), e.g. a progress bar and a time limit:</p>
-<div class="highlight"><pre><span></span><code><a id="SRToolkit.evaluation.callbacks--__codelineno-0-1" name="SRToolkit.evaluation.callbacks--__codelineno-0-1" href="#SRToolkit.evaluation.callbacks--__codelineno-0-1"></a><span class="n">dataset</span><span class="o">.</span><span class="n">evaluate_approach</span><span class="p">(</span><span class="n">approach</span><span class="p">,</span> <span class="n">callbacks</span><span class="o">=</span><span class="p">[</span><span class="n">ProgressBarCallback</span><span class="p">(),</span> <span class="n">TimeLimitCallback</span><span class="p">(</span><span class="n">timedelta</span><span class="p">(</span><span class="n">hours</span><span class="o">=</span><span class="mi">1</span><span class="p">))])</span>
+(or <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;extend_run&lt;/span&gt;" href="../../references/dataset/dataset/#SRToolkit.dataset.dataset.Dataset.extend_run">extend_run</a>), e.g. a progress bar and a log of the best expressions:</p>
+<div class="highlight"><pre><span></span><code><a id="SRToolkit.evaluation.callbacks--__codelineno-0-1" name="SRToolkit.evaluation.callbacks--__codelineno-0-1" href="#SRToolkit.evaluation.callbacks--__codelineno-0-1"></a><span class="n">dataset</span><span class="o">.</span><span class="n">evaluate_approach</span><span class="p">(</span><span class="n">approach</span><span class="p">,</span> <span class="n">callbacks</span><span class="o">=</span><span class="p">[</span><span class="n">ProgressBarCallback</span><span class="p">(),</span> <span class="n">LoggingCallback</span><span class="p">()])</span>
 </code></pre></div>
 <h2 id="SRToolkit.evaluation.callbacks--events">Events</h2>
 <p>In each experiment a callback receives, in order:</p>
@@ -3658,7 +3658,7 @@
   &lt;span class=&quot;doc doc-labels&quot;&gt;
       &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
   &lt;/span&gt;" href="../../references/evaluation/callbacks/#SRToolkit.evaluation.callbacks.ExprSkipped">ExprSkipped</a> for each
-  <code>count_skip</code> call, also after evaluation has stopped;</li>
+  skip counted before evaluation stops;</li>
 <li><code>on_experiment_end</code> with the experiment's <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;EvalResult&lt;/span&gt;
 
 
@@ -3671,7 +3671,6 @@
 (<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;register_callbacks&lt;/span&gt;" href="../../references/evaluation/evaluator/#SRToolkit.evaluation.evaluator.Evaluator.register_callbacks">Evaluator.register_callbacks</a>), call
 <code>on_experiment_start(ExperimentEvent(...))</code> yourself, on the callback or a
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;CallbackDispatcher&lt;/span&gt;" href="../../references/evaluation/callbacks/#SRToolkit.evaluation.callbacks.CallbackDispatcher">CallbackDispatcher</a>, before evaluating; otherwise
-<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;TimeLimitCallback&lt;/span&gt;" href="../../references/evaluation/callbacks/#SRToolkit.evaluation.callbacks.TimeLimitCallback">TimeLimitCallback</a> never starts its timer,
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ProgressBarCallback&lt;/span&gt;" href="../../references/evaluation/callbacks/#SRToolkit.evaluation.callbacks.ProgressBarCallback">ProgressBarCallback</a> shows no bar and the
 placeholders of <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;LoggingCallback&lt;/span&gt;" href="../../references/evaluation/callbacks/#SRToolkit.evaluation.callbacks.LoggingCallback">LoggingCallback</a> stay unresolved.</p>
 <h2 id="SRToolkit.evaluation.callbacks--stopping">Stopping</h2>
@@ -3681,7 +3680,7 @@ evaluator checks its own limits first and keeps the first reason (see
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.evaluation.evaluator&lt;/span&gt;" href="../../references/evaluation/evaluator/#SRToolkit.evaluation.evaluator">Stopping</a>).</p>
 <h2 id="SRToolkit.evaluation.callbacks--configuration-and-state">Configuration and state</h2>
 <p><code>to_dict</code>/<code>from_dict</code> serialise a callback's configuration, which is saved with the results and in
-bundles. <code>get_state</code>/<code>set_state</code> carry its runtime state (e.g. the time used) through checkpoints,
+bundles. <code>get_state</code>/<code>set_state</code> carry its runtime state through checkpoints,
 so a resumed run continues where it stopped (see <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.evaluation.evaluator&lt;/span&gt;" href="../../references/evaluation/evaluator/#SRToolkit.evaluation.evaluator">Checkpoints</a>).</p>
 
 

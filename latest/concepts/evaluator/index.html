@@ -3868,8 +3868,8 @@ a <code>status_detail</code> saying why. The evaluator checks in this order and 
 <p>A model that cannot be saved (see <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;to_dict&lt;/span&gt;" href="../../references/utils/types/#SRToolkit.utils.types.ModelResult.to_dict">ModelResult.to_dict</a>)
 is stored as <code>"error"</code> instead, with a warning.</p>
 <p>Every status except <code>"ok"</code> gets the error <code>+inf</code>, so an evaluated expression never gives
-<code>NaN</code> and failed models rank after every scored one. Every call counts toward
-<code>max_evaluations</code>, whatever its status.</p>
+<code>NaN</code> and failed models rank after every scored one. Every call is a <code>"proposed"</code> one, which an
+<code>int</code> budget limits, whatever its status.</p>
 <p>The statuses are saved with the results, so validity can be measured after the run from
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;status_counts&lt;/span&gt;" href="../../references/utils/types/#SRToolkit.utils.types.EvalResult.status_counts">status_counts</a>. Count every well-formed
 expression as valid, including rejected and undefined ones, and leave <code>"error"</code> out entirely,
@@ -3887,13 +3887,22 @@ results as <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc
   &lt;/span&gt;" href="../../references/utils/types/#SRToolkit.utils.types.EvalResult">EvalResult.stop_reason</a>:</p>
 <ul>
 <li><code>"success_threshold"</code>: a new expression has an error strictly below <code>success_threshold</code>;</li>
-<li><code>"max_evaluations"</code>: the call used the last evaluation of the budget (a call that does both
-  records <code>"success_threshold"</code>);</li>
-<li><code>"max_consecutive_skips"</code>: the approach skipped <code>max_consecutive_skips</code> expressions in a row
-  (the setting <code>evaluator.max_consecutive_skips</code>, default <code>10000</code>; see
-  <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;count_skip&lt;/span&gt;" href="../../references/evaluation/evaluator/#SRToolkit.evaluation.evaluator.Evaluator.count_skip">count_skip</a>);</li>
-<li>a callback asked to stop (see <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Callback&lt;/span&gt;" href="../../references/evaluation/callbacks/#SRToolkit.evaluation.callbacks.Callback">Callback</a>), e.g.
-  <code>"time_limit"</code>;</li>
+<li><code>"budget:&lt;limit&gt;"</code>: the run reached a limit of its <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Budget&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt;" href="../../references/utils/types/#SRToolkit.utils.types.Budget">Budget</a>, e.g.
+  <code>"budget:proposed"</code> (a call that does both records <code>"success_threshold"</code>). The budget is
+  checked after every call and skip and at the end of every step, so a time limit can be exceeded by
+  one evaluation or proposal, and a limit on steps lets the last step finish;</li>
+<li><code>"max_consecutive_skips"</code>: <code>max_consecutive_skips</code> expressions in a row used none of the budget
+  (the setting <code>evaluator.max_consecutive_skips</code>, default <code>10000</code>), so the search has nothing new
+  to propose. Usually those are skips; under e.g. <code>Budget(scored=1000)</code> also repeats and
+  expressions rejected before scoring;</li>
+<li>a callback asked to stop (see <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Callback&lt;/span&gt;" href="../../references/evaluation/callbacks/#SRToolkit.evaluation.callbacks.Callback">Callback</a>);</li>
+<li><code>"interrupted"</code>: Ctrl-C or SIGTERM (see
+  <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;stop_on_signals&lt;/span&gt;" href="../../references/evaluation/evaluator/#SRToolkit.evaluation.evaluator.Evaluator.stop_on_signals">stop_on_signals</a>);</li>
 <li>the approach called <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;stop&lt;/span&gt;" href="../../references/evaluation/evaluator/#SRToolkit.evaluation.evaluator.Evaluator.stop">stop</a> with its own
   reason, e.g. because its search space is exhausted.</li>
 </ul>
@@ -3916,7 +3925,7 @@ A dataset with targets does this after every finished run, unless its refit is d
 the errors stay the same.</p>
 <p>Reevaluating is not a part of the search: it is not counted, recorded in the history or reported to
 the callbacks, and <code>models</code>, <code>stop_reason</code> and a checkpoint stay as the search left them. So a
-run can succeed although its <code>stop_reason</code> is <code>"max_evaluations"</code>. Only the results
+run can succeed although its <code>stop_reason</code> is <code>"budget:proposed"</code>. Only the results
 (<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;get_results&lt;/span&gt;" href="../../references/evaluation/evaluator/#SRToolkit.evaluation.evaluator.Evaluator.get_results">get_results</a>) get the new <code>error</code> and
 <code>parameters</code> of a model, with the old ones as <code>search_error</code> and <code>search_parameters</code>. Its
 <code>ranking_data</code> then comes from the new score (empty for RMSE, which has nothing left to fit), and
@@ -4059,10 +4068,10 @@ read.</p>
   &lt;span class=&quot;doc doc-labels&quot;&gt;
       &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
   &lt;/span&gt;" href="../../references/utils/types/#SRToolkit.utils.types.RunHistory">history</a>. <code>result.trace()[k]</code> is the index into <code>all_models</code> of
-the expression requested by call <code>k + 1</code>. Cache hits appear as repeated indices, since they count
-toward <code>max_evaluations</code>; calls made after evaluation stopped are not recorded. Three methods derive
-the usual fixed-target and fixed-budget quantities from it. They count calls by default; <code>count</code> chooses
-something else (see <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.utils.types&lt;/span&gt;" href="../../references/utils/types/#SRToolkit.utils.types">What is counted</a>), e.g. the unique models:</p>
+the expression requested by call <code>k + 1</code>. Cache hits appear as repeated indices; calls and
+skips made after evaluation stopped are not recorded. Three methods derive the usual fixed-target and
+fixed-budget quantities from it. They count calls by default; <code>count</code> chooses something else (see <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.utils.types&lt;/span&gt;" href="../../references/utils/types/#SRToolkit.utils.types">What
+is counted</a>), e.g. the unique models:</p>
 <ul>
 <li><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;best_so_far&lt;/span&gt;" href="../../references/utils/types/#SRToolkit.utils.types.EvalResult.best_so_far">best_so_far</a>: the calls at which the best error
   strictly improved;</li>
@@ -4074,9 +4083,10 @@ something else (see <a class="autorefs autorefs-internal" title="&lt;code class=
 <p>A run that never reaches the threshold is censored, not missing: it shows that more than
 <code>evaluation_calls</code> calls were needed. Keep such runs when aggregating, for example as the
 fraction of runs whose <code>calls_to_threshold()</code> is at most each budget.</p>
-<p>A run whose <code>stop_reason</code> is neither <code>"success_threshold"</code> nor <code>"max_evaluations"</code> (e.g.
-<code>"time_limit"</code>) ended with budget left: <code>best_error_within</code> past its last call is only an upper
-bound, and a <code>None</code> from <code>calls_to_threshold</code> is censored at fewer calls than the budget. Check
+<p>A run is complete for such a comparison if its <code>stop_reason</code> is <code>"success_threshold"</code> or the
+budget's limit on the count you compare by, e.g. <code>"budget:proposed"</code> for calls. Any other run (e.g.
+<code>"budget:time"</code>) ended early: <code>best_error_within</code> past its last call is only an upper bound, and a
+<code>None</code> from <code>calls_to_threshold</code> is censored at fewer calls than the budget. Check
 <code>stop_reason</code>, and <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-attribute&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-attribute-name&quot;&gt;extended&lt;/span&gt;
 
 
@@ -4114,7 +4124,7 @@ it with <code>resume=True</code>. A resume must match the saved run in:</p>
   the <code>MaxConstants</code> / <code>MaxTokens</code> they add to the required constraints);</li>
 <li><code>default_constant</code>, <code>constant_bounds</code>, <code>samplers</code> and the ground truth's specs (compared
   in any order);</li>
-<li><code>max_evaluations</code> and <code>success_threshold</code>, which only
+<li><code>budget</code> and <code>success_threshold</code>, which only
   <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;extend_run&lt;/span&gt;" href="../../references/dataset/dataset/#SRToolkit.dataset.dataset.Dataset.extend_run">extending the run</a> changes;</li>
 <li>every setting that differs from its default, in every section but <code>refit</code> and <code>holdout</code>
   (which only refit and score the results after the run), whether the ranking reads it or not. Settings are
@@ -4137,7 +4147,7 @@ seconds (5 minutes by default) and when they stop. A crash loses only the work s
 snapshot. A run without any snapshot starts over. A finished run (stopped for any reason except an
 interrupt) is not run again. Snapshots may be pickled, so resume only checkpoints you trust.</p>
 <h2 id="SRToolkit.evaluation.evaluator--extending-runs">Extending runs</h2>
-<p>To give a run a larger budget, a lower threshold or a longer time limit, extend it with
+<p>To give a run a larger budget or a lower threshold, extend it with
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;extend_run&lt;/span&gt;" href="../../references/dataset/dataset/#SRToolkit.dataset.dataset.Dataset.extend_run">Dataset.extend_run</a>:</p>
 <div class="highlight"><pre><span></span><code><a id="SRToolkit.evaluation.evaluator--__codelineno-1-1" name="SRToolkit.evaluation.evaluator--__codelineno-1-1" href="#SRToolkit.evaluation.evaluator--__codelineno-1-1"></a><span class="n">results</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">evaluate_approach</span><span class="p">(</span><span class="n">approach</span><span class="p">,</span> <span class="n">checkpoint_dir</span><span class="o">=</span><span class="s2">"runs"</span><span class="p">,</span> <span class="n">keep_checkpoint</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 <a id="SRToolkit.evaluation.evaluator--__codelineno-1-2" name="SRToolkit.evaluation.evaluator--__codelineno-1-2" href="#SRToolkit.evaluation.evaluator--__codelineno-1-2"></a><span class="n">path</span> <span class="o">=</span> <span class="n">results</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">checkpoint</span><span class="p">[</span><span class="s2">"path"</span><span class="p">]</span>
@@ -4161,7 +4171,7 @@ the original run, with <code>n</code> its <code>evaluation_calls</code>.</p>
       &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
   &lt;/span&gt;" href="../../references/utils/types/#SRToolkit.utils.types.EvalResult">EvalResult.limits</a> holds one segment for the run's start and
 one per extension that changes something (a plain resume adds nothing), each a dict with <code>calls</code>
-(calls kept when the segment starts), <code>max_evaluations</code>, <code>success_threshold</code>, <code>callbacks</code>
+(calls kept when the segment starts), <code>budget</code> (its <code>to_dict()</code>), <code>success_threshold</code>, <code>callbacks</code>
 (their <code>to_dict()</code>) and <code>previous_stop_reason</code>. The <code>callbacks</code> of a segment are <code>None</code>
 until its first counted call of <code>evaluate_expr</code> or <code>count_skip</code>, then the registered ones
 (<code>[]</code> if none).</p>

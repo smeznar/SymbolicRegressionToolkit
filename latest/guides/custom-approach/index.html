@@ -3785,8 +3785,9 @@ expressions from a grammar:</p>
 <li><code>get_model(expr)</code> returns the result of an expression evaluated before, or <code>None</code>, without
   using budget. <code>check_constraints(expr)</code> tells, also for free, whether the expression would be
   rejected.</li>
-<li><code>count_skip(reason)</code> records an expression the approach threw away without evaluating it, as
-  above. Skips use no budget, but after 10 000 in a row the run stops (the
+<li><code>count_skip(reason, expr)</code> records an expression the approach threw away without evaluating it, as
+  above, and returns its earlier result, if it has one. Only a budget's <code>generated</code> limit counts skips,
+  but after 10 000 in a row the run stops (the
   <code>evaluator.max_consecutive_skips</code> setting), so a search that has nothing new to propose cannot
   loop forever.</li>
 <li><code>stop(reason)</code> ends the search early, e.g. when the search space is exhausted; the reason is
