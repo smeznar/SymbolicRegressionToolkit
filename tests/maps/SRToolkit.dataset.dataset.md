@@ -119,7 +119,6 @@ tests in test_ranking.py and test_parameter_estimator.py), BED point selection (
 - None keeps the limits; a run that already meets them stops at once. → `limits_after_extension`
 - An interrupted extension continues with None limits. → `interrupted_extension_continues`
 - After a failed extension, None limits continue it. → `failed_extension_continues`
-- A longer TimeLimitCallback counts on from the saved time. → `longer_time_limit_counts_from_saved_time`
 - The approach adapts first; callbacks get experiment events and the id. → `extension_adapts_and_reports_events`
 - keep_all_models=False keeps the top_k models. → `extension_keeps_top_k_models`
 - A finished extension is scored on the test split under the plain name. → `finished_extension_scored`

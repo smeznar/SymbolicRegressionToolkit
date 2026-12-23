@@ -28,8 +28,8 @@ from SRToolkit.evaluation.callbacks import (
     BestExpressionFound,
     Callback,
     CallbackDispatcher,
+    EarlyStoppingCallback,
     ExprEvaluated,
-    TimeLimitCallback,
 )
 from SRToolkit.evaluation.evaluator import Evaluator, evaluate_metric
 from SRToolkit.evaluation.model_store import ModelStore
@@ -51,7 +51,7 @@ from SRToolkit.utils.free_constants import Constant, uniform_default
 from SRToolkit.utils.grammar import Grammar, MaxDepth, MaxNodes
 from SRToolkit.utils.settings import Settings, SettingsSection
 from SRToolkit.utils.symbol_library import LEAF, SymbolLibrary
-from SRToolkit.utils.types import CheckResult
+from SRToolkit.utils.types import Budget, CheckResult
 
 # ── Shared data ────────────────────────────────────────────────────────────────
 
@@ -828,10 +828,9 @@ class TestEvaluator:
     @pytest.mark.parametrize(
         "kwargs, exc, match",
         [
-            ({"max_evaluations": 0}, ValueError, "max_evaluations"),
-            ({"max_evaluations": True}, TypeError, "max_evaluations"),
-            ({"max_evaluations": None}, TypeError, "max_evaluations"),
-            ({"max_evaluations": 10.0}, TypeError, "max_evaluations"),
+            ({"budget": 0}, ValueError, "Budget.*proposed"),
+            ({"budget": -1}, ValueError, "Budget.*proposed"),
+            ({"budget": 10.0}, TypeError, "Budget.*proposed"),
             ({"y": None}, ValueError, "either target values y or a ground truth"),
             (
                 {"y": None, "ground_truth": ["X_0", "+", "C_1", "+", "C"]},
@@ -890,8 +889,7 @@ class TestEvaluator:
         ],
         ids=[
             "budget-zero",
-            "budget-bool",
-            "budget-none",
+            "budget-negative",
             "budget-float",
             "rmse-without-y-or-ground-truth",
             "rmse-ground-truth-free-constant",
@@ -1208,14 +1206,16 @@ class TestEvaluateExpr:
         se.evaluate_expr(_EXACT)
         se.evaluate_expr(bad)
         assert a.error < b.error
-        assert recorder.events == [
+        events = [dataclasses.replace(e, counts={}, wall_time=0.0) for e in recorder.events]
+        assert events == [
             ExprEvaluated("C*X_1X_0", _INF, 1, "", False, "invalid"),
             ExprEvaluated("C*X_1-X_0", a.error, 2, "", True, "ok"),
             ExprEvaluated("X_0", b.error, 3, "", False, "ok"),
             ExprEvaluated("C*X_1-X_0", a.error, 4, "", False, "ok"),
             ExprEvaluated("C*X_1X_0", _INF, 5, "", False, "invalid"),
         ]
-        assert recorder.best == [BestExpressionFound("", "C*X_1-X_0", a.error, 2)]
+        best = [dataclasses.replace(e, counts={}, wall_time=0.0) for e in recorder.best]
+        assert best == [BestExpressionFound("", "C*X_1-X_0", a.error, 2)]
 
     @pytest.mark.parametrize(
         "settings, call, exc, match",
@@ -1418,11 +1418,11 @@ class TestStopping:
     @pytest.mark.parametrize(
         "make_se, calls, callback, reason",
         [
-            (lambda: _ev(max_evaluations=2), [["X_0"], ["X_1"]], None, "max_evaluations"),
-            (lambda: _ev(max_evaluations=2), [["X_0"], ["X_0"]], None, "max_evaluations"),
+            (lambda: _ev(budget=2), [["X_0"], ["X_1"]], None, "budget:proposed"),
+            (lambda: _ev(budget=2), [["X_0"], ["X_0"]], None, "budget:proposed"),
             (lambda: _ev(success_threshold=1e-6), [["X_0"], _EXACT], None, "success_threshold"),
-            (lambda: _ev(max_evaluations=1, success_threshold=1e-3), [_EXACT], None, "success_threshold"),
-            (lambda: _ev(max_evaluations=1), [["X_0"]], _StopWith(on_expr="time_limit"), "max_evaluations"),
+            (lambda: _ev(budget=1, success_threshold=1e-3), [_EXACT], None, "success_threshold"),
+            (lambda: _ev(budget=1), [["X_0"]], _StopWith(on_expr="custom"), "budget:proposed"),
         ],
         ids=["budget-new-model", "budget-cache-hit", "threshold", "threshold-wins-over-budget", "evaluator-first"],
     )
@@ -1436,6 +1436,32 @@ class TestStopping:
         returned = se.evaluate_expr(calls[-1])
         assert se.stop_reason == reason
         assert returned == se.models[se.trace()[-1]]
+
+    @pytest.mark.parametrize(
+        "budget, rows, reason",
+        [
+            (Budget(generated=3), 3, "budget:generated"),
+            (Budget(proposed=3), 4, "budget:proposed"),
+            (Budget(unique=3), 5, "budget:unique"),
+            (Budget(scored=3), 7, "budget:scored"),
+            (Budget(time=6), 6, "budget:time"),
+            (Budget(scored=2, unique=3), 5, "budget:unique"),
+            (Budget(), 8, None),
+        ],
+        ids=["generated", "proposed", "unique", "scored", "time-at-a-skip", "two-at-once", "none"],
+    )
+    def test_budget_stops_at_each_limit(self, monkeypatch, budget, rows, reason):
+        """Each limit stops the run at the call or skip that reaches it. (clause)"""
+        now = [0.0]
+        monkeypatch.setattr(model_store.time, "monotonic", lambda: now[0])
+        se = _ckpt_se(budget=budget)
+        # new | repeat | skip | invalid, so not scored | new | skip | new | repeat, one second each
+        for expr in (["X_0"], ["X_0"], None, ["X_0", "+"], ["X_0", "+", "X_0"], None, ["C", "*", "X_0"], ["X_0"]):
+            now[0] += 1
+            if se.should_stop:
+                break
+            se.count_skip("x") if expr is None else se.evaluate_expr(expr)
+        assert (se.counts["generated"], se.stop_reason) == (rows, reason)
 
     @pytest.mark.parametrize(
         "make_cb, warm, act, reason, skips",
@@ -1463,10 +1489,10 @@ class TestStopping:
                 [],
             ),
             (
-                lambda: _SkipLog("time_limit"),
+                lambda: _SkipLog("enough"),
                 lambda se: None,
                 lambda se: (se.evaluate_expr(["X_0"]), se.count_skip("rejected")),
-                "time_limit",
+                "enough",
                 [("rejected", 1, 1)],
             ),
         ],
@@ -2434,6 +2460,51 @@ class TestSkips:
         assert se.stop_reason == "max_consecutive_skips"
 
     @pytest.mark.parametrize(
+        "budget, in_a_row",
+        [
+            (None, [1, 1, 1]),
+            (Budget(proposed=99), [1, 1, 1]),
+            (Budget(generated=99), [0, 0, 0]),
+            (Budget(unique=99), [1, 2, 1]),
+            (Budget(scored=99, time=99), [1, 2, 3]),
+        ],
+        ids=["none", "proposed", "generated", "unique", "scored"],
+    )
+    def test_skip_limit_counts_what_uses_no_budget(self, budget, in_a_row):
+        """max_consecutive_skips limits the calls and skips that raise no limited count. (clause)"""
+        calls = [["X_0"], ["X_0"], ["X_0", "+", "X_0", "+", "X_0"]]  # a new model, a repeat, a rejected one
+        seen = []
+        for n in (1, 2, 3):
+            se, log = _ckpt_se(budget=budget, required_constraints=[MaxTokens(3)]), _SkipLog()
+            se.register_callbacks(log)
+            _evaluate(se, calls[:n])
+            se.count_skip("x")
+            seen.append(log.skips[0].skips_in_a_row)
+        assert seen == in_a_row
+
+    def test_new_step_resets_the_skip_limit_only_with_a_step_budget(self):
+        """With a limit on steps, a new step uses budget. (clause)"""
+        reasons = []
+        for budget in (Budget(steps=9), Budget(proposed=9)):
+            se = _ckpt_se(budget=budget, settings=Settings(evaluator={"max_consecutive_skips": 2}))
+            for _ in range(3):
+                with se.step():
+                    se.count_skip("x")
+            reasons.append(se.stop_reason)
+        assert reasons == [None, "max_consecutive_skips"]
+
+    def test_count_skip_finds_the_model(self):
+        """A skip saves and returns the model of its expression, found in its stored form. (clause)"""
+        se = _ckpt_se(settings=Settings(evaluator={"simplify_expr": True}))
+        model = se.evaluate_expr(["C", "*", "X_0"])
+        repeated = se.count_skip("evaluated", ["C", "*", "X_0", "+", "0"])
+        assert (repeated, se.count_skip("rejected", ["X_0"]), se.count_skip("not_expression")) == (model, None, None)
+        assert (se.history.idx.tolist(), len(se.models)) == ([0, 0, -1, -1], 1)
+        se.stop("done")
+        assert se.count_skip("evaluated", ["C", "*", "X_0"]) == model  # still looked up, not recorded
+        assert se.counts["generated"] == 4
+
+    @pytest.mark.parametrize(
         "evaluator, before, reason",
         [
             ({}, 9999, "max_consecutive_skips"),
@@ -2454,20 +2525,19 @@ class TestSkips:
         assert se.stop_reason == reason
 
     def test_skip_limit_precedes_callback_stop(self):
-        """The skip limit beats a callback's stop; skips after a stop count. (detail)"""
-        # Decided: the skip limit is recorded first; skips after a stop are counted and reported to
-        # on_skip without a warning, and the first stop reason is kept.
+        """The skip limit beats a callback's stop; skips after a stop are not recorded. (clause)"""
+        # Decided: skips after a stop are neither recorded nor reported to on_skip, without a warning.
         se = _ev(settings=Settings(evaluator={"max_consecutive_skips": 1}))
         se.register_callbacks(_SkipLog(reason="callback"))
         se.count_skip("x")
         se.count_skip("x")
-        assert (se.stop_reason, se.skips) == ("max_consecutive_skips", {"x": 2})
-        stopped, log = _ev(), _SkipLog(reason="time_limit")
+        assert (se.stop_reason, se.skips) == ("max_consecutive_skips", {"x": 1})
+        stopped, log = _ev(), _SkipLog(reason="callback")
         stopped.register_callbacks(log)
         stopped.stop("done")
         with _no_user_warning():
             stopped.count_skip("rejected")
-        assert (stopped.skips, len(log.skips), stopped.stop_reason) == ({"rejected": 1}, 1, "done")
+        assert (stopped.skips, len(log.skips), stopped.stop_reason) == ({}, 0, "done")
 
     # Reason: clause (a resume continues from the counts of its snapshot, or from zero without one; a
     # finished run keeps its counts).
@@ -2476,7 +2546,7 @@ class TestSkips:
         [
             (True, False, {"rejected": 1}, {"rejected": 1, "evaluated": 1}),
             (False, False, {}, {"evaluated": 1}),
-            (True, True, {"rejected": 2}, {"rejected": 2, "evaluated": 1}),
+            (True, True, {"rejected": 2}, {"rejected": 2}),
         ],
         ids=["snapshot", "no-snapshot", "finished"],
     )
@@ -2552,15 +2622,15 @@ class TestCallbacksAndLimits:
         "register, act, callbacks, seed",
         [
             (
-                lambda: [TimeLimitCallback(60)],
+                lambda: [EarlyStoppingCallback(budget=60)],
                 lambda se: se.evaluate_expr(["X_0"]),
-                [TimeLimitCallback(60).to_dict()],
+                [EarlyStoppingCallback(budget=60).to_dict()],
                 0,
             ),
             (
-                lambda: [TimeLimitCallback(60)],
+                lambda: [EarlyStoppingCallback(budget=60)],
                 lambda se: se.count_skip("rejected"),
-                [TimeLimitCallback(60).to_dict()],
+                [EarlyStoppingCallback(budget=60).to_dict()],
                 0,
             ),
             (lambda: [], lambda se: se.evaluate_expr(["X_0"]), [], 0),
@@ -2584,7 +2654,7 @@ class TestCallbacksAndLimits:
     ):
         """The first segment holds the limits and the first call's callbacks. (clause)"""
         path = tmp_path / "run.sqlite" if with_checkpoint else None
-        se = _ckpt_se(path, max_evaluations=np.int64(5), success_threshold=0.25, seed=seed)
+        se = _ckpt_se(path, budget=np.int64(5), success_threshold=0.25, seed=seed)
         assert se.limits[0]["callbacks"] is None  # before the first call
         for cb in register():
             se.register_callbacks(cb)
@@ -2593,7 +2663,7 @@ class TestCallbacksAndLimits:
         expected = [
             {
                 "calls": 0,
-                "max_evaluations": 5,
+                "budget": Budget(proposed=5).to_dict(),
                 "success_threshold": 0.25,
                 "callbacks": callbacks,
                 "previous_stop_reason": None,
@@ -2631,8 +2701,8 @@ class TestCallbacksAndLimits:
     @pytest.mark.parametrize(
         "changes, match",
         [
-            ({"max_evaluations": 10}, "max_evaluations. Change limits with Dataset.extend_run"),
-            ({"max_evaluations": 10, "success_threshold": 0.5}, "max_evaluations, success_threshold. Change"),
+            ({"budget": 10}, "budget. Change limits with Dataset.extend_run"),
+            ({"budget": 10, "success_threshold": 0.5}, "budget, success_threshold. Change"),
             ({"seed": 1}, r"seed\.$"),
             (
                 {"settings": Settings(evaluator={"max_consecutive_skips": 5})},
@@ -2644,9 +2714,9 @@ class TestCallbacksAndLimits:
     def test_resume_with_changed_limits_points_to_extend_run(self, tmp_path, changes, match):
         """A resume with changed limits raises and points to extend_run. (clause)"""
         path = tmp_path / "run.sqlite"
-        _saved_run(path, _CALLS[:2], max_evaluations=5)
+        _saved_run(path, _CALLS[:2], budget=5)
         with pytest.raises(ValueError, match=match):
-            _ckpt_se(path, resume=True, **{"max_evaluations": 5, **changes})
+            _ckpt_se(path, resume=True, **{"budget": 5, **changes})
 
     # Reason: clause (a plain resume with other callbacks warns and records nothing; the same ones
     # are silent).
@@ -2655,21 +2725,20 @@ class TestCallbacksAndLimits:
         """A resume with other callbacks warns; the same ones are silent. (clause)"""
         path = tmp_path / "run.sqlite"
         se = _ckpt_se(path)
-        se.register_callbacks(TimeLimitCallback(60))
+        se.register_callbacks(EarlyStoppingCallback(budget=60))
         _evaluate(se, _CALLS[:2])
         se.save_snapshot(b"state")
         se.close()
         se = _ckpt_se(path, resume=True)
-        se.register_callbacks(TimeLimitCallback(limit))
+        se.register_callbacks(EarlyStoppingCallback(budget=limit))
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
             se.evaluate_expr(["X_0"])
         assert ["callbacks differ" in str(w.message) for w in caught] == warned
-        assert se.limits[0]["callbacks"] == [TimeLimitCallback(60).to_dict()]
+        assert se.limits[0]["callbacks"] == [EarlyStoppingCallback(budget=60).to_dict()]
 
     # Reason: clause (callback states are restored from the snapshot at the first counted call, an
-    # evaluation or a skip, before on_skip; a callback without saved state keeps its own; a
-    # TimeLimitCallback spans all sessions).
+    # evaluation or a skip, before on_skip; a callback without saved state keeps its own).
     @pytest.mark.parametrize(
         "first_call, saved_log, extra_log, skips",
         [
@@ -2682,20 +2751,32 @@ class TestCallbacksAndLimits:
         """Callback states come back at the first counted call after a resume. (clause)"""
         path = tmp_path / "run.sqlite"
         se = _ckpt_se(path)
-        timer = TimeLimitCallback(10)
         se.register_callbacks(_StateLog())
-        se.register_callbacks(timer)
         _evaluate(se, _CALLS[:2])
-        timer.set_state({"elapsed": 20.0})  # as if 20 s had been used
         se.save_snapshot(b"state")  # seen = 2
         se.close()
         se = _ckpt_se(path, resume=True)
-        saved, extra = _StateLog(), _StateLog()  # the third has no saved state
-        for cb in (saved, TimeLimitCallback(10), extra):
+        saved, extra = _StateLog(), _StateLog()  # the second has no saved state
+        for cb in (saved, extra):
             se.register_callbacks(cb)
         first_call(se)
         assert (saved.log, extra.log) == (saved_log, extra_log)
-        assert (se.stop_reason, se.skips) == ("time_limit", skips)
+        assert se.skips == skips
+
+    def test_snapshot_before_the_first_call_keeps_callback_states(self, tmp_path):
+        """A resumed session that saves a snapshot before any call keeps the saved states. (clause)"""
+        path = tmp_path / "run.sqlite"
+        se = _ckpt_se(path)
+        se.register_callbacks(_StateLog())
+        _evaluate(se, _CALLS[:2])
+        se.save_snapshot(b"state")  # seen = 2
+        se.close()
+        se = _ckpt_se(path, resume=True)
+        se.register_callbacks(_StateLog())
+        se.save_snapshot(b"state")
+        se.close()
+        [saved] = ModelStore(path, "read").snapshot.callbacks
+        assert saved["state"] == {"seen": 2}
 
 
 # ── Evaluator.get_metric ───────────────────────────────────────────────────────
@@ -2971,7 +3052,7 @@ class TestReevaluate:
     def test_reevaluate_is_not_a_part_of_the_search(self, tmp_path):
         """Models, trace, counts, callbacks and checkpoint stay. (clause)"""
         path, recorder = tmp_path / "run.sqlite", _Recorder()
-        se = _bounded_se([], stop=False, max_evaluations=3, checkpoint=path)
+        se = _bounded_se([], stop=False, budget=3, checkpoint=path)
         se.register_callbacks(recorder)
         _evaluate(se, [["X_0"], _CX0, ["X_0"]])
         searched = _snapshot(se)
@@ -2981,9 +3062,9 @@ class TestReevaluate:
         assert (_snapshot(se), se.total_evaluations) == (searched, 3)
         assert se.get_model(_CX0).to_dict() == searched[0][1]
         assert (recorder.events, recorder.best) == (events, best)
-        assert (run.stop_reason, run.success, run.calls_to_threshold()) == ("max_evaluations", True, None)
+        assert (run.stop_reason, run.success, run.calls_to_threshold()) == ("budget:proposed", True, None)
         se.close()
-        resumed = _bounded_se([], stop=False, max_evaluations=3, checkpoint=path, resume=True)
+        resumed = _bounded_se([], stop=False, budget=3, checkpoint=path, resume=True)
         assert _snapshot(resumed) == searched
         assert resumed.reevaluate(_CX0, [2.0]).error == 0.0
         resumed.close()
@@ -3083,14 +3164,14 @@ class TestCheckpoints:
     @pytest.mark.parametrize("signal_after", [3, 4], ids=["mid-step", "end-of-step"])
     def test_resumed_run_equals_uninterrupted_run(self, tmp_path, signal_after):
         """A run interrupted and resumed equals the uninterrupted run. (clause)"""
-        straight, _ = _stepped(max_evaluations=10)
+        straight, _ = _stepped(budget=10)
         path = tmp_path / "run.sqlite"
-        first, _ = _stepped(path, signal_after=signal_after, max_evaluations=10)
+        first, _ = _stepped(path, signal_after=signal_after, budget=10)
         assert (first.stop_reason, first.total_evaluations) == ("interrupted", 4)  # the step was completed
         first.close()
         np.random.seed(123)  # the resumed run must not depend on the random states left behind
         random.seed(123)
-        se, approach = _stepped(path, resume=True, max_evaluations=10)
+        se, approach = _stepped(path, resume=True, budget=10)
         assert approach.started is False  # continued from the snapshot
         assert _snapshot(se) == _snapshot(straight)
         assert result_dict(se.get_results()[0]) == result_dict(straight.get_results()[0])
@@ -3130,7 +3211,7 @@ class TestCheckpoints:
                 lambda se: (_evaluate(se, [["X_0"]]), se.save_snapshot(b"s"), se.stop("done")),
                 (b"s", 1, 1, "done"),
             ),
-            ({"max_evaluations": 4}, lambda se: _evaluate(se, _CALLS[:4]), (None, 4, 3, "max_evaluations")),
+            ({"budget": 4}, lambda se: _evaluate(se, _CALLS[:4]), (None, 4, 3, "budget:proposed")),
             ({"success_threshold": 100.0}, lambda se: _evaluate(se, [["X_0"]]), (None, 1, 1, "success_threshold")),
             (
                 {},
@@ -3175,7 +3256,7 @@ class TestCheckpoints:
         "limits, reason",
         [
             ({"success_threshold": 0.5}, "success_threshold"),
-            ({"max_evaluations": 2}, "max_evaluations"),
+            ({"budget": 2}, "budget:proposed"),
             ({"success_threshold": 0.0}, None),  # error 0.0 is not strictly below 0.0
         ],
         ids=["threshold", "budget", "error-equals-threshold"],
@@ -3192,6 +3273,22 @@ class TestCheckpoints:
         store.close()
         resumed = _ckpt_se(path, resume=True, **limits)
         assert (resumed.stop_reason, resumed.total_evaluations) == (reason, 2)
+
+    def test_time_budget_counts_until_the_snapshot(self, tmp_path, monkeypatch):
+        """Earlier sessions count up to their snapshot; a resume with no time left starts stopped. (clause)"""
+        now = [0.0]
+        monkeypatch.setattr(model_store.time, "monotonic", lambda: now[0])
+        path, reasons = tmp_path / "run.sqlite", []
+        for start in (0.0, 100.0, 200.0):  # each session is saved after 4 s and killed after 7 s
+            now[0] = start
+            se = _ckpt_se(path, resume=start > 0, budget=Budget(time=8))
+            reasons.append(se.stop_reason)
+            now[0] += 4
+            if se.stop_reason is None:
+                se.save_snapshot(b"state")
+            now[0] += 3
+            se.close()
+        assert reasons == [None, None, "budget:time"]
 
     def test_crash_resumes_from_last_snapshot(self, tmp_path, monkeypatch):
         """Models committed after the snapshot are cut back by a resume. (clause)"""
@@ -3296,7 +3393,7 @@ class TestCheckpoints:
             ),
             ({}, {"constant_bounds": (-1.0, 1.0)}, "default_constant"),
             ({}, {"seed": 1}, "seed"),
-            ({}, {"max_evaluations": 7}, "max_evaluations"),  # no unmarked extended runs
+            ({}, {"budget": 7}, "budget"),  # no unmarked extended runs
             ({}, {"success_threshold": 0.5}, "success_threshold"),
             ({}, {"samplers": [UniformSampling(0.0, 1.0)]}, "samplers"),  # the library has X's one variable
             # The same default spec, so only the bounds differ.
@@ -3402,7 +3499,7 @@ class TestCheckpoints:
             "symbols",
             "default_constant",
             "seed",
-            "max_evaluations",
+            "budget:proposed",
             "success_threshold",
             "samplers",
             "constant_bounds",
@@ -3486,8 +3583,8 @@ class TestCheckpoints:
                 "evaluator.max_consecutive_skips",
                 ANY,
             ),
-            (_saved_run, {"resume": True, "max_evaluations": 10}, ValueError, "max_evaluations", ANY),
-            (lambda p: None, {"max_evaluations": 0}, ValueError, "max_evaluations", None),
+            (_saved_run, {"resume": True, "budget": 10}, ValueError, "budget", ANY),
+            (lambda p: None, {"budget": 0}, ValueError, "proposed", None),
             (lambda p: None, {"metadata": {"f": object()}}, TypeError, "metadata", None),
         ],
         ids=[
@@ -3555,14 +3652,16 @@ class TestCheckpoints:
         se.close()
         # Code review: the snapshot's skip counts were saved although the snapshot was not.
         store = ModelStore(path, "read")
-        assert (store.snapshot, store.get_header("snapshot_skips_in_a_row")) == (None, None)
+        assert (store.snapshot, store.get_header("snapshot_unused_in_a_row")) == (None, None)
 
     def test_wall_time_ends_at_the_stop_and_adds_up_across_sessions(self, tmp_path, monkeypatch):
-        """wall_time stops at the stop and adds up across sessions. (clause)"""
+        """wall_time stops at the stop and adds up across sessions, up to the snapshot. (clause)"""
         now = [100.0]
         monkeypatch.setattr(model_store.time, "monotonic", lambda: now[0])  # the same module as the evaluator's
         path = tmp_path / "run.sqlite"
         se = _ckpt_se(path)
+        now[0] = 108.0
+        se.save_snapshot(b"state")
         now[0] = 110.0
         se.stop("interrupted")
         now[0] = 150.0  # after the stop: not counted
@@ -3570,15 +3669,30 @@ class TestCheckpoints:
         se.close()
         now[0] = 200.0
         se = _ckpt_se(path, resume=True)
+        assert Results.from_checkpoint(path)[0].wall_time == 8.0  # the file agrees before any new commit
         now[0] = 205.0
-        assert se.wall_time == 15.0  # still running: until now, plus the first session
+        assert se.wall_time == 13.0  # still running: until now, plus the first session up to its snapshot
         se.stop("done")
         se.close()
         se = _ckpt_se(path, resume=True)  # a finished run resumes stopped
         now[0] = 300.0
-        assert se.wall_time == 15.0
+        assert se.wall_time == 13.0
         se.close()
-        assert Results.from_checkpoint(path)[0].wall_time == 15.0
+        assert Results.from_checkpoint(path)[0].wall_time == 13.0
+
+    def test_resume_without_a_snapshot_starts_at_no_time(self, tmp_path, monkeypatch):
+        """Without a snapshot a resume starts over, its wall_time too. (regression)"""
+        # Code review: Budget(time=...) was used up by work that the resume had thrown away.
+        now = [100.0]
+        monkeypatch.setattr(model_store.time, "monotonic", lambda: now[0])
+        path = tmp_path / "run.sqlite"
+        se = _ckpt_se(path, budget=Budget(time=8))
+        se.evaluate_expr(["X_0"])
+        now[0] = 107.0
+        se.close()
+        se = _ckpt_se(path, resume=True, budget=Budget(time=8))
+        assert (se.total_evaluations, se.wall_time) == (0, 0.0)
+        se.close()
 
     def test_session_without_time_adds_no_wall_time(self, tmp_path, monkeypatch):
         """A session closed at once adds 0 s to a resumed run. (boundary)"""
@@ -3640,17 +3754,17 @@ class TestStorage:
     @pytest.mark.parametrize(
         "budget, callback, last_call, reason",
         [
-            (3, None, lambda se: se.evaluate_expr(["X_0", "*", "X_0"]), "max_evaluations"),
-            (-1, None, lambda se: se.evaluate_expr(["X_0"]), "success_threshold"),
-            (-1, None, lambda se: se.stop("done"), "done"),
-            (-1, _StopOnNextCall, lambda se: se.evaluate_expr(["X_0", "*", "X_0"]), "callback"),
+            (3, None, lambda se: se.evaluate_expr(["X_0", "*", "X_0"]), "budget:proposed"),
+            (None, None, lambda se: se.evaluate_expr(["X_0"]), "success_threshold"),
+            (None, None, lambda se: se.stop("done"), "done"),
+            (None, _StopOnNextCall, lambda se: se.evaluate_expr(["X_0", "*", "X_0"]), "callback"),
         ],
         ids=["budget", "threshold", "stop", "callback"],
     )
     def test_evaluator_commits_when_it_stops(self, tmp_path, budget, callback, last_call, reason):
         """The run is committed at every stop. (clause)"""
         path = tmp_path / "run.sqlite"
-        se = Evaluator(np.array([[1.0], [2.0]]), np.array([1.0, 2.0]), max_evaluations=budget, checkpoint=path)
+        se = Evaluator(np.array([[1.0], [2.0]]), np.array([1.0, 2.0]), budget=budget, checkpoint=path)
         se.evaluate_expr(["X_0", "+", "X_0"])
         se.evaluate_expr(["X_0", "*", "X_0"])
         assert _committed(path) == (0, 0)
@@ -3764,7 +3878,7 @@ class TestSteps:
 
     @pytest.mark.parametrize(
         "kwargs, stop",
-        [({"max_evaluations": 1}, lambda se: None), ({}, lambda se: se.stop("done"))],
+        [({"budget": 1}, lambda se: None), ({}, lambda se: se.stop("done"))],
         ids=["budget", "stop"],
     )
     def test_step_does_not_defer_other_stops(self, kwargs, stop):
@@ -3777,6 +3891,86 @@ class TestSteps:
             with pytest.warns(UserWarning):
                 assert se.evaluate_expr(["X_0", "+", "C"]) is None
         assert se.total_evaluations == 1
+
+    def test_steps_are_recorded(self, monkeypatch):
+        """Calls and skips get their step, each step the time it ended. (clause)"""
+        now = [10.0]
+        monkeypatch.setattr(model_store.time, "monotonic", lambda: now[0])
+        se = _ckpt_se()
+        se.evaluate_expr(["X_0"])  # outside a step
+        for end in (12.0, 15.0):
+            with se.step(2):
+                se.evaluate_expr(["X_0"])
+                se.count_skip("x")
+                now[0] = end
+        assert se.history.step.tolist() == [-1, 1, 1, 2, 2]
+        assert se.history.step_times.tolist() == [2.0, 5.0]
+
+    @pytest.mark.parametrize(
+        "size, budget, complete",
+        [(3, 3, True), (3, 2, False), (None, 2, False), (None, 9, True), (3, 9, True)],
+        ids=["stop-at-the-last", "stop-before-the-last", "stop-without-size", "no-stop-without-size", "no-stop"],
+    )
+    def test_cut_short_step_has_no_time(self, size, budget, complete):
+        """A step that a stop cuts short has the time nan. (clause)"""
+        se = _ckpt_se(budget=budget)
+        with se.step(size):
+            for _ in range(3):
+                if not se.should_stop:
+                    se.evaluate_expr(["X_0"])
+        assert np.isfinite(se.history.step_times).tolist() == [complete]
+
+    def test_step_left_by_an_exception_is_cut_short(self):
+        """An exception ends the step without a time; the next step can start. (clause)"""
+        se = _ckpt_se(budget=Budget(steps=1))
+        with pytest.raises(RuntimeError, match="boom"), se.step():
+            _raise_boom()
+        assert (np.isnan(se.history.step_times).tolist(), se.stop_reason) == ([True], None)
+        with se.step():
+            se.evaluate_expr(["X_0"])
+        assert se.history.step.tolist() == [2]
+
+    def test_nested_step_raises(self):
+        """A step inside a step raises RuntimeError. (clause)"""
+        se = _ckpt_se()
+        with pytest.raises(RuntimeError, match="nested"), se.step(), se.step():
+            pass
+
+    def test_no_step_after_a_stop(self):
+        """Once evaluation has stopped, no step is recorded. (detail)"""
+        se = _ckpt_se()
+        se.stop("done")
+        with se.step(2):
+            pass
+        assert se.counts["steps"] == 0
+
+    @pytest.mark.parametrize("interrupt", [False, True], ids=["plain", "interrupted"])
+    def test_step_budget_stops_at_the_end_of_a_step(self, interrupt):
+        """Budget(steps=2) lets step 2 finish, and wins over an interrupt in it. (clause)"""
+        se = _ckpt_se(budget=Budget(steps=2))
+        with se.stop_on_signals():
+            for step in range(2):
+                assert not se.should_stop
+                with se.step(2):
+                    se.evaluate_expr(["X_0"])
+                    if interrupt and step == 1:
+                        send_signal(signal.SIGINT)
+                    assert not se.should_stop
+                    se.evaluate_expr(["X_0"])
+        assert (se.stop_reason, se.total_evaluations) == ("budget:steps", 4)
+        assert np.isfinite(se.history.step_times).all()
+
+    def test_failed_commit_in_a_step_is_reported(self, tmp_path, monkeypatch):
+        """A commit that fails inside a step raises its own error. (implied)"""
+        se = _ckpt_se(tmp_path / "run.sqlite")
+
+        def fail():
+            se._store.close()
+            raise sqlite3.OperationalError("database or disk is full")
+
+        monkeypatch.setattr(se._store, "commit", fail)
+        with pytest.raises(sqlite3.OperationalError, match="disk is full"), se.step():
+            se.stop("done")
 
 
 class TestStopOnSignals:

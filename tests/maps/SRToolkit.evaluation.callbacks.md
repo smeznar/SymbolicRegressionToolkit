@@ -9,7 +9,7 @@ Tests: `tests/evaluation/test_callbacks.py`
 - Eval, best and skip events carry counts, errors and one id. → `expr_events_carry_counts_and_new_best`
 - Start and end get the run's ExperimentEvent; end its EvalResult. → `experiment_event_describes_the_run`
 - A hook's reason stops the run; the evaluator's own check wins. → `hook_stop_reason_ends_the_run`
-- on_skip is still called after the run has stopped. → `on_skip_fires_after_stop`
+- on_skip is not called once the run has stopped. → `no_on_skip_after_stop`
 
 **Regressions**
 - Without a dataset threshold the event got None, not RMSE's default 1e-7. → `event_threshold_is_rankings_default`
@@ -79,12 +79,13 @@ Tests: `tests/evaluation/test_callbacks.py`
 **Edge cases**
 - Fewer or more saved states than callbacks; the extra is dropped silently. → `set_state_matches_position_and_class[fewer-states]`, `set_state_matches_position_and_class[more-states]`
 
-## ProgressBarCallback, ProgressBarCallback.on_experiment_start, ProgressBarCallback.on_expr_evaluated, ProgressBarCallback.on_experiment_end, ProgressBarCallback.to_dict, ProgressBarCallback.from_dict
+## ProgressBarCallback, ProgressBarCallback.on_experiment_start, ProgressBarCallback.on_expr_evaluated, ProgressBarCallback.on_skip, ProgressBarCallback.on_experiment_end, ProgressBarCallback.to_dict, ProgressBarCallback.from_dict
 
 **Behaviour**
 - The bar is sized to the budget and labelled. → `bar_total_and_desc`
 - The bar jumps to evaluation_number, continues, closes at the end. → `bar_follows_evaluation_number`
-- A negative max_evaluations gives an unbounded bar. → `no_limit_gives_unbounded_bar`
+- Without a limit the bar is unbounded and counts calls. → `no_limit_gives_unbounded_bar`
+- With several limits it shows the one closest to being reached, also at skips. → `bar_follows_the_closest_limit`
 - Config round trip. (covered) → `config_round_trip`
 
 **Edge cases**
@@ -97,40 +98,19 @@ Tests: `tests/evaluation/test_callbacks.py`
 **Not tested, on purpose**
 - The bar's unit label " expr". (decided: cosmetic, accepted survivor)
 
-## EarlyStoppingCallback, EarlyStoppingCallback.on_expr_evaluated, EarlyStoppingCallback.on_best_expression, EarlyStoppingCallback.to_dict, EarlyStoppingCallback.from_dict
+## EarlyStoppingCallback, EarlyStoppingCallback.on_expr_evaluated, EarlyStoppingCallback.on_skip, EarlyStoppingCallback.on_best_expression, EarlyStoppingCallback.to_dict, EarlyStoppingCallback.from_dict
 
 **Behaviour**
 - Stops when a new best is strictly below threshold. → `stops_below_threshold`
-- Stops once max_evaluations calls are counted. → `stops_at_max_evaluations`
+- Stops at a call or skip once a limit of the budget is reached. → `early_stopping_budget`
+- A config saved by 2.0 (max_evaluations) loads. → `early_stopping_reads_old_config`
 - None for a limit never takes the experiment's limit. → `none_ignores_experiment_limits`
 
-**Edge cases**
-- max_evaluations=1, the smallest budget, stops at call 1. → `stops_at_max_evaluations[smallest-budget]`
-
 **Raises**
-- ValueError: max_evaluations < 1 or a NaN threshold. → `rejects_invalid_limits`
+- ValueError: a limit that is not positive or on steps, a NaN threshold. → `rejects_invalid_limits`
 
 **Regressions**
 - threshold was required; None took the experiment's limits instead. → `none_ignores_experiment_limits`
-
-## TimeLimitCallback, TimeLimitCallback.on_experiment_start, TimeLimitCallback.on_expr_evaluated, TimeLimitCallback.on_skip, TimeLimitCallback.get_state, TimeLimitCallback.set_state, TimeLimitCallback.to_dict, TimeLimitCallback.from_dict
-
-**Behaviour**
-- Returns "time_limit" at the next event once the limit has elapsed. → `stops_once_limit_elapsed`
-- get_state is {"elapsed": seconds since start}. → `state_is_elapsed_time`
-- set_state continues from "elapsed", started or not. → `set_state_continues_from_elapsed`
-
-**Edge cases**
-- Unstarted, or after set_state({}), the timer never runs. → `never_stops_before_start`
-- Any positive limit is valid, e.g. 0.5 s. → `accepts_sub_second_limit`
-- An inf limit is accepted and never stops. → `infinite_limit_never_stops`
-
-**Raises**
-- ValueError: a limit that is not strictly positive, or NaN. → `rejects_invalid_limit[zero]`, `rejects_invalid_limit[negative]`, `rejects_invalid_limit[zero-timedelta]`, `rejects_invalid_limit[nan]`
-- TypeError: a non-number such as a str, naming time_limit. → `rejects_invalid_limit[str]`
-
-**Regressions**
-- NaN was accepted; a str gave an error not naming time_limit. → `rejects_invalid_limit[nan]`, `rejects_invalid_limit[str]`
 
 ## LoggingCallback, LoggingCallback.on_experiment_start, LoggingCallback.on_best_expression, LoggingCallback.to_dict, LoggingCallback.from_dict
 

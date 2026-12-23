@@ -438,13 +438,13 @@ class TestResultsPrintResults:
             approach_name="appr_y",
             success_threshold=1.0,
             dataset_name="dset_x",
-            stop_reason="max_evaluations",
+            stop_reason="budget:proposed",
             wall_time=12.5,
             metadata={"note_k": "val_z"},
         )
         _results_of(result).print_results(detailed=detailed)
         out = capsys.readouterr().out
-        shown = ("X_0", "appr_y", "Success: True", "dset_x", "max_evaluations", "12.5")
+        shown = ("X_0", "appr_y", "Success: True", "dset_x", "budget:proposed", "12.5")
         assert [s in out for s in shown] == [True] * 6
         assert ("note_k" in out, "val_z" in out) == (detailed, detailed)
 
@@ -792,7 +792,7 @@ def _run(checkpoint, budget, calls, **kwargs):
         _y,
         seed=0,
         success_threshold=-1,
-        max_evaluations=budget,
+        budget=None if budget < 0 else budget,
         checkpoint=checkpoint,
         metadata={"dataset_name": "d", "k": 1},
         **kwargs,
@@ -809,8 +809,8 @@ class TestFromCheckpoint:
     @pytest.mark.parametrize(
         "budget, finish, stop_reason",
         [
-            (3, lambda se: (se.get_results(), se.close()), "max_evaluations"),
-            (3, lambda se: None, "max_evaluations"),  # writer still open; the stop committed
+            (3, lambda se: (se.get_results(), se.close()), "budget:proposed"),
+            (3, lambda se: None, "budget:proposed"),  # writer still open; the stop committed
             (-1, lambda se: se.get_results(), "interrupted"),  # results taken during the run do not finish it
             # Regression (dev-check): close committed without saving skips and wall_time.
             (-1, lambda se: se.close(), "interrupted"),  # no reason saved
@@ -971,7 +971,7 @@ def _deleted(tmp_path):
 
 
 def _other_run(tmp_path):
-    _run(tmp_path / "other.sqlite", 7, _CALLS).close()  # another max_evaluations
+    _run(tmp_path / "other.sqlite", 7, _CALLS).close()  # another budget
     return _compact_from_checkpoint(tmp_path / "run.sqlite"), {"path": tmp_path / "other.sqlite"}
 
 
@@ -1018,7 +1018,7 @@ class TestOpenCheckpoint:
         [
             (_no_reference, ValueError, "checkpoint"),
             (_deleted, FileNotFoundError, "run.sqlite"),
-            (_other_run, ValueError, r"max_evaluations\. If the run was extended"),
+            (_other_run, ValueError, r"budget\. If the run was extended"),
             (_not_a_checkpoint, ValueError, "checkpoint"),
             (_extra_fingerprint_part, ValueError, "extra"),
         ],
@@ -1033,17 +1033,17 @@ class TestOpenCheckpoint:
     @pytest.mark.parametrize(
         "parts, hint",
         [
-            (["max_evaluations"], True),
+            (["budget"], True),
             (["success_threshold"], True),
-            (["max_evaluations", "success_threshold"], True),
+            (["budget", "success_threshold"], True),
             (["seed"], False),
-            (["max_evaluations", "seed"], False),
+            (["budget", "seed"], False),
         ],
         ids=["budget", "threshold", "both-limits", "seed", "budget-and-seed"],
     )
     def test_open_checkpoint_hints_at_an_extension_only_when_limits_differ(self, tmp_path, parts, hint):
         """The extension hint appears only if just the limits differ. (detail)"""
-        # Decided (types review): hint when every differing part is max_evaluations or success_threshold.
+        # Decided (types review): hint when every differing part is budget or success_threshold.
         result = _compact_from_checkpoint(tmp_path / "run.sqlite")
         result.checkpoint["fingerprint"].update(dict.fromkeys(parts, "changed"))
         with pytest.raises(ValueError, match=f"these parameters differ: {', '.join(parts)}\\.") as error:

@@ -205,9 +205,10 @@ SCRIPTED_CALLS = [["X_0"], ["X_0", "+", "C"], ["X_0"], ["X_0", "-", "C"], ["C"],
 
 
 def result_dict(result):
-    """``result.to_dict()`` without ``wall_time`` and ``limits``, which differ between two runs that are
+    """``result.to_dict()`` without the times and ``limits``, which differ between two runs that are
     otherwise equal (e.g. an interrupted run records the callback that interrupted it)."""
-    return {**result.to_dict(), "wall_time": None, "limits": None}
+    data = result.to_dict()
+    return {**data, "wall_time": None, "limits": None, "history": {**data["history"], "step_times": None}}
 
 
 def result_answers(

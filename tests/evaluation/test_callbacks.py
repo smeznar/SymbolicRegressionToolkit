@@ -2,7 +2,6 @@ import io
 import json
 import math
 import warnings
-from datetime import timedelta
 
 import numpy as np
 import pytest
@@ -21,11 +20,10 @@ from SRToolkit.evaluation.callbacks import (
     ExprSkipped,
     LoggingCallback,
     ProgressBarCallback,
-    TimeLimitCallback,
 )
 from SRToolkit.evaluation.evaluator import Evaluator
 from SRToolkit.utils import SymbolLibrary
-from SRToolkit.utils.types import EvalResult, ModelResult, RunHistory
+from SRToolkit.utils.types import Budget, EvalResult, ModelResult, RunHistory
 
 
 def _make_eval_result():
@@ -36,12 +34,14 @@ def _make_eval_result():
 _CONTINUE = (True, None)
 
 
-def _expr(n=1, error=0.5):
-    return ExprEvaluated("X_0", error, n, "e1", False)
+def _expr(n=1, error=0.5, wall_time=0.0, **counts):
+    """The event of call ``n``; ``counts`` replace the counts of a run of ``n`` scored models."""
+    counts = {"generated": n, "proposed": n, "unique": n, "scored": n, "steps": 0, **counts}
+    return ExprEvaluated("X_0", error, n, "e1", False, counts=counts, wall_time=wall_time)
 
 
 def _skip(n=0):
-    return ExprSkipped("rejected", 1, n, "e1")
+    return ExprSkipped("rejected", 1, n, "e1", counts={"generated": n + 1, "proposed": n, "steps": 0})
 
 
 def _best(error=0.5, n=1):
@@ -49,7 +49,9 @@ def _best(error=0.5, n=1):
 
 
 def _exp(**kwargs):
-    fields = dict(dataset_name="Nguyen-1", approach_name="ProGED", max_evaluations=100, success_threshold=None, seed=1)
+    fields = dict(
+        dataset_name="Nguyen-1", approach_name="ProGED", budget=Budget(proposed=100), success_threshold=None, seed=1
+    )
     fields.update(kwargs)
     return ExperimentEvent(**fields)
 
@@ -165,13 +167,6 @@ def _of(recorder, hook):
     return [c[1] for c in recorder.calls if c[0] == hook]
 
 
-@pytest.fixture
-def clock(monkeypatch):
-    now = [0.0]
-    monkeypatch.setattr(callbacks_module.time, "monotonic", lambda: now[0])
-    return now
-
-
 class _Bar(tqdm):
     made: list = []
 
@@ -229,13 +224,26 @@ class TestEventsFromDatasetRun:
             ("rejected", 1, 3),
             ("rejected", 2, 3),
         ]
+        # The script: a new model, a repeat, a new one, two skips, a new one.
+        assert [tuple(e.counts.values()) for e in evals] == [
+            (1, 1, 1, 1, 0),
+            (2, 2, 1, 1, 0),
+            (3, 3, 2, 2, 0),
+            (6, 4, 3, 3, 0),
+        ]
+        assert [s.counts["generated"] for s in skips] == [4, 5]
+        assert [b.counts for b in bests] == [evals[0].counts, evals[2].counts]
+        times = [e.wall_time for e in evals]
+        assert 0 < times[0] and times == sorted(times)
+        assert [b.wall_time for b in bests] == [times[0], times[2]]
+        assert times[2] <= skips[0].wall_time <= skips[1].wall_time <= times[3]
         assert len({e.experiment_id for e in evals + bests + skips}) == 1
 
     def test_experiment_event_describes_the_run(self):
         """Start and end get the run's ExperimentEvent; end its EvalResult. (clause)"""
         rec = _Recorder()
         results = _run(_S, rec, max_evaluations=50, success_threshold=0.5, seed=3)
-        expected = ExperimentEvent("toy", "script", 50, 0.5, 3)
+        expected = ExperimentEvent("toy", "script", Budget(proposed=50), 0.5, 3)
         (start,), (end,) = _of(rec, "on_experiment_start"), _of(rec, "on_experiment_end")
         assert start == expected
         assert end == expected
@@ -261,12 +269,12 @@ class TestEventsFromDatasetRun:
         results = _run(steps, _Recorder(returns, "on_expr_evaluated"), success_threshold=1e-6)
         assert results.results[0].stop_reason == expected
 
-    def test_on_skip_fires_after_stop(self):
-        """on_skip is still called after the run has stopped. (clause)"""
+    def test_no_on_skip_after_stop(self):
+        """on_skip is not called once the run has stopped. (clause)"""
         rec = _Recorder("stop", "on_expr_evaluated")
         results = _run([("eval", _SQ), ("skip", "rejected")], rec)
         assert results.results[0].stop_reason == "stop"
-        assert len(_of(rec, "on_skip")) == 1
+        assert _of(rec, "on_skip") == []
 
 
 class TestCallbackSpec:
@@ -298,14 +306,12 @@ class TestCallbackSpec:
             (lambda: _Recorder(), {"callback_class": f"{__name__}._Recorder"}),
             (lambda: ProgressBarCallback("bar"), {"desc": "bar"}),
             (lambda: ProgressBarCallback(), {"desc": None}),
-            (lambda: EarlyStoppingCallback(1e-3, 10), {"threshold": 1e-3, "max_evaluations": 10}),
-            (lambda: EarlyStoppingCallback(None, 5), {"threshold": None, "max_evaluations": 5}),
-            (lambda: TimeLimitCallback(timedelta(minutes=1)), {"time_limit": 60.0}),
-            (lambda: TimeLimitCallback(60), {"time_limit": 60.0}),
+            (lambda: EarlyStoppingCallback(1e-3, 10), {"threshold": 1e-3, "budget": Budget(proposed=10).to_dict()}),
+            (lambda: EarlyStoppingCallback(budget=Budget(time=60)), {"budget": Budget(time=60).to_dict()}),
             (lambda: LoggingCallback("logs/{seed}.log"), {"log_file": "logs/{seed}.log"}),
             (lambda: LoggingCallback(), {"log_file": None}),
         ],
-        ids=["subclass", "bar", "bar-default", "early", "early-no-threshold", "time-td", "time-s", "log", "log-stdout"],
+        ids=["subclass", "bar", "bar-default", "early", "early-time", "log", "log-stdout"],
     )
     def test_config_round_trip(self, make, expected):
         """to_dict is JSON-safe with the params; from_config_dict rebuilds. (clause)"""
@@ -439,7 +445,7 @@ class TestProgressBarCallbackSpec:
     )
     def test_bar_total_and_desc(self, bars, desc, expected_desc):
         """The bar is sized to the budget and labelled. (clause)"""
-        ProgressBarCallback(desc).on_experiment_start(_exp(max_evaluations=100))
+        ProgressBarCallback(desc).on_experiment_start(_exp())
         (bar,) = bars
         assert (bar.total, bar.desc) == (100, expected_desc)
 
@@ -449,13 +455,30 @@ class TestProgressBarCallbackSpec:
         cb.on_experiment_start(_exp())
         assert cb.on_expr_evaluated(_expr(n=50)) is None
         (bar,) = bars
-        assert bar.n == 50
+        assert (bar.n, bar.unit) == (50, " expr")
         cb.on_expr_evaluated(_expr(n=52))
         assert bar.n == 52
         cb.on_experiment_end(_exp(), _make_eval_result())
         assert bar.was_closed
         assert cb.on_expr_evaluated(_expr(n=53)) is None
         assert bar.n == 52
+
+    def test_bar_follows_the_closest_limit(self, bars):
+        """With several limits the bar shows the one closest to being reached, also at skips. (clause)"""
+        cb = ProgressBarCallback()
+        cb.on_experiment_start(_exp(budget=Budget(generated=200, scored=10, time=60)))
+        shown = []
+        for event in (
+            _expr(n=20, scored=1, wall_time=3.9),  # 20/200, 1/10, 3/60: the first of equals
+            _expr(n=30, scored=5, wall_time=12.9),  # 30/200, 5/10, 12/60
+            _expr(n=31, scored=5, wall_time=45.9),  # 31/200, 5/10, 45/60
+        ):
+            cb.on_expr_evaluated(event)
+            shown.append((bars[0].n, bars[0].total, bars[0].unit))
+        assert shown == [(20, 200, " generated"), (5, 10, " scored"), (45, 60, " s")]
+        cb.on_experiment_start(_exp(budget=Budget(generated=200)))
+        cb.on_skip(_skip(n=4))
+        assert bars[1].n == 5
 
     def test_no_bar_without_start(self, bars):
         """Without on_experiment_start no bar is shown and nothing fails. (boundary)"""
@@ -465,15 +488,17 @@ class TestProgressBarCallbackSpec:
         assert bars == []
 
     def test_no_limit_gives_unbounded_bar(self, bars):
-        """A negative max_evaluations gives an unbounded bar. (clause)"""
-        ProgressBarCallback().on_experiment_start(_exp(max_evaluations=-1))
-        assert (bars[0].total, bars[0].desc) == (None, "ProGED on Nguyen-1")
+        """Without a limit the bar is unbounded and counts calls. (clause)"""
+        cb = ProgressBarCallback()
+        cb.on_experiment_start(_exp(budget=Budget()))
+        cb.on_expr_evaluated(_expr(n=7, generated=9))
+        assert (bars[0].total, bars[0].desc, bars[0].n) == (None, "ProGED on Nguyen-1", 7)
 
     def test_no_limit_bar_closed_at_end(self, bars):
         """A run without a limit also gets its bar closed at the end. (clause)"""
         cb = ProgressBarCallback()
-        cb.on_experiment_start(_exp(max_evaluations=-1))
-        cb.on_experiment_end(_exp(max_evaluations=-1), _make_eval_result())
+        cb.on_experiment_start(_exp(budget=Budget()))
+        cb.on_experiment_end(_exp(budget=Budget()), _make_eval_result())
         assert (bars[0].was_closed, cb.pbar) == (True, None)
 
 
@@ -494,114 +519,47 @@ class TestEarlyStoppingCallbackSpec:
         assert result in expected
 
     @pytest.mark.parametrize(
-        "max_evaluations, n, expected",
+        "budget, hook, event, expected",
         [
-            (10, 9, _CONTINUE),
-            (10, 10, ("early_stopping:max_evaluations",)),
-            (10, 11, ("early_stopping:max_evaluations",)),
-            (None, 10**9, _CONTINUE),
-            (1, 1, ("early_stopping:max_evaluations",)),
+            (10, "on_expr_evaluated", _expr(n=9), _CONTINUE),
+            (10, "on_expr_evaluated", _expr(n=10), ("early_stopping:budget:proposed",)),
+            (None, "on_expr_evaluated", _expr(n=10**9), _CONTINUE),
+            (Budget(scored=3), "on_expr_evaluated", _expr(n=9, scored=3), ("early_stopping:budget:scored",)),
+            (Budget(time=60), "on_expr_evaluated", _expr(wall_time=60.0), ("early_stopping:budget:time",)),
+            (Budget(generated=5), "on_skip", _skip(n=4), ("early_stopping:budget:generated",)),
         ],
-        ids=["below", "at", "past", "no-budget", "smallest-budget"],
+        ids=["below", "at", "no-budget", "scored", "time", "at-a-skip"],
     )
-    def test_stops_at_max_evaluations(self, max_evaluations, n, expected):
-        """Stops once max_evaluations calls are counted. (clause)"""
-        result = EarlyStoppingCallback(None, max_evaluations).on_expr_evaluated(_expr(n=n))
-        assert result in expected
+    def test_early_stopping_budget(self, budget, hook, event, expected):
+        """Stops at a call or skip once a limit of the budget is reached. (clause)"""
+        assert getattr(EarlyStoppingCallback(budget=budget), hook)(event) in expected
+
+    def test_early_stopping_reads_old_config(self):
+        """A config saved by SRToolkit 2.0 has max_evaluations, a limit on calls. (clause)"""
+        budgets = [EarlyStoppingCallback.from_dict({"threshold": 0.1, "max_evaluations": n}).budget for n in (7, None)]
+        assert budgets == [Budget(proposed=7), Budget()]
 
     def test_none_ignores_experiment_limits(self):
         """Both default to None, which never takes the experiment's limits. (clause)"""
-        assert EarlyStoppingCallback(max_evaluations=10).to_dict()["threshold"] is None
+        assert EarlyStoppingCallback(budget=10).to_dict()["threshold"] is None
         cb = EarlyStoppingCallback()
-        cb.on_experiment_start(_exp(max_evaluations=5, success_threshold=1.0))
+        cb.on_experiment_start(_exp(budget=Budget(proposed=5), success_threshold=1.0))
         assert cb.on_expr_evaluated(_expr(n=7)) in _CONTINUE
         assert cb.on_best_expression(_best(error=0.5)) in _CONTINUE
 
     @pytest.mark.parametrize(
         "kwargs, match",
         [
-            ({"threshold": None, "max_evaluations": 0}, "max_evaluations"),
-            ({"threshold": None, "max_evaluations": -1}, "max_evaluations"),
+            ({"budget": 0}, "proposed"),
+            ({"budget": Budget(steps=5)}, "steps"),
             ({"threshold": float("nan")}, "threshold"),
         ],
-        ids=["zero-budget", "negative-budget", "nan-threshold"],
+        ids=["zero-budget", "step-budget", "nan-threshold"],
     )
     def test_rejects_invalid_limits(self, kwargs, match):
-        """max_evaluations < 1 or a NaN threshold raise ValueError. (clause)"""
+        """A limit that is not positive or on steps, or a NaN threshold, raises ValueError. (clause)"""
         with pytest.raises(ValueError, match=match):
             EarlyStoppingCallback(**kwargs)
-
-
-class TestTimeLimitCallbackSpec:
-    @pytest.mark.parametrize("hook", ["on_expr_evaluated", "on_skip"], ids=["expr", "skip"])
-    @pytest.mark.parametrize("t, expected", [(159.0, _CONTINUE), (160.0, ("time_limit",))], ids=["before", "at-limit"])
-    def test_stops_once_limit_elapsed(self, clock, hook, t, expected):
-        """Returns "time_limit" at the next event once the limit has elapsed. (clause)"""
-        cb = TimeLimitCallback(60)
-        clock[0] = 100.0
-        cb.on_experiment_start(_exp())
-        clock[0] = t
-        assert getattr(cb, hook)(_EVENTS[hook]()) in expected
-
-    def test_never_stops_before_start(self, clock):
-        """Unstarted, or after set_state({}), the timer never runs. (boundary)"""
-        cb = TimeLimitCallback(60)
-        cb.set_state({})
-        clock[0] = 1e6
-        assert cb.on_expr_evaluated(_expr()) in _CONTINUE
-        assert cb.on_skip(_skip()) in _CONTINUE
-        assert cb.get_state() == {}
-
-    def test_state_is_elapsed_time(self, clock):
-        """get_state is {"elapsed": seconds since start}. (clause)"""
-        cb = TimeLimitCallback(60)
-        clock[0] = 100.0
-        cb.on_experiment_start(_exp())
-        clock[0] = 130.0
-        assert cb.get_state() == {"elapsed": pytest.approx(30.0)}
-
-    @pytest.mark.parametrize("started", [True, False], ids=["started", "not-started"])
-    def test_set_state_continues_from_elapsed(self, clock, started):
-        """set_state continues from "elapsed", started or not. (detail)"""
-        cb = TimeLimitCallback(60)
-        if started:
-            cb.on_experiment_start(_exp())
-        clock[0] = 1000.0
-        cb.set_state({"elapsed": 50.0})
-        clock[0] = 1005.0
-        assert cb.on_expr_evaluated(_expr()) in _CONTINUE
-        clock[0] = 1011.0
-        assert cb.on_expr_evaluated(_expr()) == "time_limit"
-
-    def test_accepts_sub_second_limit(self, clock):
-        """Any positive limit is valid: 0.5 s stops after 0.6 s. (boundary)"""
-        cb = TimeLimitCallback(0.5)
-        cb.on_experiment_start(_exp())
-        clock[0] = 0.6
-        assert cb.on_expr_evaluated(_expr()) == "time_limit"
-
-    @pytest.mark.parametrize(
-        "time_limit, error",
-        [
-            (0, ValueError),
-            (-1, ValueError),
-            (timedelta(0), ValueError),
-            (float("nan"), ValueError),
-            ("60", TypeError),
-        ],
-        ids=["zero", "negative", "zero-timedelta", "nan", "str"],
-    )
-    def test_rejects_invalid_limit(self, time_limit, error):
-        """A non-positive or NaN limit raises ValueError, a str TypeError. (clause)"""
-        with pytest.raises(error, match="time_limit"):
-            TimeLimitCallback(time_limit)
-
-    def test_infinite_limit_never_stops(self, clock):
-        """An inf limit is accepted and never stops the run. (detail)"""
-        cb = TimeLimitCallback(float("inf"))
-        cb.on_experiment_start(_exp())
-        clock[0] = 1e12
-        assert cb.on_expr_evaluated(_expr()) in _CONTINUE
 
 
 class TestLoggingCallbackSpec:

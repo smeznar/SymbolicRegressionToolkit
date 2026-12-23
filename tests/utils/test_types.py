@@ -91,7 +91,7 @@ def _er_bad_model():
 
 _SEGMENT = {
     "calls": 0,
-    "max_evaluations": 5,
+    "budget": Budget(proposed=5).to_dict(),
     "success_threshold": None,
     "callbacks": [{"callback_class": "a.B", "limit": 3}],
     "previous_stop_reason": None,
@@ -819,6 +819,12 @@ def old_format(result, version, skips):
         del data[name]
     for model in data["all_models"]:
         del model["scored"]
+    segment = {"calls": 0, "success_threshold": None, "callbacks": [], "previous_stop_reason": None}
+    data["limits"] = [
+        {**segment, "max_evaluations": 50},
+        {**segment, "max_evaluations": -1, "calls": 50, "previous_stop_reason": "max_evaluations"},
+    ]
+    data["stop_reason"] = "max_evaluations"
     return data
 
 
@@ -840,7 +846,7 @@ def full_result():
         wall_time=1.5,
         augmentations={"aug": {"v": 1, "_type": "Aug"}},
         default_constant=uniform_default((-2.0, 4.0)),
-        stop_reason="max_evaluations",
+        stop_reason="budget:proposed",
         checkpoint={"path": "/runs/r.sqlite", "fingerprint": {"seed": 0}},
         limits=[_SEGMENT, {**_SEGMENT, "calls": 4}],
         symbol_library=SymbolLibrary.from_symbol_list(["+", "*", "C"], 1),
@@ -914,6 +920,18 @@ class TestSpecEvalResultSerialization:
         assert (back.trace(), back.skips) == ([0, 1, 0, 2, 3, 4], {"evaluated": 2})
         assert back.counts == {"generated": None, "proposed": 6, "unique": 5, "scored": None, "steps": 0}
         assert (back.symbol_library is None, back.deterministic) == (True, True)
+        # max_evaluations became the budget's limit on calls; negative was no limit.
+        assert [segment.pop("budget") for segment in back.limits] == [Budget(proposed=50).to_dict(), Budget().to_dict()]
+        assert back.limits[1] == {
+            "calls": 50, "success_threshold": None, "callbacks": [], "previous_stop_reason": "budget:proposed"
+        }  # fmt: skip
+        assert back.stop_reason == "budget:proposed"
+        data["limits"][1].update(max_evaluations=1, previous_stop_reason="interrupted")
+        data["stop_reason"] = "early_stopping:max_evaluations"
+        back = EvalResult.from_dict(data)
+        assert (back.limits[1]["budget"]["proposed"], back.limits[1]["previous_stop_reason"]) == (1, "interrupted")
+        assert back.stop_reason == "early_stopping:budget:proposed"
+        assert EvalResult.from_dict({**data, "stop_reason": "exhausted"}).stop_reason == "exhausted"
 
     @pytest.mark.parametrize(
         "skips, unknown", [({"evaluated": 2}, ["generated", "scored", "steps"]), ({}, ["scored", "steps"])]

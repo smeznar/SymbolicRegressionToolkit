@@ -299,7 +299,7 @@ def _evaluator(**kwargs):
         _X,
         _X[:, 0],
         symbol_library=_lib(),
-        max_evaluations=30,
+        budget=30,
         success_threshold=-1,
         required_constraints=[MaxTokens(7)],
         **kwargs,
@@ -413,7 +413,7 @@ def _rejecting_evaluator(**kwargs):
         _X,
         _X[:, 0],
         symbol_library=_lib(),
-        max_evaluations=30,
+        budget=30,
         success_threshold=-1,
         required_constraints=[MaxTokens(0)],  # rejects everything
         **kwargs,
@@ -464,13 +464,13 @@ def test_rejected_individuals_are_evaluated_without_skip_rejected(trained_model)
         _X,
         _X[:, 0],
         symbol_library=_lib(),
-        max_evaluations=10,
+        budget=10,
         success_threshold=-1,
         required_constraints=[MaxTokens(0)],
         settings=Settings(evaluator={"max_consecutive_skips": 1000}),
     )
     _stepper(trained_model, skip_rejected=False).search(se, seed=0)
-    assert (se.stop_reason, se.total_evaluations) == ("max_evaluations", 10)
+    assert (se.stop_reason, se.total_evaluations) == ("budget:proposed", 10)
     assert {m.status for m in se.models} == {"rejected"}
 
 
@@ -500,12 +500,12 @@ def test_max_training_skips_does_not_limit_search(tiny_hvae_weights):
         _X,
         _X[:, 0],
         symbol_library=_lib(),
-        max_evaluations=10,
+        budget=10,
         success_threshold=-1,
         settings=Settings(evaluator={"max_consecutive_skips": 10000}),
     )
     _tiny(weights_path=str(tiny_hvae_weights), max_training_skips=1).search(se, seed=0)
-    assert se.stop_reason == "max_evaluations"
+    assert se.stop_reason == "budget:proposed"
     assert sum(se.skips.values()) >= 2
 
 
@@ -718,7 +718,7 @@ def test_start_rejects_other_symbol_library(trained_model, symbols, num_variable
     """start raises if the evaluator's symbol library differs. (clause)"""
     X = np.random.default_rng(0).random((10, num_variables)) + 0.5
     lib = SymbolLibrary.from_symbol_list(symbols, num_variables=num_variables)
-    se = Evaluator(X, X[:, 0], symbol_library=lib, max_evaluations=10, success_threshold=-1)
+    se = Evaluator(X, X[:, 0], symbol_library=lib, budget=10, success_threshold=-1)
     with pytest.raises(ValueError, match="symbol library"):
         _stepper(trained_model).start(se, seed=0)
 
@@ -857,7 +857,7 @@ _SESSION = textwrap.dedent(
         approach = EDHiE(latent_size=8, max_expression_length=10, population_size=10, verbose=False,
                          weights_path=weights)  # a fresh object each session
         # No MaxTokens: with it the tiny model runs out of new expressions before the budget.
-        se = Evaluator(X, X[:, 0], symbol_library=lib, max_evaluations=40, seed=0, success_threshold=-1,
+        se = Evaluator(X, X[:, 0], symbol_library=lib, budget=40, seed=0, success_threshold=-1,
                           checkpoint=checkpoint, resume=resume, snapshot_interval=snapshot_interval)
         for n in signals:
             se.register_callbacks(SignalAfter(n))

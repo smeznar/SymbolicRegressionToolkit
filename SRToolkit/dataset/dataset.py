@@ -746,7 +746,7 @@ class Dataset:
                     dataset_name=dataset_name,
                     approach_name=approach.name,
                     success_threshold=evaluator.success_threshold,
-                    max_evaluations=evaluator.max_evaluations,
+                    budget=evaluator.budget,
                     seed=seed,
                 )
                 if callbacks is not None:
@@ -839,8 +839,7 @@ class Dataset:
             callbacks: A [Callback][SRToolkit.evaluation.callbacks.Callback], a list of them,
                 or a [CallbackDispatcher][SRToolkit.evaluation.callbacks.CallbackDispatcher];
                 ``None`` for none (the run's earlier callbacks are not reused). Give them in the
-                run's order, so they get their saved states (e.g. a longer ``TimeLimitCallback``
-                counts on from the time saved with the snapshot).
+                run's order, so they get their saved states.
             top_k: As for [get_results][SRToolkit.evaluation.evaluator.Evaluator.get_results].
             keep_all_models: As for ``get_results``.
             snapshot_interval: As for [Evaluator][SRToolkit.evaluation.evaluator.Evaluator].
@@ -921,7 +920,9 @@ class Dataset:
             )
         # A copy of this dataset with the new limits builds the run's evaluators.
         dataset = copy.copy(self)
-        dataset.max_evaluations = last["max_evaluations"] if max_evaluations is None else int(max_evaluations)
+        dataset.max_evaluations = (
+            (last["budget"]["proposed"] or -1) if max_evaluations is None else int(max_evaluations)
+        )
         dataset.success_threshold = last["success_threshold"] if success_threshold is None else float(success_threshold)
         probe = dataset.create_evaluator(seed=seed)
         fingerprint = probe._fingerprint()
@@ -940,8 +941,8 @@ class Dataset:
 
         # An extension that changes nothing is a plain resume: no new segment, and a finished run
         # stays finished. A segment without recorded callbacks (it made no call) matches any.
-        unchanged = (last["max_evaluations"], last["success_threshold"]) == (
-            dataset.max_evaluations,
+        unchanged = (last["budget"], last["success_threshold"]) == (
+            probe.budget.to_dict(),
             probe.success_threshold,
         ) and (last["callbacks"] is None or to_json_safe(last["callbacks"], "callbacks") == configs)
         if not unchanged:
@@ -953,7 +954,7 @@ class Dataset:
                 limits.append(
                     {
                         "calls": 0 if store.snapshot is None else store.snapshot.num_calls,
-                        "max_evaluations": dataset.max_evaluations,
+                        "budget": probe.budget.to_dict(),
                         "success_threshold": probe.success_threshold,
                         "callbacks": None,  # recorded at the first evaluation, as for a new run
                         "previous_stop_reason": store.get_header("stop_reason"),
@@ -972,7 +973,7 @@ class Dataset:
             dataset_name=self.dataset_name,
             approach_name=approach.name,
             success_threshold=evaluator.success_threshold,
-            max_evaluations=evaluator.max_evaluations,
+            budget=evaluator.budget,
             seed=seed,
         )
         try:
@@ -1112,7 +1113,7 @@ class Dataset:
         return Evaluator(
             X=self.X,
             y=self.y,
-            max_evaluations=self.max_evaluations,
+            budget=None if self.max_evaluations < 0 else self.max_evaluations,
             success_threshold=self.success_threshold,
             ranking_function=self.ranking_function,
             ground_truth=self.ground_truth,
@@ -1252,7 +1253,7 @@ class Dataset:
                     # With the limits of the run, which may differ from the dataset's (e.g. after an extension).
                     dataset = copy.copy(self)
                     limits = result.limits[-1]
-                    dataset.max_evaluations = limits["max_evaluations"]
+                    dataset.max_evaluations = limits["budget"]["proposed"] or -1
                     dataset.success_threshold = limits["success_threshold"]
                     evaluator = opened = dataset.create_evaluator(seed=seed, checkpoint=checkpoint, resume=True)
                 for step in self.settings.refit._steps():

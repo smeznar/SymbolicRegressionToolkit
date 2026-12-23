@@ -85,16 +85,15 @@ Callbacks receive an event for each evaluated expression and each new best one, 
 run. Pass them to `evaluate_approach`:
 
 ```python
-from datetime import timedelta
-
-from SRToolkit.evaluation.callbacks import LoggingCallback, ProgressBarCallback, TimeLimitCallback
+from SRToolkit.evaluation.callbacks import EarlyStoppingCallback, LoggingCallback, ProgressBarCallback
+from SRToolkit.utils.types import Budget
 
 results = dataset.evaluate_approach(
     ProGED(),
     num_experiments=5,
     callbacks=[
         ProgressBarCallback(),
-        TimeLimitCallback(timedelta(minutes=10)),
+        EarlyStoppingCallback(budget=Budget(time=600)),  # 10 minutes
         LoggingCallback("logs/{dataset_name}_{seed}.log"),
     ],
 )
@@ -103,8 +102,7 @@ results = dataset.evaluate_approach(
 | Callback | What it does |
 |---|---|
 | [ProgressBarCallback][SRToolkit.evaluation.callbacks.ProgressBarCallback] | shows a progress bar over the budget |
-| [TimeLimitCallback][SRToolkit.evaluation.callbacks.TimeLimitCallback] | stops each experiment after a time limit |
-| [EarlyStoppingCallback][SRToolkit.evaluation.callbacks.EarlyStoppingCallback] | stops at a threshold or budget of its own, below the dataset's |
+| [EarlyStoppingCallback][SRToolkit.evaluation.callbacks.EarlyStoppingCallback] | stops each experiment at a threshold or budget of its own, e.g. a time limit |
 | [LoggingCallback][SRToolkit.evaluation.callbacks.LoggingCallback] | writes each new best expression to a file or the terminal |
 
 For anything else, subclass [Callback][SRToolkit.evaluation.callbacks.Callback] and override the

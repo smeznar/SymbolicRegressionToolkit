@@ -86,6 +86,7 @@ enforced); `"once"` adapted-state reuse across datasets (covered in `tests/test_
 - An empty ask ends the search; a stop(reason) before it is kept. → `empty_ask_ends_the_search`
 - A step cut by a stop tells only the handled prefix. → `stop_mid_step_tells_only_the_handled_prefix`
 - Skips return their earlier model or None, None entries None, and spend no budget. → `skips_and_none_spend_no_budget`
+- The history has each candidate's step and model; only a cut step has no time. → `step_loop_records_steps_and_skipped_models`
 - max_consecutive_skips in a row stop the run; an evaluation resets the count. → `consecutive_skips_stop_the_run_in_order`
 
 **Raises**

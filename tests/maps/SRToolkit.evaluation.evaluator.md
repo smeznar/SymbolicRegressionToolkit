@@ -124,22 +124,26 @@ the file (about 8 s: simplify and the Hypothesis tests dominate).
 
 **Behaviour**
 - The last budgeted call or a success stops, returns its model; success wins over budget. → `stop_reasons_of_the_evaluator`
+- Each limit of the budget stops the run at the call or skip that reaches it. → `budget_stops_at_each_limit`
+- The time budget counts earlier sessions up to their snapshot; a resume with none left starts stopped. → `time_budget_counts_until_the_snapshot`
 - A callback's stop request stops with its reason; False gives callback:<Class>. → `callback_stop_reasons`
 - After a stop the first reason stays; calls warn and are not counted. → `stopped_evaluator_ignores_calls`
 
 **Raises**
 - ValueError: an empty or non-str reason (stop and count_skip). → `bad_reason_raises`
 
-## Evaluator.count_skip, Evaluator.skips
+## Evaluator.count_skip, Evaluator.skips, Evaluator.counts
 
 **Behaviour**
 - Skips are counted by reason, cost no budget and reach on_skip. → `count_skip_counts_by_reason`
+- A skip saves and returns the model of its expression, found in its stored form. → `count_skip_finds_the_model`
+- The skip limit counts the calls and skips that raise no limited count; with a step budget a new step resets it. → `skip_limit_counts_what_uses_no_budget`, `new_step_resets_the_skip_limit_only_with_a_step_budget`
 - max_consecutive_skips in a row stop the run; evaluations reset the count, lookups do not. → `skip_limit_stops_after_that_many_in_a_row`
 - A resume continues from the skip counts and the skips in a row of its snapshot. → `resume_restores_the_skips`, `resume_restores_the_skips_in_a_row`
 
 **Edge cases**
 - Default 10000; negative means no limit; 1 is the smallest; numpy integers work. → `skip_limit_boundaries`
-- The skip limit beats a callback's stop; skips after a stop are counted silently. → `skip_limit_precedes_callback_stop`
+- The skip limit beats a callback's stop; skips after a stop are not recorded. → `skip_limit_precedes_callback_stop`
 
 **Regressions**
 - max_consecutive_skips=None raised ValueError. → `skip_limit_boundaries`
@@ -237,6 +241,7 @@ the file (about 8 s: simplify and the Hypothesis tests dominate).
 - A resume with changed limits raises and points to extend_run. → `resume_with_changed_limits_points_to_extend_run`
 - A resume with other callbacks warns; the same ones are silent. → `resume_with_other_callbacks_warns`
 - Callback states are restored at the first counted call after a resume. → `callback_state_restored_from_snapshot`
+- A snapshot saved after a resume but before any call keeps the saved callback states. → `snapshot_before_the_first_call_keeps_callback_states`
 
 **Raises**
 - TypeError: an unsaveable callback config at the first call. → `unsaveable_callback_config_raises_at_the_first_call`
@@ -259,7 +264,8 @@ the file (about 8 s: simplify and the Hypothesis tests dominate).
 - Another refit or holdout section does not block a resume. → `resume_compares_the_fingerprint[ok-refit-section]`, `resume_compares_the_fingerprint[ok-holdout-section]`
 - A new `minimize` run with the default `num_starts` is not taken for a 2.0 run with one start. → `resume_compares_the_fingerprint[minimize-default-num_starts]`
 - A snapshot is due after the interval once a call was counted (default 300 s). → `snapshot_due`
-- wall_time stops at the stop and adds up across sessions; a resumed finished run adds none. → `wall_time_ends_at_the_stop_and_adds_up_across_sessions`
+- Without a snapshot a resume starts over, its wall_time too. → `resume_without_a_snapshot_starts_at_no_time`
+- wall_time stops at the stop and adds up across sessions, up to the snapshot; a resumed finished run adds none. → `wall_time_ends_at_the_stop_and_adds_up_across_sessions`
 - close leaves one complete checkpoint; closing again does nothing. → `close_leaves_a_complete_checkpoint`
 - The run is committed at every stop. → `evaluator_commits_when_it_stops`
 - Each commit writes the trace, skips and wall time so far. → `commit_saves_skips_and_wall_time`
@@ -284,5 +290,10 @@ the file (about 8 s: simplify and the Hypothesis tests dominate).
 **Behaviour**
 - A first signal stops with 'interrupted' at the next safe point. → `first_signal_stops_at_next_safe_point`
 - A first signal stops evaluation only when the step ends; other stops are not deferred. → `step_defers_first_signal_to_block_end`, `step_does_not_defer_other_stops`
+- Calls and skips get their step, each step the time it ended; a step cut short by a stop or an exception has the time nan. → `steps_are_recorded`, `cut_short_step_has_no_time`, `step_left_by_an_exception_is_cut_short`
+- Budget(steps=n) lets step n finish and wins over an interrupt in it. → `step_budget_stops_at_the_end_of_a_step`
+- Once evaluation has stopped, no step is recorded. → `no_step_after_a_stop`
+- RuntimeError: a step inside a step. → `nested_step_raises`
+- A commit that fails inside a step raises its own error. → `failed_commit_in_a_step_is_reported`
 - A second signal raises KeyboardInterrupt and applies the pending stop. → `second_signal_raises_keyboard_interrupt`
 - The previous signal handlers return after the block, however it ends. → `handlers_restored_after_block`

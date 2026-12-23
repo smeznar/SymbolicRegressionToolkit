@@ -333,7 +333,7 @@ class TestStepLoop:
 
     def test_stop_mid_step_tells_only_the_handled_prefix(self):
         """A step cut by a stop tells only the handled candidates. (clause)"""
-        se, approach = _se(max_evaluations=3), _Script([[_A, _B], [_C, _D]])
+        se, approach = _se(budget=3), _Script([[_A, _B], [_C, _D]])
         approach.search(se, seed=0)
         [_, (candidates, results)] = approach.told
         assert (candidates, [m.expr for m in results]) == ([_C], [_C])
@@ -346,6 +346,15 @@ class TestStepLoop:
         [(_, [none, model, again, never])] = approach.told
         assert (se.total_evaluations, model.expr, again, never, none) == (1, _A, model, None, None)
         assert se.skips == {"dup": 1, "rejected": 1, "not_expression": 1}
+
+    def test_step_loop_records_steps_and_skipped_models(self):
+        """The history has each candidate's step and model; only a cut step has no time. (clause)"""
+        se = _se(budget=3)
+        _Script([[_A, None, Candidate(_A, skip="dup")], [_B], [_A, _C]]).search(se, seed=0)
+        history = se.history
+        assert history.step.tolist() == [1, 1, 1, 2, 3]
+        assert (history.idx.tolist(), history.skip.tolist()) == ([0, -1, 0, 1, 0], [-1, 0, 1, -1, -1])
+        assert np.isfinite(history.step_times).tolist() == [True, True, False]
 
     @pytest.mark.parametrize(
         "step, evaluations, told, stop_reason",
@@ -392,7 +401,7 @@ class TestStepLoop:
     def test_final_snapshot_only_after_a_complete_step(self, tmp_path, steps, budget, fail_at_tell, raises, expected):
         """A final snapshot only after a complete step, not cut or raised. (clause, boundary)"""
         path = tmp_path / "run.sqlite"
-        se = _se(path, max_evaluations=budget, snapshot_interval=None)
+        se = _se(path, budget=budget, snapshot_interval=None)
         with raises:
             _Script(steps, fail_at_tell=fail_at_tell).run(se, seed=0)
         se.close()
@@ -426,11 +435,11 @@ class TestStepLoop:
         # Regression: the old snapshot state was once saved with a newer call count.
         monkeypatch.setattr(model_store.time, "monotonic", itertools.count(step=100.0).__next__)  # always due
         path = tmp_path / "run.sqlite"
-        se = _se(path, max_evaluations=3, snapshot_interval=1.0)
+        se = _se(path, budget=3, snapshot_interval=1.0)
         _Script([[_A, _B], [_C, _D]]).run(se, seed=0)  # snapshot after step 1, step 2 cut
         se.close()
         before = ModelStore(path, "read").snapshot
-        se = _se(path, resume=True, max_evaluations=3, snapshot_interval=1.0)
+        se = _se(path, resume=True, budget=3, snapshot_interval=1.0)
         _Script([[_E]]).run(se, seed=0)
         se.close()
         after = ModelStore(path, "read").snapshot
@@ -567,11 +576,11 @@ class TestRun:
     )  # the interrupting callback is not re-registered
     def test_resumed_run_equals_straight_run(self, tmp_path):
         """Global random states restored: a resumed run equals a straight one. (clause)"""
-        straight = _se(max_evaluations=8)
+        straight = _se(budget=8)
         SteppedApproach().run(straight, seed=0)
         path = tmp_path / "run.sqlite"
-        _interrupted_run(path, 4, max_evaluations=8)  # at the end of step 2
-        resumed = _se(path, resume=True, max_evaluations=8)
+        _interrupted_run(path, 4, budget=8)  # at the end of step 2
+        resumed = _se(path, resume=True, budget=8)
         _DisturbingLoad().run(resumed, seed=0)
         assert [resumed.models[i].expr for i in resumed.trace()] == [straight.models[i].expr for i in straight.trace()]
 

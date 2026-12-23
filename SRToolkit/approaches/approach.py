@@ -127,22 +127,20 @@ while not se.should_stop:
     candidates = approach.ask(se, state)
     if not candidates:
         break  # as if search had returned
-    with se.step():
+    with se.step(len(candidates)):
         results = []
         for candidate in candidates:
             if se.should_stop:
                 break
             if candidate is None:  # not an expression: neither looked up nor evaluated
-                results.append(None)
-                se.count_skip("not_expression")
+                results.append(se.count_skip("not_expression"))
                 continue
             if not isinstance(candidate, Candidate):  # a token list or an Expression
                 candidate = Candidate(candidate)
             if candidate.skip is None:
                 results.append(se.evaluate_expr(candidate.expr))
-            else:  # a skip: looked up without spending budget (None if never evaluated) and counted
-                results.append(se.get_model(candidate.expr))
-                se.count_skip(candidate.skip)
+            else:  # a skip: looked up without evaluating it (None if never evaluated) and counted
+                results.append(se.count_skip(candidate.skip, candidate.expr))
     approach.tell(se, state, candidates[: len(results)], results)
     complete = len(results) == len(candidates)
 if snapshots and stepped and complete:  # when the loop ends normally, unless its last step was cut
@@ -159,10 +157,8 @@ restoring the global random states) in place of ``start``, and calls ``search`` 
 ## Skips
 
 A skip is an expression the approach discards without evaluating it. Skips are counted by reason
-(see [count_skip][SRToolkit.evaluation.evaluator.Evaluator.count_skip]), and the run stops
-after ``max_consecutive_skips`` of them in a row, a setting of
-[EvaluatorSettings][SRToolkit.utils.settings.EvaluatorSettings] (an ``evaluate_expr`` call resets
-the count).
+(see [count_skip][SRToolkit.evaluation.evaluator.Evaluator.count_skip]), and too many in a row stop
+the run (see [Stopping][SRToolkit.evaluation.evaluator]).
 
 A step approach reports a skip through its proposals, and the loop above counts them in order:
 
@@ -254,9 +250,10 @@ class Candidate:
             [Expression][SRToolkit.utils.expression.Expression] carrying the specs of its labelled
             constants.
         skip: ``None`` (default) to evaluate it. A reason (e.g. ``"duplicate"`` or ``"rejected"``)
-            marks it as a skip: it is not evaluated and spends no budget; ``tell`` gets its
-            earlier model, or ``None`` if it was never evaluated. It is counted as a skip under
-            this reason (see [count_skip][SRToolkit.evaluation.evaluator.Evaluator.count_skip]).
+            marks it as a skip: it is not evaluated, and only a budget's ``generated`` limit counts it;
+            ``tell`` gets its earlier model, or ``None`` if it was never evaluated. It is counted as a
+            skip under this reason (see
+            [count_skip][SRToolkit.evaluation.evaluator.Evaluator.count_skip]).
 
     Raises:
         ValueError: If ``skip`` is neither ``None`` nor a non-empty ``str``.
@@ -396,8 +393,8 @@ class Approach(ABC):
 
         The task is in ``evaluator.symbol_library``, ``evaluator.background_knowledge`` and, as
         text, ``evaluator.describe()``. Do not read ``evaluator.ground_truth``: it is the answer.
-        Report expressions discarded without evaluation as skips (see
-        [Skips][SRToolkit.approaches.approach]).
+        Report expressions discarded without evaluation with
+        [count_skip][SRToolkit.evaluation.evaluator.Evaluator.count_skip].
 
         Args:
             evaluator: Evaluator used to score expressions.
@@ -481,20 +478,18 @@ class Approach(ABC):
             if not candidates:
                 break
             results: list[ModelResult | None] = []
-            with se.step():
+            with se.step(len(candidates)):
                 for item in candidates:
                     if se.should_stop:
                         break
                     if item is None:
-                        results.append(None)
-                        se.count_skip("not_expression")
+                        results.append(se.count_skip("not_expression"))
                         continue
                     c = item if isinstance(item, Candidate) else Candidate(item)
                     if c.skip is None:
                         results.append(se.evaluate_expr(c.expr))
                     else:
-                        results.append(se.get_model(c.expr))
-                        se.count_skip(c.skip)
+                        results.append(se.count_skip(c.skip, c.expr))
             self.tell(se, state, candidates[: len(results)], results)
             complete = len(results) == len(candidates)
         if snapshots and stepped and complete:

@@ -34,7 +34,7 @@ from SRToolkit.dataset.data_source import NoisySource, SampleSource
 from SRToolkit.dataset.data_split import DataSplit
 from SRToolkit.dataset.dataset import Dataset
 from SRToolkit.dataset.sampling import UniformSampling
-from SRToolkit.evaluation.callbacks import Callback, CallbackDispatcher, TimeLimitCallback
+from SRToolkit.evaluation.callbacks import Callback, CallbackDispatcher
 from SRToolkit.evaluation.model_store import ModelStore
 from SRToolkit.evaluation.results import Results
 from SRToolkit.utils.expression import Expression
@@ -50,6 +50,7 @@ from SRToolkit.utils.free_constants import Constant, uniform_default
 from SRToolkit.utils.grammar.grammar import Grammar, Rule
 from SRToolkit.utils.settings import Settings, SettingsSection
 from SRToolkit.utils.symbol_library import SymbolLibrary
+from SRToolkit.utils.types import Budget
 
 _X2 = np.random.default_rng(0).random((6, 2))
 _Y2 = _X2[:, 0] + _X2[:, 1]
@@ -967,7 +968,7 @@ class TestEvaluateApproach:
         ds, events = _ck(seed=4, max_evaluations=7, success_threshold=threshold), _Experiments()
         results = ds.evaluate_approach(_Recorder(), 2, verbose=False, callbacks=events)
         used = ds.create_evaluator().success_threshold  # the threshold the evaluator applies
-        assert [(e.dataset_name, e.approach_name, e.success_threshold, e.max_evaluations, e.seed)
+        assert [(e.dataset_name, e.approach_name, e.success_threshold, e.budget.proposed, e.seed)
                 for e in events.started] == [("ds", "recorder", used, 7, 4), ("ds", "recorder", used, 7, 5)]  # fmt: skip
         assert events.ids == {"ds_recorder_4", "ds_recorder_5"}  # "<dataset>_<approach>_<seed>"
         assert events.ended == [(events.started[0], results[0]), (events.started[1], results[1])]
@@ -1263,7 +1264,7 @@ class TestExtendRun:
         assert len(extended) == 1
         assert _run_dict(extended[0]) == _run_dict(_straight(_lim(*final), SteppedApproach(batch=batch)))
         assert extended[0].limits[1:] == [
-            {"calls": calls, "max_evaluations": final[0], "success_threshold": final[1], "callbacks": [],
+            {"calls": calls, "budget": Budget(proposed=final[0]).to_dict(), "success_threshold": final[1], "callbacks": [],
              "previous_stop_reason": original[0].stop_reason}
         ]  # fmt: skip
         assert extended[0].checkpoint["path"] == str(path)
@@ -1273,14 +1274,14 @@ class TestExtendRun:
     @pytest.mark.parametrize(
         "approach, first, new, expected",
         [
-            (lambda: SteppedApproach(batch=1), lambda: _lim(6), {}, (6, "max_evaluations", 1)),
-            (lambda: SteppedApproach(batch=1), lambda: _lim(6, -1), {}, (6, "max_evaluations", 1)),
-            (lambda: SteppedApproach(batch=1), lambda: _lim(6), {"max_evaluations": 6}, (6, "max_evaluations", 1)),
+            (lambda: SteppedApproach(batch=1), lambda: _lim(6), {}, (6, "budget:proposed", 1)),
+            (lambda: SteppedApproach(batch=1), lambda: _lim(6, -1), {}, (6, "budget:proposed", 1)),
+            (lambda: SteppedApproach(batch=1), lambda: _lim(6), {"max_evaluations": 6}, (6, "budget:proposed", 1)),
             (
                 lambda: SteppedApproach(batch=1),
                 lambda: _lim(6),
                 {"max_evaluations": np.int64(10)},
-                (10, "max_evaluations", 2),
+                (10, "budget:proposed", 2),
             ),
             (lambda: SteppedApproach(batch=1), lambda: _lim(20, 100.0), {}, (1, "success_threshold", 1)),
             (
@@ -1293,7 +1294,7 @@ class TestExtendRun:
                 lambda: SteppedApproach(batch=1),
                 lambda: _lim(20, 100.0),
                 {"success_threshold": -1.0, "max_evaluations": 8},
-                (8, "max_evaluations", 2),
+                (8, "budget:proposed", 2),
             ),
         ],
         ids=[
@@ -1336,20 +1337,6 @@ class TestExtendRun:
         extended = _lim(6).extend_run(SteppedApproach(), path)[0]
         assert _run_dict(extended) == _run_dict(_straight(_lim(12), SteppedApproach()))
 
-    def test_longer_time_limit_counts_from_saved_time(self, tmp_path, monkeypatch):
-        """A longer TimeLimitCallback counts on from the saved time. (clause)"""
-        from SRToolkit.evaluation import callbacks
-
-        _Tick.now[0] = 0.0
-        monkeypatch.setattr(callbacks.time, "monotonic", lambda: _Tick.now[0])
-        _, path = _first_run(tmp_path, SteppedApproach(batch=1), _lim(-1), callbacks=[_Tick(), TimeLimitCallback(3)])
-        _Tick.now[0] = 100.0  # time between sessions does not count
-        extended = _quiet(
-            _lim(-1).extend_run, SteppedApproach(batch=1), path, callbacks=[_Tick(), TimeLimitCallback(5)]
-        )[0]
-        # one second per call: 3 calls in the first run, 2 more reach the 5 s limit
-        assert (extended.evaluation_calls, extended.stop_reason) == (5, "time_limit")
-
     @pytest.mark.parametrize(
         "scope, expected",
         [("never", ["start", "end"]), ("once", ["load", "start", "end"]), ("experiment", ["adapt", "start", "end"])],
@@ -1365,7 +1352,7 @@ class TestExtendRun:
         assert log == expected
         assert approach.adapt_args == [(ds.X, ds.background_knowledge, ds.required_constraints)] * log.count("adapt")
         [event] = events.started
-        assert (event.dataset_name, event.approach_name, event.success_threshold, event.max_evaluations,
+        assert (event.dataset_name, event.approach_name, event.success_threshold, event.budget.proposed,
                 event.seed) == ("ds", "stepped", -1.0, 8, 10)  # fmt: skip
         assert events.ended == [(event, results[0])]
         assert events.ids == {"ds_stepped_10"}  # "<dataset>_<approach>_<seed>"

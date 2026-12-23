@@ -5,7 +5,6 @@ checkpoints to examples/out/.
 """
 
 import shutil
-from datetime import timedelta
 from pathlib import Path
 
 from SRToolkit.approaches import ProGED
@@ -13,10 +12,11 @@ from SRToolkit.dataset import Nguyen
 from SRToolkit.evaluation.callbacks import (
     BestExpressionFound,
     Callback,
+    EarlyStoppingCallback,
     LoggingCallback,
     ProgressBarCallback,
-    TimeLimitCallback,
 )
+from SRToolkit.utils.types import Budget
 
 OUT = Path(__file__).parent / "out"
 
@@ -44,7 +44,7 @@ results = dataset.evaluate_approach(
     initial_seed=0,
     callbacks=[
         ProgressBarCallback(),
-        TimeLimitCallback(timedelta(minutes=10)),
+        EarlyStoppingCallback(budget=Budget(time=600)),  # 10 minutes
         LoggingCallback(str(OUT / "logs" / "{dataset_name}_{seed}.log")),
     ],
 )

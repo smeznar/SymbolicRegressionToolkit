@@ -562,7 +562,7 @@ def _check_fields(data: dict, cls: type, where: str) -> None:
 
 def _upgrade_result(data: dict) -> dict:
     # The saved form of a result of format 4 (SRToolkit 2.0) or 5, brought to format 6.
-    missing = [name for name in ("trace", "skips", "summary") if name not in data]
+    missing = [name for name in ("trace", "skips", "summary", "limits", "stop_reason") if name not in data]
     if missing:
         raise ValueError(f"[EvalResult.from_dict] The saved data lacks the field(s) {', '.join(missing)}.")
     history = RunHistory.from_calls(data["trace"])
@@ -587,7 +587,28 @@ def _upgrade_result(data: dict) -> dict:
             "status_counts": {"proposed": summary["call_status_counts"], "unique": summary["status_counts"]},
             "pareto_front": summary["pareto_front"],
         }
-    data = {**data, "history": history.to_dict(), "summary": summary}
+    # A negative max_evaluations was no limit; the budget takes its place in the limit segments.
+    renamed = {
+        "max_evaluations": "budget:proposed",
+        "early_stopping:max_evaluations": "early_stopping:budget:proposed",
+    }
+    limits = [
+        {
+            "calls": segment["calls"],
+            "budget": Budget(proposed=n if (n := segment["max_evaluations"]) > 0 else None).to_dict(),
+            "success_threshold": segment["success_threshold"],
+            "callbacks": segment["callbacks"],
+            "previous_stop_reason": renamed.get(segment["previous_stop_reason"], segment["previous_stop_reason"]),
+        }
+        for segment in from_json_safe(data["limits"])
+    ]
+    data = {
+        **data,
+        "history": history.to_dict(),
+        "summary": summary,
+        "limits": to_json_safe(limits, "limits"),
+        "stop_reason": renamed.get(data["stop_reason"], data["stop_reason"]),
+    }
     if data["format_version"] == 4:
         data["symbol_library"] = None
     return data
@@ -663,7 +684,7 @@ class EvalResult:
         dataset_name: Name of the dataset. ``None`` if not provided.
         metadata: The evaluator's metadata without ``dataset_name`` (e.g. model name, seed, and
             the dataset's metadata under ``"dataset_metadata"``). ``None`` if there is none.
-        wall_time: Seconds the run took, all sessions of a resumed run together (see
+        wall_time: Seconds the run took, without the work a resume lost (see
             [Evaluator.wall_time][SRToolkit.evaluation.evaluator.Evaluator.wall_time]). ``None``
             if not known.
         augmentations: Per-augmenter data keyed by augmenter name, added by
@@ -674,7 +695,7 @@ class EvalResult:
             without a spec of its own. ``Expression(model.expr, symbol_library,
             model.free_constants).resolve(result.default_constant)`` gives the complete specs of a
             saved model (see [Expression.resolve][SRToolkit.utils.expression.Expression.resolve]).
-        stop_reason: Why the run ended, e.g. ``"max_evaluations"``, ``"success_threshold"`` or
+        stop_reason: Why the run ended, e.g. ``"budget:proposed"``, ``"success_threshold"`` or
             ``"returned"`` (see [Stopping][SRToolkit.evaluation.evaluator]).
         summary: What is kept of the run instead of all its models, or ``None`` if
             ``all_models`` and ``history`` are complete.
@@ -1279,14 +1300,16 @@ class EvalResult:
 
         Args:
             data: Dictionary produced by ``to_dict``, possibly after a JSON round trip. Results
-                saved by SRToolkit 2.0 also load, without steps and ``symbol_library``, and may not know
+                saved by SRToolkit 2.0 also load: their stop reason ``"max_evaluations"`` becomes
+                ``"budget:proposed"``, they have no steps and no ``symbol_library``, and may not know
                 every count (see [counts][SRToolkit.utils.types.EvalResult.counts]).
 
         Returns:
             The reconstructed result.
 
         Raises:
-            ValueError: If ``data`` was saved by an unsupported SRToolkit version, it lacks a required field (the message names it), or a model cannot be loaded (see
+            ValueError: If ``data`` was saved by an unsupported SRToolkit version, it lacks a required field
+                (the message names it), or a model cannot be loaded (see
                 [ModelResult.from_dict][SRToolkit.utils.types.ModelResult.from_dict]).
             ImportError: If the prior of a saved spec cannot be imported.
 

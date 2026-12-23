@@ -32,7 +32,6 @@ from .callbacks import (
     ExprSkipped,
     LoggingCallback,
     ProgressBarCallback,
-    TimeLimitCallback,
 )
 from .evaluator import Evaluator, evaluate_metric
 from .parameter_estimator import (
@@ -82,7 +81,6 @@ __all__ = [
     "EarlyStoppingCallback",
     "ProgressBarCallback",
     "LoggingCallback",
-    "TimeLimitCallback",
     "ExperimentEvent",
     "BestExpressionFound",
     "ExprEvaluated",

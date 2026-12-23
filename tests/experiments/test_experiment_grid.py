@@ -42,6 +42,7 @@ from SRToolkit.experiments import ExperimentGrid, ExperimentInfo, ExperimentJob
 from SRToolkit.utils import SymbolLibrary
 from SRToolkit.utils.expression_constraints import MaxConstants, MaxTokens, MaxTreeDepth
 from SRToolkit.utils.settings import Settings
+from SRToolkit.utils.types import Budget
 
 
 class _OnceProGED(ProGED):
@@ -131,7 +132,7 @@ def _job(tmp_path, approach, dataset=None, keep_checkpoint=False, name="r.json",
 
 
 def _result(path):
-    return {**Results.load(str(path))[0].to_dict(), "wall_time": None, "limits": None}
+    return result_dict(Results.load(str(path))[0])
 
 
 def _lock_taken(path):
@@ -597,7 +598,7 @@ class TestJobRun:
         """Events carry the job's names, limits, seed and experiment id. (clause)"""
         _clear_log()
         _job(tmp_path, ScriptedApproach(), callbacks=EventLog()).run()
-        experiment = ExperimentEvent("ds1", "scripted", -1, 1e-7, 7)  # no budget; RMSE's default threshold
+        experiment = ExperimentEvent("ds1", "scripted", Budget(), 1e-7, 7)  # no budget; RMSE's default threshold
         assert EventLog.experiments == [("start", experiment), ("end", experiment)]
         assert set(EventLog.ids) == {"ds1_scripted_7"}
 
@@ -859,7 +860,7 @@ class TestJobExtend:
         assert (_files(tmp_path), _journal_modes(tmp_path)) == (["r.json", "r.sqlite"], {"r.sqlite": "delete"})
         _budget_job(tmp_path, budget=10, keep_checkpoint=False, name="fresh.json", **info).run()
         extended = Results.load(str(tmp_path / "r.json"))[0]
-        assert (extended.limits[-1]["max_evaluations"], extended.limits[-1]["success_threshold"]) == (10, 5e-8)
+        assert (extended.limits[-1]["budget"]["proposed"], extended.limits[-1]["success_threshold"]) == (10, 5e-8)
         assert {**_result(tmp_path / "r.json"), "checkpoint": None, "success_threshold": None} == {
             **_result(tmp_path / "fresh.json"),
             "success_threshold": None,

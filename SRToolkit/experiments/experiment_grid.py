@@ -512,7 +512,7 @@ class ExperimentJob:
                 event = ExperimentEvent(
                     dataset_name=self.dataset_name,
                     approach_name=self.approach_name,
-                    max_evaluations=evaluator.max_evaluations,
+                    budget=evaluator.budget,
                     success_threshold=evaluator.success_threshold,
                     seed=self.info.seed,
                 )
@@ -554,8 +554,7 @@ class ExperimentJob:
         Args:
             max_evaluations: As for ``extend_run``.
             success_threshold: As for ``extend_run``.
-            callbacks: As for ``extend_run``. The job's own callbacks are not used: give new ones,
-                e.g. a ``TimeLimitCallback`` to keep a time limit.
+            callbacks: As for ``extend_run``. The job's own callbacks are not used: give new ones.
 
         Raises:
             KeyboardInterrupt: If the run was stopped by Ctrl-C or SIGTERM.
@@ -1366,14 +1365,14 @@ class ExperimentGrid:
                 store = ModelStore(job.checkpoint_path, "read")
                 try:
                     calls = store.counts["proposed"]
-                    budget = from_json_safe(store.get_header("limits"))[-1]["max_evaluations"]
+                    budget = from_json_safe(store.get_header("limits"))[-1]["budget"]["proposed"]
                     best = store.min_error
                     minutes, secs = divmod(int(store.get_header("wall_time") or 0), 60)
                 finally:
                     store.close()
                 hours, minutes = divmod(minutes, 60)
                 details = " · ".join(
-                    [f"{calls:,}/{budget:,} evaluations" if budget >= 0 else f"{calls:,} evaluations"]
+                    [f"{calls:,}/{budget:,} evaluations" if budget else f"{calls:,} evaluations"]
                     + ([f"best {best:.3g}"] if best != float("inf") else [])
                     + [f"{hours}h{minutes:02d}m" if hours else f"{minutes}m{secs:02d}s" if minutes else f"{secs}s"]
                 )

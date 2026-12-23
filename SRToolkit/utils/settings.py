@@ -217,9 +217,9 @@ class EvaluatorSettings(SettingsSection):
         simplify_fold_aware: ``False`` is faster and folds less; acts only when ``simplify_expr``
             is set and ``fold_constants`` is not ``"none"``. Default ``True``.
         max_consecutive_skips: Evaluation stops with the reason ``"max_consecutive_skips"`` after
-            this many skips in a row (see
-            [count_skip][SRToolkit.evaluation.evaluator.Evaluator.count_skip]); nonzero, negative
-            for no limit. Default ``10000``.
+            this many expressions in a row that used none of the budget, usually skips (see
+            [Stopping][SRToolkit.evaluation.evaluator]); nonzero, negative for no limit. Default
+            ``10000``.
         max_constants: Shorthand for the required constraint
             [MaxConstants][SRToolkit.utils.expression_constraints.MaxConstants]; negative for no
             limit. Default ``8``.

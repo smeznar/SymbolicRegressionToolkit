@@ -51,7 +51,7 @@ from scipy.optimize import differential_evolution
 from SRToolkit.approaches import ProGED
 from SRToolkit.dataset import Feynman, Nguyen, UniformSampling
 from SRToolkit.dataset.sampling import Sampler
-from SRToolkit.evaluation.callbacks import Callback, TimeLimitCallback
+from SRToolkit.evaluation.callbacks import Callback, EarlyStoppingCallback
 from SRToolkit.evaluation.parameter_estimator import FitProblem, ParameterEstimator, StartResult, estimator_class
 from SRToolkit.utils import Constant, Expression, SymbolLibrary
 from SRToolkit.utils.expression_compiler import compile_expr
@@ -59,6 +59,7 @@ from SRToolkit.utils.expression_generator import generate_n_expressions
 from SRToolkit.utils.expression_tree import is_float
 from SRToolkit.utils.free_constants import uniform_default
 from SRToolkit.utils.settings import Settings
+from SRToolkit.utils.types import Budget
 
 ROOT = Path(__file__).resolve().parent.parent / "results" / "bench_estimators"
 # Today's default, spelled out so that it stays the baseline after the defaults change.
@@ -793,10 +794,11 @@ def search_job(job: tuple) -> dict:
     dataset.settings = settings_of(estimator, options, num_starts)
     dataset.max_evaluations = 10**8
     improvements = Improvements()
+    limit = EarlyStoppingCallback(budget=Budget(time=seconds))
     with warnings.catch_warnings(), np.errstate(all="ignore"):
         warnings.simplefilter("ignore")
         result = dataset.evaluate_approach(
-            ProGED(), 1, initial_seed=seed, callbacks=[TimeLimitCallback(seconds), improvements], verbose=False
+            ProGED(), 1, initial_seed=seed, callbacks=[limit, improvements], verbose=False
         )[0]
     return {
         "dataset": name, "seed": seed, "label": label, "std": float(np.std(dataset.y)), "log": improvements.log,

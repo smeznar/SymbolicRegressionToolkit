@@ -1,10 +1,10 @@
 """Callbacks that watch or stop an SR run without changing the approach.
 
 Pass callbacks to [Dataset.evaluate_approach][SRToolkit.dataset.dataset.Dataset.evaluate_approach]
-(or [extend_run][SRToolkit.dataset.dataset.Dataset.extend_run]), e.g. a progress bar and a time limit:
+(or [extend_run][SRToolkit.dataset.dataset.Dataset.extend_run]), e.g. a progress bar and a log of the best expressions:
 
 ```python
-dataset.evaluate_approach(approach, callbacks=[ProgressBarCallback(), TimeLimitCallback(timedelta(hours=1))])
+dataset.evaluate_approach(approach, callbacks=[ProgressBarCallback(), LoggingCallback()])
 ```
 
 ## Events
@@ -16,7 +16,7 @@ In each experiment a callback receives, in order:
   [ExprEvaluated][SRToolkit.evaluation.callbacks.ExprEvaluated], then ``on_best_expression`` with a
   [BestExpressionFound][SRToolkit.evaluation.callbacks.BestExpressionFound] if its error is a new best;
 - ``on_skip`` with an [ExprSkipped][SRToolkit.evaluation.callbacks.ExprSkipped] for each
-  ``count_skip`` call, also after evaluation has stopped;
+  skip counted before evaluation stops;
 - ``on_experiment_end`` with the experiment's [EvalResult][SRToolkit.utils.types.EvalResult], once the
   run has ended (also when stopped or interrupted), but not if the approach raises.
 
@@ -24,7 +24,6 @@ The start and end events come from ``Dataset``. With a bare evaluator
 ([Evaluator.register_callbacks][SRToolkit.evaluation.evaluator.Evaluator.register_callbacks]), call
 ``on_experiment_start(ExperimentEvent(...))`` yourself, on the callback or a
 [CallbackDispatcher][SRToolkit.evaluation.callbacks.CallbackDispatcher], before evaluating; otherwise
-[TimeLimitCallback][SRToolkit.evaluation.callbacks.TimeLimitCallback] never starts its timer,
 [ProgressBarCallback][SRToolkit.evaluation.callbacks.ProgressBarCallback] shows no bar and the
 placeholders of [LoggingCallback][SRToolkit.evaluation.callbacks.LoggingCallback] stay unresolved.
 
@@ -38,24 +37,22 @@ evaluator checks its own limits first and keeps the first reason (see
 ## Configuration and state
 
 ``to_dict``/``from_dict`` serialise a callback's configuration, which is saved with the results and in
-bundles. ``get_state``/``set_state`` carry its runtime state (e.g. the time used) through checkpoints,
+bundles. ``get_state``/``set_state`` carry its runtime state through checkpoints,
 so a resumed run continues where it stopped (see [Checkpoints][SRToolkit.evaluation.evaluator]).
 """
 
 import math
-import numbers
 import os
-import time
 import warnings
 from abc import ABC
-from dataclasses import dataclass
-from datetime import timedelta
+from dataclasses import dataclass, field
 
 import numpy as np
 from tqdm import tqdm
 
 from SRToolkit.bundle._relocate import _auto_bind, _import_class
 from SRToolkit.utils import EvalResult
+from SRToolkit.utils.types import Budget, _as_budget
 
 
 @dataclass
@@ -72,6 +69,10 @@ class ExprEvaluated:
             evaluator used directly.
         is_new_best: ``True`` if the error is lower than all earlier ones; never for an ``inf`` error.
         status: How the evaluation ended; see [Status][SRToolkit.utils.types.Status].
+        counts: The length of the run so far, as
+            [Evaluator.counts][SRToolkit.evaluation.evaluator.Evaluator.counts].
+        wall_time: The run's time so far in seconds (see
+            [Evaluator.wall_time][SRToolkit.evaluation.evaluator.Evaluator.wall_time]).
     """
 
     expression: str
@@ -80,6 +81,8 @@ class ExprEvaluated:
     experiment_id: str
     is_new_best: bool
     status: str = "ok"
+    counts: dict[str, int] = field(default_factory=dict)
+    wall_time: float = 0.0
 
 
 @dataclass
@@ -88,18 +91,20 @@ class ExprSkipped:
 
     Attributes:
         reason: The reason passed to ``count_skip``, e.g. ``"rejected"``.
-        skips_in_a_row: Skips in a row, this one included.
+        skips_in_a_row: Expressions in a row, up to this one, that used none of the budget: what the
+            setting ``evaluator.max_consecutive_skips`` limits.
         evaluation_number: Number of counted ``evaluate_expr`` calls so far, cache hits included.
-        experiment_id: ``"<dataset>_<approach>_<seed>"`` for a run started by
-            [Dataset][SRToolkit.dataset.dataset.Dataset] or
-            [ExperimentGrid][SRToolkit.experiments.experiment_grid.ExperimentGrid]; empty for an
-            evaluator used directly.
+        experiment_id: As in [ExprEvaluated][SRToolkit.evaluation.callbacks.ExprEvaluated].
+        counts: As in ``ExprEvaluated``.
+        wall_time: As in ``ExprEvaluated``.
     """
 
     reason: str
     skips_in_a_row: int
     evaluation_number: int
     experiment_id: str
+    counts: dict[str, int] = field(default_factory=dict)
+    wall_time: float = 0.0
 
 
 @dataclass
@@ -107,19 +112,20 @@ class BestExpressionFound:
     """Event for a new best expression.
 
     Attributes:
-        experiment_id: ``"<dataset>_<approach>_<seed>"`` for a run started by
-            [Dataset][SRToolkit.dataset.dataset.Dataset] or
-            [ExperimentGrid][SRToolkit.experiments.experiment_grid.ExperimentGrid]; empty for an
-            evaluator used directly.
+        experiment_id: As in [ExprEvaluated][SRToolkit.evaluation.callbacks.ExprEvaluated].
         expression: The new best expression as a string.
         error: Its error.
         evaluation_number: Number of counted ``evaluate_expr`` calls so far, this one included.
+        counts: As in ``ExprEvaluated``.
+        wall_time: As in ``ExprEvaluated``.
     """
 
     experiment_id: str
     expression: str
     error: float
     evaluation_number: int
+    counts: dict[str, int] = field(default_factory=dict)
+    wall_time: float = 0.0
 
 
 @dataclass
@@ -129,7 +135,7 @@ class ExperimentEvent:
     Attributes:
         dataset_name: Name of the dataset.
         approach_name: Name of the SR approach.
-        max_evaluations: Evaluation budget; negative means no limit.
+        budget: The run's [Budget][SRToolkit.utils.types.Budget].
         success_threshold: The threshold the run stops at: the dataset's, or the ranking's default if
             the dataset sets none.
         seed: Random seed of the experiment, or ``None`` if not set.
@@ -137,7 +143,7 @@ class ExperimentEvent:
 
     dataset_name: str
     approach_name: str
-    max_evaluations: int
+    budget: Budget
     success_threshold: float | None
     seed: int | None
 
@@ -191,7 +197,7 @@ class Callback(ABC):
         return None
 
     def on_skip(self, event: ExprSkipped) -> bool | str | None:
-        """Called after each counted skip, also after evaluation has stopped.
+        """Called after each counted skip.
 
         Args:
             event: Data about the skip.
@@ -424,10 +430,11 @@ class CallbackDispatcher:
 
 
 class ProgressBarCallback(Callback):
-    """Show a tqdm progress bar of the counted evaluations in each experiment.
+    """Show a tqdm progress bar of how much of the budget each experiment has used.
 
-    A run without a limit gets an unbounded bar. In a resumed run the bar continues from the calls
-    made before.
+    With several limits, the bar shows the one closest to being reached, so its total and unit can
+    change during the run. A run without a limit gets an unbounded bar of its calls to ``evaluate_expr``.
+    In a resumed run the bar continues from where the run was.
 
     Args:
         desc: Label of the bar. If ``None``, ``"<approach> on <dataset>"``.
@@ -436,18 +443,28 @@ class ProgressBarCallback(Callback):
     def __init__(self, desc: str | None = None):
         self.pbar = None
         self.desc = desc
+        self._limits: dict[str, float] = {}
 
     def on_experiment_start(self, event: ExperimentEvent) -> None:
         """Open a bar sized to the experiment's budget."""
+        self._limits = {name: limit for name, limit in event.budget.to_dict().items() if limit is not None}
         desc = self.desc or f"{event.approach_name} on {event.dataset_name}"
-        total = None if event.max_evaluations < 0 else event.max_evaluations
-        self.pbar = tqdm(total=total, desc=desc, unit=" expr")
+        # smoothing=0: the remaining time from the mean speed, which stays right when the limit shown changes.
+        self.pbar = tqdm(total=next(iter(self._limits.values()), None), desc=desc, unit=" expr", smoothing=0)
 
-    def on_expr_evaluated(self, event: ExprEvaluated) -> bool | None:
-        """Return ``None`` (continue) after advancing the bar to ``evaluation_number``."""
+    def on_expr_evaluated(self, event: ExprEvaluated | ExprSkipped) -> bool | None:
+        """Return ``None`` (continue) after advancing the bar."""
         if self.pbar is not None:
-            self.pbar.update(event.evaluation_number - self.pbar.n)
+            used = {**event.counts, "time": int(event.wall_time)}
+            shown = max(self._limits, key=lambda name: used[name] / self._limits[name], default="proposed")
+            self.pbar.total = self._limits.get(shown)
+            self.pbar.unit = {"proposed": " expr", "time": " s"}.get(shown, f" {shown}")
+            self.pbar.update(used[shown] - self.pbar.n)
         return None
+
+    def on_skip(self, event: ExprSkipped) -> bool | None:
+        """Return ``None`` (continue) after advancing the bar."""
+        return self.on_expr_evaluated(event)
 
     def on_experiment_end(self, event: ExperimentEvent, results: EvalResult) -> None:
         """Close the bar."""
@@ -466,44 +483,47 @@ class ProgressBarCallback(Callback):
 
 
 class EarlyStoppingCallback(Callback):
-    """Stop when the best error drops below ``threshold`` or after ``max_evaluations`` counted calls.
+    """Stop when the best error drops below ``threshold`` or a limit of ``budget`` is reached.
 
-    Use it for a tighter threshold or a smaller budget than the evaluator's own. Its stop reasons,
-    ``"early_stopping:success_threshold"`` and ``"early_stopping:max_evaluations"``, differ from the
-    evaluator's, so a run it stops counts as one that ended with budget left.
+    Use it for a tighter threshold or a smaller budget than the evaluator's own. Its stop reasons
+    start with ``"early_stopping:"``, e.g. ``"early_stopping:success_threshold"`` and
+    ``"early_stopping:budget:proposed"``, so the results show that the run ended before the evaluator's
+    own limits.
 
     Args:
         threshold: Stop when a new best error is strictly below it. ``None`` for no threshold.
-        max_evaluations: Stop once this many calls are counted. ``None`` for no budget.
+        budget: Stop at the first of its limits, as for
+            [Evaluator][SRToolkit.evaluation.evaluator.Evaluator]. It cannot limit ``steps``, since a
+            callback does not see when a step ends. ``None`` for no budget.
 
     Raises:
-        ValueError: If ``max_evaluations`` is less than 1 or ``threshold`` is NaN.
-
-    See Also:
-        - [TimeLimitCallback][SRToolkit.evaluation.callbacks.TimeLimitCallback]: stop after a
-          wall-clock limit.
+        ValueError: If ``threshold`` is NaN, ``budget`` limits ``steps``, or an ``int`` ``budget`` is not
+            positive.
 
     Examples:
         >>> cb = EarlyStoppingCallback(threshold=1e-6)
         >>> cb.on_best_expression(BestExpressionFound("", "X_0", 1e-7, 42))
         'early_stopping:success_threshold'
-        >>> cb.on_best_expression(BestExpressionFound("", "X_0", 1e-5, 43))
-        True
+        >>> EarlyStoppingCallback(budget=Budget(time=600)).budget.time  # stop after 10 minutes
+        600.0
     """
 
-    def __init__(self, threshold: float | None = None, max_evaluations: int | None = None):
-        if max_evaluations is not None and max_evaluations < 1:
-            raise ValueError(f"max_evaluations must be at least 1 or None, got {max_evaluations}.")
+    def __init__(self, threshold: float | None = None, budget: Budget | int | None = None):
         if threshold is not None and math.isnan(threshold):
             raise ValueError("threshold must not be NaN.")
         self.threshold = threshold
-        self.max_evaluations = max_evaluations
+        self.budget = _as_budget(budget)
+        if self.budget.steps is not None:
+            raise ValueError("budget must not limit steps, since a callback does not see when a step ends.")
 
-    def on_expr_evaluated(self, event: ExprEvaluated) -> bool | str | None:
-        """Return ``"early_stopping:max_evaluations"`` once ``max_evaluations`` calls are counted."""
-        if self.max_evaluations is not None and event.evaluation_number >= self.max_evaluations:
-            return "early_stopping:max_evaluations"
-        return True
+    def on_expr_evaluated(self, event: ExprEvaluated | ExprSkipped) -> bool | str | None:
+        """Return ``"early_stopping:budget:<limit>"`` once a limit of ``budget`` is reached."""
+        reached = self.budget.reached(event.counts, event.wall_time)
+        return True if reached is None else f"early_stopping:budget:{reached}"
+
+    def on_skip(self, event: ExprSkipped) -> bool | str | None:
+        """Return ``"early_stopping:budget:<limit>"`` once a limit of ``budget`` is reached."""
+        return self.on_expr_evaluated(event)
 
     def on_best_expression(self, event: BestExpressionFound) -> bool | str | None:
         """Return ``"early_stopping:success_threshold"`` if the error is below ``threshold``."""
@@ -512,82 +532,14 @@ class EarlyStoppingCallback(Callback):
         return True
 
     def to_dict(self) -> dict:
-        """Return the base config plus ``threshold`` and ``max_evaluations``."""
-        return {**super().to_dict(), "threshold": self.threshold, "max_evaluations": self.max_evaluations}
+        """Return the base config plus ``threshold`` and ``budget``."""
+        return {**super().to_dict(), "threshold": self.threshold, "budget": self.budget.to_dict()}
 
     @classmethod
     def from_dict(cls, d: dict) -> "EarlyStoppingCallback":
-        """Return a new instance built from a ``to_dict`` config."""
-        return cls(threshold=d.get("threshold"), max_evaluations=d.get("max_evaluations"))
-
-
-class TimeLimitCallback(Callback):
-    """Stop the search once a wall-clock time limit has elapsed.
-
-    The timer starts at ``on_experiment_start``. The stop (reason ``"time_limit"``) comes at the next
-    evaluation or skip after the limit, so the search may run slightly past it. In a resumed run the
-    limit spans all sessions; time after the last checkpoint snapshot of a crashed session is lost.
-
-    Args:
-        time_limit: The limit, in seconds or as a ``datetime.timedelta``.
-
-    Raises:
-        ValueError: If ``time_limit`` is not strictly positive (or is NaN).
-        TypeError: If ``time_limit`` is neither a number nor a ``timedelta``.
-
-    See Also:
-        - [EarlyStoppingCallback][SRToolkit.evaluation.callbacks.EarlyStoppingCallback]: stop on an
-          error threshold or a budget.
-
-    Examples:
-        >>> from datetime import timedelta
-        >>> TimeLimitCallback(time_limit=timedelta(minutes=2)).time_limit
-        120.0
-    """
-
-    def __init__(self, time_limit: float | timedelta):
-        if isinstance(time_limit, timedelta):
-            time_limit = time_limit.total_seconds()
-        if isinstance(time_limit, bool) or not isinstance(time_limit, numbers.Real):
-            raise TypeError(f"time_limit must be a number or a timedelta, got {type(time_limit).__name__}.")
-        if not time_limit > 0:
-            raise ValueError(f"time_limit must be strictly positive, got {time_limit}.")
-        self.time_limit: float = time_limit
-        self._start_time: float | None = None
-
-    def on_experiment_start(self, event: ExperimentEvent) -> None:
-        """Start the timer."""
-        self._start_time = time.monotonic()
-
-    def on_expr_evaluated(self, event: ExprEvaluated | ExprSkipped) -> bool | str | None:
-        """Return ``"time_limit"`` once the limit has elapsed."""
-        if self._start_time is not None and time.monotonic() - self._start_time >= self.time_limit:
-            return "time_limit"
-        return True
-
-    def on_skip(self, event: ExprSkipped) -> bool | str | None:
-        """Return ``"time_limit"`` once the limit has elapsed."""
-        return self.on_expr_evaluated(event)
-
-    def get_state(self) -> dict:
-        """Return ``{"elapsed": seconds}``, the time counted so far, or ``{}`` before the timer starts."""
-        if self._start_time is None:
-            return {}
-        return {"elapsed": time.monotonic() - self._start_time}
-
-    def set_state(self, state: dict) -> None:
-        """Continue counting from the saved ``"elapsed"`` time."""
-        if "elapsed" in state:
-            self._start_time = time.monotonic() - state["elapsed"]
-
-    def to_dict(self) -> dict:
-        """Return the base config plus ``time_limit`` in seconds."""
-        return {**super().to_dict(), "time_limit": self.time_limit}
-
-    @classmethod
-    def from_dict(cls, d: dict) -> "TimeLimitCallback":
-        """Return a new instance built from a ``to_dict`` config."""
-        return cls(time_limit=d["time_limit"])
+        """Return a new instance built from a ``to_dict`` config, also one saved by SRToolkit 2.0."""
+        budget = Budget.from_dict(d["budget"]) if "budget" in d else d.get("max_evaluations")
+        return cls(threshold=d.get("threshold"), budget=budget)
 
 
 class LoggingCallback(Callback):

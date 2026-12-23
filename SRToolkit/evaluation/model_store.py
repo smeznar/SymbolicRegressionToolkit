@@ -120,7 +120,7 @@ def _run_finished(path: str | os.PathLike) -> bool:
 
 
 # The fingerprint parts a run extension may change (see Dataset.extend_run).
-_LIMIT_KEYS = frozenset({"max_evaluations", "success_threshold"})
+_LIMIT_KEYS = frozenset({"budget", "success_threshold"})
 
 
 def _fingerprint_changes(

@@ -70,8 +70,9 @@ What the evaluator offers a search:
 - `get_model(expr)` returns the result of an expression evaluated before, or `None`, without
   using budget. `check_constraints(expr)` tells, also for free, whether the expression would be
   rejected.
-- `count_skip(reason)` records an expression the approach threw away without evaluating it, as
-  above. Skips use no budget, but after 10 000 in a row the run stops (the
+- `count_skip(reason, expr)` records an expression the approach threw away without evaluating it, as
+  above, and returns its earlier result, if it has one. Only a budget's `generated` limit counts skips,
+  but after 10 000 in a row the run stops (the
   `evaluator.max_consecutive_skips` setting), so a search that has nothing new to propose cannot
   loop forever.
 - `stop(reason)` ends the search early, e.g. when the search space is exhausted; the reason is

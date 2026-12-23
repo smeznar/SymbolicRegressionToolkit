@@ -62,7 +62,7 @@ def _g(*lines, start="E"):
     return Grammar([r for line in lines for r in Rule.from_line(line)], start=start)
 
 
-def _ev(max_evaluations=-1, skips=None, **kwargs):
+def _ev(budget=None, skips=None, **kwargs):
     settings = kwargs.pop("settings", {})
     if skips is not None:
         settings["max_consecutive_skips"] = skips
@@ -70,7 +70,7 @@ def _ev(max_evaluations=-1, skips=None, **kwargs):
         _X,
         _Y,
         symbol_library=_lib(),
-        max_evaluations=max_evaluations,
+        budget=budget,
         success_threshold=-1,
         settings=Settings(evaluator=settings),
         **kwargs,
@@ -113,7 +113,7 @@ def _resume_session(path, among_skips, interrupt=False, resume=False):
         _X,
         _Y,
         symbol_library=lib,
-        max_evaluations=40,
+        budget=40,
         seed=0,
         success_threshold=-1,
         checkpoint=path,
@@ -348,23 +348,23 @@ class TestAsk:
 class TestRun:
     @pytest.mark.parametrize(
         "skip_evaluated, stop_reason, evaluations",
-        [(True, "max_consecutive_skips", 2), (False, "max_evaluations", 20)],
+        [(True, "max_consecutive_skips", 2), (False, "budget:proposed", 20)],
         ids=["skip-evaluated", "evaluate-repeats"],
     )
     def test_repeating_grammar_run_stop_reason(self, skip_evaluated, stop_reason, evaluations):
         """Skipped repeats cost no budget; the run ends on the skip limit. (clause)"""
-        se = _ev(max_evaluations=20, skips=50)
+        se = _ev(budget=20, skips=50)
         ProGED(_g("E -> 'X_0' [0.5] | 'X_1' [0.5]"), skip_evaluated=skip_evaluated).search(se, seed=0)
         assert (se.stop_reason, se.total_evaluations) == (stop_reason, evaluations)
 
     @pytest.mark.parametrize(
         "skip_rejected, stop_reason, statuses",
-        [(True, "max_consecutive_skips", []), (False, "max_evaluations", ["rejected"] * 5)],
+        [(True, "max_consecutive_skips", []), (False, "budget:proposed", ["rejected"] * 5)],
         ids=["skip", "evaluate"],
     )
     def test_rejected_samples_in_results_only_without_skip_rejected(self, skip_rejected, stop_reason, statuses):
         """Without skip_rejected, breakers use budget and show as 'rejected'. (clause)"""
-        se = _ev(max_evaluations=5, skips=50, required_constraints=[MaxTokens(2)])
+        se = _ev(budget=5, skips=50, required_constraints=[MaxTokens(2)])
         grammar = _g("E -> E '+' 'X_0' [0.5] | 'X_0' '+' 'X_0' [0.5]")
         ProGED(grammar, skip_rejected=skip_rejected).search(se, seed=0)
         assert (se.stop_reason, [m.status for m in se.models]) == (stop_reason, statuses)
@@ -372,18 +372,18 @@ class TestRun:
     @pytest.mark.parametrize("skip_rejected", [True, False], ids=["skip-rejected", "evaluate-rejected"])
     def test_unparseable_sample_is_evaluated_as_invalid(self, skip_rejected):
         """An unparseable sample is evaluated as 'invalid'. (detail, regression)"""
-        se = _ev(max_evaluations=3, skips=50)
+        se = _ev(budget=3, skips=50)
         approach = ProGED(_g("E -> 'X_0' '+' [1.0]"), skip_evaluated=False, skip_rejected=skip_rejected)
         approach.search(se, seed=0)
         assert (se.stop_reason, se.total_evaluations, [m.status for m in se.models]) == (
-            "max_evaluations",
+            "budget:proposed",
             3,
             ["invalid"],
         )
 
     def test_grammar_that_never_yields_stops_on_skip_limit(self):
         """A grammar with no derivation ends on max_consecutive_skips. (regression)"""
-        se = _ev(max_evaluations=10, skips=3)
+        se = _ev(budget=10, skips=3)
         ProGED(_g("E -> E '+' 'X_0' [1.0]")).search(se, seed=0)  # the old code raised a bare Exception
         assert (se.stop_reason, se.skips, se.total_evaluations) == ("max_consecutive_skips", {"not_expression": 3}, 0)
 
