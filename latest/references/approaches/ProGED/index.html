@@ -3714,9 +3714,10 @@ context-free grammar. The rule weights bias sampling toward likely expressions, 
 so a domain-specific grammar is how prior knowledge enters the search. Pass the grammar to the
 constructor, or leave it out and let <code>adapt</code> choose one per task from the dataset's background
 knowledge.</p>
-<p>Repeated samples and samples that break a required constraint are skipped by default, so they cost
-no budget. A small grammar that keeps repeating itself can therefore end a run on the evaluator's
-<code>max_consecutive_skips</code> (<code>stop_reason == "max_consecutive_skips"</code>) instead of on the budget.
+<p>Repeated samples and samples that fail a pre-check of a required constraint are skipped. A skip
+counts only toward a budget's limits on <code>generated</code> and on <code>steps</code>, since each sample is a step.
+Under other limits, a small grammar that keeps repeating itself can therefore end a run on the
+evaluator's <code>max_consecutive_skips</code> instead of on the budget.
 For a grammar with labelled constants, the evaluator setting <code>canonicalise_constants</code> counts
 samples that differ only in constant labels (<code>C_0*X_0</code> and <code>C_1*X_0</code>) as repeats.</p>
 <p>Runs are reproducible: the seed sets NumPy's global random state, and a stopped run can be resumed.
@@ -3767,7 +3768,7 @@ This is a slimmed-down version of ProGED; the full one is at https://github.com/
 
 
 </h2>
-<div class="doc-signature highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">ProGED</span><span class="p">(</span><span class="n">grammar</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Grammar&lt;/span&gt; (&lt;code&gt;SRToolkit.utils.Grammar&lt;/code&gt;)" href="../../utils/grammar/grammar/#SRToolkit.utils.grammar.grammar.Grammar">Grammar</a></span> <span class="o">|</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SymbolLibrary&lt;/span&gt; (&lt;code&gt;SRToolkit.utils.SymbolLibrary&lt;/code&gt;)" href="../../utils/symbol_library/#SRToolkit.utils.symbol_library.SymbolLibrary">SymbolLibrary</a></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">skip_evaluated</span><span class="p">:</span> <span class="n"><span title="bool">bool</span></span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span> <span class="n">skip_rejected</span><span class="p">:</span> <span class="n"><span title="bool">bool</span></span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span> <span class="n">name</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">=</span> <span class="s1">'ProGED'</span><span class="p">)</span>
+<div class="doc-signature highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">ProGED</span><span class="p">(</span><span class="n">grammar</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">|</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Grammar&lt;/span&gt; (&lt;code&gt;SRToolkit.utils.Grammar&lt;/code&gt;)" href="../../utils/grammar/grammar/#SRToolkit.utils.grammar.grammar.Grammar">Grammar</a></span> <span class="o">|</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SymbolLibrary&lt;/span&gt; (&lt;code&gt;SRToolkit.utils.SymbolLibrary&lt;/code&gt;)" href="../../utils/symbol_library/#SRToolkit.utils.symbol_library.SymbolLibrary">SymbolLibrary</a></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">name</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">=</span> <span class="s1">'ProGED'</span><span class="p">)</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -3809,30 +3810,6 @@ or <code>None</code> to let <a class="autorefs autorefs-internal" title="&lt;cod
           </div>
         </li>
         <li class="doc-section-item field-body">
-            <b><code>skip_evaluated</code></b>
-              (<code><span title="bool">bool</span></code>, default:
-                  <code>True</code>
-)
-          –
-          <div class="doc-md-description">
-            <p>Skip samples that were already evaluated. <code>False</code> evaluates repeats too,
-as cache hits that use the budget.</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-            <b><code>skip_rejected</code></b>
-              (<code><span title="bool">bool</span></code>, default:
-                  <code>True</code>
-)
-          –
-          <div class="doc-md-description">
-            <p>Skip samples that fail a pre-check of a required constraint. <code>False</code>
-evaluates them, so they use the budget and appear in the results as <code>"rejected"</code>. A
-sample that fails only a post-check is always evaluated, since post-checks need a
-scored model.</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
             <b><code>name</code></b>
               (<code><span title="str">str</span></code>, default:
                   <code>&#39;ProGED&#39;</code>
@@ -3855,20 +3832,6 @@ scored model.</p>
             <p>The constructor's grammar as a <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Grammar&lt;/span&gt;" href="../../utils/grammar/grammar/#SRToolkit.utils.grammar.grammar.Grammar">Grammar</a>,
 or <code>None</code>; never the grammar <code>adapt</code> chose. Read-only: pass the grammar to the
 constructor instead.</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-          <b><code><span title="SRToolkit.approaches.ProGED.ProGED.skip_evaluated">skip_evaluated</span></code></b>
-          –
-          <div class="doc-md-description">
-            <p>The <code>skip_evaluated</code> argument.</p>
-          </div>
-        </li>
-        <li class="doc-section-item field-body">
-          <b><code><span title="SRToolkit.approaches.ProGED.ProGED.skip_rejected">skip_rejected</span></code></b>
-          –
-          <div class="doc-md-description">
-            <p>The <code>skip_rejected</code> argument.</p>
           </div>
         </li>
     </ul>
@@ -3970,47 +3933,41 @@ constructor instead.</p>
 
                   <details class="mkdocstrings-source">
                     <summary>Source code in <code>SRToolkit/approaches/ProGED.py</code></summary>
-                    <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-87"> 87</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-88"> 88</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-89"> 89</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-90"> 90</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-91"> 91</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-92"> 92</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-93"> 93</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-94"> 94</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-95"> 95</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-96"> 96</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-97"> 97</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-98"> 98</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-99"> 99</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-100">100</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-101">101</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-102">102</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-103">103</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-104">104</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-105">105</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-106">106</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-107">107</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-87" name="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-87"></a><span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span>
-<a id="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-88" name="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-88"></a>    <span class="bp">self</span><span class="p">,</span>
-<a id="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-89" name="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-89"></a>    <span class="n">grammar</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">Grammar</span> <span class="o">|</span> <span class="n">SymbolLibrary</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<a id="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-90" name="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-90"></a>    <span class="n">skip_evaluated</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
-<a id="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-91" name="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-91"></a>    <span class="n">skip_rejected</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
-<a id="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-92" name="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-92"></a>    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"ProGED"</span><span class="p">,</span>
-<a id="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-93" name="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-93"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-<a id="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-94" name="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-94"></a>    <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="n">name</span><span class="p">)</span>
-<a id="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-95" name="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-95"></a>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">grammar</span><span class="p">,</span> <span class="n">SymbolLibrary</span><span class="p">):</span>
-<a id="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-96" name="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-96"></a>        <span class="n">grammar</span> <span class="o">=</span> <span class="n">Grammar</span><span class="o">.</span><span class="n">from_symbol_library</span><span class="p">(</span><span class="n">grammar</span><span class="p">)</span>
-<a id="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-97" name="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-97"></a>    <span class="k">elif</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">grammar</span><span class="p">,</span> <span class="nb">str</span><span class="p">):</span>
-<a id="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-98" name="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-98"></a>        <span class="n">grammar</span> <span class="o">=</span> <span class="n">Grammar</span><span class="o">.</span><span class="n">from_grammar_string</span><span class="p">(</span><span class="n">grammar</span><span class="p">)</span>
-<a id="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-99" name="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-99"></a>    <span class="k">elif</span> <span class="n">grammar</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">grammar</span><span class="p">,</span> <span class="n">Grammar</span><span class="p">):</span>
-<a id="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-100" name="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-100"></a>        <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span>
-<a id="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-101" name="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-101"></a>            <span class="sa">f</span><span class="s2">"[ProGED] grammar must be a Grammar, str, SymbolLibrary or None, got </span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="n">grammar</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2">."</span>
-<a id="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-102" name="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-102"></a>        <span class="p">)</span>
-<a id="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-103" name="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-103"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">grammar</span><span class="p">:</span> <span class="n">Grammar</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n">grammar</span>
-<a id="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-104" name="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-104"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">skip_evaluated</span> <span class="o">=</span> <span class="n">skip_evaluated</span>
-<a id="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-105" name="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-105"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">skip_rejected</span> <span class="o">=</span> <span class="n">skip_rejected</span>
-<a id="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-106" name="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-106"></a>    <span class="c1"># The grammar search samples from: the constructor's, or the one adapt chose for this task.</span>
-<a id="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-107" name="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-107"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_sampling_grammar</span><span class="p">:</span> <span class="n">Grammar</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n">grammar</span>
+                    <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-80">80</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-81">81</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-82">82</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-83">83</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-84">84</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-85">85</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-86">86</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-87">87</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-88">88</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-89">89</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-90">90</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-91">91</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-92">92</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-93">93</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-94">94</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-95">95</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-96">96</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-97">97</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-80" name="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-80"></a><span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span>
+<a id="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-81" name="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-81"></a>    <span class="bp">self</span><span class="p">,</span>
+<a id="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-82" name="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-82"></a>    <span class="n">grammar</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">Grammar</span> <span class="o">|</span> <span class="n">SymbolLibrary</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<a id="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-83" name="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-83"></a>    <span class="o">*</span><span class="p">,</span>
+<a id="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-84" name="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-84"></a>    <span class="n">name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"ProGED"</span><span class="p">,</span>
+<a id="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-85" name="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-85"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<a id="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-86" name="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-86"></a>    <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="n">name</span><span class="p">)</span>
+<a id="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-87" name="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-87"></a>    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">grammar</span><span class="p">,</span> <span class="n">SymbolLibrary</span><span class="p">):</span>
+<a id="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-88" name="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-88"></a>        <span class="n">grammar</span> <span class="o">=</span> <span class="n">Grammar</span><span class="o">.</span><span class="n">from_symbol_library</span><span class="p">(</span><span class="n">grammar</span><span class="p">)</span>
+<a id="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-89" name="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-89"></a>    <span class="k">elif</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">grammar</span><span class="p">,</span> <span class="nb">str</span><span class="p">):</span>
+<a id="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-90" name="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-90"></a>        <span class="n">grammar</span> <span class="o">=</span> <span class="n">Grammar</span><span class="o">.</span><span class="n">from_grammar_string</span><span class="p">(</span><span class="n">grammar</span><span class="p">)</span>
+<a id="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-91" name="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-91"></a>    <span class="k">elif</span> <span class="n">grammar</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">grammar</span><span class="p">,</span> <span class="n">Grammar</span><span class="p">):</span>
+<a id="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-92" name="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-92"></a>        <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span>
+<a id="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-93" name="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-93"></a>            <span class="sa">f</span><span class="s2">"[ProGED] grammar must be a Grammar, str, SymbolLibrary or None, got </span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="n">grammar</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2">."</span>
+<a id="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-94" name="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-94"></a>        <span class="p">)</span>
+<a id="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-95" name="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-95"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">grammar</span><span class="p">:</span> <span class="n">Grammar</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n">grammar</span>
+<a id="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-96" name="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-96"></a>    <span class="c1"># The grammar search samples from: the constructor's, or the one adapt chose for this task.</span>
+<a id="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-97" name="SRToolkit.approaches.ProGED.ProGED--source--__codelineno-0-97"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_sampling_grammar</span><span class="p">:</span> <span class="n">Grammar</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="n">grammar</span>
 </code></pre></div></td></tr></table></div>
                   </details>
 
@@ -4076,33 +4033,33 @@ the reference grammar if set, else a generic grammar for the symbol library.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>SRToolkit/approaches/ProGED.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-114">114</a></span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-104">104</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-105">105</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-106">106</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-107">107</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-108">108</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-109">109</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-110">110</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-111">111</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-112">112</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-113">113</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-114">114</a></span>
 <span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-115">115</a></span>
 <span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-116">116</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-117">117</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-118">118</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-119">119</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-120">120</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-121">121</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-122">122</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-123">123</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-124">124</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-125">125</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-126">126</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-127">127</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-114" name="SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-114"></a><span class="k">def</span><span class="w"> </span><span class="nf">adapt</span><span class="p">(</span>
-<a id="SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-115" name="SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-115"></a>    <span class="bp">self</span><span class="p">,</span>
-<a id="SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-116" name="SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-116"></a>    <span class="n">X</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span>
-<a id="SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-117" name="SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-117"></a>    <span class="n">background_knowledge</span><span class="p">:</span> <span class="s2">"BackgroundKnowledge"</span><span class="p">,</span>
-<a id="SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-118" name="SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-118"></a>    <span class="n">required_constraints</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">ExpressionConstraint</span><span class="p">],</span>
-<a id="SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-119" name="SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-119"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-<a id="SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-120" name="SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-120"></a><span class="w">    </span><span class="sd">"""Choose the grammar for this task, unless the constructor was given one.</span>
-<a id="SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-121" name="SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-121"></a>
-<a id="SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-122" name="SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-122"></a><span class="sd">    Uses [BackgroundKnowledge.sampling_grammar][SRToolkit.dataset.background_knowledge.BackgroundKnowledge.sampling_grammar]:</span>
-<a id="SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-123" name="SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-123"></a><span class="sd">    the reference grammar if set, else a generic grammar for the symbol library.</span>
-<a id="SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-124" name="SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-124"></a><span class="sd">    """</span>
-<a id="SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-125" name="SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-125"></a>    <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">grammar</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-<a id="SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-126" name="SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-126"></a>        <span class="k">return</span>
-<a id="SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-127" name="SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-127"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_sampling_grammar</span> <span class="o">=</span> <span class="n">background_knowledge</span><span class="o">.</span><span class="n">sampling_grammar</span><span class="p">()</span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-117">117</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-104" name="SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-104"></a><span class="k">def</span><span class="w"> </span><span class="nf">adapt</span><span class="p">(</span>
+<a id="SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-105" name="SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-105"></a>    <span class="bp">self</span><span class="p">,</span>
+<a id="SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-106" name="SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-106"></a>    <span class="n">X</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span>
+<a id="SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-107" name="SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-107"></a>    <span class="n">background_knowledge</span><span class="p">:</span> <span class="s2">"BackgroundKnowledge"</span><span class="p">,</span>
+<a id="SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-108" name="SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-108"></a>    <span class="n">required_constraints</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">ExpressionConstraint</span><span class="p">],</span>
+<a id="SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-109" name="SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-109"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<a id="SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-110" name="SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-110"></a><span class="w">    </span><span class="sd">"""Choose the grammar for this task, unless the constructor was given one.</span>
+<a id="SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-111" name="SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-111"></a>
+<a id="SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-112" name="SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-112"></a><span class="sd">    Uses [BackgroundKnowledge.sampling_grammar][SRToolkit.dataset.background_knowledge.BackgroundKnowledge.sampling_grammar]:</span>
+<a id="SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-113" name="SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-113"></a><span class="sd">    the reference grammar if set, else a generic grammar for the symbol library.</span>
+<a id="SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-114" name="SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-114"></a><span class="sd">    """</span>
+<a id="SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-115" name="SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-115"></a>    <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">grammar</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+<a id="SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-116" name="SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-116"></a>        <span class="k">return</span>
+<a id="SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-117" name="SRToolkit.approaches.ProGED.ProGED.adapt--source--__codelineno-0-117"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_sampling_grammar</span> <span class="o">=</span> <span class="n">background_knowledge</span><span class="o">.</span><span class="n">sampling_grammar</span><span class="p">()</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
@@ -4140,29 +4097,29 @@ the reference grammar if set, else a generic grammar for the symbol library.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>SRToolkit/approaches/ProGED.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-129">129</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-130">130</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-131">131</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-132">132</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-133">133</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-134">134</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-135">135</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-136">136</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-137">137</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-138">138</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-139">139</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-140">140</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-129" name="SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-129"></a><span class="k">def</span><span class="w"> </span><span class="nf">start</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">evaluator</span><span class="p">:</span> <span class="n">Evaluator</span><span class="p">,</span> <span class="n">seed</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-<a id="SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-130" name="SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-130"></a><span class="w">    </span><span class="sd">"""Seed NumPy's global random state, unless ``seed`` is ``None``.</span>
-<a id="SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-131" name="SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-131"></a>
-<a id="SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-132" name="SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-132"></a><span class="sd">    The same seed, grammar and evaluator settings give the same samples.</span>
-<a id="SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-133" name="SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-133"></a>
-<a id="SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-134" name="SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-134"></a><span class="sd">    Raises:</span>
-<a id="SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-135" name="SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-135"></a><span class="sd">        RuntimeError: If no grammar was given to the constructor and ``adapt`` was not called.</span>
-<a id="SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-136" name="SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-136"></a><span class="sd">    """</span>
-<a id="SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-137" name="SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-137"></a>    <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_sampling_grammar</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-<a id="SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-138" name="SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-138"></a>        <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span><span class="s2">"ProGED.start() must be called after adapt() if grammar is not provided."</span><span class="p">)</span>
-<a id="SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-139" name="SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-139"></a>    <span class="k">if</span> <span class="n">seed</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-<a id="SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-140" name="SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-140"></a>        <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">seed</span><span class="p">(</span><span class="n">seed</span><span class="p">)</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-119">119</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-120">120</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-121">121</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-122">122</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-123">123</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-124">124</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-125">125</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-126">126</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-127">127</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-128">128</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-129">129</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-130">130</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-119" name="SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-119"></a><span class="k">def</span><span class="w"> </span><span class="nf">start</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">evaluator</span><span class="p">:</span> <span class="n">Evaluator</span><span class="p">,</span> <span class="n">seed</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<a id="SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-120" name="SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-120"></a><span class="w">    </span><span class="sd">"""Seed NumPy's global random state, unless ``seed`` is ``None``.</span>
+<a id="SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-121" name="SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-121"></a>
+<a id="SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-122" name="SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-122"></a><span class="sd">    The same seed, grammar and evaluator settings give the same samples.</span>
+<a id="SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-123" name="SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-123"></a>
+<a id="SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-124" name="SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-124"></a><span class="sd">    Raises:</span>
+<a id="SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-125" name="SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-125"></a><span class="sd">        RuntimeError: If no grammar was given to the constructor and ``adapt`` was not called.</span>
+<a id="SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-126" name="SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-126"></a><span class="sd">    """</span>
+<a id="SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-127" name="SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-127"></a>    <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_sampling_grammar</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+<a id="SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-128" name="SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-128"></a>        <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span><span class="s2">"ProGED.start() must be called after adapt() if grammar is not provided."</span><span class="p">)</span>
+<a id="SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-129" name="SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-129"></a>    <span class="k">if</span> <span class="n">seed</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+<a id="SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-130" name="SRToolkit.approaches.ProGED.ProGED.start--source--__codelineno-0-130"></a>        <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">seed</span><span class="p">(</span><span class="n">seed</span><span class="p">)</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
@@ -4190,10 +4147,10 @@ the reference grammar if set, else a generic grammar for the symbol library.</p>
         <p>Propose one sample from the grammar.</p>
 <p>A derivation that needs more than 1000 rule applications (expansions of a non-terminal), or
 in which the grammar's constraints allow no rule, fails and is proposed as <code>None</code> (the
-skip <code>"not_expression"</code>). With <code>skip_evaluated</code>, a sample evaluated before (with
-<code>canonicalise_constants</code>, up to constant labels) is proposed as the skip <code>"evaluated"</code>;
-with <code>skip_rejected</code>, one that fails a required constraint's pre-check as the skip
-<code>"rejected"</code>.</p>
+skip <code>"not_expression"</code>). A sample evaluated before (with <code>canonicalise_constants</code>, up to
+constant labels) is proposed as the skip <code>"evaluated"</code>, and one that fails a required
+constraint's pre-check as the skip <code>"rejected"</code>. One that fails only a post-check is
+evaluated, since post-checks need a scored model.</p>
 
 
 <p><span class="doc-section-title">Returns:</span></p>
@@ -4221,7 +4178,17 @@ sample, or <code>None</code> if the derivation failed.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>SRToolkit/approaches/ProGED.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-142">142</a></span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-132">132</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-133">133</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-134">134</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-135">135</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-136">136</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-137">137</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-138">138</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-139">139</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-140">140</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-141">141</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-142">142</a></span>
 <span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-143">143</a></span>
 <span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-144">144</a></span>
 <span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-145">145</a></span>
@@ -4236,42 +4203,32 @@ sample, or <code>None</code> if the derivation failed.</p>
 <span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-154">154</a></span>
 <span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-155">155</a></span>
 <span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-156">156</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-157">157</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-158">158</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-159">159</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-160">160</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-161">161</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-162">162</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-163">163</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-164">164</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-165">165</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-166">166</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-167">167</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-142" name="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-142"></a><span class="k">def</span><span class="w"> </span><span class="nf">ask</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">evaluator</span><span class="p">:</span> <span class="n">Evaluator</span><span class="p">,</span> <span class="n">state</span><span class="p">:</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">Candidate</span> <span class="o">|</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="n">Expression</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]:</span>
-<a id="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-143" name="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-143"></a><span class="w">    </span><span class="sd">"""Propose one sample from the grammar.</span>
-<a id="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-144" name="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-144"></a>
-<a id="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-145" name="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-145"></a><span class="sd">    A derivation that needs more than 1000 rule applications (expansions of a non-terminal), or</span>
-<a id="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-146" name="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-146"></a><span class="sd">    in which the grammar's constraints allow no rule, fails and is proposed as ``None`` (the</span>
-<a id="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-147" name="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-147"></a><span class="sd">    skip ``"not_expression"``). With ``skip_evaluated``, a sample evaluated before (with</span>
-<a id="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-148" name="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-148"></a><span class="sd">    ``canonicalise_constants``, up to constant labels) is proposed as the skip ``"evaluated"``;</span>
-<a id="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-149" name="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-149"></a><span class="sd">    with ``skip_rejected``, one that fails a required constraint's pre-check as the skip</span>
-<a id="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-150" name="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-150"></a><span class="sd">    ``"rejected"``.</span>
-<a id="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-151" name="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-151"></a>
-<a id="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-152" name="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-152"></a><span class="sd">    Returns:</span>
-<a id="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-153" name="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-153"></a><span class="sd">        A one-element list: a [Candidate][SRToolkit.approaches.approach.Candidate] holding the</span>
-<a id="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-154" name="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-154"></a><span class="sd">        sample, or ``None`` if the derivation failed.</span>
-<a id="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-155" name="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-155"></a><span class="sd">    """</span>
-<a id="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-156" name="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-156"></a>    <span class="k">assert</span> <span class="bp">self</span><span class="o">.</span><span class="n">_sampling_grammar</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>  <span class="c1"># set by the constructor or adapt; checked in start</span>
-<a id="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-157" name="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-157"></a>    <span class="n">tokens</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_sampling_grammar</span><span class="o">.</span><span class="n">generate_one</span><span class="p">(</span><span class="n">max_retries</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
-<a id="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-158" name="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-158"></a>    <span class="k">if</span> <span class="n">tokens</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-<a id="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-159" name="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-159"></a>        <span class="k">return</span> <span class="p">[</span><span class="kc">None</span><span class="p">]</span>
-<a id="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-160" name="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-160"></a>    <span class="c1"># One Expression, so the lookups below and the evaluation parse it once.</span>
-<a id="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-161" name="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-161"></a>    <span class="n">expr</span> <span class="o">=</span> <span class="n">Expression</span><span class="p">(</span><span class="n">tokens</span><span class="p">,</span> <span class="n">evaluator</span><span class="o">.</span><span class="n">symbol_library</span><span class="p">)</span>
-<a id="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-162" name="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-162"></a>    <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">skip_evaluated</span> <span class="ow">and</span> <span class="n">evaluator</span><span class="o">.</span><span class="n">get_model</span><span class="p">(</span><span class="n">expr</span><span class="p">)</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-<a id="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-163" name="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-163"></a>        <span class="k">return</span> <span class="p">[</span><span class="n">Candidate</span><span class="p">(</span><span class="n">expr</span><span class="p">,</span> <span class="n">skip</span><span class="o">=</span><span class="s2">"evaluated"</span><span class="p">)]</span>
-<a id="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-164" name="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-164"></a>    <span class="c1"># An unparseable sample cannot be pre-checked; it is evaluated (as "invalid").</span>
-<a id="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-165" name="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-165"></a>    <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">skip_rejected</span> <span class="ow">and</span> <span class="n">expr</span><span class="o">.</span><span class="n">parses</span> <span class="ow">and</span> <span class="n">evaluator</span><span class="o">.</span><span class="n">check_constraints</span><span class="p">(</span><span class="n">expr</span><span class="p">)[</span><span class="mi">0</span><span class="p">]:</span>
-<a id="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-166" name="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-166"></a>        <span class="k">return</span> <span class="p">[</span><span class="n">Candidate</span><span class="p">(</span><span class="n">expr</span><span class="p">,</span> <span class="n">skip</span><span class="o">=</span><span class="s2">"rejected"</span><span class="p">)]</span>
-<a id="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-167" name="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-167"></a>    <span class="k">return</span> <span class="p">[</span><span class="n">Candidate</span><span class="p">(</span><span class="n">expr</span><span class="p">)]</span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-157">157</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-132" name="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-132"></a><span class="k">def</span><span class="w"> </span><span class="nf">ask</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">evaluator</span><span class="p">:</span> <span class="n">Evaluator</span><span class="p">,</span> <span class="n">state</span><span class="p">:</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">Candidate</span> <span class="o">|</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="n">Expression</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]:</span>
+<a id="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-133" name="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-133"></a><span class="w">    </span><span class="sd">"""Propose one sample from the grammar.</span>
+<a id="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-134" name="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-134"></a>
+<a id="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-135" name="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-135"></a><span class="sd">    A derivation that needs more than 1000 rule applications (expansions of a non-terminal), or</span>
+<a id="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-136" name="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-136"></a><span class="sd">    in which the grammar's constraints allow no rule, fails and is proposed as ``None`` (the</span>
+<a id="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-137" name="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-137"></a><span class="sd">    skip ``"not_expression"``). A sample evaluated before (with ``canonicalise_constants``, up to</span>
+<a id="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-138" name="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-138"></a><span class="sd">    constant labels) is proposed as the skip ``"evaluated"``, and one that fails a required</span>
+<a id="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-139" name="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-139"></a><span class="sd">    constraint's pre-check as the skip ``"rejected"``. One that fails only a post-check is</span>
+<a id="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-140" name="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-140"></a><span class="sd">    evaluated, since post-checks need a scored model.</span>
+<a id="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-141" name="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-141"></a>
+<a id="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-142" name="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-142"></a><span class="sd">    Returns:</span>
+<a id="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-143" name="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-143"></a><span class="sd">        A one-element list: a [Candidate][SRToolkit.approaches.approach.Candidate] holding the</span>
+<a id="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-144" name="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-144"></a><span class="sd">        sample, or ``None`` if the derivation failed.</span>
+<a id="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-145" name="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-145"></a><span class="sd">    """</span>
+<a id="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-146" name="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-146"></a>    <span class="k">assert</span> <span class="bp">self</span><span class="o">.</span><span class="n">_sampling_grammar</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>  <span class="c1"># set by the constructor or adapt; checked in start</span>
+<a id="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-147" name="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-147"></a>    <span class="n">tokens</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_sampling_grammar</span><span class="o">.</span><span class="n">generate_one</span><span class="p">(</span><span class="n">max_retries</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+<a id="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-148" name="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-148"></a>    <span class="k">if</span> <span class="n">tokens</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+<a id="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-149" name="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-149"></a>        <span class="k">return</span> <span class="p">[</span><span class="kc">None</span><span class="p">]</span>
+<a id="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-150" name="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-150"></a>    <span class="c1"># One Expression, so the lookups below and the evaluation parse it once.</span>
+<a id="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-151" name="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-151"></a>    <span class="n">expr</span> <span class="o">=</span> <span class="n">Expression</span><span class="p">(</span><span class="n">tokens</span><span class="p">,</span> <span class="n">evaluator</span><span class="o">.</span><span class="n">symbol_library</span><span class="p">)</span>
+<a id="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-152" name="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-152"></a>    <span class="k">if</span> <span class="n">evaluator</span><span class="o">.</span><span class="n">get_model</span><span class="p">(</span><span class="n">expr</span><span class="p">)</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+<a id="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-153" name="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-153"></a>        <span class="k">return</span> <span class="p">[</span><span class="n">Candidate</span><span class="p">(</span><span class="n">expr</span><span class="p">,</span> <span class="n">skip</span><span class="o">=</span><span class="s2">"evaluated"</span><span class="p">)]</span>
+<a id="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-154" name="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-154"></a>    <span class="c1"># An unparseable sample cannot be pre-checked; it is evaluated (as "invalid").</span>
+<a id="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-155" name="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-155"></a>    <span class="k">if</span> <span class="n">expr</span><span class="o">.</span><span class="n">parses</span> <span class="ow">and</span> <span class="n">evaluator</span><span class="o">.</span><span class="n">check_constraints</span><span class="p">(</span><span class="n">expr</span><span class="p">)[</span><span class="mi">0</span><span class="p">]:</span>
+<a id="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-156" name="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-156"></a>        <span class="k">return</span> <span class="p">[</span><span class="n">Candidate</span><span class="p">(</span><span class="n">expr</span><span class="p">,</span> <span class="n">skip</span><span class="o">=</span><span class="s2">"rejected"</span><span class="p">)]</span>
+<a id="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-157" name="SRToolkit.approaches.ProGED.ProGED.ask--source--__codelineno-0-157"></a>    <span class="k">return</span> <span class="p">[</span><span class="n">Candidate</span><span class="p">(</span><span class="n">expr</span><span class="p">)]</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
@@ -4332,37 +4289,37 @@ sample, or <code>None</code> if the derivation failed.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>SRToolkit/approaches/ProGED.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-169">169</a></span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-159">159</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-160">160</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-161">161</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-162">162</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-163">163</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-164">164</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-165">165</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-166">166</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-167">167</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-168">168</a></span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-169">169</a></span>
 <span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-170">170</a></span>
 <span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-171">171</a></span>
 <span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-172">172</a></span>
 <span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-173">173</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-174">174</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-175">175</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-176">176</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-177">177</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-178">178</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-179">179</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-180">180</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-181">181</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-182">182</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-183">183</a></span>
-<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-184">184</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-169" name="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-169"></a><span class="nd">@classmethod</span>
-<a id="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-170" name="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-170"></a><span class="k">def</span><span class="w"> </span><span class="nf">from_dict</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">d</span><span class="p">:</span> <span class="nb">dict</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="s2">"ProGED"</span><span class="p">:</span>
-<a id="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-171" name="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-171"></a><span class="w">    </span><span class="sd">"""Rebuild the approach, including its grammar, from its ``to_dict`` output.</span>
-<a id="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-172" name="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-172"></a>
-<a id="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-173" name="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-173"></a><span class="sd">    Args:</span>
-<a id="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-174" name="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-174"></a><span class="sd">        d: A dict from [to_dict][SRToolkit.approaches.approach.Approach.to_dict].</span>
-<a id="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-175" name="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-175"></a>
-<a id="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-176" name="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-176"></a><span class="sd">    Returns:</span>
-<a id="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-177" name="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-177"></a><span class="sd">        The approach.</span>
-<a id="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-178" name="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-178"></a>
-<a id="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-179" name="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-179"></a><span class="sd">    See Also:</span>
-<a id="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-180" name="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-180"></a><span class="sd">        - [to_dict][SRToolkit.approaches.approach.Approach.to_dict]: save the approach.</span>
-<a id="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-181" name="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-181"></a><span class="sd">    """</span>
-<a id="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-182" name="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-182"></a>    <span class="k">if</span> <span class="n">d</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"grammar"</span><span class="p">)</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-<a id="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-183" name="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-183"></a>        <span class="n">d</span> <span class="o">=</span> <span class="p">{</span><span class="o">**</span><span class="n">d</span><span class="p">,</span> <span class="s2">"grammar"</span><span class="p">:</span> <span class="n">Grammar</span><span class="o">.</span><span class="n">from_dict</span><span class="p">(</span><span class="n">d</span><span class="p">[</span><span class="s2">"grammar"</span><span class="p">])}</span>
-<a id="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-184" name="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-184"></a>    <span class="k">return</span> <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">from_dict</span><span class="p">(</span><span class="n">d</span><span class="p">)</span>
+<span class="normal"><a href="#SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-174">174</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-159" name="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-159"></a><span class="nd">@classmethod</span>
+<a id="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-160" name="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-160"></a><span class="k">def</span><span class="w"> </span><span class="nf">from_dict</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">d</span><span class="p">:</span> <span class="nb">dict</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="s2">"ProGED"</span><span class="p">:</span>
+<a id="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-161" name="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-161"></a><span class="w">    </span><span class="sd">"""Rebuild the approach, including its grammar, from its ``to_dict`` output.</span>
+<a id="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-162" name="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-162"></a>
+<a id="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-163" name="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-163"></a><span class="sd">    Args:</span>
+<a id="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-164" name="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-164"></a><span class="sd">        d: A dict from [to_dict][SRToolkit.approaches.approach.Approach.to_dict].</span>
+<a id="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-165" name="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-165"></a>
+<a id="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-166" name="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-166"></a><span class="sd">    Returns:</span>
+<a id="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-167" name="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-167"></a><span class="sd">        The approach.</span>
+<a id="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-168" name="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-168"></a>
+<a id="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-169" name="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-169"></a><span class="sd">    See Also:</span>
+<a id="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-170" name="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-170"></a><span class="sd">        - [to_dict][SRToolkit.approaches.approach.Approach.to_dict]: save the approach.</span>
+<a id="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-171" name="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-171"></a><span class="sd">    """</span>
+<a id="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-172" name="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-172"></a>    <span class="k">if</span> <span class="n">d</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"grammar"</span><span class="p">)</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+<a id="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-173" name="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-173"></a>        <span class="n">d</span> <span class="o">=</span> <span class="p">{</span><span class="o">**</span><span class="n">d</span><span class="p">,</span> <span class="s2">"grammar"</span><span class="p">:</span> <span class="n">Grammar</span><span class="o">.</span><span class="n">from_dict</span><span class="p">(</span><span class="n">d</span><span class="p">[</span><span class="s2">"grammar"</span><span class="p">])}</span>
+<a id="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-174" name="SRToolkit.approaches.ProGED.ProGED.from_dict--source--__codelineno-0-174"></a>    <span class="k">return</span> <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">from_dict</span><span class="p">(</span><span class="n">d</span><span class="p">)</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>

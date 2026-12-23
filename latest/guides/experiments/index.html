@@ -3740,39 +3740,40 @@ jobs are never run again, and interrupted ones resume.</p>
 <a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="k">for</span> <span class="n">dataset</span> <span class="ow">in</span> <span class="n">datasets</span><span class="p">:</span>
 <a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>    <span class="n">dataset</span><span class="o">.</span><span class="n">budget</span> <span class="o">=</span> <span class="mi">2000</span>
 <a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>
-<a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a><span class="n">proged</span><span class="p">,</span> <span class="n">noskip</span> <span class="o">=</span> <span class="n">ProGED</span><span class="p">(),</span> <span class="n">ProGED</span><span class="p">(</span><span class="n">skip_evaluated</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"ProGED-noskip"</span><span class="p">)</span>
+<a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a><span class="n">proged</span> <span class="o">=</span> <span class="n">ProGED</span><span class="p">()</span>
 <a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a><span class="n">grid</span> <span class="o">=</span> <span class="n">ExperimentGrid</span><span class="p">(</span>
 <a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a>    <span class="n">datasets</span><span class="o">=</span><span class="n">datasets</span><span class="p">,</span>
-<a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a>    <span class="n">approaches</span><span class="o">=</span><span class="p">[</span><span class="n">proged</span><span class="p">,</span> <span class="n">noskip</span><span class="p">],</span>
+<a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a>    <span class="n">approaches</span><span class="o">=</span><span class="p">[</span><span class="n">proged</span><span class="p">],</span>
 <a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a>    <span class="n">num_experiments</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span>
 <a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a>    <span class="n">results_dir</span><span class="o">=</span><span class="s2">"runs/nguyen"</span><span class="p">,</span>
 <a id="__codelineno-0-16" name="__codelineno-0-16" href="#__codelineno-0-16"></a><span class="p">)</span>
 </code></pre></div>
 <p><code>datasets</code> also takes a whole benchmark (<code>datasets=Nguyen()</code>). The approaches of a grid need
-different names, so two variants of one approach are told apart by <code>name</code>. Seeds run from
-<code>initial_seed</code> (default 0). <code>callbacks</code>, <code>top_k</code>, <code>keep_all_models</code> and the checkpoint options of
-<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;evaluate_approach&lt;/span&gt;" href="../../references/dataset/dataset/#SRToolkit.dataset.dataset.Dataset.evaluate_approach">evaluate_approach</a> apply to every job.</p>
+different names, so give two variants of one approach, e.g. EDHiE with two population sizes, their
+own <code>name</code>. Seeds run from <code>initial_seed</code> (default 0). <code>callbacks</code>, <code>top_k</code>, <code>keep_all_models</code> and
+the checkpoint options of <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;evaluate_approach&lt;/span&gt;" href="../../references/dataset/dataset/#SRToolkit.dataset.dataset.Dataset.evaluate_approach">evaluate_approach</a>
+apply to every job.</p>
 <h2 id="running-jobs-and-tracking-progress">Running jobs and tracking progress</h2>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="k">for</span> <span class="n">job</span> <span class="ow">in</span> <span class="n">grid</span><span class="o">.</span><span class="n">jobs</span><span class="p">(</span><span class="n">state</span><span class="o">=</span><span class="s2">"remaining"</span><span class="p">):</span>  <span class="c1"># jobs that are neither done nor running</span>
 <a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>    <span class="n">job</span><span class="o">.</span><span class="n">run</span><span class="p">()</span>
 <a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>
 <a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="n">grid</span><span class="o">.</span><span class="n">progress</span><span class="p">()</span>
 </code></pre></div>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>8 jobs: 2 datasets × 2 approaches × 2 seeds
-<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>done 8 (100%)
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>4 jobs: 2 datasets × 1 approach × 2 seeds
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>done 4 (100%)
 <a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>
-<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>Dataset  ProGED  ProGED-noskip
-<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a>------------------------------
-<a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a>NG-1        2/2            2/2
-<a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a>NG-8        2/2            2/2
-<a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a>------------------------------
-<a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a>Total       4/4            4/4
+<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>Dataset  ProGED
+<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a>---------------
+<a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a>NG-1        2/2
+<a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a>NG-8        2/2
+<a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a>---------------
+<a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a>Total       4/4
 </code></pre></div>
 <p>A cell counts its done jobs out of all, then <code>▸n</code> running and <code>✗n</code> interrupted or crashed ones. A table
 wider than the terminal, or <code>progress(by=None)</code>, gets one row per dataset, noise condition and
 approach instead.
 Below the table, <code>progress()</code> lists the running, interrupted and crashed jobs, with their
-evaluations, best error and wall time so far. <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;jobs&lt;/span&gt;" href="../../references/experiments/experiment_grid/#SRToolkit.experiments.experiment_grid.ExperimentGrid.jobs">jobs</a>
+evaluations, best error and wall time so far, and the limit of the budget they are closest to. <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;jobs&lt;/span&gt;" href="../../references/experiments/experiment_grid/#SRToolkit.experiments.experiment_grid.ExperimentGrid.jobs">jobs</a>
 and <code>progress</code> take the same filters, by state, dataset, approach, seed and noise:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="n">grid</span><span class="o">.</span><span class="n">progress</span><span class="p">(</span><span class="n">approach</span><span class="o">=</span><span class="s2">"ProGED"</span><span class="p">,</span> <span class="n">state</span><span class="o">=</span><span class="s2">"remaining"</span><span class="p">,</span> <span class="n">by</span><span class="o">=</span><span class="s2">"dataset"</span><span class="p">)</span>  <span class="c1"># datasets in the columns</span>
 <a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="n">crashed</span> <span class="o">=</span> <span class="n">grid</span><span class="o">.</span><span class="n">jobs</span><span class="p">(</span><span class="n">state</span><span class="o">=</span><span class="s2">"crashed"</span><span class="p">,</span> <span class="n">dataset</span><span class="o">=</span><span class="s2">"NG-8"</span><span class="p">)</span>
@@ -3791,7 +3792,7 @@ compares approaches across noise (see
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;with_noise&lt;/span&gt;" href="../../references/dataset/dataset/#SRToolkit.dataset.dataset.Dataset.with_noise">Dataset.with_noise</a> for how it is scaled):</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="n">grid</span> <span class="o">=</span> <span class="n">ExperimentGrid</span><span class="p">(</span>
 <a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>    <span class="n">datasets</span><span class="o">=</span><span class="n">datasets</span><span class="p">,</span>
-<a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a>    <span class="n">approaches</span><span class="o">=</span><span class="p">[</span><span class="n">proged</span><span class="p">,</span> <span class="n">noskip</span><span class="p">],</span>
+<a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a>    <span class="n">approaches</span><span class="o">=</span><span class="p">[</span><span class="n">proged</span><span class="p">],</span>
 <a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a>    <span class="n">num_experiments</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span>
 <a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a>    <span class="n">results_dir</span><span class="o">=</span><span class="s2">"runs/nguyen-noise"</span><span class="p">,</span>
 <a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a>    <span class="n">noise_levels</span><span class="o">=</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mf">0.001</span><span class="p">,</span> <span class="mf">0.01</span><span class="p">,</span> <span class="mf">0.1</span><span class="p">],</span>

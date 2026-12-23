@@ -6216,7 +6216,7 @@ large run.</p>
       &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
   &lt;/span&gt;" href="../../utils/types/#SRToolkit.utils.types.EvalResult">EvalResult</a>, with the settings
 (success threshold, default constant, symbol library, metadata, limits) saved by the last
-session; <code>symbol_library</code> is <code>None</code> for a checkpoint written by SRToolkit 2.0.
+session.
 <code>deterministic</code> is <code>False</code> if the ranking of any session was not deterministic. Unlike
 <code>get_results</code>, <code>stop_reason</code> is <code>"interrupted"</code> if none was saved (the run crashed
 or is still going), and <code>checkpoint</code> refers to the file (its absolute path), so
@@ -6379,7 +6379,7 @@ checkpoint of a supported format version.</p>
 <a id="SRToolkit.evaluation.results.Results.from_checkpoint--source--__codelineno-0-641" name="SRToolkit.evaluation.results.Results.from_checkpoint--source--__codelineno-0-641"></a><span class="sd">    Returns:</span>
 <a id="SRToolkit.evaluation.results.Results.from_checkpoint--source--__codelineno-0-642" name="SRToolkit.evaluation.results.Results.from_checkpoint--source--__codelineno-0-642"></a><span class="sd">        New results with one [EvalResult][SRToolkit.utils.types.EvalResult], with the settings</span>
 <a id="SRToolkit.evaluation.results.Results.from_checkpoint--source--__codelineno-0-643" name="SRToolkit.evaluation.results.Results.from_checkpoint--source--__codelineno-0-643"></a><span class="sd">        (success threshold, default constant, symbol library, metadata, limits) saved by the last</span>
-<a id="SRToolkit.evaluation.results.Results.from_checkpoint--source--__codelineno-0-644" name="SRToolkit.evaluation.results.Results.from_checkpoint--source--__codelineno-0-644"></a><span class="sd">        session; ``symbol_library`` is ``None`` for a checkpoint written by SRToolkit 2.0.</span>
+<a id="SRToolkit.evaluation.results.Results.from_checkpoint--source--__codelineno-0-644" name="SRToolkit.evaluation.results.Results.from_checkpoint--source--__codelineno-0-644"></a><span class="sd">        session.</span>
 <a id="SRToolkit.evaluation.results.Results.from_checkpoint--source--__codelineno-0-645" name="SRToolkit.evaluation.results.Results.from_checkpoint--source--__codelineno-0-645"></a><span class="sd">        ``deterministic`` is ``False`` if the ranking of any session was not deterministic. Unlike</span>
 <a id="SRToolkit.evaluation.results.Results.from_checkpoint--source--__codelineno-0-646" name="SRToolkit.evaluation.results.Results.from_checkpoint--source--__codelineno-0-646"></a><span class="sd">        ``get_results``, ``stop_reason`` is ``"interrupted"`` if none was saved (the run crashed</span>
 <a id="SRToolkit.evaluation.results.Results.from_checkpoint--source--__codelineno-0-647" name="SRToolkit.evaluation.results.Results.from_checkpoint--source--__codelineno-0-647"></a><span class="sd">        or is still going), and ``checkpoint`` refers to the file (its absolute path), so</span>
