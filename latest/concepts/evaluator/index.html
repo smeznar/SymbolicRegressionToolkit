@@ -3874,7 +3874,7 @@ is stored as <code>"error"</code> instead, with a warning.</p>
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;status_counts&lt;/span&gt;" href="../../references/utils/types/#SRToolkit.utils.types.EvalResult.status_counts">status_counts</a>. Count every well-formed
 expression as valid, including rejected and undefined ones, and leave <code>"error"</code> out entirely,
 because those failures belong to the evaluation, not to the approach:</p>
-<div class="highlight"><pre><span></span><code><a id="SRToolkit.evaluation.evaluator--__codelineno-0-1" name="SRToolkit.evaluation.evaluator--__codelineno-0-1" href="#SRToolkit.evaluation.evaluator--__codelineno-0-1"></a><span class="n">counts</span> <span class="o">=</span> <span class="n">result</span><span class="o">.</span><span class="n">status_counts</span><span class="p">()</span>  <span class="c1"># per unique expression; per="call" counts every call</span>
+<div class="highlight"><pre><span></span><code><a id="SRToolkit.evaluation.evaluator--__codelineno-0-1" name="SRToolkit.evaluation.evaluator--__codelineno-0-1" href="#SRToolkit.evaluation.evaluator--__codelineno-0-1"></a><span class="n">counts</span> <span class="o">=</span> <span class="n">result</span><span class="o">.</span><span class="n">status_counts</span><span class="p">()</span>  <span class="c1"># per unique expression; count="proposed" counts every call</span>
 <a id="SRToolkit.evaluation.evaluator--__codelineno-0-2" name="SRToolkit.evaluation.evaluator--__codelineno-0-2" href="#SRToolkit.evaluation.evaluator--__codelineno-0-2"></a><span class="n">validity_rate</span> <span class="o">=</span> <span class="mi">1</span> <span class="o">-</span> <span class="n">counts</span><span class="p">[</span><span class="s2">"invalid"</span><span class="p">]</span> <span class="o">/</span> <span class="p">(</span><span class="nb">sum</span><span class="p">(</span><span class="n">counts</span><span class="o">.</span><span class="n">values</span><span class="p">())</span> <span class="o">-</span> <span class="n">counts</span><span class="p">[</span><span class="s2">"error"</span><span class="p">])</span>
 </code></pre></div>
 <h2 id="SRToolkit.evaluation.evaluator--stopping">Stopping</h2>
@@ -3914,7 +3914,7 @@ A dataset with targets does this after every finished run, unless its refit is d
   &lt;/span&gt;" href="../../references/utils/settings/#SRToolkit.utils.settings.RefitSettings">RefitSettings</a>). A ranking that does not use targets
 (<code>needs_targets</code> is <code>False</code>, e.g. BED) does not score fitted constants: they are stored, but
 the errors stay the same.</p>
-<p>Reevaluating is not a part of the search: it is not counted, recorded in <code>trace</code> or reported to
+<p>Reevaluating is not a part of the search: it is not counted, recorded in the history or reported to
 the callbacks, and <code>models</code>, <code>stop_reason</code> and a checkpoint stay as the search left them. So a
 run can succeed although its <code>stop_reason</code> is <code>"max_evaluations"</code>. Only the results
 (<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;get_results&lt;/span&gt;" href="../../references/evaluation/evaluator/#SRToolkit.evaluation.evaluator.Evaluator.get_results">get_results</a>) get the new <code>error</code> and
@@ -4045,17 +4045,24 @@ records, the same as the dataset's, e.g. to build an LLM prompt. Neither mention
 the evaluator does not hide it: <code>ground_truth</code> is a public attribute, which an approach must not
 read.</p>
 <h2 id="SRToolkit.evaluation.evaluator--evaluation-trace">Evaluation trace</h2>
-<p>The evaluator records every counted call to
-<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;evaluate_expr&lt;/span&gt;" href="../../references/evaluation/evaluator/#SRToolkit.evaluation.evaluator.Evaluator.evaluate_expr">evaluate_expr</a> in order, and each
+<p>The evaluator records everything the approach puts forward in order: every counted call to
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;evaluate_expr&lt;/span&gt;" href="../../references/evaluation/evaluator/#SRToolkit.evaluation.evaluator.Evaluator.evaluate_expr">evaluate_expr</a> and every skip. Each
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;EvalResult&lt;/span&gt;
 
 
   &lt;span class=&quot;doc doc-labels&quot;&gt;
       &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt;" href="../../references/utils/types/#SRToolkit.utils.types.EvalResult">EvalResult</a> carries this record as <code>trace</code>: <code>trace[k]</code> is the
-index into <code>all_models</code> of the expression requested by call <code>k + 1</code>. Cache hits appear as
-repeated indices, since they count toward <code>max_evaluations</code>; calls made after evaluation stopped
-are not recorded. Three methods derive the usual fixed-target and fixed-budget quantities from it:</p>
+  &lt;/span&gt;" href="../../references/utils/types/#SRToolkit.utils.types.EvalResult">EvalResult</a> carries this record as its
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;RunHistory&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt;" href="../../references/utils/types/#SRToolkit.utils.types.RunHistory">history</a>. <code>result.trace()[k]</code> is the index into <code>all_models</code> of
+the expression requested by call <code>k + 1</code>. Cache hits appear as repeated indices, since they count
+toward <code>max_evaluations</code>; calls made after evaluation stopped are not recorded. Three methods derive
+the usual fixed-target and fixed-budget quantities from it. They count calls by default; <code>count</code> chooses
+something else (see <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.utils.types&lt;/span&gt;" href="../../references/utils/types/#SRToolkit.utils.types">What is counted</a>), e.g. the unique models:</p>
 <ul>
 <li><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;best_so_far&lt;/span&gt;" href="../../references/utils/types/#SRToolkit.utils.types.EvalResult.best_so_far">best_so_far</a>: the calls at which the best error
   strictly improved;</li>
@@ -4078,8 +4085,8 @@ bound, and a <code>None</code> from <code>calls_to_threshold</code> is censored 
   &lt;/span&gt;" href="../../references/utils/types/#SRToolkit.utils.types.EvalResult.extended">extended</a> (see Extending runs
 below), before comparing approaches.</p>
 <h2 id="SRToolkit.evaluation.evaluator--storage">Storage</h2>
-<p><code>models</code> and <code>trace</code> are read-only views of a SQLite database, in memory by default or in the
-<code>checkpoint</code> file, which keeps memory constant during long runs (see
+<p><code>models</code> is a read-only view of a SQLite database, which also holds the history. It is in memory by
+default or in the <code>checkpoint</code> file, which keeps memory constant during long runs (see
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.evaluation.model_store&lt;/span&gt;" href="../../references/evaluation/model_store/#SRToolkit.evaluation.model_store">model_store</a>). <code>se.models[i]</code> returns a new
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ModelResult&lt;/span&gt;
 
@@ -4092,7 +4099,7 @@ with <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbo
 loses only what was not committed). It is not thread-safe: call it from one thread at a time.
 With a <code>checkpoint</code>, any call that commits can raise <code>sqlite3.Error</code> if the write fails.</p>
 <h2 id="SRToolkit.evaluation.evaluator--checkpoints">Checkpoints</h2>
-<p>With <code>checkpoint=path</code> the evaluator writes the models and trace to that file as it goes, so a
+<p>With <code>checkpoint=path</code> the evaluator writes the models and history to that file as it goes, so a
 run that crashes, is killed or is stopped keeps what it evaluated: convert it to results with
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;from_checkpoint&lt;/span&gt;
 
