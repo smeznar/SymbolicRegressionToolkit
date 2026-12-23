@@ -63,6 +63,8 @@ Tested through `Evaluator.get_results` and `Results.from_checkpoint`.
 - `metadata["dataset_name"]` moves to `dataset_name`; the rest of the metadata stays. → `dataset_name_moves_out_of_metadata`
 - Approach name, top_k, threshold, default constant and limits are stored. → `result_stores_the_run_settings`
 - With a summary the result is compact: top models, no trace. → `compact_result_keeps_top_models_and_no_trace`
+- Reevaluated models rank by their new errors, alike in full and compact results. → `reevaluated_models_rank_alike_in_full_and_compact`
+- Trace measures describe the search, also after a reevaluation. → `search_measures_ignore_reevaluation`
 - Warns above the large-run model limit, not for a compact result. → `large_run_warns`
 
 **Guarantees**
@@ -77,8 +79,9 @@ Tested through `Evaluator.get_results` and `Results.from_checkpoint`.
 
 **Behaviour**
 - `None` prints every experiment in order with a header; an index prints one without. → `prints_every_experiment_in_order`, `prints_only_the_selected_experiment`
-- `model_scope` best / top / all selects the models of the detailed output. → `model_scope_selects_models`
+- `model_scope` pareto (default) / best / top / all selects the models of the detailed output. → `model_scope_selects_models`
 - A model line shows expression, error and parameters under `Models:`. → `detailed_model_line_shows_expression_error_params`
+- A model whose error improved after the search also shows `(search: ...)`. → `detailed_print_shows_the_search_error_of_improved_models`
 - Augmentation data is printed as its augmenter formats it, optionally filtered. → `augmentations_shown_as_formatted`
 - An augmenter that formats to "" leaves the output unchanged. → `empty_formatted_text_prints_nothing`
 - Metadata is printed only with `detailed`. → `prints_each_field_of_a_result`
@@ -148,7 +151,8 @@ Tested through `Evaluator.get_results` and `Results.from_checkpoint`.
 **Behaviour**
 - Equals the `get_results` result plus stop reason, also with the writer open or mid-run. → `from_checkpoint_equals_get_results`
 - `keep_all_models=False` gives the compact result of `get_results`. → `from_checkpoint_compact_equals_get_results`
-- Default arguments, wall time and limits are as for `get_results`. → `from_checkpoint_defaults_wall_time_and_limits_as_get_results`
+- Gives the errors and constants of the search, not reevaluated ones. → `from_checkpoint_gives_the_search_values`
+- Default arguments (top_k 100), wall time and limits are as for `get_results`. → `from_checkpoint_defaults_wall_time_and_limits_as_get_results`
 - Settings such as metadata come from the last session. → `from_checkpoint_uses_last_session_settings`
 - Reads committed calls without blocking the writer. → `from_checkpoint_sees_committed_calls_without_blocking_writer`
 - The checkpoint reference is the file's absolute path. → `from_checkpoint_sets_absolute_reference`

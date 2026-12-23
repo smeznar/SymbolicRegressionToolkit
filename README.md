@@ -104,7 +104,8 @@ has the ticked items:
 pip install git+https://github.com/smeznar/SymbolicRegressionToolkit
 ```
 
-- [x] Runs are scored on the test split automatically; augmenters take a `"pareto"` scope.
+- [x] After each run, the best expressions are refitted more thoroughly, re-ranked and scored on the test
+  split automatically.
 - [x] Resample the test data with different samplers, e.g. wider ranges to test extrapolation.
 - [x] Noisy targets: noisy copies of a dataset, and noise levels as an axis of experiment grids.
 - [x] Pluggable constant fitting: swap the optimiser for your own.

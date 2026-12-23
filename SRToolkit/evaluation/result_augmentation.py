@@ -4,6 +4,8 @@
   of the found expressions.
 - [ExpressionSimplifier][SRToolkit.evaluation.result_augmentation.ExpressionSimplifier]:
   simplified forms of the found expressions.
+- [Refit][SRToolkit.evaluation.result_augmentation.Refit]: the best expressions with constants
+  fitted again, more thoroughly.
 - [HoldoutMetric][SRToolkit.evaluation.result_augmentation.HoldoutMetric]: scores of the found
   models on held-out data.
 
@@ -16,33 +18,45 @@ already used on the result or on a model in scope, the data goes under the first
 ``name_2``, ... that is free on all of them, so applying an augmenter again keeps the earlier entry.
 The name is chosen per result: if only some results of a ``Results`` already use it, one
 ``augment`` call stores the data under different names in different results. Give the augmenter
-its own ``name`` to avoid that. ``scope`` is one of:
+its own ``name`` to avoid that. ``scope`` is one of these, or a list of several, which covers the
+models of each:
 
 - ``"best"``: only the best expression.
 - ``"top"``: the best expression and each of the result's top models.
 - ``"pareto"``: the best expression and each model on the result's
   [pareto_front][SRToolkit.utils.types.EvalResult.pareto_front].
-
-On a result that keeps only its top models, a model that is both among them and on the front gets
-the data in both places, whichever of the two scopes is used.
 - ``"all"``: the best expression and every evaluated model. The result must keep all its models
-  (a search run with ``keep_all_models=True``); otherwise ``write_results`` raises ``ValueError``.
+  (a search run with ``keep_all_models=True``); otherwise the augmenter is skipped with a warning.
 
 A result without models gets an entry without the best-expression key (e.g. no ``best_value``).
-Augmenters are saved
-and loaded with the results (``to_dict`` / ``from_dict``); a ``HoldoutMetric`` only with a built-in
-(string) metric. Custom augmenters need no registration: subclass
+Augmenters can be saved and loaded with ``to_dict`` / ``from_dict``, except a ``HoldoutMetric``
+whose metric is not a built-in one. Custom augmenters need no registration: subclass
 [ResultAugmenter][SRToolkit.evaluation.results.ResultAugmenter].
+
+## Refitting the best expressions
+
+A search fits the constants of every candidate quickly, so a right expression can end up with a bad
+error because the fit missed its constants. A dataset with targets ``y`` therefore refits the best
+expressions of every finished run and updates its results (see
+[RefitSettings][SRToolkit.utils.settings.RefitSettings]). Use ``Refit`` for results that were not
+refitted this way or to try another fit. Its error is the one the estimator reports on the training
+data (the RMSE for the built-in ones), not the error of the run's ranking. The default is the slow
+``"thorough"`` estimator
+([ThoroughLevenbergMarquardt][SRToolkit.evaluation.parameter_estimator.ThoroughLevenbergMarquardt]).
+
+Like every augmenter, ``Refit`` only adds data: the errors, the best expression and ``success`` do
+not change. The constants of a model are kept where the refit is not better.
 
 ## Scoring on held-out data
 
 ``HoldoutMetric`` scores each model in one of three ways:
 
 - **A built-in metric** (``"rmse"``, ``"r2"``, ``"nrmse"``, ``"mae"``, ``"mse"``) **or a callable**
-  ``metric(predict, X, y) -> float``: the model is evaluated on the held-out ``X`` with the
-  constants fitted during the search and compared with the held-out ``y``. This measures how well
-  the fitted model generalises. A model without fitted constants (e.g. from a BED search) is
-  first fitted on the held-out data.
+  ``metric(predict, X, y) -> float``: the model is evaluated on the held-out ``X`` with its
+  fitted constants (those of the last ``Refit``, if one was applied) and compared with the held-out
+  ``y``. This measures how well the fitted model generalises. A
+  model without fitted constants (e.g. from a BED search that was not refitted) is first fitted on
+  the held-out data.
 - **The same with** ``refit_constants=True``: every model's constants are fitted on the held-out
   data, which measures how well the expression's form fits new data. The values are marked as
   refit.
@@ -65,54 +79,57 @@ import hashlib
 import numbers
 import os
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any, Literal, cast
 
 import numpy as np
 
 from SRToolkit.evaluation.evaluator import _metric_function, evaluate_metric
-from SRToolkit.evaluation.parameter_estimator import FIT_METRICS, ParameterEstimator, estimator_class
+from SRToolkit.evaluation.parameter_estimator import (
+    FIT_METRICS,
+    ParameterEstimator,
+    estimator_class,
+)
 from SRToolkit.evaluation.ranking import RankingFunction
 from SRToolkit.evaluation.results import ResultAugmenter
 from SRToolkit.utils import SymbolLibrary, simplify
-from SRToolkit.utils.expression import Expression, _as_expression
+from SRToolkit.utils.expression import Expression, _as_expression, _with_fixed_constants
 from SRToolkit.utils.expression_constraints import _validate_limit
 from SRToolkit.utils.expression_simplifier import DefaultRules, SimplificationRules, _check_fold_mode
-from SRToolkit.utils.free_constants import Constant, _spec_key
-from SRToolkit.utils.settings import Settings
-from SRToolkit.utils.types import EvalResult, ModelResult
+from SRToolkit.utils.free_constants import Constant
+from SRToolkit.utils.settings import Settings, _check_scope
+from SRToolkit.utils.types import EvalResult, ModelResult, _model_key
 
 if TYPE_CHECKING:
     from SRToolkit.dataset.background_knowledge import BackgroundKnowledge
     from SRToolkit.dataset.data_split import DataSplit
 
 
-def _check_scope(scope: str, owner: str) -> str:
-    # Returns scope if it is "best", "top", "pareto" or "all"; ValueError naming owner otherwise.
-    if scope not in ("best", "top", "pareto", "all"):
-        raise ValueError(f"[{owner}] Invalid scope: {scope!r}. Must be one of 'best', 'top', 'pareto', 'all'.")
-    return scope
-
-
-def _scoped_models(results: EvalResult, scope: str, owner: str) -> list[ModelResult]:
-    # The models of results in scope; ValueError for "all" on a result without all its models.
-    if scope == "all":
+def _scoped_models(
+    results: EvalResult, scope: str | Sequence[str], owner: str, include_best: bool = False
+) -> list[ModelResult]:
+    # The models of results in scope (one name or several), each once; "best" has none, as its data
+    # goes on the result, unless include_best, which adds the best model to every scope. ValueError
+    # for "all" on a result without all its models.
+    scopes = [scope] if isinstance(scope, str) else scope
+    models = results.top_models(1) if include_best else []
+    if "all" in scopes:
         if results.summary is not None:
             raise ValueError(
                 f"[{owner}] scope='all' needs all models, but this result keeps only its top models "
                 "(keep_all_models=False)."
             )
         return results.all_models
-    if scope == "best":
-        return []
-    models = results.pareto_front() if scope == "pareto" else results.top_models()
+    if "top" in scopes:
+        models = models + results.top_models()
+    if "pareto" in scopes:
+        models = models + results.pareto_front()
     if results.summary is not None:
         # A compact result holds its top models and its front as separate copies: a model in both
         # gets the data on both.
         keys = {_model_key(model) for model in models}
-        others = results.top_models() if scope == "pareto" else results.pareto_front()
-        models = models + [m for m in others if _model_key(m) in keys and all(m is not x for x in models)]
-    return models
+        models = models + [m for m in [*results.top_models(), *results.pareto_front()] if _model_key(m) in keys]
+    return list({id(model): model for model in models}.values())
 
 
 def _free_name(name: str, results: EvalResult, models: list[ModelResult]) -> str:
@@ -125,9 +142,24 @@ def _free_name(name: str, results: EvalResult, models: list[ModelResult]) -> str
     return resolved
 
 
-def _model_key(model: ModelResult) -> tuple[tuple[str, ...], str]:
-    """Return the cache key of a model: its tokens and its constant specs."""
-    return tuple(model.expr), _spec_key(model.free_constants)
+def _check_task(
+    background_knowledge: "BackgroundKnowledge | None", settings: Settings | None, owner: str
+) -> "tuple[BackgroundKnowledge, Settings]":
+    """Return the arguments with ``None`` replaced by the defaults; ``TypeError`` naming ``owner`` for a wrong type."""
+    # Imported here: SRToolkit.dataset imports this module.
+    from SRToolkit.dataset.background_knowledge import BackgroundKnowledge
+
+    if background_knowledge is None:
+        background_knowledge = BackgroundKnowledge(SymbolLibrary.get_or_default())
+    if not isinstance(background_knowledge, BackgroundKnowledge):
+        raise TypeError(
+            f"[{owner}] background_knowledge must be a BackgroundKnowledge, got {type(background_knowledge).__name__}."
+        )
+    if settings is None:
+        settings = Settings()
+    if not isinstance(settings, Settings):
+        raise TypeError(f"[{owner}] settings must be a Settings, got {type(settings).__name__}.")
+    return background_knowledge, settings
 
 
 class ExpressionToLatex(ResultAugmenter):
@@ -136,13 +168,14 @@ class ExpressionToLatex(ResultAugmenter):
     Args:
         symbol_library: Symbol library whose LaTeX templates are used. ``None`` uses each result's
             own ``symbol_library`` (the active library if it has none).
-        scope: Which expressions to convert: ``"best"``, ``"top"``, ``"pareto"`` or ``"all"`` (see
-            [result_augmentation][SRToolkit.evaluation.result_augmentation]).
+        scope: Which expressions to convert: ``"best"``, ``"top"``, ``"pareto"``, ``"all"`` or a list of them
+            (see [result_augmentation][SRToolkit.evaluation.result_augmentation]).
         verbose: Warn when an expression cannot be converted. Otherwise its LaTeX is left out
             silently.
         name: Key under which the data is stored in ``augmentations``.
 
     Raises:
+        TypeError: If ``scope`` is not a string or a list of them.
         ValueError: If ``scope`` is not one of its values.
 
     See Also:
@@ -153,13 +186,13 @@ class ExpressionToLatex(ResultAugmenter):
     def __init__(
         self,
         symbol_library: SymbolLibrary | None = None,
-        scope: str = "top",
+        scope: str | Sequence[str] = "top",
         verbose: bool = False,
         name: str = "ExpressionToLatex",
     ) -> None:
         super().__init__(name)
         self.symbol_library = symbol_library
-        self.scope = _check_scope(scope, "ExpressionToLatex")
+        self.scope = _check_scope(scope, "[ExpressionToLatex] scope")
         self.verbose = verbose
 
     def _latex(self, model: ModelResult, symbol_library: SymbolLibrary | None) -> str | None:
@@ -182,7 +215,7 @@ class ExpressionToLatex(ResultAugmenter):
             results: The [EvalResult][SRToolkit.utils.types.EvalResult] to augment.
 
         Raises:
-            ValueError: If ``scope`` is ``"all"`` and *results* does not keep all its models.
+            ValueError: If ``scope`` has ``"all"`` and *results* does not keep all its models.
         """
         scoped = _scoped_models(results, self.scope, type(self).__name__)
         name = _free_name(self.name, results, scoped)
@@ -275,8 +308,8 @@ class ExpressionSimplifier(ResultAugmenter):
         symbol_library: Symbol library of the expressions. It also decides which of the
             [DefaultRules][SRToolkit.utils.expression_simplifier.DefaultRules] apply. ``None``
             uses each result's own ``symbol_library`` (the active library if it has none).
-        scope: Which expressions to simplify: ``"best"``, ``"top"``, ``"pareto"`` or ``"all"`` (see
-            [result_augmentation][SRToolkit.evaluation.result_augmentation]).
+        scope: Which expressions to simplify: ``"best"``, ``"top"``, ``"pareto"``, ``"all"`` or a list of them
+            (see [result_augmentation][SRToolkit.evaluation.result_augmentation]).
         verbose: Warn when an expression cannot be simplified. Otherwise its simplified form is
             left out silently.
         name: Key under which the data is stored in ``augmentations``.
@@ -288,7 +321,7 @@ class ExpressionSimplifier(ResultAugmenter):
         fold_aware: As in ``simplify``; ``None`` for its default.
 
     Raises:
-        TypeError: If a simplification setting has the wrong type (as in ``simplify``).
+        TypeError: If ``scope`` or a simplification setting has the wrong type.
         ValueError: If ``scope`` or a simplification setting is invalid; the message names it.
 
     See Also:
@@ -298,7 +331,7 @@ class ExpressionSimplifier(ResultAugmenter):
     def __init__(
         self,
         symbol_library: SymbolLibrary | None = None,
-        scope: str = "top",
+        scope: str | Sequence[str] = "top",
         verbose: bool = False,
         name: str = "ExpressionSimplifier",
         rules: SimplificationRules | None = None,
@@ -309,7 +342,7 @@ class ExpressionSimplifier(ResultAugmenter):
         fold_aware: bool | None = None,
     ) -> None:
         super().__init__(name)
-        self.scope = _check_scope(scope, "ExpressionSimplifier")
+        self.scope = _check_scope(scope, "[ExpressionSimplifier] scope")
         # Checked here, so a bad setting fails when the augmenter is built, not when it runs.
         # None means simplify's default and is not checked.
         if rules is not None and not isinstance(rules, SimplificationRules):
@@ -373,7 +406,7 @@ class ExpressionSimplifier(ResultAugmenter):
             results: The [EvalResult][SRToolkit.utils.types.EvalResult] to augment.
 
         Raises:
-            ValueError: If ``scope`` is ``"all"`` and *results* does not keep all its models.
+            ValueError: If ``scope`` has ``"all"`` and *results* does not keep all its models.
         """
         scoped = _scoped_models(results, self.scope, type(self).__name__)
         # The best model is usually also in the scoped models: simplify each expression once, as an
@@ -487,14 +520,254 @@ class ExpressionSimplifier(ResultAugmenter):
         )
 
 
+class Refit(ResultAugmenter):
+    """Augmenter that fits the constants of a result's best expressions again.
+
+    It only adds data: the errors, the best expression and ``success`` do not change. See
+    [Refitting the best expressions][SRToolkit.evaluation.result_augmentation].
+
+    Args:
+        data: The training data ``(X, y)`` of the search, of shapes ``(n_samples, n_features)`` and
+            ``(n_samples,)``.
+        scope: Which expressions can be refitted: ``"best"``, ``"top"``, ``"pareto"``, ``"all"`` or a
+            list of them (see [result_augmentation][SRToolkit.evaluation.result_augmentation]).
+        expressions: How many of them to refit at most, those with the lowest errors. ``None``: all.
+            Expressions without constants to fit are skipped and do not count.
+        background_knowledge: The search's task: its ``symbol_library`` and ``default_constant`` are
+            used. ``None``: only the active symbol library.
+        settings: The [Settings][SRToolkit.utils.settings.Settings] of the fit. ``None``: the
+            ``"thorough"`` estimator with all its starts.
+        seed: Seed of the fits' starting points. ``None``: fresh ones each time.
+        name: Key under which the data is stored in ``augmentations``.
+
+    Raises:
+        TypeError: If ``scope``, ``background_knowledge`` or ``settings`` has the wrong type, or the
+            ``estimator_class`` is not a ``ParameterEstimator`` subclass.
+        ValueError: If ``scope`` is not one of its values, ``expressions`` is less than 1, or ``y`` is
+            not 1-D with one value per row of ``X``.
+        ImportError: If the ``estimator_class`` cannot be imported.
+
+    See Also:
+        - [RefitSettings][SRToolkit.utils.settings.RefitSettings]: the refits a dataset does after
+          every run.
+        - [Evaluator.reevaluate][SRToolkit.evaluation.evaluator.Evaluator.reevaluate]: rank an
+          expression by its new constants.
+        - [HoldoutMetric][SRToolkit.evaluation.result_augmentation.HoldoutMetric]: score the refitted
+          models on held-out data.
+
+    Examples:
+        >>> from SRToolkit.evaluation import Evaluator
+        >>> X = np.linspace(1, 5, 50)[:, None]
+        >>> y = 2 * np.sin(3 * X[:, 0])
+        >>> evaluator = Evaluator(X, y, seed=1)
+        >>> _ = evaluator.evaluate_expr(["C", "*", "sin", "(", "C", "*", "X_0", ")"])
+        >>> results = evaluator.get_results()
+        >>> results.augment(Refit((X, y)))
+        >>> bool(results[0].top_models(1)[0].augmentations["refit"]["error"] < 1e-6)
+        True
+    """
+
+    def __init__(
+        self,
+        data: tuple[np.ndarray, np.ndarray],
+        scope: str | Sequence[str] = ("top", "pareto"),
+        expressions: int | None = None,
+        background_knowledge: "BackgroundKnowledge | None" = None,
+        settings: Settings | None = None,
+        seed: int | None = 0,
+        name: str = "refit",
+    ) -> None:
+        super().__init__(name)
+        self.scope = _check_scope(scope, "[Refit] scope")
+        if expressions is not None and expressions < 1:
+            raise ValueError(f"[Refit] expressions must be at least 1 or None, got {expressions}.")
+        self.expressions = expressions
+        if settings is None:
+            settings = Settings(estimation={"estimator_class": "thorough"})
+        background_knowledge, settings = _check_task(background_knowledge, settings, "Refit")
+        self._X, self._y = data
+        self.background_knowledge = background_knowledge
+        self.symbol_library = background_knowledge.symbol_library
+        self.settings = settings
+        self.seed = seed
+        self._estimator: ParameterEstimator = estimator_class(settings.estimation.estimator_class)(
+            self._X,
+            self._y,
+            self.symbol_library,
+            seed=seed,
+            settings=settings,
+            default_constant=background_knowledge.default_constant,
+        )
+
+    def _refit(self, results: EvalResult) -> list[tuple[ModelResult, dict[str, Any]]]:
+        """Return the refitted models of *results* with their entries, without storing anything."""
+        models = _scoped_models(results, self.scope, "Refit", include_best=True)
+        models = [m for m in models if m.status == "ok" and np.isfinite(m.error)]
+        selected = sorted({_model_key(m): m for m in models}.values(), key=lambda m: (m.error, len(m.expr)))
+        refitted: list[tuple[ModelResult, dict[str, Any]]] = []
+        fits = 0
+        for model in selected:
+            if fits == self.expressions:
+                break
+            try:
+                expr = Expression(model.expr, self.symbol_library, model.free_constants)
+                if all(spec.fixed for spec in expr.resolve(self._estimator.default_constant)):
+                    continue  # nothing to fit
+                fits += 1
+                parameters = model.parameters
+                error = float("inf")
+                if parameters is not None:
+                    # Scored by the estimator too, so that both errors are of the same measure.
+                    error = float(self._estimator.estimate_parameters(_with_fixed_constants(expr, parameters))[0])
+                    error = error if np.isfinite(error) else float("inf")
+                new_error, new_parameters = self._estimator.estimate_parameters(expr)
+            except Exception as e:
+                warnings.warn(f"[Refit] Error refitting '{''.join(model.expr)}': {e}")
+                continue
+            improved = bool(new_error < error * (1 - 1e-6))  # by more than rounding; False for nan
+            if improved:
+                error, parameters = float(new_error), new_parameters
+            if parameters is not None:
+                # A list, not an array, so that results can be compared with ==.
+                parameters = np.asarray(parameters).tolist()
+                refitted.append((model, {"error": error, "parameters": parameters, "improved": improved}))
+        return refitted
+
+    def write_results(self, results: EvalResult) -> None:
+        """Refit the best expressions of *results* and store their new constants.
+
+        Stores ``parameters``, their ``error`` and ``improved`` on each refitted model, also the best one.
+        Where the refit is not better (``improved`` is ``False``), the entry holds the model's own
+        constants. The result gets ``num_refitted``, the number of these models, improved or not,
+        and ``deterministic: False`` if the estimator is not deterministic.
+
+        Models the search could not score and models without constants to fit are left out. A model
+        also gets no entry if its fit raises (with a warning), or if neither the search nor the refit
+        found constants.
+
+        Args:
+            results: The [EvalResult][SRToolkit.utils.types.EvalResult] to augment.
+
+        Raises:
+            ValueError: If ``scope`` has ``"all"`` and *results* does not keep all its models.
+        """
+        entries = {_model_key(model): entry for model, entry in self._refit(results)}
+        models = _scoped_models(results, self.scope, "Refit", include_best=True)
+        name = _free_name(self.name, results, models)
+        data: dict[str, Any] = {"num_refitted": len(entries)}
+        if not self._estimator.deterministic:
+            data["deterministic"] = False
+        results.add_augmentation(name, data, self._type)
+        for model in models:
+            if _model_key(model) in entries:
+                model.add_augmentation(name, dict(entries[_model_key(model)]), self._type)
+
+    @classmethod
+    def format_eval_result(cls, data: dict[str, Any]) -> str:
+        """Return the lines print_results shows for the refit of a result.
+
+        Args:
+            data: The augmentation stored on the result (``num_refitted``, ``deterministic``).
+
+        Returns:
+            The number of refitted expressions, improved or not, followed by ``" (not reproducible)"``
+            if the entry has ``deterministic: False``.
+        """
+        marker = " (not reproducible)" if data.get("deterministic") is False else ""
+        return f"Refitted: {data['num_refitted']} expressions{marker}"
+
+    @classmethod
+    def format_model_result(cls, data: dict[str, Any]) -> str:
+        """Return the fragment print_results shows for a refitted model.
+
+        Args:
+            data: The augmentation stored on a model (``error``, ``parameters``, ``improved``).
+
+        Returns:
+            The new error and constants, or an empty string if the refit was not better.
+        """
+        if not data["improved"]:
+            return ""
+        return f"error={data['error']:.6g}, params={np.round(data['parameters'], 4).tolist()}"
+
+    def to_dict(self, base_path: str, name: str) -> dict:
+        """Serialize this augmenter and write its training data to ``base_path``.
+
+        The dictionary refers to the ``{name}_refit.npz`` file by its absolute path, so moving the
+        saved directory breaks loading.
+
+        Args:
+            base_path: Directory to write the training data into (created if missing).
+            name: Prefix of the data file name.
+
+        Returns:
+            A dictionary for [from_dict][SRToolkit.evaluation.result_augmentation.Refit.from_dict].
+        """
+        os.makedirs(base_path, exist_ok=True)
+        # Absolute, so loading does not depend on the working directory at save time.
+        data_path = os.path.abspath(os.path.join(base_path, f"{name}_refit.npz"))
+        np.savez(data_path, X=self._X, y=self._y)
+        return {
+            "format_version": 1,
+            "name": self.name,
+            "scope": self.scope,
+            "expressions": self.expressions,
+            "seed": self.seed,
+            "data": data_path,
+            "symbol_library": self.symbol_library.to_dict(),
+            "settings": self.settings.to_dict(),
+            "default_constant": cast(Constant, self.background_knowledge.default_constant).to_dict(),
+            "constant_bounds": list(self.background_knowledge.constant_bounds),
+        }
+
+    @staticmethod
+    def from_dict(data: dict) -> "Refit":
+        """Reconstruct the augmenter from the output of ``to_dict``.
+
+        Args:
+            data: A dictionary produced by
+                [to_dict][SRToolkit.evaluation.result_augmentation.Refit.to_dict]; its data file
+                must still exist.
+
+        Returns:
+            The augmenter.
+
+        Raises:
+            ValueError: If ``format_version`` is not ``1``.
+            ImportError: If the ``estimator_class`` or a custom section cannot be imported.
+        """
+        if data.get("format_version") != 1:
+            raise ValueError(
+                f"[Refit.from_dict] Unsupported format_version: {data.get('format_version')!r}. Expected 1."
+            )
+        with np.load(data["data"]) as arrays:
+            X, y = arrays["X"], arrays["y"]
+        # Imported here: SRToolkit.dataset imports this module.
+        from SRToolkit.dataset.background_knowledge import BackgroundKnowledge
+
+        background_knowledge = BackgroundKnowledge(
+            SymbolLibrary.from_dict(data["symbol_library"]),
+            constant_bounds=tuple(data["constant_bounds"]),
+            default_constant=Constant.from_dict(data["default_constant"]),
+        )
+        return Refit(
+            (X, y),
+            scope=data["scope"],
+            expressions=data["expressions"],
+            background_knowledge=background_knowledge,
+            settings=Settings.from_dict(data["settings"]),
+            seed=data["seed"],
+            name=data["name"],
+        )
+
+
 class HoldoutMetric(ResultAugmenter):
     """Augmenter that scores a result's models on held-out data.
 
     Use it to measure how the expressions found by a search perform on data the search never
-    saw. ``metric`` decides how a model is scored: with its fitted constants, refitted, or by a
-    ranking (see [Scoring on held-out data][SRToolkit.evaluation.result_augmentation]). A model
-    the search could not score gets ``nan``; one that fails on the held-out data gets ``nan`` and
-    a warning.
+    saw. A model is scored with its fitted constants (those of the last ``Refit``, if one was
+    applied), with constants fitted on the held-out data, or by a ranking (see
+    [Scoring on held-out data][SRToolkit.evaluation.result_augmentation]).
 
     Args:
         data: The held-out data: a [DataSplit][SRToolkit.dataset.data_split.DataSplit] (e.g.
@@ -504,8 +777,8 @@ class HoldoutMetric(ResultAugmenter):
             a callable ``metric(predict, X, y) -> float``, or a ``RankingFunction``. ``"r2"`` is
             stored as is (higher is better, unlike the others). A metric that needs targets (a
             name, a callable, or a ranking with ``needs_targets``) needs ``data`` with ``y``.
-        scope: Which models to score: ``"best"``, ``"top"``, ``"pareto"`` or ``"all"`` (see
-            [result_augmentation][SRToolkit.evaluation.result_augmentation]).
+        scope: Which models to score: ``"best"``, ``"top"``, ``"pareto"``, ``"all"`` or a list of them
+            (see [result_augmentation][SRToolkit.evaluation.result_augmentation]).
         ground_truth: Ground-truth expression, as a token list or an
             [Expression][SRToolkit.utils.expression.Expression] with its specs, for a
             ``RankingFunction`` metric that uses one (e.g. BED).
@@ -516,25 +789,23 @@ class HoldoutMetric(ResultAugmenter):
             ``RankingFunction`` metric's setup. ``None``: the defaults.
         seed: Seed for constant fitting and the ranking setup (e.g. BED point sampling). For a
             ranking, ``settings.evaluator.ranking_seed`` overrides it when set.
-        refit_constants: Fit every model's constants on the held-out data instead of reusing the
-            search's. The default estimator minimises the squared error whatever ``metric`` is; to
-            minimise ``metric`` itself (the RMSE for ``"r2"`` and ``"nrmse"``), set
-            ``settings.estimation.estimator_class`` to ``"minimize"``. Only for built-in metrics and
-            lower-is-better callables.
+        refit_constants: Fit every model's constants on the held-out data instead of reusing its
+            fitted ones. The default estimator minimises the squared error; to minimise ``metric``
+            itself (the RMSE for ``"r2"`` and ``"nrmse"``), set ``settings.estimation.estimator_class``
+            to ``"minimize"``. Only for built-in metrics and lower-is-better callables.
         name: Key under which the data is stored in ``augmentations``.
 
     Raises:
         ValueError: If ``scope`` or the ``metric`` name is unknown, ``X`` and ``y`` differ in
             length, a metric that needs targets gets data without ``y``, or
             ``refit_constants=True`` is combined with a ``RankingFunction``.
-        TypeError: If ``data``, ``metric``, ``ground_truth``, ``background_knowledge`` or
-            ``settings`` has the wrong type, or ``metric`` is a string or callable and
-            ``settings.estimation.estimator_class`` names something that is not a
+        TypeError: If an argument has the wrong type, or the ``estimator_class`` is not a
             ``ParameterEstimator`` subclass; the message names it.
-        ImportError: If ``metric`` is a string or callable and ``settings.estimation.estimator_class``
-            is an import path that cannot be imported.
+        ImportError: If the ``estimator_class`` cannot be imported.
 
     See Also:
+        - [Refit][SRToolkit.evaluation.result_augmentation.Refit]: fit the constants again on the
+          training data before scoring.
         - [Dataset.holdout_metric][SRToolkit.dataset.dataset.Dataset.holdout_metric]: a
           HoldoutMetric that scores a dataset's test split as its search did.
         - [RankingFunction][SRToolkit.evaluation.ranking.RankingFunction]: rankings usable as
@@ -558,7 +829,7 @@ class HoldoutMetric(ResultAugmenter):
         metric: str
         | Callable[[Callable[[np.ndarray], np.ndarray], np.ndarray, np.ndarray], float]
         | RankingFunction = "rmse",
-        scope: str = "top",
+        scope: str | Sequence[str] = ("top", "pareto"),
         ground_truth: list[str] | Expression | None = None,
         background_knowledge: "BackgroundKnowledge | None" = None,
         settings: Settings | None = None,
@@ -567,21 +838,8 @@ class HoldoutMetric(ResultAugmenter):
         name: str = "HoldoutMetric",
     ) -> None:
         super().__init__(name)
-        self.scope = _check_scope(scope, "HoldoutMetric")
-        # Imported here: SRToolkit.dataset imports this module.
-        from SRToolkit.dataset.background_knowledge import BackgroundKnowledge
-
-        if background_knowledge is None:
-            background_knowledge = BackgroundKnowledge(SymbolLibrary.get_or_default())
-        if not isinstance(background_knowledge, BackgroundKnowledge):
-            raise TypeError(
-                "[HoldoutMetric] background_knowledge must be a BackgroundKnowledge, got "
-                f"{type(background_knowledge).__name__}."
-            )
-        if settings is None:
-            settings = Settings()
-        if not isinstance(settings, Settings):
-            raise TypeError(f"[HoldoutMetric] settings must be a Settings, got {type(settings).__name__}.")
+        self.scope = _check_scope(scope, "[HoldoutMetric] scope")
+        background_knowledge, settings = _check_task(background_knowledge, settings, "HoldoutMetric")
         self.background_knowledge = background_knowledge
         self.symbol_library = background_knowledge.symbol_library
         self.settings = settings
@@ -609,6 +867,8 @@ class HoldoutMetric(ResultAugmenter):
                 array = np.ascontiguousarray(array)
                 digest.update(f"{array.dtype}|{array.shape}|".encode() + array.tobytes())
         self._data_hash = digest.hexdigest()
+        # Dataset sets this to False for its automatic scores, which must not see the test split.
+        self._fits_missing_constants = True
 
         if isinstance(metric, RankingFunction):
             self._metric_label = metric.name
@@ -650,7 +910,8 @@ class HoldoutMetric(ResultAugmenter):
                 self.settings,
             )
 
-    def _value(self, model: ModelResult) -> float:
+    def _value(self, model: ModelResult, refitted: list[float] | None) -> float:
+        # The score of model; refitted are its constants from a Refit, None if it was not refitted.
         # A model the search could not score (invalid, rejected e.g. for max_constants, ...) gets
         # NaN with every metric; scoring it here would make a rejected expression look like an answer.
         if model.status != "ok":
@@ -663,16 +924,23 @@ class HoldoutMetric(ResultAugmenter):
             if isinstance(self.metric, RankingFunction):
                 value = float(self.metric.score(expr).score)
             else:
-                # Reuse the model's fitted parameters when it has them (true generalization; an empty
-                # array is a valid fit of a constant-free expression). When it has none (results from
-                # a ranking that fits no constants, such as BED) or refit_constants is set, fit the
-                # free constants on the held-out data.
+                # Reuse the constants fitted on the training data when there are some (true
+                # generalization; an empty array is a valid fit of a constant-free expression). When
+                # there are none (results from a ranking that fits no constants, such as BED, without
+                # a refit) or refit_constants is set, fit them on the held-out data.
                 # __init__ rejects string/callable metrics without y, so it is set in this mode.
                 assert self._y is not None
-                parameters = None if self.refit_constants else model.parameters
+                fitted = model.parameters if refitted is None else np.array(refitted)
+                parameters = None if self.refit_constants else fitted
                 if parameters is None and expr.num_parameters == 0:
                     parameters = np.array([])  # nothing to fit
                 elif parameters is None:
+                    default = cast(Constant, self.background_knowledge.default_constant)
+                    free = not all(spec.fixed for spec in expr.resolve(default))
+                    if free and not self.refit_constants and not self._fits_missing_constants:
+                        # The same text for every model, so that Python shows it once.
+                        warnings.warn("[HoldoutMetric] Models without constants fitted on the training data get nan.")
+                        return float("nan")
                     fit_error, parameters = self._fit_parameters(expr)
                     if not np.isfinite(fit_error):
                         warnings.warn(f"[HoldoutMetric] No finite fit of '{tokens}' on the held-out data.")
@@ -714,19 +982,23 @@ class HoldoutMetric(ResultAugmenter):
         ``data_rows`` on the [EvalResult][SRToolkit.utils.types.EvalResult] and ``value``,
         ``metric`` and ``refit_constants`` on each model in ``scope``. ``data_hash`` (a short hash
         of the held-out arrays) and ``data_rows`` tell scores on different held-out data apart.
-        If at least one stored value came from a ranking or a constant fit that is not
-        deterministic, the result's entry also gets ``deterministic: False``. A value is ``nan`` for a model the
-        search could not score (no warning) or that fails on the held-out data (with a warning).
         ``"metric"`` is the ``metric`` string, the ranking's ``name``, or the callable's
         ``__name__`` (``"custom"`` if it has none).
+
+        ``refitted: True`` is added where the constants scored are ones that the last
+        [Refit][SRToolkit.evaluation.result_augmentation.Refit] improved. If at least one stored value
+        came from a ranking or a constant fit (also that of the ``Refit``) that is not deterministic,
+        the result's entry also gets ``deterministic: False``.
 
         Args:
             results: The [EvalResult][SRToolkit.utils.types.EvalResult] to augment.
 
         Raises:
-            ValueError: If ``scope`` is ``"all"`` and *results* does not keep all its models.
+            ValueError: If ``scope`` has ``"all"`` and *results* does not keep all its models.
         """
         scoped = _scoped_models(results, self.scope, type(self).__name__)
+        refits = [key for key, data in results.augmentations.items() if data.get("_type") == Refit._type]
+        refit = refits[-1] if refits else ""
         # The best model is also in the scoped models, so score each expression once: rescoring would
         # cost a fit each time and, with a refit, could give a different value.
         values: dict[tuple[tuple[str, ...], str], float] = {}
@@ -734,27 +1006,36 @@ class HoldoutMetric(ResultAugmenter):
         def value(model: ModelResult) -> float:
             key = _model_key(model)
             if key not in values:
-                values[key] = self._value(model)
+                values[key] = self._value(model, model.augmentations.get(refit, {}).get("parameters"))
             return values[key]
+
+        def refitted(model: ModelResult) -> bool:
+            return uses_refit and model.augmentations.get(refit, {}).get("improved", False)
 
         name = _free_name(self.name, results, scoped)
         labels = {"metric": self._metric_label, "refit_constants": self.refit_constants}
         # Which held-out data was scored, so entries from different data can be told apart.
         data = {"data_hash": self._data_hash, "data_rows": len(self._X), **labels}
+        uses_refit = not self.refit_constants and not isinstance(self.metric, RankingFunction)
         best = results.top_models(1)
         if best:
             data = {"best_value": value(best[0]), **data}
+            if refitted(best[0]):
+                data["refitted"] = True
         model_values = [value(model) for model in scoped]
         # Read after scoring: the estimator is built by the first fit.
         if isinstance(self.metric, RankingFunction):
             deterministic = self.metric.deterministic
         else:
             deterministic = self._estimator is None or self._estimator.deterministic
+        if results.augmentations.get(refit, {}).get("deterministic") is False:
+            deterministic = deterministic and not any(refitted(model) for model in [*best, *scoped])
         if not deterministic:
             data["deterministic"] = False
         results.add_augmentation(name, data, self._type)
         for model, model_value in zip(scoped, model_values):
-            model.add_augmentation(name, {"value": model_value, **labels}, self._type)
+            marker = {"refitted": True} if refitted(model) else {}
+            model.add_augmentation(name, {"value": model_value, **labels, **marker}, self._type)
 
     @classmethod
     def format_eval_result(cls, data: dict[str, Any]) -> str:
@@ -762,16 +1043,16 @@ class HoldoutMetric(ResultAugmenter):
 
         Args:
             data: The augmentation stored on the result (``best_value``, ``metric``,
-                ``refit_constants``, ``deterministic``).
+                ``refit_constants``, ``refitted``, ``deterministic``).
 
         Returns:
-            A display line, ending in ``" (not reproducible)"`` if the entry has
-            ``deterministic: False``, or an empty string if there is no value.
+            A display line, which says if the constants were refitted and if the score is not
+            reproducible, or an empty string if there is no value.
         """
         val = data.get("best_value", "")
         if val == "":
             return ""
-        refit = " (refit)" if data.get("refit_constants") else ""
+        refit = " (refit)" if data.get("refit_constants") else " (refitted constants)" if data.get("refitted") else ""
         marker = " (not reproducible)" if data.get("deterministic") is False else ""
         return f"Holdout {data['metric']}{refit} (best): {val}{marker}"
 

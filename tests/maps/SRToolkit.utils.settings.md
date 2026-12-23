@@ -71,21 +71,45 @@ messages) is not pinned: six mutants that change only that text survive (decided
 ## HoldoutSettings
 
 **Behaviour**
-- Defaults `enabled=True`, `metric=None`, `scope="pareto"`; name "holdout".
-  → `sections_have_documented_defaults[HoldoutSettings-scope-pareto]`, `builtin_section_names[holdout]`
+- Defaults `enabled=True`, `metric=None`, `scope=("top", "pareto")`; name "holdout".
+  → `sections_have_documented_defaults`, `builtin_section_names[holdout]`
 - Every listed metric, scope and enabled value is kept. → `accepts_every_listed_value`
+- A list of scopes is kept in order. → `scope_accepts_a_list`
 
 **Raises**
 - TypeError: non-bool `enabled`, non-str `metric` / `scope`. → `invalid_values_raise[enabled-int]`, `invalid_values_raise[scope-none]`
-- ValueError: unknown metric or scope; a ranking name (`"bed"`) is rejected (decided).
-  → `invalid_values_raise[metric-unknown]`, `invalid_values_raise[metric-bed]`
+- ValueError: unknown metric or scope, also inside a list; a ranking name (`"bed"`) is rejected (decided).
+  → `invalid_values_raise[scope-every-in-list]`, `invalid_values_raise[metric-unknown]`, `invalid_values_raise[metric-bed]`
 
-## Settings, Settings.evaluator, Settings.estimation, Settings.levenberg_marquardt, Settings.minimize, Settings.least_squares, Settings.rmse, Settings.bed, Settings.holdout, Settings.__eq__, Settings.__repr__, Settings.__reduce__, Settings.__setattr__
+## RefitSettings
+
+**Behaviour**
+- Defaults `enabled=True`, `scope=("top", "pareto")`, `steps=None`; name "refit". → `sections_have_documented_defaults`, `builtin_section_names[refit]`
+- A list of scopes is kept in order. → `scope_accepts_a_list`
+- Steps keep their order; `expressions` defaults to `None`. → `steps_keep_order_and_entries`
+- `steps=None`: all with 20 starts of `thorough`, then the 10 best with all. → `default_steps_are_all_with_20_starts_then_10_best`
+- A list with the default's scopes is the default. → `changed_lists_fields_differing_from_defaults[refit_default_scope_as_list]`
+- Equal iff the steps' saved forms are, custom sections included. → `section_equality`
+
+**Edge cases**
+- Every scope and `enabled=False` are kept. → `sections_accept_domain_boundaries`
+- A numpy int in `expressions` survives JSON. → `from_dict_round_trips_through_json[refit_numpy_expressions]`
+
+**Raises**
+- TypeError: wrong type of a field or step entry, unknown step key. → `refit_rejects_invalid`
+- ValueError: unknown or empty scope, no steps, no `settings`, `expressions` below 1. → `refit_rejects_invalid`
+
+**Not tested, on purpose**
+- The step dicts stay mutable. (decided: not pinned)
+- What the refit does in a run. (covered) by `test_refit_finds_constants_the_search_missed` and the tests after it in tests/test_dataset.py
+
+## Settings, Settings.evaluator, Settings.estimation, Settings.levenberg_marquardt, Settings.minimize, Settings.least_squares, Settings.rmse, Settings.bed, Settings.holdout, Settings.refit, Settings.__eq__, Settings.__repr__, Settings.__reduce__, Settings.__setattr__
 
 **Behaviour**
 - `levenberg_marquardt` is stored, with its smallest values, and saved. → `levenberg_marquardt_section_is_stored_and_saved`
 - A section is the given instance, a dict over defaults, or the defaults; `least_squares` included. → `section_properties_return_given_or_default`
 - `holdout=` as a dict over the defaults. → `section_properties_return_given_or_default[holdout_dict]`
+- `refit=` as a dict over the defaults. → `section_properties_return_given_or_default[refit_dict]`
 - `repr` shows only the changed fields of changed sections. → `repr_shows_only_changed_sections`
 - Equal iff their `to_dict` forms are equal. → `settings_equality`
 
@@ -121,6 +145,7 @@ messages) is not pinned: six mutants that change only that text survive (decided
 **Behaviour**
 - `to_dict` holds the format version and only changed fields. → `to_dict_saves_only_changed_fields`
 - `from_dict` rebuilds equal settings from JSON, input unchanged. → `from_dict_round_trips_through_json`
+- The steps of `refit` are rebuilt, custom sections included. → `from_dict_round_trips_through_json[refit_two_steps]`
 - A `_bundle` key resolves custom sections to the bundle. → `from_dict_binds_bundle_section_classes`
 
 **Edge cases**

@@ -71,7 +71,11 @@ _X1 = _X[:, :1]
 _X3 = np.array([[1.0], [2.0], [3.0]])
 _y3 = 2 * _X3[:, 0]
 _y3_affine = 2 * _X3[:, 0] + 2  # fitted by C_0*X_0 + C_0 with C_0 = 2
+_RMS_X = math.sqrt(14 / 3)  # root mean square of _X3, 2.1602
+_CX0 = ["C", "*", "X_0"]
 _E = ["C_0", "*", "X_0"]
+_BOUNDED_E = Expression(_E, free_constants=[Constant("C_0", bounds=(0.0, 1.0))])
+_MIXED = ["C", "*", "X_0", "+", "C_0", "*", "X_1", "+", "C", "*", "C_0"]  # parameters C, C_0, C
 _OUT_OF_BOUNDS = Constant("C_0", value=9.0)  # outside the default bounds (-5, 5)
 
 # Models 0 (X_0), 1 (C*X_0, error ~0), a hit, 2 (invalid), 3 (X_0+C), a hit: trace [0, 1, 0, 2, 3, 1].
@@ -128,6 +132,17 @@ def _fix(label, value):
 
 def _spec_se(**kwargs):
     return Evaluator(_X3, _y3, symbol_library=SymbolLibrary.default_symbols(1), seed=0, success_threshold=-1, **kwargs)
+
+
+def _bounded_se(calls, X=_X3, y=_y3, stop=True, **kwargs):
+    # A run on y = 2*x whose constants are held in [0, 1], stopped after the calls. The RMSE of c*x is
+    # |c - 2| * _RMS_X, so the search ends at c = 1 and c = 2, outside the bounds, is exact.
+    se = Evaluator(X, y, seed=0, constant_bounds=(0.0, 1.0), **kwargs)
+    for expr in calls:
+        se.evaluate_expr(expr)
+    if stop:
+        se.stop("done")
+    return se
 
 
 def _canon_se(lib=None, **kwargs):
@@ -251,6 +266,25 @@ class _FixedRanking(RankingFunction):
         return self.outcome
 
 
+class _ScriptedRanking(RankingFunction):
+    """Gives the next outcome at each score, or raises it if it is an exception."""
+
+    name = "scripted"
+    needs_targets = True
+
+    def __init__(self, *outcomes):
+        self.outcomes = iter(outcomes)
+
+    def setup(self, X, y, ground_truth, background_knowledge, seed, settings):
+        pass
+
+    def score(self, expr):
+        outcome = next(self.outcomes)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+
 class _RenamedRMSE(RMSERanking):
     name = "renamed_rmse"
 
@@ -323,6 +357,15 @@ class _Boom(ExpressionConstraint):
 class _BoomPost(ExpressionConstraint):
     def post_check(self, model):
         raise RuntimeError("boom")
+
+
+class _BoomAbove(ExpressionConstraint):
+    """Its post-check raises for a first parameter above 1.5."""
+
+    def post_check(self, model):
+        if model.parameters[0] > 1.5:
+            raise RuntimeError("boom")
+        return CheckResult()
 
 
 class _ReturnsBool(ExpressionConstraint):
@@ -2804,6 +2847,217 @@ class TestGetResults:
             se.get_results(top_k=top_k, keep_all_models=False)
 
 
+class TestReevaluate:
+    """Setup of most tests: y = 2*x and C in [0, 1], so the search ends at C = 1 with error _RMS_X."""
+
+    def test_reevaluate_puts_better_constants_in_the_results(self):
+        """Better constants replace the model's in the results only. (clause)"""
+        se = _bounded_se([_CX0])
+        model = se.reevaluate(_CX0, [2])
+        assert (model.error, model.parameters.tolist(), model.ranking_data) == (0.0, [2.0], {})
+        assert model.parameters.dtype == float  # also for ints
+        assert model.search_error == pytest.approx(_RMS_X, abs=1e-5)
+        assert model.search_parameters == pytest.approx([1.0], abs=1e-5)
+        run = se.get_results()[0]
+        assert (run.all_models, run.min_error, run.success) == ([model], 0.0, True)
+        model.error = model.parameters[0] = 9.0  # a copy: the results do not change
+        [stored] = se.get_results()[0].all_models
+        assert (stored.error, stored.parameters.tolist()) == (0.0, [2.0])
+
+    @pytest.mark.parametrize(
+        "second, kept",
+        [(1.75, 1.75), (1.25, 1.5), (2.5, 1.5)],
+        ids=["better-again", "worse-again", "equal-again"],
+    )
+    def test_reevaluate_keeps_the_best_constants_and_the_search_values(self, second, kept):
+        """Only an error below the current one counts; search_* stay. (clause)"""
+        se = _bounded_se([_CX0])
+        se.reevaluate(_CX0, [1.5])
+        model = se.reevaluate(_CX0, [second])
+        assert model.parameters.tolist() == [kept]
+        assert model.error == pytest.approx((2 - kept) * _RMS_X)
+        assert model.search_error == pytest.approx(_RMS_X, abs=1e-5)
+        assert model.search_parameters == pytest.approx([1.0], abs=1e-5)
+        assert se.get_results()[0].all_models == [model]
+
+    @pytest.mark.parametrize(
+        "make_kwargs, expr, parameters, warning",
+        [
+            (dict, _CX0, [0.5], None),
+            (dict, ["X_0"], [], None),
+            (lambda: {"required_constraints": [OutputBounds([[1.0]], upper=1.5)]}, _CX0, [2.0], None),
+            (lambda: {"required_constraints": [_BoomAbove()]}, _CX0, [2.0], "boom"),
+            (
+                lambda: {
+                    "ranking_function": _ScriptedRanking(
+                        RankingResult(score=1.0, parameters=np.array([1.0])), RuntimeError("boom")
+                    )
+                },
+                _CX0,
+                [2.0],
+                "boom",
+            ),
+            (
+                lambda: {
+                    "ranking_function": _ScriptedRanking(
+                        RankingResult(score=1.0, parameters=np.array([1.0])),
+                        RankingResult(score=0.1, parameters=np.array([2.0]), status="rejected"),
+                    )
+                },
+                _CX0,
+                [2.0],
+                None,
+            ),
+            # Rejected for C = 1; C = 2 would pass, but the model stays rejected.
+            (lambda: {"required_constraints": [OutputBounds([[1.0]], lower=1.5)]}, _CX0, [2.0], None),
+            # Decided: a failed model is returned before its parameters are checked.
+            (dict, ["X_0", "+"], [1.0], None),
+        ],
+        ids=[
+            "worse",
+            "no-constants",
+            "required-post-fails",
+            "required-post-raises",
+            "ranking-raises",
+            "ranking-rejects",
+            "rejected-model",
+            "invalid-model",
+        ],
+    )
+    def test_reevaluate_leaves_the_model_unchanged(self, make_kwargs, expr, parameters, warning):
+        """Constants not kept, or a failed model, change nothing. (clause)"""
+        se = _bounded_se([expr], **make_kwargs())
+        before = result_dict(se.get_results()[0])
+        with pytest.warns(UserWarning, match=warning) if warning else nullcontext():
+            model = se.reevaluate(expr, parameters)
+        assert (model, model.search_error) == (se.get_model(expr), None)
+        assert result_dict(se.get_results()[0]) == before
+
+    @pytest.mark.parametrize(
+        "bounds, before, after",
+        [
+            ({"upper": 1.5}, ["pre"], ["pre", "post"]),
+            ({"lower": 1.5}, ["pre", "post"], ["pre"]),
+        ],
+        ids=["appears", "disappears"],
+    )
+    def test_reevaluate_updates_advisory_post_violations(self, bounds, before, after):
+        """Post-check violations are those of the new constants. (clause)"""
+        # At x = 1 the output is 1 in the search and 2 after, 0.5 from the bound; 3 tokens exceed the limit by 1.
+        amounts = [1.0, 0.5]
+        se = _bounded_se([_CX0], advisory_constraints=[MaxTokens(2), OutputBounds([[1.0]], **bounds)])
+        se.reevaluate(_CX0, [2.0])
+        searched, final = se.get_model(_CX0), se.get_results()[0].all_models[0]
+        assert [v.stage for v in searched.advisory_violations] == before
+        assert [v.stage for v in final.advisory_violations] == after
+        assert [v.amount for v in searched.advisory_violations] == pytest.approx(amounts[: len(before)], abs=1e-5)
+        assert [v.amount for v in final.advisory_violations] == pytest.approx(amounts[: len(after)])
+
+    def test_reevaluate_is_not_a_part_of_the_search(self, tmp_path):
+        """Models, trace, counts, callbacks and checkpoint stay. (clause)"""
+        path, recorder = tmp_path / "run.sqlite", _Recorder()
+        se = _bounded_se([], stop=False, max_evaluations=3, checkpoint=path)
+        se.register_callbacks(recorder)
+        _evaluate(se, [["X_0"], _CX0, ["X_0"]])
+        searched = _snapshot(se)
+        events, best = list(recorder.events), list(recorder.best)
+        se.reevaluate(_CX0, [2.0])
+        run = se.get_results()[0]  # commits the checkpoint
+        assert (_snapshot(se), se.total_evaluations) == (searched, 3)
+        assert se.get_model(_CX0).to_dict() == searched[0][1]
+        assert (recorder.events, recorder.best) == (events, best)
+        assert (run.stop_reason, run.success, run.calls_to_threshold()) == ("max_evaluations", True, None)
+        se.close()
+        resumed = _bounded_se([], stop=False, max_evaluations=3, checkpoint=path, resume=True)
+        assert _snapshot(resumed) == searched
+        assert resumed.reevaluate(_CX0, [2.0]).error == 0.0
+        resumed.close()
+
+    @pytest.mark.parametrize(
+        "extra_symbol, X, y, tokens, specs, parameters",
+        [
+            (False, _X, 2 * _X[:, 0] + 3 * _X[:, 1] + 12, _MIXED, None, [2.0, 3.0, 4.0]),
+            (
+                False,
+                _X,
+                2 * _X[:, 0] + 3 * _X[:, 1] + 12,
+                _MIXED,
+                (Constant("C_0", bounds=(0.0, 1.0)),),
+                [2.0, 3.0, 4.0],
+            ),
+            (True, _X3, 2 * _X3[:, 0] + 10, ["C", "*", "X_0", "+", "C_0"], None, [2.0]),
+        ],
+        ids=["bare-repeated-labelled", "with-spec", "C_0-is-a-symbol"],
+    )
+    def test_reevaluate_fixes_each_parameter_in_order(self, extra_symbol, X, y, tokens, specs, parameters):
+        """The ranking gets each value as a fixed spec, in label order. (clause)"""
+        # Integers, so the right order is exact and any other gives an error above 0.
+        lib = SymbolLibrary.default_symbols(X.shape[1])
+        if extra_symbol:
+            lib.add_symbol("C_0", "lit", 5, "10.0")
+        ranking = _ExprRecordingRanking()
+        expr = tokens if specs is None else Expression(tokens, lib, specs)
+        se = _bounded_se([expr], X, y, symbol_library=lib, ranking_function=ranking)
+        model = se.reevaluate(expr, parameters)
+        assert (model.error, model.parameters.tolist()) == (0.0, parameters)
+        assert (model.expr, model.free_constants) == (tokens, specs)
+        resolved = ranking.received[-1].resolve(se.background_knowledge.default_constant)
+        assert [(c.fixed, c.value) for c in resolved] == [(True, value) for value in parameters]
+
+    def test_reevaluate_takes_only_the_stored_expression(self):
+        """The stored form is taken as it is, not simplified again. (clause)"""
+        given_expr = ["C", "*", "X_0", "+", "C", "*", "X_0", "+", "X_0"]
+        stored = ["C", "*", "X_0", "+", "X_0"]
+        simplify_once = {"simplify_expr": True, "fold_constants": "default", "simplify_max_iterations": 1}
+        se = _bounded_se([given_expr, _CX0], y=5 * _X3[:, 0], settings=Settings(evaluator=simplify_once))
+        # Simplifying the stored form again would give the other model.
+        assert (se.stored_tokens(given_expr), se.stored_tokens(stored)) == (stored, _CX0)
+        model = se.reevaluate(stored, [4.0])
+        assert (model.expr, model.error) == (stored, 0.0)  # 4*x + x = 5*x
+        assert se.get_results()[0].all_models == [model, se.models[1]]
+        with pytest.raises(ValueError, match="stored"):
+            se.reevaluate(given_expr, [2.0, 2.0])
+
+    def test_reevaluate_without_targets_only_stores_constants(self):
+        """Without targets, constants are stored but not scored. (clause)"""
+        # Decided: nothing is checked either. C = 3 breaks the required bound and meets the advisory one.
+        ranking = _CountingRanking()
+        se = _bounded_se(
+            [_CX0],
+            ranking_function=ranking,
+            required_constraints=[OutputBounds([[1.0]], upper=2.5)],
+            advisory_constraints=[OutputBounds([[1.0]], lower=2.5)],
+        )
+        searched = se.get_model(_CX0)
+        assert len(searched.advisory_violations) == 1
+        third = dataclasses.replace(
+            searched, parameters=np.array([3.0]), search_error=0.5, search_parameters=np.array([2.0])
+        )
+        assert se.reevaluate(_CX0, [3.0]) == third
+        assert se.get_results()[0].all_models == [third]
+        fourth = dataclasses.replace(third, parameters=np.array([4.0]))  # still with the search's values
+        assert se.reevaluate(_CX0, [4.0]) == fourth
+        assert (searched.error, searched.ranking_data, ranking.calls) == (0.5, {"k": 1}, 1)
+
+    @pytest.mark.parametrize(
+        "stop, expr, parameters, exc, match",
+        [
+            (False, _BOUNDED_E, [2.0], RuntimeError, "stop"),
+            (True, ["X_0"], [], ValueError, "stored"),
+            (True, _E, [2.0], ValueError, "stored"),
+            (True, _BOUNDED_E, [2.0, 3.0], ValueError, "parameters"),
+            (True, _BOUNDED_E, [float("nan")], ValueError, "parameters"),
+            (True, "C_0*X_0", [2.0], TypeError, "Expression"),
+        ],
+        ids=["not-stopped", "not-evaluated", "other-specs", "wrong-length", "nan", "str"],
+    )
+    def test_reevaluate_invalid_input_raises(self, stop, expr, parameters, exc, match):
+        """A running search, unknown model or bad parameters raise. (clause)"""
+        se = _bounded_se([_BOUNDED_E], stop=stop)
+        with pytest.raises(exc, match=match):
+            se.reevaluate(expr, parameters)
+
+
 # ── Checkpoints and snapshots ──────────────────────────────────────────────────
 
 
@@ -3111,6 +3365,12 @@ class TestCheckpoints:
             ),
             # The holdout section only scores the test split after the run, so it is no change.
             ({}, {"settings": Settings(holdout={"enabled": False, "metric": "r2", "scope": "top"})}, None),
+            # Nor is the refit section: it only changes the constants after the run.
+            (
+                {},
+                {"settings": Settings(refit={"enabled": False, "scope": "top", "steps": [{"settings": Settings()}]})},
+                None,
+            ),
         ],
         ids=[
             "X",
@@ -3156,6 +3416,7 @@ class TestCheckpoints:
             "ok-samplers-sequence-as-mapping",
             "ok-no-threshold",
             "ok-holdout-section",
+            "ok-refit-section",
         ],
     )
     def test_resume_compares_the_fingerprint(self, tmp_path, started, resumed, match):

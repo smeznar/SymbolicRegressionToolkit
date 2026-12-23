@@ -5,15 +5,15 @@ Tests: `tests/evaluation/test_result_augmentation.py`
 Not tested anywhere, on purpose: the exact wording of error and display messages. Tests match the key
 words a user needs. (wording)
 
-## ExpressionToLatex, ExpressionSimplifier, HoldoutMetric
+## ExpressionToLatex, ExpressionSimplifier, HoldoutMetric, Refit
 
 **Behaviour**
 - scope "best"/"top"/"all" selects the annotated models; the result always gets data. → `scope_selects_annotated_models`
-- Defaults annotate the top models under the class name. → `defaults_annotate_top_models_under_class_name`
+- Default scope: the top models, for HoldoutMetric and Refit also the front; default names. → `default_scope_and_name`
 - Data is stored under the given name, tagged with the class. → `data_stored_under_name`
 - A result without models gets an entry without the best key. → `result_without_models_gets_entry_without_best_key`
-- scope "all" on a compact result raises, nothing is written. → `scope_all_on_compact_result_raises`
-- scope "pareto" annotates the result and the models on the front. → `pareto_scope_annotates_front_models`
+- scope "all", also in a list, on a compact result raises, nothing is written. → `scope_all_on_compact_result_raises`
+- scope "pareto" covers the front, a list the models of each scope. → `pareto_and_list_scopes`
 - On a compact result, both copies of a model in scope (top list and front) get the data, the
   models only in the other list none. → `compact_result_annotates_copies_in_scope`
 - Applying again adds name_1, name_2 and keeps earlier entries. → `reapplying_uses_next_free_name`
@@ -27,7 +27,8 @@ words a user needs. (wording)
 - Neither the augmenter nor the result has a library (a 2.0 result): the active library is used. → `without_any_library_uses_active`
 
 **Raises**
-- ValueError: unknown scope. → `invalid_scope_raises`
+- ValueError: unknown scope, also in a list; an empty list (decided). → `invalid_scope_raises`
+- TypeError: a scope that is not a string or a list of them. → `invalid_scope_raises`
 - ValueError: unknown format_version in from_dict. → `from_dict_unknown_format_version_raises`
 
 **Regressions**
@@ -46,17 +47,19 @@ words a user needs. (wording)
 - A model that failed conversion gets no entry. → `failed_conversion_writes_no_model_entry[latex]`
 
 **Regressions**
-- An unknown scope raised a bare Exception "[RMSE augmenter]". → `invalid_scope_raises[latex]`
+- An unknown scope raised a bare Exception "[RMSE augmenter]". → `invalid_scope_raises`
 - from_dict left symbol_library a dict, so every conversion failed. → `round_trip_writes_same_data[latex]`
 
-## ExpressionToLatex.format_eval_result, ExpressionToLatex.format_model_result, ExpressionSimplifier.format_eval_result, ExpressionSimplifier.format_model_result, HoldoutMetric.format_eval_result, HoldoutMetric.format_model_result
+## ExpressionToLatex.format_eval_result, ExpressionToLatex.format_model_result, ExpressionSimplifier.format_eval_result, ExpressionSimplifier.format_model_result, HoldoutMetric.format_eval_result, HoldoutMetric.format_model_result, Refit.format_eval_result, Refit.format_model_result
 
 **Behaviour**
 - The stored value (and the metric) is shown. → `format_shows_value`
 - Empty string when the value is missing or empty. → `format_empty_without_value`
+- A Refit that was not better shows nothing. → `format_empty_without_value[refit-model-not-improved]`
 - A folded simplification is marked. → `format_marks_folded`
 - A refitted holdout value is marked, and only that differs. → `format_marks_refit`
-- A holdout line with deterministic: False ends in " (not reproducible)". → `format_marks_not_reproducible`
+- A holdout line says that a Refit's constants were scored. → `format_marks_refit[eval-refitted]`
+- A holdout or Refit line with deterministic: False ends in " (not reproducible)". → `format_marks_not_reproducible`
 
 ## ExpressionSimplifier.write_results, ExpressionSimplifier.to_dict, ExpressionSimplifier.from_dict
 
@@ -91,6 +94,9 @@ words a user needs. (wording)
 - A callable metric gets predict, X and y. → `callable_metric_gets_predict_and_holdout_data`
 - "metric" is the name, ranking name, `__name__` or "custom". → `metric_label`
 - refit_constants fits C on held-out data; a missing one is fitted too. → `refit_fits_constants_on_holdout`
+- Scores with a Refit's constants, marked where it improved them. → `scores_with_the_constants_of_a_refit`
+- The last Refit counts, also after saving; a model it did not cover uses the constants in the results (decided).
+  → `uses_last_refit_after_save_and_load`
 - settings reach the held-out fit. → `refit_uses_settings`
 - The refit uses the estimator the settings name. → `refit_uses_named_estimator`
 - With `minimize`, a refit minimises the metric (callable, mae); r2 is refitted by the RMSE. → `refit_minimises_metric`
@@ -124,10 +130,34 @@ words a user needs. (wording)
 ## HoldoutMetric.to_dict, HoldoutMetric.from_dict
 
 **Behaviour**
-- to_dict writes {name}_holdout.npz and refers to it by absolute path. → `to_dict_writes_data_file`
+- to_dict writes {name}_holdout.npz and refers to it by absolute path. → `to_dict_writes_data_file[holdout-r_holdout.npz]`
 
 **Regressions**
 - from_dict reset the background knowledge's constant_bounds. → `round_trip_writes_same_data[holdout]`
 
 **Raises**
 - NotImplementedError: a callable or ranking metric. → `to_dict_non_string_metric_raises`
+
+## Refit, Refit.write_results, Refit.to_dict, Refit.from_dict
+
+**Behaviour**
+- Stores constants, error, improved and num_refitted; changes nothing else. → `stores_new_constants_and_changes_nothing_else`
+- Constants change only if better by the estimator's own measure. → `keeps_constants_unless_refit_is_better`
+- Refits the lowest errors; skips models without constants to fit or without a score. → `refits_lowest_errors_that_have_constants`
+- A fit that raises warns and leaves no entry; undefined constants lose to defined ones. → `failed_fit`
+- "thorough" and seed 0 by default; settings, seed and default_constant reach the fit. → `fit_follows_settings_seed_and_background`
+- to_dict writes {name}_refit.npz and refers to it by absolute path. → `to_dict_writes_data_file[refit-r_refit.npz]`
+
+**Guarantees**
+- A JSON round trip keeps every setting. → `round_trip_writes_same_data[refit]`
+
+**Edge cases**
+- Better means by more than 1e-6 relative (decided). → `keeps_constants_unless_refit_is_better[better-by-5e-7]`, `keeps_constants_unless_refit_is_better[better-by-1e-5]`
+- An exact fit cannot improve. → `keeps_constants_unless_refit_is_better[already-exact]`
+
+**Raises**
+- ValueError, TypeError, ImportError for invalid arguments. → `refit_invalid_arguments_raise`
+- ValueError: unknown format_version in from_dict. → `from_dict_unknown_format_version_raises`
+
+**Not tested, on purpose**
+- That the default runs all 400 starts, `seed=None`, and the order of ties in error. (decided)

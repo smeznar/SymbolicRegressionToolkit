@@ -16,10 +16,13 @@ its library, the given one itself if nothing changes. Stored results are tokens:
 alongside.
 """
 
+import itertools
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import replace
 from typing import Any
+
+import numpy as np
 
 from .expression_tree import (
     ExpressionParseError,
@@ -382,13 +385,7 @@ def canonicalise(
     tokens = list(expr.tokens)
     symbol = sl.constant_symbol
     indices = _constant_indices(tokens, sl)
-    names = []
-    k = 0
-    for _ in range(len(set(indices))):
-        while f"{symbol}_{k}" in sl.symbols:
-            k += 1
-        names.append(f"{symbol}_{k}")
-        k += 1
+    names = _constant_names(sl, len(set(indices)))
     counts = Counter(indices)
     occurrences = iter(indices)
     result = []
@@ -399,6 +396,25 @@ def canonicalise(
         else:
             result.append(token)
     return expr if tuple(result) == expr.tokens else Expression(result, sl)
+
+
+def _constant_names(symbol_library: SymbolLibrary, n: int) -> list[str]:
+    # The first n labels of constants that are not symbols of the library.
+    labels = (f"{symbol_library.constant_symbol}_{k}" for k in itertools.count())
+    return list(itertools.islice((label for label in labels if label not in symbol_library.symbols), n))
+
+
+def _with_fixed_constants(expr: Expression, values: np.ndarray) -> Expression:
+    # expr with every parameter fixed at its value; bare constants are labelled to give them a spec.
+    sl = expr.symbol_library
+    names = _constant_names(sl, len(values))
+    occurrences = iter(_constant_indices(list(expr.tokens), sl))
+    tokens = [
+        names[next(occurrences)] if (s := sl.get(token)) is not None and s.type == "const" else token
+        for token in expr.tokens
+    ]
+    specs = [Constant(label=name, value=float(value), fixed=True) for name, value in zip(names, values)]
+    return Expression(tokens, sl, specs)
 
 
 def _as_expression(expr: Any, symbol_library: SymbolLibrary | None = None, name: str = "expr") -> Expression:

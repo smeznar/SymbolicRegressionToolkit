@@ -58,7 +58,7 @@ the `stacklevel` of warnings; the indentation of `grid.json`;
 ## ExperimentJob.run
 
 **Behaviour**
-- Saves what Dataset.evaluate_approach returns, full or compact. → `run_saves_same_result_as_evaluate_approach`
+- Saves the refitted result Dataset.evaluate_approach returns, full or compact. → `run_saves_same_result_as_evaluate_approach`
 - Callback events carry the job's names, limits, seed and experiment id. → `run_events_describe_the_job`
 - Adapts per adaptation_scope; "once" reuses a state path. → `run_adapts_as_scope_says`
 - An "experiment" job adapts on the dataset's X, knowledge and constraints. → `run_adapts_on_the_dataset_task`
@@ -88,7 +88,7 @@ the `stacklevel` of warnings; the indentation of `grid.json`;
 **Edge cases**
 - A search that raises does not call on_experiment_end; its lock file stays. (decided)
   → `unfinished_run_keeps_checkpoint_and_lock_file[search-raises]`
-- A finished checkpoint without a result gives the result and runs nothing. (decided)
+- A finished checkpoint without a result is refitted into the result and runs nothing. (decided)
   → `finished_checkpoint_gives_result_without_running`
 - Another process finished the job while this one took the lock: run skips, rerun raises. (decided)
   → `job_finished_while_taking_the_lock`
@@ -115,7 +115,7 @@ the `stacklevel` of warnings; the indentation of `grid.json`;
 
 **Behaviour**
 - Datasets, benchmarks and approaches may be single objects or lists. → `grid_accepts_single_list_or_benchmark`
-- Documented defaults: seeds from 0, top_k 20, no checkpoint, 300 s snapshots, all models. → `grid_defaults`
+- Documented defaults: seeds from 0, top_k 100, no checkpoint, 300 s snapshots, all models. → `grid_defaults`
 - A relative state path is made absolute. → `grid_relative_paths_are_made_absolute[adapted_states]`
 - Noise conditions: level 0 once, then every kind with every other level; noise_kinds None is
   gaussian; noise_levels / noise_kinds are normalised (floats, no duplicates, in order).

@@ -15,6 +15,7 @@ its class attribute ``name`` is its key in ``Settings``. The built-in sections a
 | ``rmse`` | [RMSESettings][SRToolkit.utils.settings.RMSESettings] | RMSE ranking |
 | ``bed`` | [BEDSettings][SRToolkit.utils.settings.BEDSettings] | BED ranking |
 | ``holdout`` | [HoldoutSettings][SRToolkit.utils.settings.HoldoutSettings] | test-split scoring after each run |
+| ``refit`` | [RefitSettings][SRToolkit.utils.settings.RefitSettings] | refitting the best expressions after each run |
 
 A section that is not given holds its defaults, so ``Settings()`` is the default run. Each
 component reads only its own sections, so one ``Settings`` can configure several rankings at once.
@@ -56,7 +57,7 @@ import dataclasses
 import json
 import math
 import numbers
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, ClassVar, Literal, Self
 
@@ -90,6 +91,16 @@ def _check_choice(value: Any, choices: tuple[str, ...], name: str) -> None:
         raise TypeError(f"[Settings] {name} must be a str, got {value!r}.")
     if value not in choices:
         raise ValueError(f"[Settings] {name} must be one of {list(choices)}, got {value!r}.")
+
+
+def _check_scope(scope: Any, name: str) -> str | tuple[str, ...]:
+    # A scope of the result augmenters: one of the names below, or several as a non-empty list or tuple.
+    names = tuple(scope) if isinstance(scope, (list, tuple)) else (scope,)
+    if not all(isinstance(n, str) for n in names):
+        raise TypeError(f"{name} must be a str or a list of them, got {scope!r}.")
+    if not names or any(n not in ("best", "top", "pareto", "all") for n in names):
+        raise ValueError(f"{name} must be 'best', 'top', 'pareto', 'all' or a list of them, got {scope!r}.")
+    return names if isinstance(scope, (list, tuple)) else scope
 
 
 class SettingsSection:
@@ -567,10 +578,13 @@ class HoldoutSettings(SettingsSection):
     [ExperimentGrid][SRToolkit.experiments.experiment_grid.ExperimentGrid] add the score to every
     finished run of a dataset with a ``test`` split, with the
     [HoldoutMetric][SRToolkit.evaluation.result_augmentation.HoldoutMetric] that
-    [Dataset.holdout_metric][SRToolkit.dataset.dataset.Dataset.holdout_metric] builds. Automatic
-    scoring never refits constants. If the score cannot be set up (e.g. the metric needs targets
-    and the test split has none), the run warns (``UserWarning``) and stays unscored. Changing this
-    section does not block resuming or extending a run.
+    [Dataset.holdout_metric][SRToolkit.dataset.dataset.Dataset.holdout_metric] builds. Scoring comes
+    after the refit (see [RefitSettings][SRToolkit.utils.settings.RefitSettings]) and uses its
+    constants; it never fits constants on the test split, so with a built-in ``metric`` a model
+    whose constants were not fitted (e.g. from BED, not refitted) gets ``nan``. If the score cannot
+    be set up (e.g. the metric needs targets and the test split has none), the run warns
+    (``UserWarning``) and stays unscored. Changing this section does not block resuming or extending
+    a run.
 
     Attributes:
         enabled: Score the test split after each finished run. Default ``True``.
@@ -578,13 +592,12 @@ class HoldoutSettings(SettingsSection):
             or ``None`` to follow the dataset's ranking (see
             [Dataset.holdout_metric][SRToolkit.dataset.dataset.Dataset.holdout_metric]). Default
             ``None``.
-        scope: Which models get a value: ``"best"``, ``"top"``, ``"pareto"`` or ``"all"`` (see
-            [result_augmentation][SRToolkit.evaluation.result_augmentation]). Default
-            ``"pareto"``.
+        scope: Which models get a value: ``"best"``, ``"top"``, ``"pareto"``, ``"all"`` or a list
+            of them (see [result_augmentation][SRToolkit.evaluation.result_augmentation]). Default
+            ``("top", "pareto")``.
 
     Raises:
-        TypeError: If ``enabled`` is not a bool, or ``metric`` / ``scope`` is not a string
-            (``metric`` may be ``None``).
+        TypeError: If ``enabled`` is not a bool, or ``metric`` / ``scope`` has the wrong type.
         ValueError: If ``metric`` or ``scope`` is not one of its values.
 
     See Also:
@@ -596,14 +609,116 @@ class HoldoutSettings(SettingsSection):
 
     enabled: bool = True
     metric: str | None = None
-    scope: str = "pareto"
+    scope: str | Sequence[str] = ("top", "pareto")
 
     def __post_init__(self) -> None:
         if not isinstance(self.enabled, bool):
             raise TypeError(f"[Settings] holdout.enabled must be a bool, got {self.enabled!r}.")
         if self.metric is not None:
             _check_choice(self.metric, tuple(REGRESSION_METRICS), "holdout.metric")
-        _check_choice(self.scope, ("best", "top", "pareto", "all"), "holdout.scope")
+        object.__setattr__(self, "scope", _check_scope(self.scope, "[Settings] holdout.scope"))
+
+
+class _RefitSteps(tuple):
+    # The checked steps of RefitSettings, each {"expressions": int | None, "settings": Settings}.
+
+    def __new__(cls, steps: Any) -> "_RefitSteps":
+        if not isinstance(steps, (list, tuple)) or not all(isinstance(step, Mapping) for step in steps):
+            raise TypeError(f"[Settings] refit.steps must be a list of dicts, got {steps!r}.")
+        if not steps:
+            raise ValueError("[Settings] refit.steps must not be empty; to turn refitting off, set refit.enabled.")
+        checked = []
+        for step in steps:
+            message = f"[Settings] A step of refit.steps has 'settings' and optionally 'expressions', got {list(step)}."
+            if not set(step) <= {"expressions", "settings"}:
+                raise TypeError(message)
+            if "settings" not in step:
+                raise ValueError(message)
+            if not isinstance(step["settings"], Settings):
+                raise TypeError(f"[Settings] refit.steps: settings must be a Settings, got {step['settings']!r}.")
+            expressions = step.get("expressions")
+            if expressions is not None:
+                expressions = _check_int(expressions, "refit.steps: expressions", 1)
+            checked.append({"expressions": expressions, "settings": step["settings"]})
+        return super().__new__(cls, checked)
+
+    def to_dict(self) -> list[dict[str, Any]]:
+        return [{**step, "settings": step["settings"].to_dict()} for step in self]
+
+    @classmethod
+    def from_dict(cls, data: list[dict[str, Any]]) -> "_RefitSteps":
+        return cls([{**step, "settings": Settings.from_dict(step["settings"])} for step in data])
+
+
+@dataclass(frozen=True, eq=False)
+class RefitSettings(SettingsSection):
+    """How a finished run's best expressions are refitted on its training data.
+
+    After every finished run of a dataset with ``y``
+    ([Dataset.evaluate_approach][SRToolkit.dataset.dataset.Dataset.evaluate_approach],
+    ``extend_run`` and grid jobs), slower fits look for better constants. The results hold the new
+    constants and errors, so the best expression and ``success`` can change (see
+    [Reevaluation][SRToolkit.evaluation.evaluator]). With a ranking without targets (e.g. BED) only
+    the constants change; with others, only the best expression of a successful run is refitted.
+
+    By default this takes about 15 s per unsuccessful run with 1000 rows; ``enabled=False`` turns it
+    off. The run's seed and fitting settings are not used, so all approaches are refitted alike. If a
+    refit fails, the run warns (``UserWarning``) and is kept. Changing this section does not block
+    resuming or extending a run.
+
+    Attributes:
+        enabled: Refit after each finished run. Default ``True``.
+        scope: Which expressions to refit, if they have constants to fit: ``"best"``, ``"top"``,
+            ``"pareto"``, ``"all"`` or a list of them (see
+            [result_augmentation][SRToolkit.evaluation.result_augmentation]). Default ``("top", "pareto")``.
+        steps: The refits, a non-empty list of dicts. Each takes the best expressions of ``scope``,
+            ranked by the results of the step before. Keys of a step:
+
+            - ``"settings"``: the [Settings][SRToolkit.utils.settings.Settings] of the fit. What they
+              leave out holds the defaults, so name ``"thorough"`` to use that estimator.
+            - ``"expressions"``: how many to refit at most, a positive int, or ``None`` (default) for
+              all of ``scope``.
+
+            Default ``None``: all of ``scope`` with 20 starts of ``"thorough"``, then the 10 best
+            with all its starts (400).
+
+    Raises:
+        TypeError: If a field or an entry of a step has the wrong type, or a step has an unknown key.
+        ValueError: If a field or an entry of a step is not one of its values or out of range, or a
+            step has no ``"settings"``.
+
+    See Also:
+        - [Refit][SRToolkit.evaluation.result_augmentation.Refit]: refit any results by hand.
+
+    Examples:
+        >>> fit = Settings(estimation={"estimator_class": "thorough", "num_starts": 5})
+        >>> settings = Settings(refit={"steps": [{"expressions": 50, "settings": fit}]})
+        >>> settings.refit.steps[0]["settings"].estimation.num_starts
+        5
+    """
+
+    name: ClassVar[str] = "refit"
+
+    enabled: bool = True
+    scope: str | Sequence[str] = ("top", "pareto")
+    # The default is not spelled out: its Settings would hold a refit section with the same default.
+    steps: Sequence[Mapping[str, Any]] | None = field(default=None, metadata={"codec": _RefitSteps})
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.enabled, bool):
+            raise TypeError(f"[Settings] refit.enabled must be a bool, got {self.enabled!r}.")
+        object.__setattr__(self, "scope", _check_scope(self.scope, "[Settings] refit.scope"))
+        if self.steps is not None:
+            object.__setattr__(self, "steps", _RefitSteps(self.steps))
+
+    def _steps(self) -> Sequence[Mapping[str, Any]]:
+        # The steps, with the default ones for None.
+        if self.steps is not None:
+            return self.steps
+        return [
+            {"expressions": None, "settings": Settings(estimation={"estimator_class": "thorough", "num_starts": 20})},
+            {"expressions": 10, "settings": Settings(estimation={"estimator_class": "thorough"})},
+        ]
 
 
 _BUILT_IN: dict[str, type[SettingsSection]] = {
@@ -615,6 +730,7 @@ _BUILT_IN: dict[str, type[SettingsSection]] = {
     "bed": BEDSettings,
     "holdout": HoldoutSettings,
     "levenberg_marquardt": LevenbergMarquardtSettings,
+    "refit": RefitSettings,
 }
 
 
@@ -662,6 +778,7 @@ class Settings:
         holdout: [HoldoutSettings][SRToolkit.utils.settings.HoldoutSettings] or a dict.
         levenberg_marquardt:
             [LevenbergMarquardtSettings][SRToolkit.utils.settings.LevenbergMarquardtSettings] or a dict.
+        refit: [RefitSettings][SRToolkit.utils.settings.RefitSettings] or a dict.
         **custom: Custom sections, each an instance of its class under its ``name``.
 
     Raises:
@@ -688,6 +805,7 @@ class Settings:
         bed: BEDSettings | Mapping[str, Any] | None = None,
         holdout: HoldoutSettings | Mapping[str, Any] | None = None,
         levenberg_marquardt: LevenbergMarquardtSettings | Mapping[str, Any] | None = None,
+        refit: RefitSettings | Mapping[str, Any] | None = None,
         **custom: SettingsSection,
     ) -> None:
         given = {
@@ -699,6 +817,7 @@ class Settings:
             "bed": bed,
             "holdout": holdout,
             "levenberg_marquardt": levenberg_marquardt,
+            "refit": refit,
             **custom,
         }
         sections = {name: _as_section(name, value, None) for name, value in given.items() if value is not None}
@@ -748,6 +867,11 @@ class Settings:
     def levenberg_marquardt(self) -> LevenbergMarquardtSettings:
         """The ``levenberg_marquardt`` section."""
         return self._sections["levenberg_marquardt"]  # type: ignore[return-value]
+
+    @property
+    def refit(self) -> RefitSettings:
+        """The ``refit`` section."""
+        return self._sections["refit"]  # type: ignore[return-value]
 
     def get[S: SettingsSection](self, cls: type[S]) -> S:
         """Return the section stored under ``cls.name``, or ``cls()`` (its defaults) if there is none.

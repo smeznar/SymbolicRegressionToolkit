@@ -19,8 +19,10 @@ from SRToolkit.approaches.approach import Approach
 from SRToolkit.dataset import Dataset, data_cache
 from SRToolkit.dataset.sampling import UniformSampling
 from SRToolkit.evaluation.callbacks import Callback
+from SRToolkit.evaluation.parameter_estimator import ParameterEstimator, StartResult
 from SRToolkit.experiments import ExperimentGrid
 from SRToolkit.utils.expression_tree import Node
+from SRToolkit.utils.settings import Settings
 
 # --- Expressions -----------------------------------------------------------------------------
 
@@ -420,11 +422,47 @@ class OnceApproach(SteppedApproach):
         return super().ask(evaluator, state)
 
 
+# --- Refits after a run ------------------------------------------------------------------------
+
+
+class FitsAt1(ParameterEstimator):
+    """Puts every free constant at ``value`` (1), whatever the data: a search that misses, or a refit."""
+
+    value = 1.0
+
+    def fit_one(self, problem, x0, rng):
+        point = np.full(problem.n_free, self.value)
+        return StartResult(point, problem.objective(point))
+
+
+class FitsAt1p9(FitsAt1):
+    value = 1.9
+
+
+class FitsAt2(FitsAt1):
+    value = 2.0
+
+
+def fit_with(estimator, **estimation):
+    """Settings whose fits use the class ``estimator``, given by its import path."""
+    path = f"{estimator.__module__}.{estimator.__qualname__}"
+    return Settings(estimation={"estimator_class": path, **estimation})
+
+
+def refit_with(*steps, **estimation):
+    """Settings of a search with ``FitsAt1`` and one refit step per entry of ``steps``: an estimator
+    class, or ``(class, expressions)`` to refit at most that many."""
+    pairs = [step if isinstance(step, tuple) else (step, None) for step in steps]
+    refit = {"steps": [{"expressions": n, "settings": fit_with(estimator)} for estimator, n in pairs]}
+    return Settings(estimation={"estimator_class": f"{FitsAt1.__module__}.FitsAt1", **estimation}, refit=refit)
+
+
 # --- Experiment grids ------------------------------------------------------------------------
 
 
-def make_dataset(name="ds1", benchmark="unit_test", version="1.0.0", max_evaluations=-1):
-    """A small, network-free sample-source dataset (no arrays embedded in config)."""
+def make_dataset(name="ds1", benchmark="unit_test", version="1.0.0", max_evaluations=-1, settings=None):
+    """A small, network-free sample-source dataset (no arrays embedded in config). Without
+    ``settings`` the (slow) refit after each run is off."""
     return Dataset.from_samplers(
         ground_truth=["X_0", "*", "X_0"],
         samplers=[UniformSampling(0.5, 5.0)],
@@ -434,6 +472,7 @@ def make_dataset(name="ds1", benchmark="unit_test", version="1.0.0", max_evaluat
         benchmark=benchmark,
         version=version,
         max_evaluations=max_evaluations,
+        settings=Settings(refit={"enabled": False}) if settings is None else settings,
     )
 
 

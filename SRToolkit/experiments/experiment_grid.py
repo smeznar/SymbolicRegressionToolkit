@@ -205,7 +205,7 @@ class ExperimentInfo:
         result_path: Path of the result file, ending in ``.json``, or a directory (an existing
             one, or a path ending in a separator), in which case the result is
             ``exp_{seed}.json`` there.
-        top_k: Number of top-ranked expressions kept in the result. Default ``20``.
+        top_k: Number of top-ranked expressions kept in the result. Default ``100``.
         adapted_state_path: Path of the adapted state of a ``"once"``-scoped approach: loaded if
             it exists, else created. ``None``: adapt on every run without saving.
         keep_checkpoint: Keep the job's checkpoint after its result is saved, e.g. to inspect all
@@ -225,12 +225,12 @@ class ExperimentInfo:
     Examples:
         >>> info = ExperimentInfo(seed=42, result_path="/results/exp_42.json")
         >>> info.top_k
-        20
+        100
     """
 
     seed: int
     result_path: str
-    top_k: int = 20
+    top_k: int = 100
     adapted_state_path: str | None = None
     keep_checkpoint: bool = False
     snapshot_interval: float | None = 300.0
@@ -424,15 +424,16 @@ class ExperimentJob:
         (``"once"``: with ``info.adapted_state_path``). An unfinished job resumes from its
         checkpoint; an approach whose runs cannot be resumed (see
         [supports_steps][SRToolkit.approaches.approach.Approach.supports_steps]) starts afresh
-        instead, with a ``UserWarning``. If the dataset has a test split, a finished run (also one
-        read from a finished checkpoint) is scored on it as the dataset's ``settings.holdout`` says,
-        before its result is saved (see
-        [Dataset.holdout_metric][SRToolkit.dataset.dataset.Dataset.holdout_metric]); a run the job
-        ran is scored before the callbacks' ``on_experiment_end``. A run read from a finished
-        checkpoint gets no callbacks.
+        instead, with a ``UserWarning``.
 
-        A job stopped by Ctrl-C or SIGTERM keeps its checkpoint, saves no result, calls the
-        callbacks' ``on_experiment_end`` with its results so far and raises ``KeyboardInterrupt``.
+        A finished run is refitted and scored on the test split as in
+        [Dataset.evaluate_approach][SRToolkit.dataset.dataset.Dataset.evaluate_approach], before the
+        callbacks' ``on_experiment_end`` and before its result is saved. A run read from a finished
+        checkpoint is too, but gets no callbacks.
+
+        A job stopped during its search by Ctrl-C or SIGTERM keeps its checkpoint, saves no result,
+        calls the callbacks' ``on_experiment_end`` with its results so far and raises
+        ``KeyboardInterrupt``.
         A job whose search raises keeps its checkpoint, and the exception propagates. Either can
         be resumed by running it again.
 
@@ -471,7 +472,7 @@ class ExperimentJob:
                 results = Results.from_checkpoint(
                     self.checkpoint_path, self.approach_name, info.top_k, info.keep_all_models
                 )
-                self._dataset_and_approach()[0]._score_test(results, info.seed)
+                self._dataset_and_approach()[0]._refit_and_score(results, info.seed, None, self.checkpoint_path)
                 self._save_result(results)
                 return
 
@@ -523,10 +524,10 @@ class ExperimentJob:
                 results = evaluator.get_results(self.approach_name, info.top_k, keep_all_models=info.keep_all_models)
                 if info.keep_checkpoint or evaluator.stop_reason == "interrupted":  # the file remains
                     results.results[-1].checkpoint = _checkpoint_reference(evaluator._store, self.checkpoint_path)
+                if evaluator.stop_reason != "interrupted":
+                    dataset._refit_and_score(results, info.seed, evaluator)
             finally:
                 evaluator.close()
-            if evaluator.stop_reason != "interrupted":
-                dataset._score_test(results, info.seed)
             if dispatcher is not None:
                 dispatcher.on_experiment_end(event, results.results[-1])
             # An interrupted job saves no result: a result marks the job done.
@@ -699,7 +700,7 @@ class ExperimentGrid:
         results_dir: Directory of the results and ``grid.json``; a relative path is made
             absolute.
         initial_seed: Seed of the first experiment of each pair. Default ``0``.
-        top_k: Number of top-ranked expressions kept in each result. Default ``20``.
+        top_k: Number of top-ranked expressions kept in each result. Default ``100``.
         adapted_states: ``{approach_name: {dataset_name: path}}`` of state files for
             ``"once"``-scoped approaches; relative paths are made absolute. A listed pair loads its
             state, or adapts and saves it; an unlisted pair adapts on every run without saving.
@@ -751,7 +752,7 @@ class ExperimentGrid:
         num_experiments: int,
         results_dir: str,
         initial_seed: int = 0,
-        top_k: int = 20,
+        top_k: int = 100,
         adapted_states: dict[str, dict[str, str]] | None = None,
         callbacks: Callback | list[Callback] | None = None,
         keep_all_models: bool = True,

@@ -20,6 +20,7 @@ from SRToolkit.utils.settings import (
     LeastSquaresSettings,
     LevenbergMarquardtSettings,
     MinimizeSettings,
+    RefitSettings,
     RMSESettings,
     Settings,
     SettingsSection,
@@ -93,7 +94,10 @@ class TestSections:
             (BEDSettings, "bed_gt", None),
             (HoldoutSettings, "enabled", True),
             (HoldoutSettings, "metric", None),
-            (HoldoutSettings, "scope", "pareto"),
+            (HoldoutSettings, "scope", ("top", "pareto")),
+            (RefitSettings, "enabled", True),
+            (RefitSettings, "scope", ("top", "pareto")),
+            (RefitSettings, "steps", None),
         ],
         ids=lambda v: v if isinstance(v, str) else None,
     )
@@ -118,12 +122,29 @@ class TestSections:
             (BEDSettings, "bed"),
             (HoldoutSettings, "holdout"),
             (LevenbergMarquardtSettings, "levenberg_marquardt"),
+            (RefitSettings, "refit"),
         ],
-        ids=["evaluator", "estimation", "minimize", "least_squares", "rmse", "bed", "holdout", "levenberg_marquardt"],
+        ids=[
+            "evaluator",
+            "estimation",
+            "minimize",
+            "least_squares",
+            "rmse",
+            "bed",
+            "holdout",
+            "levenberg_marquardt",
+            "refit",
+        ],
     )
     def test_builtin_section_names(self, cls, name):
         """Each built-in section's name is its key in Settings. (clause)"""
         assert cls.name == name
+
+    @pytest.mark.parametrize("cls", [HoldoutSettings, RefitSettings])
+    @pytest.mark.parametrize("scope", [["best"], ["pareto", "all"]], ids=["one", "two"])
+    def test_scope_accepts_a_list(self, cls, scope):
+        """A list of scopes is kept in the given order. (clause)"""
+        assert list(cls(scope=scope).scope) == scope
 
     @pytest.mark.parametrize(
         "cls, field, value",
@@ -155,6 +176,11 @@ class TestSections:
             (BEDSettings, "num_points_sampled", 1),
             (BEDSettings, "num_points_sampled", -1),
             (BEDSettings, "num_consts_sampled", 1),
+            (RefitSettings, "scope", "best"),
+            (RefitSettings, "scope", "top"),
+            (RefitSettings, "scope", "pareto"),
+            (RefitSettings, "scope", "all"),
+            (RefitSettings, "enabled", False),
         ],
         ids=[
             "max_constants_0",
@@ -184,6 +210,11 @@ class TestSections:
             "points_1",
             "points_minus_1",
             "consts_1",
+            "refit_scope_best",
+            "refit_scope_top",
+            "refit_scope_pareto",
+            "refit_scope_all",
+            "refit_disabled",
         ],
     )
     def test_sections_accept_domain_boundaries(self, cls, field, value):
@@ -244,8 +275,9 @@ class TestSettingsSection:
             (MinimizeSettings, {}, {}),
             (MinimizeSettings, {"max_iter": 200, "tol": 1e-6}, {"max_iter": 200}),
             (EvaluatorSettings, {"simplify_rules": DefaultRules()}, {}),
+            (RefitSettings, {"scope": ["top", "pareto"]}, {}),
         ],
-        ids=["defaults", "one_changed", "equal_saved_form"],
+        ids=["defaults", "one_changed", "equal_saved_form", "refit_default_scope_as_list"],
     )
     def test_changed_lists_fields_differing_from_defaults(self, cls, kwargs, expected):
         """changed() holds only fields whose saved form differs. (clause)"""
@@ -320,8 +352,33 @@ class TestSettingsSection:
                 False,
             ),
             (lambda: MinimizeSettings(max_iter=200), lambda: {"max_iter": 200}, False),
+            (
+                lambda: RefitSettings(steps=[{"settings": Settings()}]),
+                lambda: RefitSettings(steps=[{"settings": Settings(), "expressions": None}]),
+                True,
+            ),
+            (
+                lambda: RefitSettings(steps=[{"settings": Settings(), "expressions": 5}]),
+                lambda: RefitSettings(steps=[{"settings": Settings(), "expressions": 6}]),
+                False,
+            ),
+            (
+                lambda: RefitSettings(steps=[{"settings": Settings(my_ranking=_MySection(alpha=0.3))}]),
+                lambda: RefitSettings(steps=[{"settings": Settings(my_ranking=_MySection(alpha=0.4))}]),
+                False,
+            ),
         ],
-        ids=["default_given", "value_differs", "other_class", "equal_arrays", "different_arrays", "not_a_section"],
+        ids=[
+            "default_given",
+            "value_differs",
+            "other_class",
+            "equal_arrays",
+            "different_arrays",
+            "not_a_section",
+            "refit_expressions_default_given",
+            "refit_expressions_differ",
+            "refit_step_custom_section_differs",
+        ],
     )
     def test_section_equality(self, make_left, make_right, expected):
         """Equal iff same class and same to_dict(). (clause)"""
@@ -723,13 +780,90 @@ class TestHoldoutSettings:
             ({"metric": "unknown"}, ValueError, "holdout.metric"),
             ({"metric": "bed"}, ValueError, "holdout.metric"),
             ({"scope": "every"}, ValueError, "holdout.scope"),
+            ({"scope": ["pareto", "every"]}, ValueError, "holdout.scope"),
         ],
-        ids=["enabled-int", "enabled-str", "metric-int", "scope-none", "metric-unknown", "metric-bed", "scope-every"],
+        ids=[
+            "enabled-int",
+            "enabled-str",
+            "metric-int",
+            "scope-none",
+            "metric-unknown",
+            "metric-bed",
+            "scope-every",
+            "scope-every-in-list",
+        ],
     )
     def test_invalid_values_raise(self, kwargs, exc, match):
         """Wrong types raise TypeError, unknown values ValueError. (clause)"""
         with pytest.raises(exc, match=match):
             HoldoutSettings(**kwargs)
+
+
+class TestRefitSettings:
+    def test_steps_keep_order_and_entries(self):
+        """Steps keep their order; expressions defaults to None. (clause)"""
+        first = Settings(estimation={"estimator_class": "thorough", "num_starts": 5})
+        second = Settings(estimation={"num_starts": 3})
+        steps = RefitSettings(steps=[{"expressions": 50, "settings": first}, {"settings": second}]).steps
+        assert len(steps) == 2
+        assert steps[0]["settings"] == first
+        assert steps[0]["expressions"] == 50
+        assert steps[1]["settings"] == second
+        assert steps[1].get("expressions") is None
+
+    def test_default_steps_are_all_with_20_starts_then_10_best(self):
+        """None: all with 20 thorough starts, then 10 with its own count. (clause)"""
+        # Private helper: through the public API the default steps only show in a slow run.
+        steps = RefitSettings()._steps()
+        assert len(steps) == 2
+        assert steps[0].get("expressions") is None
+        assert steps[0]["settings"].estimation == EstimationSettings(estimator_class="thorough", num_starts=20)
+        assert steps[1]["expressions"] == 10
+        assert steps[1]["settings"].estimation == EstimationSettings(estimator_class="thorough")
+
+    @pytest.mark.parametrize(
+        "kwargs, exc, match",
+        [
+            ({"enabled": 1}, TypeError, r"refit\.enabled"),
+            ({"scope": None}, TypeError, r"refit\.scope"),
+            ({"scope": ["top", 3]}, TypeError, r"refit\.scope"),
+            ({"steps": {"settings": Settings()}}, TypeError, r"refit\.steps"),
+            ({"steps": [5]}, TypeError, r"refit\.steps"),
+            ({"steps": [{"settings": {"estimation": {}}}]}, TypeError, r"refit\.steps.*settings"),
+            ({"steps": [{"settings": Settings(), "expressions": True}]}, TypeError, r"refit\.steps.*expressions"),
+            ({"steps": [{"settings": Settings(), "expressions": 2.5}]}, TypeError, r"refit\.steps.*expressions"),
+            ({"steps": [{"settings": Settings(), "nope": 1}]}, TypeError, r"refit\.steps.*nope"),
+            ({"scope": "every"}, ValueError, r"refit\.scope"),
+            ({"scope": ["top", "every"]}, ValueError, r"refit\.scope"),
+            ({"scope": []}, ValueError, r"refit\.scope"),
+            ({"steps": []}, ValueError, r"refit\.steps"),
+            ({"steps": [{"expressions": 5}]}, ValueError, r"refit\.steps.*settings"),
+            ({"steps": [{"settings": Settings(), "expressions": 0}]}, ValueError, r"refit\.steps.*expressions"),
+            ({"steps": [{"settings": Settings(), "expressions": -1}]}, ValueError, r"refit\.steps.*expressions"),
+        ],
+        ids=[
+            "enabled_int",
+            "scope_none",
+            "scope_list_with_int",
+            "steps_dict",
+            "step_int",
+            "settings_dict",
+            "expressions_bool",
+            "expressions_float",
+            "unknown_key",
+            "scope_unknown",
+            "scope_unknown_in_list",
+            "scope_empty",
+            "steps_empty",
+            "settings_missing",
+            "expressions_0",
+            "expressions_neg",
+        ],
+    )
+    def test_refit_rejects_invalid(self, kwargs, exc, match):
+        """Wrong types raise TypeError, bad values ValueError. (clause)"""
+        with pytest.raises(exc, match=match):
+            RefitSettings(**kwargs)
 
 
 # --------------------------------------------------------------------------- #
@@ -747,6 +881,7 @@ class TestSettingsConstruction:
             ({"holdout": {"metric": "r2"}}, "holdout", HoldoutSettings(metric="r2")),
             ({"least_squares": {"loss": "huber"}}, "least_squares", LeastSquaresSettings(loss="huber")),
             ({}, "least_squares", LeastSquaresSettings()),
+            ({"refit": {"enabled": False}}, "refit", RefitSettings(enabled=False)),
         ],
         ids=[
             "dict_over_defaults",
@@ -757,6 +892,7 @@ class TestSettingsConstruction:
             "holdout_dict",
             "least_squares_dict",
             "least_squares_absent",
+            "refit_dict",
         ],
     )
     def test_section_properties_return_given_or_default(self, kwargs, section, expected):
@@ -895,8 +1031,26 @@ class TestSettingsSaving:
             {"bed": {"num_consts_sampled": 2, "bed_gt": _GT}},
             {"my_ranking": _MySection(alpha=0.3)},
             {"least_squares": {"ftol": 1e-6}, "estimation": {"estimator_class": "least_squares"}},
+            {
+                "refit": {
+                    "steps": [
+                        {"expressions": 50, "settings": Settings(estimation={"num_starts": 5})},
+                        {"settings": Settings(my_ranking=_MySection(alpha=0.3))},
+                    ]
+                }
+            },
+            {"refit": {"steps": [{"expressions": np.int64(5), "settings": Settings()}]}},
         ],
-        ids=["default", "several_sections", "rules", "bed_gt", "custom", "least_squares"],
+        ids=[
+            "default",
+            "several_sections",
+            "rules",
+            "bed_gt",
+            "custom",
+            "least_squares",
+            "refit_two_steps",
+            "refit_numpy_expressions",
+        ],
     )
     def test_from_dict_round_trips_through_json(self, kwargs):
         """from_dict rebuilds equal settings from JSON, input unchanged. (clause)"""
@@ -909,7 +1063,11 @@ class TestSettingsSaving:
     @pytest.mark.parametrize("clone", [copy.copy, copy.deepcopy, _pickled], ids=["copy", "deepcopy", "pickle"])
     def test_copy_and_pickle_preserve_settings(self, clone):
         """Copies and pickles of settings are equal to the original. (implied)"""
-        settings = Settings(my_ranking=_MySection(alpha=0.3), bed={"num_consts_sampled": 2, "bed_gt": _GT})
+        settings = Settings(
+            my_ranking=_MySection(alpha=0.3),
+            bed={"num_consts_sampled": 2, "bed_gt": _GT},
+            refit={"steps": [{"settings": Settings(my_ranking=_MySection(alpha=0.4))}]},
+        )
         assert clone(settings) == settings
 
     def test_from_dict_without_sections_gives_defaults(self):

@@ -14,7 +14,18 @@ from pathlib import Path
 import numpy as np
 import pytest
 from scipy import stats
-from strategies import EventLog, ScriptedApproach, SignalAfter, SteppedApproach, result_dict
+from strategies import (
+    EventLog,
+    FitsAt1,
+    FitsAt1p9,
+    FitsAt2,
+    ScriptedApproach,
+    SignalAfter,
+    SteppedApproach,
+    fit_with,
+    refit_with,
+    result_dict,
+)
 
 from SRToolkit.approaches.approach import Approach, Candidate
 from SRToolkit.dataset import data_cache
@@ -256,9 +267,16 @@ class _MySection(SettingsSection):
     alpha: float = 0.5
 
 
-def _ck(scale=2.0, seed=None, **kwargs):
-    """y = scale * X_0 on three rows, named "ds" (checkpoint layout ds/<approach>/exp_<seed>)."""
-    return Dataset(_X1, SymbolLibrary.default_symbols(1), y=scale * _X1[:, 0], dataset_name="ds", seed=seed, **kwargs)
+def _ck(scale=2.0, seed=None, settings=None, **kwargs):
+    """y = scale * X_0 on three rows, named "ds" (checkpoint layout ds/<approach>/exp_<seed>).
+
+    Without ``settings`` the (slow) refit after each run is off.
+    """
+    settings = Settings(refit={"enabled": False}) if settings is None else settings
+    return Dataset(
+        _X1, SymbolLibrary.default_symbols(1), y=scale * _X1[:, 0], dataset_name="ds", seed=seed, settings=settings,
+        **kwargs,
+    )  # fmt: skip
 
 
 def _lim(max_evaluations, success_threshold=-1.0, scale=2.0, settings=None):
@@ -293,24 +311,75 @@ _TX2, _TY2 = np.array([[1.0, 2.0], [3.0, 4.0]]), np.array([3.0, 7.0])  # y = X_0
 
 
 class _Evaluates(Approach):
-    """Evaluates one fixed expression."""
+    """Evaluates the given expressions in order and records each search's seed."""
 
-    def __init__(self, expr):
+    def __init__(self, *exprs):
         super().__init__("evaluates")
-        self.expr = expr
+        self.exprs = exprs
+        self.seeds = []
 
     def search(self, evaluator, seed=None):
-        evaluator.evaluate_expr(self.expr)
+        self.seeds.append(seed)
+        for expr in self.exprs:
+            evaluator.evaluate_expr(expr)
 
 
-class _SeesScore(Callback):
-    """Records the augmentation keys each result has at on_experiment_end."""
+class _SeesBest(Callback):
+    """Counts evaluations and records what the result says about its best model at on_experiment_end."""
 
     def __init__(self):
-        self.seen = []
+        self.count, self.seen = 0, []
+
+    def on_expr_evaluated(self, event):
+        self.count += 1
 
     def on_experiment_end(self, event, results):
-        self.seen.append(set(results.augmentations))
+        best = results.top_models(1)[0]
+        self.seen.append((results.success, results.best_expr, results.min_error, list(best.parameters),
+                          results.augmentations["test_rmse"]["best_value"]))  # fmt: skip
+
+
+class _InterruptedFit(FitsAt2):
+    """Ctrl-C as soon as the estimator is set up."""
+
+    def prepare(self):
+        raise KeyboardInterrupt
+
+
+class _FailingFit(FitsAt2):
+    """Cannot be set up, like an estimator without its GPU."""
+
+    def prepare(self):
+        raise RuntimeError("no GPU")
+
+
+class _NonDeterministicFit(FitsAt2):
+    deterministic = False
+
+
+_CX, _XC, _C = ["C", "*", "X_0"], ["X_0", "+", "C"], ["C"]
+_NO_CLASS = [{"settings": Settings(estimation={"estimator_class": "no_such_module.Fit"})}]
+
+
+def _second_step(path):
+    """Settings with two refit steps, the second with the estimator at ``path``."""
+    second = {"settings": Settings(estimation={"estimator_class": path})}
+    return Settings(refit={"steps": [{"settings": fit_with(FitsAt2)}, second]})
+
+
+def _models(result):
+    """The kept models by expression, e.g. ``"C*X_0"``."""
+    return {"".join(m.expr): m for m in result.all_models}
+
+
+def _constants(result):
+    """The constants of the kept models by expression."""
+    return {expr: None if m.parameters is None else list(m.parameters) for expr, m in _models(result).items()}
+
+
+def _run_once(ds, *exprs, **kwargs):
+    """The result of one run, seeded 0, that evaluates ``exprs``."""
+    return ds.evaluate_approach(_Evaluates(*exprs), 1, initial_seed=0, verbose=False, **kwargs)[0]
 
 
 def _t1(**kwargs):
@@ -608,7 +677,7 @@ class TestSetters:
     )
     def test_setters_replace_data(self, name, value):
         """Assigning X or y replaces it; y = None drops the target. (clause)"""
-        ds = _ds()
+        ds = _ds(ground_truth=None)  # with one, a missing y is computed
         setattr(ds, name, value)
         if value is None:
             assert ds.y is None
@@ -621,6 +690,24 @@ class TestSetters:
         ds = Dataset.from_samplers(_GT, _samplers(), n_samples=5, seed=0)
         setattr(ds, name, value)
         assert ds.data_source is None
+
+    def test_missing_y_is_computed_but_not_saved(self):
+        """A missing y is computed from the ground truth, never saved. (clause)"""
+        ds = _ds(y=None, benchmark="b", version="1", settings=refit_with(FitsAt2), ground_truth=["2", "*", "X_0"])
+        np.testing.assert_array_equal(ds.y, 2 * _X2[:, 0])
+        assert _constants(_run_once(ds, _CX)) == {"C*X_0": [2.0]}
+        ds.X = _X2 + 1
+        np.testing.assert_array_equal(ds.y, 2 * _X2[:, 0] + 2)
+        ds.to_dict()
+        with np.load(data_cache.dataset_path("b", "1", "unnamed")) as saved:
+            assert saved.files == ["X"]
+        np.testing.assert_array_equal(Dataset.from_dict(ds.to_dict()).y, ds.y)
+
+    def test_missing_y_of_unfixed_constant_raises(self):
+        """y cannot be computed if a constant has no fixed value. (clause)"""
+        ds = _ds(y=None, ground_truth=["C", "*", "X_0"])
+        with pytest.raises(ValueError, match="without a fixed value"):
+            ds.y
 
     def test_setters_assign_new_data_one_array_at_a_time(self):
         """X of a new length, then a matching y, can be assigned. (clause)"""
@@ -911,18 +998,14 @@ class TestEvaluateApproach:
         _ck().evaluate_approach(approach, 1, initial_seed=0, verbose=False, checkpoint_dir=tmp_path, **kwargs)
         assert approach.evaluator.snapshot_interval == expected
 
-    def test_finished_runs_scored_before_experiment_end(self):
-        """Each finished run is scored before on_experiment_end. (clause)"""
+    def test_finished_runs_scored(self):
+        """Each finished run is scored on the test split. (clause)"""
         # X_0 predicts [1, 3] for test y [3, 7]: residuals [2, 4], rmse = sqrt(10).
         earlier = _ds().evaluate_approach(_Recorder(), 1, verbose=False)
-        seen = _SeesScore()
-        results = _ds(test_X=_TX2, test_y=_TY2).evaluate_approach(
-            _Recorder(), 2, verbose=False, results=earlier, callbacks=seen
-        )
+        results = _ds(test_X=_TX2, test_y=_TY2).evaluate_approach(_Recorder(), 2, verbose=False, results=earlier)
         scored = [results[1], results[2]]
         assert [r.augmentations["test_rmse"]["best_value"] for r in scored] == pytest.approx([np.sqrt(10)] * 2)
         assert [r.all_models[0].augmentations["test_rmse"]["value"] for r in scored] == pytest.approx([np.sqrt(10)] * 2)
-        assert seen.seen == [{"test_rmse"}, {"test_rmse"}]
         assert results[0].augmentations == {}  # earlier entries of results= are left alone
 
     @pytest.mark.parametrize(
@@ -937,23 +1020,17 @@ class TestEvaluateApproach:
             results = make().evaluate_approach(_Recorder(), 1, verbose=False)
         assert results[0].augmentations == {}
 
-    def test_interrupted_run_not_scored(self, tmp_path):
-        """An interrupted run is not scored. (clause)"""
-        ds = _ds(test_X=_TX2, test_y=_TY2, dataset_name="ds")
-        results = _quiet(
-            ds.evaluate_approach, _Recorder(interrupt_in="search"), 1, initial_seed=0, verbose=False,
+    def test_interrupted_run_not_refitted_or_scored(self, tmp_path):
+        """An interrupted run is neither refitted nor scored. (clause)"""
+        ds = _t1(settings=refit_with(FitsAt2))
+        result = _quiet(
+            ds.evaluate_approach, ScriptedApproach(kill_seed=0), 1, initial_seed=0, verbose=False,
             checkpoint_dir=tmp_path,
-        )  # fmt: skip
-        assert results[0].stop_reason == "interrupted"
-        assert results[0].augmentations == {}
-
-    def test_resumed_finished_checkpoint_scored(self, tmp_path):
-        """A finished checkpoint read on resume is scored. (clause)"""
-        run = dict(initial_seed=0, verbose=False, checkpoint_dir=tmp_path, keep_checkpoint=True)
-        off = Settings(holdout={"enabled": False})
-        _ds(test_X=_TX2, test_y=_TY2, dataset_name="ds", settings=off).evaluate_approach(_Recorder(), 1, **run)
-        again = _ds(test_X=_TX2, test_y=_TY2, dataset_name="ds").evaluate_approach(_Recorder(), 1, resume=True, **run)
-        assert again[0].augmentations["test_rmse"]["best_value"] == pytest.approx(np.sqrt(10))
+        )[0]  # fmt: skip
+        model = _models(result)["X_0+C"]  # 2 would fit better than 1
+        assert result.stop_reason == "interrupted"
+        assert (list(model.parameters), model.search_error) == ([1.0], None)
+        assert result.augmentations == {}
 
     @pytest.mark.parametrize(
         "make, kwargs",
@@ -982,6 +1059,141 @@ class TestEvaluateApproach:
         entries = results[1].augmentations
         assert entries["same"]["best_value"] == pytest.approx(entries["test_bed"]["best_value"])
         assert entries["other"]["best_value"] != pytest.approx(entries["test_bed"]["best_value"])
+
+    # Refits: y = 2*X_0 on X_0 = 1, 2, 3; the search puts every C at 1, a refit step at 1.9 or 2.
+    # Train RMSE at C = 1 / 1.9 / 2: C*X_0 2.160 / 0.216 / 0, X_0+C 1.291 / 0.823 / 0.816,
+    # C 3.416 / 2.660 / 2.582. Test RMSE of C*X_0: sqrt(26) / sqrt(1.205) / sqrt(0.5).
+    @pytest.mark.parametrize(
+        "make_settings",
+        [lambda: fit_with(FitsAt1), lambda: refit_with(FitsAt2)],
+        ids=["default-steps", "given-step"],
+    )
+    def test_refit_finds_constants_the_search_missed(self, make_settings):
+        """The refit updates the result before scoring and the end event. (clause)"""
+        view = _SeesBest()
+        result = _run_once(_t1(settings=make_settings()), ["X_0"], _CX, callbacks=view)
+        [(success, best_expr, error, constants, test_rmse)] = view.seen
+        assert (success, best_expr) == (True, "C*X_0")
+        assert error == pytest.approx(0.0, abs=1e-7)
+        assert constants == pytest.approx([2.0], abs=1e-6)
+        assert test_rmse == pytest.approx(np.sqrt(0.5), abs=1e-6)
+        model = _models(result)["C*X_0"]
+        assert (model.search_error, list(model.search_parameters)) == (pytest.approx(np.sqrt(14 / 3)), [1.0])
+        assert (result.calls_to_threshold(), result.evaluation_calls, view.count) == (None, 2, 2)
+        assert result.deterministic
+
+    @pytest.mark.parametrize("keep_all_models", [True, False], ids=["full", "compact"])
+    def test_refit_steps_follow_the_new_order(self, keep_all_models):
+        """Each step refits the best of the order the last one left. (clause)"""
+        ds = _ck(settings=refit_with(FitsAt1p9, (FitsAt2, 1)))
+        result = _run_once(ds, _CX, _XC, _C, top_k=2, keep_all_models=keep_all_models)
+        # C is not in the top 2 but on the front, the other part of the default scope
+        top = [("".join(m.expr), list(m.parameters)) for m in result.top_models()]
+        front = [("".join(m.expr), list(m.parameters)) for m in result.pareto_front()]
+        assert top == [("C*X_0", [2.0]), ("X_0+C", [1.9])]
+        assert front == [("C", [1.9]), ("C*X_0", [2.0])]
+        assert [m.error for m in result.top_models()] == pytest.approx([0.0, np.sqrt(2 / 3 + 0.01)], abs=1e-12)
+        assert result.top_models(1)[0].search_error == pytest.approx(np.sqrt(14 / 3))  # not step 1's 0.216
+
+    @pytest.mark.parametrize(
+        "threshold, steps, expected",
+        [
+            (1.5, [FitsAt2], {"X_0+C": [2.0], "C*X_0": [1.0]}),
+            (0.5, [FitsAt1p9, FitsAt2], {"X_0+C": [1.9], "C*X_0": [2.0]}),
+        ],
+        ids=["search-succeeded", "first-step-succeeded"],
+    )
+    def test_only_best_refitted_once_successful(self, threshold, steps, expected):
+        """Once a run is successful only its best expression is refitted. (clause)"""
+        result = _run_once(_ck(success_threshold=threshold, settings=refit_with(*steps)), _CX, _XC)
+        assert result.success
+        assert _constants(result) == expected
+
+    def test_bed_refit_changes_only_constants(self):
+        """With BED a refit gives constants; errors and order stay. (clause)"""
+        bed = dict(ranking_function="bed", seed=0, success_threshold=1e-6)
+        refitted = _run_once(_ds(settings=refit_with(FitsAt2), **bed), _CX, _GT)
+        plain = _run_once(_ds(settings=Settings(refit={"enabled": False}), **bed), _CX, _GT)
+        assert refitted.success and plain.success  # X_0+X_1 is the ground truth
+        assert _constants(refitted)["C*X_0"] == [2.0]  # refitted although the run succeeded
+        assert _constants(plain)["C*X_0"] is None
+        assert [(m.expr, m.error) for m in refitted.top_models()] == [(m.expr, m.error) for m in plain.top_models()]
+
+    @pytest.mark.parametrize(
+        "make, constants",
+        [
+            (lambda: _ds(ranking_function="bed", y=None, seed=0, settings=Settings(refit={"steps": _NO_CLASS})), None),
+            (
+                lambda: _ck(settings=fit_with(FitsAt1).replace(refit={"enabled": False, "steps": _NO_CLASS})),
+                [1.0],
+            ),
+        ],
+        ids=["no-y", "disabled"],
+    )  # fmt: skip
+    def test_not_refitted_without_y_or_when_disabled(self, make, constants):
+        """No y or enabled=False: no refit, no warning, no import. (clause)"""
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            result = _run_once(make(), _CX)
+        assert _constants(result) == {"C*X_0": constants}
+        assert result.all_models[0].search_error is None
+
+    def test_interrupted_refit_repeated_on_resume(self, tmp_path):
+        """Ctrl-C in the refit propagates; resuming only refits. (clause)"""
+        run = dict(initial_seed=0, verbose=False, checkpoint_dir=tmp_path)
+        events, approach = _Experiments(), _Evaluates(_CX)
+        with pytest.raises(KeyboardInterrupt):
+            _t1(settings=refit_with(_InterruptedFit)).evaluate_approach(_Evaluates(_CX), 1, callbacks=events, **run)
+        assert (events.starts, events.ends, _files(tmp_path)) == (1, 0, ["exp_0.sqlite"])
+        [result] = _t1(settings=refit_with(FitsAt2)).evaluate_approach(approach, 1, resume=True, **run)
+        assert approach.seeds == []
+        assert (_constants(result), result.success) == ({"C*X_0": [2.0]}, True)
+        assert result.augmentations["test_rmse"]["best_value"] == pytest.approx(np.sqrt(0.5))
+
+    def test_finished_run_of_other_limits_is_refitted(self, tmp_path):
+        """Other limits do not keep a finished run from its refit. (regression)"""
+        run = dict(checkpoint_dir=tmp_path, keep_checkpoint=True)
+        _run_once(_ck(settings=fit_with(FitsAt1).replace(refit={"enabled": False})), _CX, **run)
+        ds = _ck(max_evaluations=50, success_threshold=1e-3, settings=refit_with(FitsAt2))
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            result = _run_once(ds, _CX, resume=True, **run)
+        assert _constants(result) == {"C*X_0": [2.0]}
+
+    def test_automatic_score_never_fits_on_the_test_split(self):
+        """Without constants from the training data the score is nan. (regression)"""
+        settings = Settings(holdout={"metric": "rmse", "scope": "all"}, refit={"enabled": False})
+        ds = _ds(ranking_function="bed", seed=0, test_X=_TX2, test_y=_TY2, success_threshold=-1, settings=settings)
+        fixed = Expression(["C_0", "*", "X_0"], _lib2(), [Constant("C_0", value=1.0, fixed=True)])
+        with pytest.warns(UserWarning, match="constants"):
+            result = _run_once(ds, _CX, ["X_0"], fixed)
+        scores = [m.augmentations["test_rmse"]["value"] for m in result.all_models]
+        # X_0 predicts [1, 3] for test y [3, 7]
+        np.testing.assert_allclose(scores, [np.nan, np.sqrt(10), np.sqrt(10)])
+        ds.holdout_metric(name="by_hand").write_results(result)  # fits C, as documented
+        assert np.isfinite(result.all_models[0].augmentations["by_hand"]["value"])
+
+    def test_failed_refit_warns_and_run_is_scored(self):
+        """A failing step warns; earlier steps count, the run is scored. (clause)"""
+        events = _Experiments()
+        with pytest.warns(UserWarning, match="'ds'.*refit"):
+            result = _run_once(_t1(settings=refit_with(FitsAt1p9, _FailingFit)), _CX, callbacks=events)
+        assert (_constants(result), events.ends) == ({"C*X_0": [1.9]}, 1)
+        assert result.augmentations["test_rmse"]["best_value"] == pytest.approx(np.sqrt(1.205))
+
+    def test_refit_uses_the_datasets_library_and_specs(self):
+        """Refits with another constant symbol and labelled specs. (clause)"""
+        library = SymbolLibrary.default_symbols(1, const_symbol="K")
+        ds = Dataset(_X1, library, y=2 * _X1[:, 0], settings=refit_with(FitsAt2))
+        labelled = Expression(["K_0", "*", "X_0"], library, [Constant("K_0", bounds=(0, 5))])
+        result = _run_once(ds, ["K", "+", "X_0"], labelled)
+        assert _constants(result) == {"K+X_0": [2.0], "K_0*X_0": [2.0]}
+
+    def test_non_deterministic_refit_marks_result(self):
+        """A non-deterministic refit makes the result so too. (clause)"""
+        result = _run_once(_ck(settings=refit_with(_NonDeterministicFit)), _CX)
+        assert _constants(result) == {"C*X_0": [2.0]}
+        assert result.deterministic is False
 
     @pytest.mark.parametrize(
         "prepare, kwargs, error, match",
@@ -1014,6 +1226,15 @@ class TestEvaluateApproach:
         """num_experiments < 1 raises ValueError naming it. (clause)"""
         with pytest.raises(ValueError, match="num_experiments"):
             _ck().evaluate_approach(_Recorder(), n, verbose=False)
+
+    def test_finished_run_of_other_settings_not_refitted(self, tmp_path):
+        """A finished run of other settings is only scored, warning. (detail)"""
+        run = dict(checkpoint_dir=tmp_path, keep_checkpoint=True)
+        _run_once(_t1(settings=fit_with(FitsAt1).replace(refit={"enabled": False})), _CX, **run)
+        with pytest.warns(UserWarning, match="'ds'.*refit"):
+            result = _run_once(_t1(settings=refit_with(FitsAt2, num_starts=5)), _CX, resume=True, **run)
+        assert (_constants(result), result.all_models[0].search_error) == ({"C*X_0": [1.0]}, None)
+        assert result.augmentations["test_rmse"]["best_value"] == pytest.approx(np.sqrt(26))
 
 
 # --------------------------------------------------------------------------------------------- #
@@ -1166,6 +1387,19 @@ class TestExtendRun:
         assert "test_rmse_1" not in extended.augmentations
         expected = extended.augmentations["by_hand"]["best_value"]
         assert extended.augmentations["test_rmse"]["best_value"] == pytest.approx(expected)
+
+    def test_extension_continues_from_search_values(self, tmp_path):
+        """A run only the refit made succeed is extended as searched. (clause)"""
+
+        def dataset(budget):  # y = X_0 + 2: X_0+C has error 1 at C = 1 and 0 at C = 2
+            return Dataset(_X1, SymbolLibrary.default_symbols(1), y=_X1[:, 0] + 2, dataset_name="ds",
+                           max_evaluations=budget, settings=refit_with(FitsAt2))  # fmt: skip
+
+        first, path = _first_run(tmp_path, SteppedApproach(batch=1), dataset(6))
+        assert (first[0].success, first[0].calls_to_threshold()) == (True, None)  # by the refit only
+        extended = _quiet(dataset(6).extend_run, SteppedApproach(batch=1), path, max_evaluations=12)[0]
+        assert (extended.evaluation_calls, extended.success) == (12, True)
+        assert _run_dict(extended) == _run_dict(_straight(dataset(12), SteppedApproach(batch=1)))
 
     def test_unsaveable_callback_raises_before_adapting(self, tmp_path):
         """An unsaveable callback raises before the approach adapts. (regression)"""
@@ -1324,7 +1558,6 @@ class TestCreateEvaluator:
             default_constant=Constant(prior=UniformSampling(-1, 1), bounds=(-2, 2)),
         )
         se = ds.create_evaluator()
-        assert ds.y is None  # with rmse and a ground truth, the evaluator computes the targets
         assert (se.describe(), se.priors()) == (ds.describe(), ds.priors())
         assert se.background_knowledge.to_dict() == ds.background_knowledge.to_dict()
         assert se.settings.levenberg_marquardt == ds.settings.levenberg_marquardt
@@ -1387,10 +1620,21 @@ class TestCreateEvaluator:
             ({"y": None, "ground_truth": ["C", "*", "X_0"]}, {}, ValueError, "constant"),
             ({}, {"snapshot_interval": 0}, ValueError, "snapshot_interval"),
             ({"ranking_function": "no_such_module.Ranking"}, {}, ImportError, "no_such_module"),
+            ({"settings": _second_step("no_such_module.Fit")}, {}, ImportError, "no_such_module"),
+            ({"settings": _second_step("builtins.dict")}, {}, TypeError, "dict"),
             ({}, {"checkpoint": "exists"}, FileExistsError, "exists"),
             ({}, {"checkpoint": "missing", "resume": True}, FileNotFoundError, "missing"),
         ],
-        ids=["no-target", "unfixed-constant", "interval", "import", "exists", "missing"],
+        ids=[
+            "no-target",
+            "unfixed-constant",
+            "interval",
+            "import",
+            "refit-import",
+            "refit-not-an-estimator",
+            "exists",
+            "missing",
+        ],
     )
     def test_create_evaluator_invalid_raises(self, tmp_path, kwargs, call, error, match):
         """The documented errors of create_evaluator. (clause)"""

@@ -251,30 +251,32 @@ class Results:
         self,
         experiment_number: int | None = None,
         detailed: bool = False,
-        model_scope: Literal["best", "top", "all"] = "top",
+        model_scope: Literal["best", "top", "pareto", "all"] = "pareto",
         augmentations: list[str] | None = None,
     ):
         """Print a summary of each result.
 
-        With *detailed*, also prints each model and the result's metadata (e.g. the dataset's
-        description and citation). Augmentation data is shown as formatted by the augmenter that
+        With *detailed*, also prints the result's metadata (e.g. the dataset's description and citation) and
+        its models; a model whose error improved after the search also shows the error the search
+        found, as ``(search: ...)``. Augmentation data is shown as formatted by the augmenter that
         added it. A run that is not [deterministic][SRToolkit.utils.types.EvalResult] is marked as
         not reproducible.
 
         Args:
             experiment_number: Index of the experiment to print, as for ``results[i]``. ``None``
                 prints all.
-            detailed: If ``True``, also print each model and the metadata.
-            model_scope: Which models to print when *detailed*: ``"best"`` the best one,
-                ``"top"`` the top-k, ``"all"`` all evaluated models.
+            detailed: If ``True``, also print the metadata and the models of ``model_scope``.
+            model_scope: Which models to print when *detailed*: ``"pareto"`` those on the
+                [Pareto front][SRToolkit.utils.types.EvalResult.pareto_front], ``"best"`` the best
+                one, ``"top"`` the top-k, ``"all"`` all evaluated models.
             augmentations: Names of the augmenters whose data to show. ``None`` shows all.
 
         Raises:
             TypeError: If ``experiment_number`` is not an integer.
             IndexError: If ``experiment_number`` is out of range.
-            ValueError: If ``model_scope`` is not ``"best"``, ``"top"`` or ``"all"``, or if
-                *detailed* and ``model_scope="all"`` and a result to print keeps only its top
-                models (it has a [summary][SRToolkit.utils.types.EvalResult]).
+            ValueError: If ``model_scope`` is not one of its values, or if *detailed* and
+                ``model_scope="all"`` and a result to print keeps only its top models (it has a
+                [summary][SRToolkit.utils.types.EvalResult]).
 
         Examples:
             >>> from SRToolkit.evaluation import Evaluator
@@ -292,9 +294,9 @@ class Results:
               C*X_1-X_0  (error=..., params=...)
             <BLANKLINE>
         """
-        if model_scope not in ("best", "top", "all"):
+        if model_scope not in ("best", "top", "pareto", "all"):
             raise ValueError(
-                f"[Results.print_results] model_scope must be 'best', 'top' or 'all', got {model_scope!r}."
+                f"[Results.print_results] model_scope must be 'best', 'top', 'pareto' or 'all', got {model_scope!r}."
             )
         selected = self.results if experiment_number is None else [self[experiment_number]]
         if detailed and model_scope == "all" and any(result.summary is not None for result in selected):
@@ -314,7 +316,7 @@ class Results:
     def _print_result_(
         result: EvalResult,
         detailed: bool = False,
-        model_scope: Literal["best", "top", "all"] = "top",
+        model_scope: Literal["best", "top", "pareto", "all"] = "pareto",
         augmentations_filter: list[str] | None = None,
     ):
         def _augmenter_class(data: dict) -> type[ResultAugmenter]:
@@ -342,7 +344,7 @@ class Results:
         if result.wall_time is not None:
             print(f"Wall time: {result.wall_time:.3f}s")
         if not result.deterministic:
-            print("Not reproducible: the ranking is not deterministic, a rerun may give other scores.")
+            print("Not reproducible: a rerun may give other scores.")
         if detailed and result.metadata:
             print("Metadata:")
             for key, value in result.metadata.items():
@@ -369,6 +371,8 @@ class Results:
                 models = result.top_models(1)
             elif model_scope == "top":
                 models = result.top_models()
+            elif model_scope == "pareto":
+                models = result.pareto_front()
             else:
                 models = result.all_models
 
@@ -377,6 +381,8 @@ class Results:
                 print("Models:")
                 for model in models:
                     parts = [f"error={model.error:.6g}"]
+                    if model.search_error is not None and model.search_error != model.error:
+                        parts[0] += f" (search: {model.search_error:.6g})"
                     if model.parameters is not None:
                         parts.append(f"params={np.round(model.parameters, 4).tolist()}")
                     expr_str = "".join(model.expr)
@@ -616,15 +622,16 @@ class Results:
 
     @staticmethod
     def from_checkpoint(
-        path: str | os.PathLike, approach_name: str = "", top_k: int = 20, keep_all_models: bool = True
+        path: str | os.PathLike, approach_name: str = "", top_k: int = 100, keep_all_models: bool = True
     ) -> "Results":
         """Build results from a checkpoint file.
 
-        The results are those
-        [get_results][SRToolkit.evaluation.evaluator.Evaluator.get_results] would give for
-        everything in the file. The file is opened read-only, so this also works while the run goes
-        on (on what was committed) and after a crash. Needs no data; add test-data metrics
-        afterwards (see [result_augmentation][SRToolkit.evaluation.result_augmentation]).
+        The models have the errors and constants the search found: constants fitted after it (see
+        [Reevaluation][SRToolkit.evaluation.evaluator]) are not in a checkpoint, so ``best_expr`` and
+        ``success`` can differ from the run's saved results. The file is opened read-only, so this
+        also works while the run goes on (on what was committed) and after a crash. Needs no data; add
+        test-data metrics afterwards (see
+        [result_augmentation][SRToolkit.evaluation.result_augmentation]).
 
         Args:
             path: The checkpoint file.
@@ -648,8 +655,8 @@ class Results:
                 checkpoint of a supported format version.
 
         See Also:
-            - [Evaluator.get_results][SRToolkit.evaluation.evaluator.Evaluator.get_results]: the
-              same results from a live evaluator.
+            - [Evaluator.get_results][SRToolkit.evaluation.evaluator.Evaluator.get_results]:
+              results from a live evaluator.
             - [EvalResult.open_checkpoint][SRToolkit.utils.types.EvalResult.open_checkpoint]: reach
               all models of the run through the checkpoint.
 

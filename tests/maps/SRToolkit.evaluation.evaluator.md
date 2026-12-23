@@ -190,6 +190,7 @@ the file (about 8 s: simplify and the Hypothesis tests dominate).
 **Behaviour**
 - Appends the run in place, says 'returned', and the run goes on; metadata gives dataset_name. → `get_results_collects_run`
 - The result's symbol_library is the evaluator's, full or compact. → `get_results_collects_run`, `get_results_compact_answers_like_full`
+- Full and compact results rank by reevaluated constants. (covered) by `test_reevaluated_models_rank_alike_in_full_and_compact` in tests/evaluation/test_results.py
 - top_k best models are top models: 0 none, negative all. → `get_results_top_k`
 - Compact results answer like the full ones from top_k models. → `get_results_compact_answers_like_full`
 - deterministic is False iff the ranking is not. → `result_deterministic_follows_ranking[default]`, `result_deterministic_follows_ranking[nondet-ranking]` (a non-deterministic estimator through the Evaluator is covered in the results map)
@@ -197,6 +198,30 @@ the file (about 8 s: simplify and the Hypothesis tests dominate).
 
 **Raises**
 - ValueError: compact results with top_k not positive. → `compact_rejects_nonpositive_top_k`
+
+## Evaluator.reevaluate
+
+**Behaviour**
+- Better constants replace the model's in the results; the model returned is a copy. → `reevaluate_puts_better_constants_in_the_results`
+- Only an error below the current one counts; search_* stay the search's. → `reevaluate_keeps_the_best_constants_and_the_search_values`
+- Constants not kept, or a failed model, change nothing. → `reevaluate_leaves_the_model_unchanged`
+- A ranking or required check that raises warns; the model stays. → `reevaluate_leaves_the_model_unchanged[required-post-raises]`, `reevaluate_leaves_the_model_unchanged[ranking-raises]`
+- Post-check advisory violations are those of the new constants. → `reevaluate_updates_advisory_post_violations`
+- Models, trace, counts, callbacks, stop reason and checkpoint stay. → `reevaluate_is_not_a_part_of_the_search`
+- The ranking gets each value as a fixed spec, in label order. → `reevaluate_fixes_each_parameter_in_order`
+- Takes only the stored form, which is not simplified again. → `reevaluate_takes_only_the_stored_expression`
+- Without targets, constants are stored but not scored or checked. → `reevaluate_without_targets_only_stores_constants`
+
+**Edge cases**
+- A failed model is returned before its parameters are checked. → `reevaluate_leaves_the_model_unchanged[invalid-model]`
+
+**Raises**
+- RuntimeError: evaluation has not stopped. → `reevaluate_invalid_input_raises[not-stopped]`
+- ValueError: no model for the expression and specs; bad parameters. → `reevaluate_invalid_input_raises`, `reevaluate_takes_only_the_stored_expression`
+- TypeError: neither a token list nor an Expression. → `reevaluate_invalid_input_raises[str]`
+
+**Not tested, on purpose**
+- Another value for a constant with a fixed spec (decided: undefined).
 
 ## Evaluator.evaluate_expr (limits and callbacks of a run)
 
@@ -224,6 +249,7 @@ the file (about 8 s: simplify and the Hypothesis tests dominate).
 - A snapshot holds the state, callback states, global RNGs and skips. → `snapshot_holds_state_callbacks_rngs_and_skips`
 - A 2.0 checkpoint resumes only with `minimize` and its own `num_starts`, 1 by default; the error names both. → `resume_of_2_0_checkpoint_needs_its_estimator`
 - A resume must match the saved run in every part that changes it; defaults and unchecked parts are accepted. → `resume_compares_the_fingerprint`
+- Another refit or holdout section does not block a resume. → `resume_compares_the_fingerprint[ok-refit-section]`, `resume_compares_the_fingerprint[ok-holdout-section]`
 - A new `minimize` run with the default `num_starts` is not taken for a 2.0 run with one start. → `resume_compares_the_fingerprint[minimize-default-num_starts]`
 - A snapshot is due after the interval once a call was counted (default 300 s). → `snapshot_due`
 - wall_time stops at the stop and adds up across sessions; a resumed finished run adds none. → `wall_time_ends_at_the_stop_and_adds_up_across_sessions`

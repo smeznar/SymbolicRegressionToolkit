@@ -17,6 +17,7 @@ import pytest
 from strategies import (
     SCRIPTED_CALLS,
     EventLog,
+    FitsAt2,
     OnceApproach,
     ScriptedApproach,
     SignalAfter,
@@ -26,6 +27,7 @@ from strategies import (
     isolate_cache,
     make_dataset,
     make_grid,
+    refit_with,
     result_dict,
 )
 
@@ -144,6 +146,15 @@ def _lock_taken(path):
 
 def _files(directory):
     return sorted(set(os.listdir(directory)) - {"cache"})
+
+
+def _refitted(path):
+    """``(constants, the search's constants)`` of each model the refit improved in the result at ``path``."""
+    return {
+        "".join(m.expr): (list(m.parameters), list(m.search_parameters))
+        for m in Results.load(str(path))[0].all_models
+        if m.search_error is not None
+    }
 
 
 def _no_files(tmp_path):
@@ -404,7 +415,7 @@ class TestExperimentInfo:
             ),
             (
                 lambda: {"seed": 3, "result_path": "/r/x.json"},
-                ExperimentInfo(3, "/r/x.json", 20, None, False, 300.0, True, noise_level=0.0, noise_kind="gaussian"),
+                ExperimentInfo(3, "/r/x.json", 100, None, False, 300.0, True, noise_level=0.0, noise_kind="gaussian"),
             ),
         ],
         ids=["json-round-trip", "missing-defaults"],
@@ -559,16 +570,27 @@ class TestExperimentJob:
         assert (approach.seen, calls) == ("running", [fcntl.LOCK_EX | fcntl.LOCK_NB])
 
 
+# With y = X_0^2 on U(0.5, 5), the search at C = 1 and a refit step at 2, the refit improves X_0+C (best
+# shift: the mean of x^2 - x, about 6.5) and C (the mean of x^2, about 9.25), but not X_0-C.
+_IMPROVED = {"X_0+C": ([2.0], [1.0]), "C": ([2.0], [1.0])}
+
+
 class TestJobRun:
-    @pytest.mark.parametrize("top_k, keep_all_models", [(20, True), (2, False)], ids=["all-models", "compact-top_k-2"])
-    def test_run_saves_same_result_as_evaluate_approach(self, tmp_path, top_k, keep_all_models):
-        """run saves what Dataset.evaluate_approach returns. (clause)"""
-        job = _job(tmp_path, ScriptedApproach(), top_k=top_k, keep_all_models=keep_all_models)
+    @pytest.mark.parametrize(
+        "top_k, keep_all_models, improved",
+        [(20, True, _IMPROVED), (2, False, {"X_0+C": _IMPROVED["X_0+C"]})],  # C is not in the top 2
+        ids=["all-models", "compact-top_k-2"],
+    )
+    def test_run_saves_same_result_as_evaluate_approach(self, tmp_path, top_k, keep_all_models, improved):
+        """run saves the refitted result evaluate_approach returns. (clause)"""
+        dataset = make_dataset(settings=refit_with(FitsAt2))
+        job = _job(tmp_path, ScriptedApproach(), dataset, top_k=top_k, keep_all_models=keep_all_models)
         job.run()
-        expected = make_dataset().evaluate_approach(
+        expected = dataset.evaluate_approach(
             ScriptedApproach(), initial_seed=7, top_k=top_k, keep_all_models=keep_all_models, verbose=False
         )
         assert _result(tmp_path / "r.json") == result_dict(expected[0])
+        assert _refitted(tmp_path / "r.json") == improved
         assert (_files(tmp_path), job.status) == (["r.json"], "done")
 
     def test_run_events_describe_the_job(self, tmp_path):
@@ -738,12 +760,14 @@ class TestJobRun:
 
     @pytest.mark.parametrize("keep_all_models", [True, False], ids=["full", "compact"])
     def test_finished_checkpoint_gives_result_without_running(self, tmp_path, keep_all_models):
-        """A finished checkpoint without result gives it, running nothing. (detail)"""
-        _finished_unsaved(tmp_path)
-        approach = ScriptedApproach()
-        _job(tmp_path, approach, keep_all_models=keep_all_models).run()
-        _job(tmp_path, ScriptedApproach(), name="fresh.json", keep_all_models=keep_all_models).run()
+        """A finished checkpoint is refitted into the result, not rerun. (detail)"""
+        dataset, approach = make_dataset(settings=refit_with(FitsAt2)), ScriptedApproach()
+        _job(tmp_path, ScriptedApproach(), dataset, keep_checkpoint=True).run()
+        os.remove(tmp_path / "r.json")  # as if killed while saving its result
+        _job(tmp_path, approach, dataset, keep_all_models=keep_all_models).run()
+        _job(tmp_path, ScriptedApproach(), dataset, name="fresh.json", keep_all_models=keep_all_models).run()
         assert (approach.seeds, _result(tmp_path / "r.json")) == ([], _result(tmp_path / "fresh.json"))
+        assert _refitted(tmp_path / "r.json") == _IMPROVED
         saved = Results.load(str(tmp_path / "r.json"))[0]
         assert (saved.checkpoint, (tmp_path / "r.sqlite").exists()) == (None, False)  # deleted, as when uninterrupted
 
@@ -765,7 +789,7 @@ class TestJobRun:
             return Dataset.from_samplers(
                 ground_truth=["X_0", "*", "X_0"], samplers=[UniformSampling(0.5, 5.0)], n_samples=16, n_test=8,
                 seed=1, dataset_name="ds1", benchmark="unit_test", version="1.0.0",
-                settings=Settings(holdout=holdout),
+                settings=Settings(holdout=holdout, refit={"enabled": False}),
             )  # fmt: skip
 
         if case == "finished-checkpoint":  # an unscored finished run, killed while saving its result
@@ -929,7 +953,7 @@ class TestGridSetup:
         jobs = grid.jobs(state="remaining")
         assert [job.seed for job in jobs] == [0, 1]
         assert dataclasses.replace(jobs[0].info, result_path=None) == ExperimentInfo(
-            0, None, 20, None, False, 300.0, True
+            0, None, 100, None, False, 300.0, True
         )
 
     @pytest.mark.parametrize(

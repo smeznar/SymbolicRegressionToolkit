@@ -2,7 +2,9 @@ import copy
 import dataclasses
 import functools
 import json
+import re
 import warnings
+from contextlib import nullcontext
 from unittest.mock import patch
 
 import numpy as np
@@ -11,12 +13,18 @@ import pytest
 from SRToolkit.dataset.background_knowledge import BackgroundKnowledge
 from SRToolkit.dataset.data_split import DataSplit
 from SRToolkit.evaluation.evaluator import Evaluator
-from SRToolkit.evaluation.parameter_estimator import ParameterEstimator, ScipyMinimize, StartResult
+from SRToolkit.evaluation.parameter_estimator import (
+    ParameterEstimator,
+    ScipyMinimize,
+    StartResult,
+    ThoroughLevenbergMarquardt,
+)
 from SRToolkit.evaluation.ranking import RankingFunction, RankingResult, RMSERanking
 from SRToolkit.evaluation.result_augmentation import (
     ExpressionSimplifier,
     ExpressionToLatex,
     HoldoutMetric,
+    Refit,
 )
 from SRToolkit.utils.expression import Expression
 from SRToolkit.utils.expression_simplifier import DefaultRules, simplify
@@ -97,6 +105,7 @@ class _RecordingRanking(RankingFunction):
 _XH = np.array([[2.0, 3.0], [4.0, 1.0], [0.0, 5.0]])
 _TRUTH = np.array([4.0, -2.0, 10.0])
 _Y_OFF = np.array([5.0, -3.0, 12.0])
+_THREE = np.array([7.0, -1.0, 15.0])  # 3*X_1 - X_0
 _SIMPLIFY_TOKENS = ["C", "*", "X_0", "+", "X_1", "*", "X_0", "/", "X_1", "*", "C"]
 
 
@@ -109,6 +118,16 @@ def _three_models():
     """Errors 0.1/0.2/0.3 with top_k=2: the top models are the first two."""
     return EvalResult(
         all_models=[_best_fit(), ModelResult(["X_0", "*", "X_0"], 0.2), ModelResult(["X_1", "+", "X_0"], 0.3)],
+        trace=[0, 1, 2],
+        approach_name="",
+        top_k=2,
+    )
+
+
+def _scoped_models():
+    """Top models: the first two. Front, shortest first: C (0.5), then the best (0.1)."""
+    return EvalResult(
+        all_models=[_best_fit(), ModelResult(["C", "*", "X_0", "+", "X_1"], 0.2), ModelResult(["C"], 0.5)],
         trace=[0, 1, 2],
         approach_name="",
         top_k=2,
@@ -141,6 +160,31 @@ class _FixedEstimator(ParameterEstimator):
 
     def fit_one(self, problem, x0, rng):
         return StartResult(np.full(problem.n_free, 2.0), loss=-1.0)
+
+
+class _FixedAtFour(ParameterEstimator):
+    """Puts every free parameter at 4."""
+
+    def fit_one(self, problem, x0, rng):
+        return StartResult(np.full(problem.n_free, 4.0), loss=-1.0)
+
+
+class _FixedByMAE(_FixedEstimator):
+    """_FixedEstimator that reports the MAE instead of the RMSE."""
+
+    def prepare(self):
+        self.metric = "mae"
+
+
+class _NonDeterministicFixed(_FixedEstimator):
+    deterministic = False
+
+
+class _FailsOnTwoConstants(_FixedEstimator):
+    def fit_one(self, problem, x0, rng):
+        if problem.n_free == 2:
+            raise RuntimeError("two constants")
+        return super().fit_one(problem, x0, rng)
 
 
 class _NonDeterministicMinimize(ScipyMinimize):
@@ -192,22 +236,29 @@ _AUGMENTERS = {
     "latex": lambda **kw: ExpressionToLatex(_sl, **kw),
     "simplifier": lambda **kw: ExpressionSimplifier(_sl, **kw),
     "holdout": lambda **kw: HoldoutMetric((_XH, _Y_OFF), **{"background_knowledge": BackgroundKnowledge(_sl), **kw}),
+    "refit": lambda **kw: Refit(
+        (_XH, _Y_OFF),
+        **{"background_knowledge": BackgroundKnowledge(_sl), "settings": _estimator(_FixedEstimator), **kw},
+    ),
 }
 _DEFAULT_AUGMENTERS = {
     "latex": lambda: ExpressionToLatex(_sl),
     "simplifier": lambda: ExpressionSimplifier(_sl),
     "holdout": lambda: HoldoutMetric((_XH, _Y_OFF)),
+    "refit": lambda: Refit((_XH, _Y_OFF), settings=_estimator(_FixedEstimator)),
 }
 _BEST_KEY = {"latex": "best_expr_latex", "simplifier": "simplified_best_expr", "holdout": "best_value"}
+_RESULT_KEY = {**_BEST_KEY, "refit": "num_refitted"}  # Refit stores nothing about the best expression on the result
 _MODEL_KEY = {"latex": "expr_latex", "simplifier": "simplified_expr", "holdout": "value"}
 
 
 class TestAllAugmenters:
     @pytest.mark.parametrize("aug", list(_AUGMENTERS))
-    def test_scope_all_on_compact_result_raises(self, aug):
-        """scope="all" on a compact result raises, naming the augmenter. (clause)"""
+    @pytest.mark.parametrize("scope", ["all", ["best", "all"]], ids=["all", "list-with-all"])
+    def test_scope_all_on_compact_result_raises(self, aug, scope):
+        """Scope "all", also in a list, raises on a compact result. (clause)"""
         result = _compact_result()
-        augmenter = _AUGMENTERS[aug](scope="all")
+        augmenter = _AUGMENTERS[aug](scope=scope)
         with pytest.raises(ValueError, match=rf"\[{type(augmenter).__name__}\].*all"):
             augmenter.write_results(result)
         assert result.augmentations == {}
@@ -221,13 +272,7 @@ class TestAllAugmenters:
     )
     def test_compact_result_annotates_copies_in_scope(self, aug, scope, top_annotated, front_annotated):
         """Compact result: both copies of a scoped model get data, others none. (clause)"""
-        # Top models [best (0.1), X_0*X_0+X_1 (0.2)]; front, shortest first, [X_0 (0.5), best].
-        full = EvalResult(
-            all_models=[_best_fit(), ModelResult(["X_0", "*", "X_0", "+", "X_1"], 0.2), ModelResult(["X_0"], 0.5)],
-            trace=[0, 1, 2],
-            approach_name="",
-            top_k=2,
-        )
+        full = _scoped_models()
         top = full.top_models()
         summary = RunSummary(
             num_evaluated=3,
@@ -247,7 +292,7 @@ class TestAllAugmenters:
         assert [augmenter.name in m.augmentations for m in front] == front_annotated
         assert kept[0].augmentations[augmenter.name] == front[1].augmentations[augmenter.name]
 
-    @pytest.mark.parametrize("aug", list(_AUGMENTERS))
+    @pytest.mark.parametrize("aug", list(_BEST_KEY))
     @pytest.mark.parametrize(
         "scope, annotated",
         [("best", [False, False, False]), ("top", [True, True, False]), ("all", [True, True, True])],
@@ -261,17 +306,24 @@ class TestAllAugmenters:
         assert _BEST_KEY[aug] in result.augmentations[augmenter.name]
         assert [augmenter.name in m.augmentations for m in result.all_models] == annotated
 
-    @pytest.mark.parametrize("aug", list(_AUGMENTERS))
-    def test_defaults_annotate_top_models_under_class_name(self, aug):
-        """Defaults: top models, stored under the class name. (clause)"""
-        result = _three_models()
-        augmenter = _DEFAULT_AUGMENTERS[aug]()
-        augmenter.write_results(result)
-        name = type(augmenter).__name__
-        assert name in result.augmentations
-        assert [name in m.augmentations for m in result.all_models] == [True, True, False]
+    @pytest.mark.parametrize(
+        "aug, name, annotated",
+        [
+            ("latex", "ExpressionToLatex", [True, True, False]),
+            ("simplifier", "ExpressionSimplifier", [True, True, False]),
+            ("holdout", "HoldoutMetric", [True, True, True]),
+            ("refit", "refit", [True, True, True]),
+        ],
+        ids=["latex", "simplifier", "holdout", "refit"],
+    )
+    def test_default_scope_and_name(self, aug, name, annotated):
+        """Default names and scopes: top; holdout and refit also pareto. (clause)"""
+        result = _scoped_models()
+        _DEFAULT_AUGMENTERS[aug]().write_results(result)
+        assert set(result.augmentations) == {name}
+        assert [name in m.augmentations for m in result.all_models] == annotated
 
-    @pytest.mark.parametrize("aug", list(_AUGMENTERS))
+    @pytest.mark.parametrize("aug", list(_BEST_KEY))
     def test_data_stored_under_name(self, aug):
         """Data is stored under the given name, tagged with its class. (clause)"""
         result = _three_models()
@@ -284,26 +336,24 @@ class TestAllAugmenters:
         assert _MODEL_KEY[aug] in result.all_models[0].augmentations["custom"]
 
     @pytest.mark.parametrize("aug", list(_AUGMENTERS))
-    def test_pareto_scope_annotates_front_models(self, aug):
-        """scope="pareto" annotates the result and the front's models. (clause)"""
-        # Front, shortest first: X_0 (0.5), then the best 5-token model (0.1); the other one
-        # (5 tokens, 0.2) is a top model but not on the front.
-        result = EvalResult(
-            all_models=[
-                _best_fit(),
-                ModelResult(["X_0", "*", "X_0", "+", "X_1"], 0.2),
-                ModelResult(["X_0"], 0.5),
-            ],
-            trace=[0, 1, 2],
-            approach_name="",
-            top_k=2,
-        )
-        augmenter = _AUGMENTERS[aug](scope="pareto")
+    @pytest.mark.parametrize(
+        "scope, annotated",
+        [
+            ("pareto", [True, False, True]),
+            (["best", "pareto"], [True, False, True]),
+            (("top", "pareto"), [True, True, True]),
+        ],
+        ids=["pareto", "best-pareto", "top-pareto"],
+    )
+    def test_pareto_and_list_scopes(self, aug, scope, annotated):
+        """Scope "pareto" covers the front, a list the models of each. (clause)"""
+        result = _scoped_models()
+        augmenter = _AUGMENTERS[aug](scope=scope)
         augmenter.write_results(result)
-        assert _BEST_KEY[aug] in result.augmentations[augmenter.name]
-        assert [augmenter.name in m.augmentations for m in result.all_models] == [True, False, True]
+        assert _RESULT_KEY[aug] in result.augmentations[augmenter.name]
+        assert [augmenter.name in m.augmentations for m in result.all_models] == annotated
 
-    @pytest.mark.parametrize("aug", list(_AUGMENTERS))
+    @pytest.mark.parametrize("aug", list(_BEST_KEY))
     def test_reapplying_uses_next_free_name(self, aug):
         """Applying again adds name_1, name_2 and keeps earlier entries. (clause)"""
         result = _three_models()
@@ -315,7 +365,7 @@ class TestAllAugmenters:
         assert [set(m.augmentations) for m in result.all_models] == [{"n", "n_1", "n_2"}] * 2 + [set()]
         assert (result.augmentations["n"], result.all_models[0].augmentations["n"]) == first
 
-    @pytest.mark.parametrize("aug", list(_AUGMENTERS))
+    @pytest.mark.parametrize("aug", list(_BEST_KEY))
     @pytest.mark.parametrize(
         "taken_on, scope, result_keys, model_keys",
         [
@@ -355,6 +405,15 @@ class TestAllAugmenters:
         assert _BEST_KEY[aug] not in result.augmentations[augmenter.name]
         assert result.augmentations[augmenter.name]["_type"].endswith(type(augmenter).__name__)
 
+    @pytest.mark.parametrize("aug, file", [("holdout", "r_holdout.npz"), ("refit", "r_refit.npz")])
+    def test_to_dict_writes_data_file(self, aug, file, tmp_path, monkeypatch):
+        """to_dict writes the data file and refers to it absolutely. (clause)"""
+        monkeypatch.chdir(tmp_path)  # a relative directory: the stored path must still be absolute
+        saved = _AUGMENTERS[aug]().to_dict("new", "r")
+        path = tmp_path / "new" / file
+        assert path.is_file()
+        assert saved["data"] == str(path)
+
     @pytest.mark.parametrize(
         "aug, kwargs",
         [
@@ -385,6 +444,18 @@ class TestAllAugmenters:
                     "background_knowledge": BackgroundKnowledge(_sl, constant_bounds=(-4.0, 4.0)),
                 },
                 id="holdout",
+            ),
+            pytest.param(
+                "refit",
+                {
+                    "scope": ["best", "all"],
+                    "expressions": 2,
+                    "name": "mine",
+                    "seed": 3,
+                    "settings": _MINIMIZE.replace(minimize={"max_iter": 0}),
+                    "background_knowledge": BackgroundKnowledge(_sl, constant_bounds=(-4.0, 4.0)),
+                },
+                id="refit",
             ),
         ],
     )
@@ -426,7 +497,7 @@ class TestAllAugmenters:
             cls().write_results(result)
         assert list(result.augmentations[cls.__name__].values())[0] == expected
 
-    @pytest.mark.parametrize("aug, version", [("latex", 2), ("simplifier", 3), ("holdout", 2)])
+    @pytest.mark.parametrize("aug, version", [("latex", 2), ("simplifier", 3), ("holdout", 2), ("refit", 2)])
     def test_from_dict_unknown_format_version_raises(self, aug, version, tmp_path):
         """from_dict rejects an unknown format_version. (clause)"""
         augmenter = _AUGMENTERS[aug]()
@@ -434,18 +505,22 @@ class TestAllAugmenters:
         with pytest.raises(ValueError, match="format"):
             type(augmenter).from_dict(data)
 
+    @pytest.mark.parametrize("aug", list(_AUGMENTERS))
     @pytest.mark.parametrize(
-        "aug, match",
+        "scope, error",
         [
-            pytest.param("latex", r"\[ExpressionToLatex\].*scope", id="latex"),
-            pytest.param("simplifier", "scope", id="simplifier"),
-            pytest.param("holdout", "scope", id="holdout"),
+            ("every", ValueError),
+            (["top", "every"], ValueError),
+            ([], ValueError),
+            (5, TypeError),
+            (["top", 5], TypeError),
         ],
+        ids=["unknown", "unknown-in-list", "empty-list", "int", "int-in-list"],
     )
-    def test_invalid_scope_raises(self, aug, match):
-        """An unknown scope raises ValueError naming it. (clause)"""
-        with pytest.raises(ValueError, match=match):
-            _AUGMENTERS[aug](scope="every")
+    def test_invalid_scope_raises(self, aug, scope, error):
+        """An invalid scope raises an error naming it. (clause; empty list: detail)"""
+        with pytest.raises(error, match="scope"):
+            _AUGMENTERS[aug](scope=scope)
 
     @pytest.mark.parametrize(
         "fmt, data, shown",
@@ -464,11 +539,26 @@ class TestAllAugmenters:
                 {"value": 1.5, "metric": "rmse", "refit_constants": False},
                 ("1.5", "rmse"),
             ),
+            (Refit.format_eval_result, {"num_refitted": 3}, ("3",)),
+            (
+                Refit.format_model_result,
+                {"error": 0.25, "parameters": np.array([1.5]), "improved": True},
+                ("error", "0.25", "1.5"),
+            ),
         ],
-        ids=["latex-eval", "latex-model", "simplifier-eval", "simplifier-model", "holdout-eval", "holdout-model"],
+        ids=[
+            "latex-eval",
+            "latex-model",
+            "simplifier-eval",
+            "simplifier-model",
+            "holdout-eval",
+            "holdout-model",
+            "refit-eval",
+            "refit-model",
+        ],
     )
     def test_format_shows_value(self, fmt, data, shown):
-        """format_* shows the stored value (and the metric). (clause)"""
+        """format_* shows the stored values (and the metric). (clause)"""
         text = fmt(data)
         assert all(part in text for part in shown)
 
@@ -485,6 +575,7 @@ class TestAllAugmenters:
             (ExpressionToLatex.format_model_result, {"expr_latex": ""}),
             (ExpressionSimplifier.format_eval_result, {"simplified_best_expr": ""}),
             (ExpressionSimplifier.format_model_result, {"simplified_expr": ""}),
+            (Refit.format_model_result, {"error": 0.25, "parameters": np.array([1.5]), "improved": False}),
         ],
         ids=[
             "latex-eval",
@@ -497,10 +588,11 @@ class TestAllAugmenters:
             "latex-model-empty-string",
             "simplifier-eval-empty-string",
             "simplifier-model-empty-string",
+            "refit-model-not-improved",
         ],
     )
     def test_format_empty_without_value(self, fmt, data):
-        """format_* returns "" when the value is missing or empty. (clause)"""
+        """format_* returns "" without a value or an improvement. (clause)"""
         assert fmt(data) == ""
 
     @pytest.mark.parametrize("aug", ["latex", "simplifier"])
@@ -753,6 +845,191 @@ class TestExpressionSimplifier:
             ExpressionSimplifier.from_dict(saved)
 
 
+# y = 2x on x = 1, 2, 3, so _FixedEstimator's constant 2 is exact for C*X_0.
+_Y3 = 2 * _X3[:, 0]
+
+
+def _refit(models, data=(_X3, _Y3), estimator=_FixedEstimator, **kwargs):
+    """Refit *models* (scope "all" unless overridden) with a stub estimator; return the result."""
+    result = _result_of(*models)
+    defaults = {"scope": "all", "background_knowledge": BackgroundKnowledge(_sl1), "settings": _estimator(estimator)}
+    Refit(data, **{**defaults, **kwargs}).write_results(result)
+    return result
+
+
+class TestRefit:
+    @pytest.mark.parametrize(
+        "estimator, deterministic",
+        [(_FixedEstimator, "absent"), (_NonDeterministicFixed, False)],
+        ids=["deterministic", "not-deterministic"],
+    )
+    def test_stores_new_constants_and_changes_nothing_else(self, estimator, deterministic):
+        """Adds constants, error and improved; the result itself stays. (clause)"""
+        result = EvalResult(
+            all_models=[
+                ModelResult(["C", "*", "X_0", "*", "X_0"], 0.1, parameters=np.array([1.0])),
+                ModelResult(["C", "*", "X_0"], 0.2, parameters=np.array([3.0])),
+            ],
+            trace=[0, 1],
+            approach_name="",
+            success_threshold=0.05,
+        )
+        before = result.to_dict()
+        Refit((_X3, _Y3), background_knowledge=BackgroundKnowledge(_sl1), settings=_estimator(estimator)).write_results(
+            result
+        )
+        kept, improved = (m.augmentations["refit"] for m in result.all_models)
+        np.testing.assert_array_equal(kept["parameters"], [1.0])
+        assert kept["error"] == pytest.approx(np.sqrt(10 / 3))  # x^2 - 2x = -1, 0, 3
+        assert kept["improved"] is False
+        np.testing.assert_array_equal(improved["parameters"], [2.0])
+        assert improved["error"] == pytest.approx(0.0, abs=1e-12)
+        assert improved["improved"] is True
+        entry = result.augmentations["refit"]
+        assert entry["num_refitted"] == 2  # both models are in "top" and in "pareto"
+        assert entry.get("deterministic", "absent") == deterministic
+        bare_models = [dataclasses.replace(m, augmentations={}) for m in result.all_models]
+        assert dataclasses.replace(result, all_models=bare_models, augmentations={}).to_dict() == before
+        assert result.best_expr == "C*X_0*X_0" and not result.success
+
+    # C*X_0 on x = 1, 1, 1, 1; the refit puts C at 2 and reports the MAE. By the RMSE, the first two
+    # cases would turn around: 1.73 -> 2 and 2 -> 1.73. For y = 0 the MAE is C itself.
+    @pytest.mark.parametrize(
+        "y, old, constant, error, improved",
+        [
+            ([2.0, 2.0, 2.0, 6.0], 3.0, 2.0, 1.0, True),
+            ([1.0, 1.0, 1.0, 5.0], 1.0, 1.0, 1.0, False),
+            ([0.0, 0.0, 0.0, 0.0], 2 * (1 + 5e-7), 2 * (1 + 5e-7), 2 * (1 + 5e-7), False),
+            ([0.0, 0.0, 0.0, 0.0], 2 * (1 + 1e-5), 2.0, 2.0, True),
+            ([2.0, 2.0, 2.0, 2.0], 2.0, 2.0, 0.0, False),
+        ],
+        ids=["better-by-own-measure", "worse-by-own-measure", "better-by-5e-7", "better-by-1e-5", "already-exact"],
+    )
+    def test_keeps_constants_unless_refit_is_better(self, y, old, constant, error, improved):
+        """Constants change only if better by the estimator's measure. (clause, detail)"""
+        # Decided: better means by more than 1e-6 relative. The search error (2) plays no role.
+        model = ModelResult(["C", "*", "X_0"], 2.0, parameters=np.array([old]))
+        result = _refit([model], data=(np.ones((4, 1)), np.array(y)), estimator=_FixedByMAE)
+        entry = result.all_models[0].augmentations["refit"]
+        np.testing.assert_allclose(entry["parameters"], [constant], rtol=1e-12)
+        assert entry["error"] == pytest.approx(error, rel=1e-12)
+        assert entry["improved"] is improved
+
+    @pytest.mark.parametrize(
+        "kwargs, refitted, count",
+        [
+            ({}, [True, False, True, False, True, False], 3),
+            ({"expressions": 2}, [False, False, True, False, True, False], 2),
+            ({"scope": "best"}, [False, False, True, False, False, False], 1),
+        ],
+        ids=["all", "two", "best"],
+    )
+    def test_refits_lowest_errors_that_have_constants(self, kwargs, refitted, count):
+        """Refits the lowest errors; without constants to fit: skipped. (clause)"""
+        result = _refit(
+            [
+                ModelResult(["C", "+", "X_0"], 0.5),
+                ModelResult(["X_0"], 0.2),
+                ModelResult(["C", "*", "X_0", "*", "X_0"], 0.1),
+                ModelResult(_E, 0.3, free_constants=(_fix("C_0", 1.0),)),
+                ModelResult(["C", "*", "X_0"], 0.4),
+                ModelResult(["C", "-", "X_0"], float("inf"), status="undefined"),
+            ],
+            **kwargs,
+        )
+        assert ["refit" in m.augmentations for m in result.all_models] == refitted
+        assert result.augmentations["refit"]["num_refitted"] == count
+
+    # sqrt(C - X_0) is undefined at x = 3 for the refit's C = 2. At C = 10 its error is the RMSE of
+    # sqrt([9, 8, 7]) - [2, 4, 6] = 2.131006590734. sqrt(C + X_0) is undefined at C = -5, and its error
+    # at C = 2 is the RMSE of sqrt([3, 4, 5]) - [2, 4, 6].
+    @pytest.mark.parametrize(
+        "tokens, old, warns, entry",
+        [
+            (["C", "*", "X_0", "+", "C"], [1.0, 1.0], lambda: pytest.warns(UserWarning), None),
+            (["sqrt", "(", "C", "-", "X_0", ")"], [10.0], nullcontext, ([10.0], 2.131006590734, False)),
+            (["sqrt", "(", "C", "-", "X_0", ")"], None, nullcontext, None),
+            (
+                ["sqrt", "(", "C", "+", "X_0", ")"],
+                [-5.0],
+                nullcontext,
+                ([2.0], np.sqrt(((np.sqrt(3) - 2) ** 2 + (2 - 4) ** 2 + (np.sqrt(5) - 6) ** 2) / 3), True),
+            ),
+        ],
+        ids=["raises", "undefined-old-kept", "undefined-no-constants", "undefined-old-replaced"],
+    )
+    def test_failed_fit(self, tokens, old, warns, entry):
+        """A fit that raises warns, without an entry; undefined ones never win. (clause)"""
+        failing = ModelResult(tokens, 0.1, parameters=None if old is None else np.array(old))
+        other = ModelResult(["C", "*", "X_0"], 0.2, parameters=np.array([3.0]))
+        with warns():
+            # wide bounds, so that the old constant 10 is a valid one
+            bk = BackgroundKnowledge(_sl1, constant_bounds=(-20.0, 20.0))
+            result = _refit([failing, other], estimator=_FailsOnTwoConstants, background_knowledge=bk)
+        data = failing.augmentations.get("refit")
+        stored = data and (list(data["parameters"]), pytest.approx(data["error"]), data["improved"])
+        assert stored == entry
+        assert result.augmentations["refit"]["num_refitted"] == (1 if entry is None else 2)
+        np.testing.assert_array_equal(other.augmentations["refit"]["parameters"], [2.0])
+
+    @pytest.mark.parametrize(
+        "kwargs, make_reference",
+        [
+            ({}, lambda X, y: ThoroughLevenbergMarquardt(X, y, seed=0)),
+            (
+                {
+                    "settings": _MINIMIZE.replace(minimize={"max_iter": 0}),
+                    "seed": 3,
+                    "background_knowledge": BackgroundKnowledge(_sl1, constant_bounds=(10.0, 20.0)),
+                },
+                # no iterations: the constants stay at their start, which depends on the seed and the bounds
+                lambda X, y: ScipyMinimize(
+                    X, y, _sl1, 3, _MINIMIZE.replace(minimize={"max_iter": 0}), uniform_default((10.0, 20.0))
+                ),
+            ),
+        ],
+        ids=["default", "custom"],
+    )
+    def test_fit_follows_settings_seed_and_background(self, kwargs, make_reference):
+        """The fit is the estimator's own; by default "thorough", seed 0. (clause)"""
+        # "thorough" and the usual default estimator end at different, equally good constants here.
+        tokens = ["C", "*", "sin", "(", "C", "*", "X_0", "+", "C", ")"]
+        X = np.linspace(1, 5, 50)[:, None]
+        y = 2 * np.sin(4.3 * X[:, 0] + 1)
+        error, parameters = make_reference(X, y).estimate_parameters(tokens)
+        result = _result_of(ModelResult(tokens, 0.1))
+        Refit((X, y), **kwargs).write_results(result)
+        entry = result.all_models[0].augmentations["refit"]
+        np.testing.assert_allclose(entry["parameters"], parameters, rtol=1e-12)
+        assert entry["error"] == pytest.approx(error, rel=1e-9, abs=1e-12)
+
+    @pytest.mark.parametrize(
+        "kwargs, error, match",
+        [
+            ({"expressions": 0}, ValueError, "expressions"),
+            ({"data": (_X3, _Y3[:2])}, ValueError, r"\by\b"),
+            ({"data": (_X3, _Y3[:, None])}, ValueError, r"\by\b"),
+            ({"background_knowledge": _sl1}, TypeError, "background_knowledge"),
+            ({"settings": {}}, TypeError, "settings"),
+            ({"settings": _estimator("SRToolkit.utils.settings.Settings")}, TypeError, "ParameterEstimator"),
+            ({"settings": _estimator("no_such_pkg.Est")}, ImportError, "no_such_pkg"),
+        ],
+        ids=[
+            "zero-expressions",
+            "y-too-short",
+            "y-2d",
+            "bk-library",
+            "settings-dict",
+            "not-an-estimator",
+            "unimportable-estimator",
+        ],
+    )
+    def test_refit_invalid_arguments_raise(self, kwargs, error, match):
+        """Invalid arguments raise an error naming them. (clause)"""
+        with pytest.raises(error, match=match):
+            Refit(**{"data": (_X3, _Y3), **kwargs})
+
+
 # log(X_0 - 4*X_1): the argument is -10, 0, -20 on _XH, so the log is undefined everywhere.
 _LOG_NEGATIVE = ["log", "(", "X_0", "-", "X_1", "-", "X_1", "-", "X_1", "-", "X_1", ")"]
 
@@ -814,6 +1091,65 @@ class TestHoldoutMetric:
         assert _value(result) == pytest.approx(expected, abs=1e-6)
         assert result.augmentations["HoldoutMetric"]["refit_constants"] is refit
         assert result.all_models[0].augmentations["HoldoutMetric"]["refit_constants"] is refit
+
+    # Search: C = 3; the Refit puts C at 2. Held-out targets for C = 2 (_TRUTH) or C = 3 (_THREE): one C
+    # scored on the other's targets has residuals +-X_1 = [3, 1, 5], RMSE sqrt(35/3).
+    @pytest.mark.parametrize(
+        "old, refit_y, estimator, y, kwargs, value, refitted, deterministic",
+        [
+            ([3.0], _TRUTH, _FixedEstimator, _TRUTH, {}, 0.0, True, "absent"),
+            ([3.0], _TRUTH, _NonDeterministicFixed, _TRUTH, {}, 0.0, True, False),
+            ([3.0], _THREE, _NonDeterministicFixed, _TRUTH, {}, np.sqrt(35 / 3), "absent", "absent"),
+            (None, _TRUTH, _FixedEstimator, _THREE, {}, np.sqrt(35 / 3), True, "absent"),
+            ([3.0], _TRUTH, _FixedEstimator, _THREE, {"refit_constants": True}, 0.0, "absent", "absent"),
+        ],
+        ids=[
+            "improved",
+            "not-reproducible",
+            "not-reproducible-not-improved",
+            "no-search-constants",
+            "refit-on-held-out",
+        ],
+    )
+    def test_scores_with_the_constants_of_a_refit(
+        self, old, refit_y, estimator, y, kwargs, value, refitted, deterministic
+    ):
+        """Scores with a Refit's constants, marked where it improved them. (clause)"""
+        result = _result_of(ModelResult(_BEST_EXPR, 0.1, parameters=None if old is None else np.array(old)))
+        bk = BackgroundKnowledge(_sl)
+        Refit((_XH, refit_y), background_knowledge=bk, settings=_estimator(estimator)).write_results(result)
+        HoldoutMetric((_XH, y), background_knowledge=bk, **kwargs).write_results(result)
+        entry, model_entry = (o.augmentations["HoldoutMetric"] for o in (result, result.all_models[0]))
+        assert entry["best_value"] == pytest.approx(value, abs=1e-6)
+        assert model_entry["value"] == pytest.approx(value, abs=1e-6)
+        assert entry.get("refitted", "absent") == refitted
+        assert model_entry.get("refitted", "absent") == refitted
+        assert entry.get("deterministic", "absent") == deterministic
+
+    @pytest.mark.parametrize(
+        "last_scope, second_value, second_refitted",
+        [("all", 0.0, True), ("best", 3 * np.sqrt(35 / 3), "absent")],
+        ids=["last-covers-both", "last-covers-best-only"],
+    )
+    def test_uses_last_refit_after_save_and_load(self, last_scope, second_value, second_refitted):
+        """The last Refit counts, also on a loaded result. (clause, detail)"""
+        # Decided: a model the last Refit did not cover is scored with the constants in the results (C = 5),
+        # not with those of an earlier Refit (C = 4, RMSE 2*sqrt(35/3)).
+        result = _result_of(
+            ModelResult(["C", "*", "X_1", "-", "X_0"], 0.1, parameters=np.array([5.0])),
+            ModelResult(["X_1", "*", "C", "-", "X_0"], 0.2, parameters=np.array([5.0])),
+        )
+        bk = BackgroundKnowledge(_sl)
+        Refit((_XH, _TRUTH), "all", background_knowledge=bk, settings=_estimator(_FixedAtFour)).write_results(result)
+        Refit((_XH, _TRUTH), last_scope, background_knowledge=bk, settings=_estimator(_FixedEstimator)).write_results(
+            result
+        )
+        assert set(result.augmentations) == {"refit", "refit_1"}
+        loaded = EvalResult.from_dict(json.loads(json.dumps(result.to_dict())))
+        HoldoutMetric((_XH, _TRUTH), scope="all", background_knowledge=bk).write_results(loaded)
+        assert _values(loaded) == pytest.approx([0.0, second_value], abs=1e-9)
+        entries = [m.augmentations["HoldoutMetric"] for m in loaded.all_models]
+        assert [e.get("refitted", "absent") for e in entries] == [True, second_refitted]
 
     def test_refit_uses_settings(self):
         """Settings reach the held-out fit of a string metric. (clause)"""
@@ -1070,30 +1406,32 @@ class TestHoldoutMetric:
             )
 
     @pytest.mark.parametrize(
-        "fmt, key", [(HoldoutMetric.format_eval_result, "best_value"), (HoldoutMetric.format_model_result, "value")]
+        "fmt, key, flag, word",
+        [
+            (HoldoutMetric.format_eval_result, "best_value", "refit_constants", "refit"),
+            (HoldoutMetric.format_model_result, "value", "refit_constants", "refit"),
+            (HoldoutMetric.format_eval_result, "best_value", "refitted", "refitted"),
+        ],
+        ids=["eval-refit", "model-refit", "eval-refitted"],
     )
-    def test_format_marks_refit(self, fmt, key):
-        """format_* marks refitted values. (clause)"""
-        marked = fmt({key: 1.5, "metric": "rmse", "refit_constants": True})
-        plain = fmt({key: 1.5, "metric": "rmse", "refit_constants": False})
-        assert "refit" in marked and "refit" not in plain
-        assert plain == marked.replace(" (refit)", "")  # the marker is the only difference
+    def test_format_marks_refit(self, fmt, key, flag, word):
+        """format_* marks refit values, the result line also a Refit's. (clause)"""
+        data = {key: 1.5, "metric": "rmse", "refit_constants": False}
+        marked, plain = fmt({**data, flag: True}), fmt(data)
+        assert word in marked and "refit" not in plain
+        assert plain == re.sub(r" \(refit[^)]*\)", "", marked)  # the marker is the only difference
 
-    def test_format_marks_not_reproducible(self):
+    @pytest.mark.parametrize(
+        "fmt, data",
+        [
+            (HoldoutMetric.format_eval_result, {"best_value": 1.5, "metric": "rmse", "refit_constants": True}),
+            (Refit.format_eval_result, {"num_refitted": 3}),
+        ],
+        ids=["holdout", "refit"],
+    )
+    def test_format_marks_not_reproducible(self, fmt, data):
         """The line ends in " (not reproducible)" for deterministic: False. (clause)"""
-        plain = HoldoutMetric.format_eval_result({"best_value": 1.5, "metric": "rmse", "refit_constants": True})
-        marked = HoldoutMetric.format_eval_result(
-            {"best_value": 1.5, "metric": "rmse", "refit_constants": True, "deterministic": False}
-        )
-        assert marked == plain + " (not reproducible)"
-
-    def test_to_dict_writes_data_file(self, tmp_path, monkeypatch):
-        """to_dict writes {name}_holdout.npz and refers to it absolutely. (clause)"""
-        monkeypatch.chdir(tmp_path)  # a relative directory: the stored path must still be absolute
-        saved = HoldoutMetric((_XH, _Y_OFF)).to_dict("new", "r")
-        path = tmp_path / "new" / "r_holdout.npz"
-        assert path.is_file()
-        assert saved["data"] == str(path)
+        assert fmt({**data, "deterministic": False}) == fmt(data) + " (not reproducible)"
 
     @pytest.mark.parametrize("make_metric", [lambda: max_abs_error, _SetupRecorder], ids=["callable", "ranking"])
     def test_to_dict_non_string_metric_raises(self, make_metric, tmp_path):

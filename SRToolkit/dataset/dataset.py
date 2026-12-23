@@ -40,7 +40,8 @@ the ranking and parameter estimation are one [Settings][SRToolkit.utils.settings
 ## Running approaches
 
 [evaluate_approach][SRToolkit.dataset.dataset.Dataset.evaluate_approach] runs seeded experiments
-of an approach and returns their results, optionally with checkpoints to resume from;
+of an approach, refits the best expressions of each run and returns the results, optionally with
+checkpoints to resume from;
 [extend_run][SRToolkit.dataset.dataset.Dataset.extend_run] continues a checkpointed run with new
 limits. For many datasets and approaches, use an
 [ExperimentGrid][SRToolkit.experiments.experiment_grid.ExperimentGrid].
@@ -91,8 +92,9 @@ from SRToolkit.evaluation.model_store import (
     _remove_checkpoint,
     _run_finished,
 )
+from SRToolkit.evaluation.parameter_estimator import estimator_class
 from SRToolkit.evaluation.ranking import RankingFunction, RMSERanking, build_ranking
-from SRToolkit.evaluation.result_augmentation import HoldoutMetric
+from SRToolkit.evaluation.result_augmentation import HoldoutMetric, Refit
 from SRToolkit.evaluation.results import Results
 from SRToolkit.utils import SymbolLibrary
 from SRToolkit.utils.expression import Expression
@@ -237,8 +239,8 @@ class Dataset:
         symbol_library: Tokens expressions may use.
         ranking_function: ``"rmse"``, ``"bed"`` (see [BEDRanking][SRToolkit.evaluation.ranking.BEDRanking])
             or the import path of a custom [RankingFunction][SRToolkit.evaluation.ranking.RankingFunction].
-        y: Targets of shape ``(n_samples,)``, or ``None``. With ``"rmse"`` and a ``ground_truth``,
-            ``None`` lets the evaluator compute the targets from it (``y`` stays ``None``).
+        y: Targets of shape ``(n_samples,)``. ``None``: computed from ``ground_truth`` if the ranking
+            needs targets (e.g. ``"rmse"``), otherwise there are none.
         max_evaluations: Evaluation budget; negative means no limit.
         ground_truth: The answer, as infix tokens or an
             [Expression][SRToolkit.utils.expression.Expression] carrying the specs of its labelled
@@ -257,8 +259,8 @@ class Dataset:
         benchmark: Benchmark name, e.g. ``"feynman"``. Required by
             [to_dict][SRToolkit.dataset.dataset.Dataset.to_dict].
         version: Version string, e.g. ``"1.0.0"``. Required by ``to_dict``.
-        test_X: Held-out inputs the search never sees. Every finished run is scored on them as
-            ``settings.holdout`` says (see
+        test_X: Held-out inputs the search never sees. Every finished run is scored on them, with
+            its refitted constants, as ``settings.holdout`` says (see
             [holdout_metric][SRToolkit.dataset.dataset.Dataset.holdout_metric]).
         test_y: Held-out targets for ``test_X``.
         aux_data: Extra data for your own measures, as ``{key: {array_name: array}}`` or
@@ -297,7 +299,7 @@ class Dataset:
 
     Attributes:
         X: Inputs the search runs on.
-        y: Targets the search runs on, or ``None``.
+        y: Targets the search runs on, given or computed from ``ground_truth``, or ``None``.
         test: The held-out [DataSplit][SRToolkit.dataset.data_split.DataSplit], or ``None``.
         aux_data: Extra data as ``{key: DataSplit}``; you may add entries.
         data_source: Origin of ``X`` / ``y`` (e.g. a
@@ -543,9 +545,17 @@ class Dataset:
     def y(self) -> np.ndarray | None:
         """Target values the search runs on, of shape ``(n_samples,)``, or ``None``.
 
+        If none were given and the ranking needs targets, they are computed from ``ground_truth`` on
+        the current ``X`` (and not saved with the dataset). This raises ``ValueError`` if a constant
+        of ``ground_truth`` has no fixed value.
+
         Assigning it sets ``data_source`` to ``None``; it must be 1-D, but is not checked against ``X``.
         """
-        return self._train.arrays.get("y")
+        y = self._train.arrays.get("y")
+        if y is None and self.ground_truth is not None and build_ranking(self.ranking_function).needs_targets:
+            context = f"[Dataset] '{self.dataset_name}':"
+            y = compile_expr(self.ground_truth)(self.X, _ground_truth_parameters(self.ground_truth, context))
+        return y
 
     @y.setter
     def y(self, value: np.ndarray | None) -> None:
@@ -583,7 +593,7 @@ class Dataset:
         self,
         approach: Approach,
         num_experiments: int = 1,
-        top_k: int = 20,
+        top_k: int = 100,
         initial_seed: int | None = None,
         results: Results | None = None,
         callbacks: Callback | CallbackDispatcher | list[Callback] | None = None,
@@ -601,10 +611,16 @@ class Dataset:
         [create_evaluator][SRToolkit.dataset.dataset.Dataset.create_evaluator]. Experiment ``i``
         (from 0) is seeded with ``seed + i``, where ``seed`` is ``initial_seed`` or the dataset seed
         (unseeded if both are ``None``). Approaches with ``adaptation_scope="once"`` adapt before the
-        first experiment, those with ``"experiment"`` before each one. Each finished experiment is
-        scored on the test split, if the dataset has one, as ``settings.holdout`` says and before
-        the callbacks' ``on_experiment_end`` (see
-        [holdout_metric][SRToolkit.dataset.dataset.Dataset.holdout_metric]).
+        first experiment, those with ``"experiment"`` before each one.
+
+        After each experiment, its best expressions are refitted on the training data and the results
+        updated with the better constants (if the dataset has ``y``; see
+        [RefitSettings][SRToolkit.utils.settings.RefitSettings]). This takes about 15 s per
+        unsuccessful run with 1000 rows; ``Settings(refit={"enabled": False})`` turns it off. The
+        result is then scored on the test split, if there is one (see
+        [holdout_metric][SRToolkit.dataset.dataset.Dataset.holdout_metric]), and passed to the
+        callbacks' ``on_experiment_end``. If the refit or the scoring fails, the result is kept,
+        with a ``UserWarning``.
 
         With ``checkpoint_dir``, each experiment writes its models and trace to
         ``checkpoint_dir/{dataset_name}/{approach_name}/exp_{seed}.sqlite`` (the layout of an
@@ -613,8 +629,10 @@ class Dataset:
         checkpoints are deleted, or compacted and kept with ``keep_checkpoint=True``. On Ctrl-C or
         SIGTERM the running experiment stops with stop reason ``"interrupted"``, no further ones
         run, and all checkpoints are kept (with a ``UserWarning``); without ``checkpoint_dir`` the
-        signal is not caught and ``KeyboardInterrupt`` propagates. If a search raises, the
-        checkpoints are kept too and the exception propagates.
+        signal is not caught and ``KeyboardInterrupt`` propagates. Ctrl-C during the refit always raises
+        ``KeyboardInterrupt``, without ``on_experiment_end``; a checkpoint keeps the finished search,
+        so resuming only repeats the refit. If a search raises, the checkpoints are kept too and the
+        exception propagates.
 
         All results stay in memory until the call returns; for long runs use
         ``keep_all_models=False`` or an ``ExperimentGrid``.
@@ -635,8 +653,10 @@ class Dataset:
             checkpoint_dir: Directory for the experiments' checkpoints, created if missing;
                 ``None`` (default) writes nothing to disk.
             resume: Continue where an earlier call stopped: finished experiments are read from
-                their checkpoints (not run again), an interrupted one continues from its last
-                snapshot (or starts anew with a ``UserWarning`` if the approach lacks the
+                their checkpoints (not run again, but refitted and scored again; only scored, with
+                a ``UserWarning``, if settings other than the limits differ), an interrupted one
+                continues from its last snapshot (or starts anew with a ``UserWarning`` if the
+                approach lacks the
                 [step interface][SRToolkit.approaches.approach.Approach.supports_steps]), and the
                 rest run. Default ``False``: an existing checkpoint raises ``FileExistsError``.
             keep_checkpoint: Keep the checkpoints of finished experiments, e.g. to inspect all their
@@ -702,7 +722,7 @@ class Dataset:
                         if verbose:
                             print(f"Experiment {experiment + 1}/{num_experiments}: read from its checkpoint")
                         results += Results.from_checkpoint(checkpoint, approach.name, top_k, keep_all_models)
-                        self._score_test(results, seed)
+                        self._refit_and_score(results, seed, None, checkpoint)
                         referring.append(results.results[-1])
                         continue
                     if approach.supports_steps:
@@ -745,12 +765,12 @@ class Dataset:
                 results += evaluator.get_results(approach.name, top_k, keep_all_models=keep_all_models)
                 if checkpoint is not None:
                     reference = _checkpoint_reference(evaluator._store, checkpoint)
+                if evaluator.stop_reason != "interrupted":
+                    self._refit_and_score(results, seed, evaluator)
             finally:
                 evaluator.close()
 
             result = results.results[-1]
-            if evaluator.stop_reason != "interrupted":
-                self._score_test(results, seed)
             # A callback sees the reference only if the file is sure to stay; it is added afterwards otherwise,
             # since the file remains until the call ends (and is deleted then, see below).
             if reference is not None and (keep_checkpoint or evaluator.stop_reason == "interrupted"):
@@ -786,7 +806,7 @@ class Dataset:
         max_evaluations: int | None = None,
         success_threshold: float | None = None,
         callbacks: Callback | CallbackDispatcher | list[Callback] | None = None,
-        top_k: int = 20,
+        top_k: int = 100,
         keep_all_models: bool = True,
         snapshot_interval: float | None = 300.0,
         adaptation_path: str | None = None,
@@ -800,9 +820,11 @@ class Dataset:
         ``success_threshold`` are not used. As in
         [evaluate_approach][SRToolkit.dataset.dataset.Dataset.evaluate_approach], the approach
         adapts first, the callbacks get ``on_experiment_start`` and ``on_experiment_end``, and
-        Ctrl-C stops the run cleanly; call ``extend_run`` again with ``None`` limits to continue an
-        interrupted extension. A finished extension is scored on the test split as in
-        ``evaluate_approach``. When the run ends, the checkpoint is compacted into one file.
+        Ctrl-C during the search stops the run cleanly; call ``extend_run`` again with ``None`` limits to
+        continue an interrupted extension. An extension continues from the constants the search
+        found, not the refitted ones, so a run that only succeeded through the refit goes on. A
+        finished extension is refitted and scored on the test split as in ``evaluate_approach``.
+        When the run ends, the checkpoint is compacted into one file.
 
         The checkpoint must come from this dataset (the same settings apart from the limits). The
         approach is not checked, so pass the run's approach.
@@ -962,15 +984,15 @@ class Dataset:
                 approach.run(evaluator, seed)
             results = evaluator.get_results(approach.name, top_k, keep_all_models=keep_all_models)
             reference = _checkpoint_reference(evaluator._store, checkpoint)
+            interrupted = evaluator.stop_reason == "interrupted"
+            if not interrupted:
+                self._refit_and_score(results, seed, evaluator)
         finally:
             evaluator.close()
-        interrupted = evaluator.stop_reason == "interrupted"
         if not interrupted:
             _compact_checkpoint(checkpoint)
         result = results.results[-1]
         result.checkpoint = reference
-        if not interrupted:
-            self._score_test(results, seed)
         if callbacks is not None:
             callbacks.on_experiment_end(event, result)
         if interrupted:
@@ -1059,7 +1081,9 @@ class Dataset:
             ValueError: If the ranking rejects the dataset (e.g. RMSE with neither ``y`` nor
                 ``ground_truth``), ``snapshot_interval`` is not positive, or as for
                 [Evaluator][SRToolkit.evaluation.evaluator.Evaluator] with ``resume=True``.
-            ImportError: If an import-path ``ranking_function`` cannot be imported.
+            ImportError: If an import-path ``ranking_function``, or the ``estimator_class`` of a refit
+                step, cannot be imported.
+            TypeError: If the ``estimator_class`` of a refit step is not a ``ParameterEstimator``.
             FileExistsError: As for ``Evaluator`` with a ``checkpoint``.
             FileNotFoundError: As for ``Evaluator`` with ``resume=True``.
 
@@ -1073,6 +1097,10 @@ class Dataset:
             >>> float(dataset.create_evaluator().evaluate_expr(["X_1", "+", "X_0"]).error)  # doctest: +ELLIPSIS
             0.0...
         """
+        if self.settings.refit.enabled and self.y is not None:
+            # Import the refit's estimators now: a wrong path would otherwise show only after the run.
+            for step in self.settings.refit._steps():
+                estimator_class(step["settings"].estimation.estimator_class)
         metadata = dict(metadata or {})
         if self.dataset_metadata is not None:
             metadata["dataset_metadata"] = self.dataset_metadata
@@ -1119,7 +1147,7 @@ class Dataset:
         self,
         *,
         metric: str | None = None,
-        scope: str | None = None,
+        scope: str | Sequence[str] | None = None,
         refit_constants: bool = False,
         settings: Settings | None = None,
         seed: int | None = None,
@@ -1129,32 +1157,34 @@ class Dataset:
 
         Runs of this dataset are scored with it automatically (see
         [HoldoutSettings][SRToolkit.utils.settings.HoldoutSettings]); call it to score results
-        again, e.g. with another metric or after the test split changed. ``metric`` and ``scope``
-        left ``None`` take their value from the dataset's ``settings.holdout``. With no ``metric``
-        there either, the metric follows the dataset's ranking:
+        again, e.g. with another metric or after the test split changed. Called by hand, it fits the
+        constants of models that have none (e.g. from BED, not refitted) on the test split, where
+        the automatic score is ``nan``. ``metric`` and ``scope`` left ``None`` take their value from
+        the dataset's ``settings.holdout``. With no ``metric`` there either, the metric follows the
+        dataset's ranking:
 
-        - RMSE: ``"rmse"`` with the constants fitted during the search.
+        - RMSE: ``"rmse"`` with the constants in the results (refitted after the search).
         - Any other ranking (e.g. BED): the ranking, set up on the test split's rows (so the test
           split needs ``y`` only if the ranking does).
 
         Args:
             metric: A built-in metric name (``"rmse"``, ``"r2"``, ``"nrmse"``, ``"mae"``,
                 ``"mse"``); ``None`` takes ``settings.holdout.metric``.
-            scope: ``"best"``, ``"top"``, ``"pareto"`` or ``"all"``; ``None`` takes
-                ``settings.holdout.scope`` (default ``"pareto"``).
+            scope: ``"best"``, ``"top"``, ``"pareto"``, ``"all"`` or a list of them; ``None`` takes
+                ``settings.holdout.scope`` (default ``("top", "pareto")``).
             refit_constants: Fit every model's constants on the test split instead of using
-                those from the search; only with a built-in metric. The score then shows how well
+                those in the results; only with a built-in metric. The score then shows how well
                 the expression's form fits the test data, not how well the model generalises.
                 Default ``False``.
             settings: [Settings][SRToolkit.utils.settings.Settings] for the fits and the ranking
-                setup in place of the dataset's, e.g. a larger fitting budget for a refit; the
-                dataset's ranking seed still applies unless they set one. ``None`` uses the
-                dataset's.
+                setup in place of the dataset's, e.g. a larger fitting budget for
+                ``refit_constants``; the dataset's ranking seed still applies unless they set one.
+                ``None`` uses the dataset's.
             seed: Seed of the fits, and of the ranking setup if the ranking is resampled per run;
                 ``None`` uses the dataset seed. Automatic scoring passes the run's seed: pass it
                 too to reproduce that score.
             name: Key of the scores in ``augmentations``; ``None`` gives ``test_<metric>``, with
-                ``_refit`` appended when constants are refitted (e.g. ``test_rmse``, ``test_bed``).
+                ``_refit`` appended with ``refit_constants`` (e.g. ``test_rmse``, ``test_bed``).
 
         Returns:
             A ``HoldoutMetric`` named ``name``, to pass to
@@ -1208,15 +1238,60 @@ class Dataset:
             name=name if name is not None else f"test_{label}" + ("_refit" if refit_constants else ""),
         )
 
-    def _score_test(self, results: Results, seed: int | None) -> None:
-        # Score the last result of a finished run on the test split as settings.holdout says;
-        # nothing without a test split or with scoring disabled.
+    def _refit_and_score(
+        self, results: Results, seed: int | None, evaluator: Evaluator | None, checkpoint: str | None = None
+    ) -> None:
+        # Refit the last result of a finished run as settings.refit says, if there are targets, then
+        # score it on the test split, if there is one, as settings.holdout says. A failure of either
+        # must not lose the finished run. Without its evaluator, the run is opened from its checkpoint.
+        result = results.results[-1]
+        if self.settings.refit.enabled and self.y is not None:
+            opened = None
+            try:
+                if evaluator is None:
+                    # With the limits of the run, which may differ from the dataset's (e.g. after an extension).
+                    dataset = copy.copy(self)
+                    limits = result.limits[-1]
+                    dataset.max_evaluations = limits["max_evaluations"]
+                    dataset.success_threshold = limits["success_threshold"]
+                    evaluator = opened = dataset.create_evaluator(seed=seed, checkpoint=checkpoint, resume=True)
+                for step in self.settings.refit._steps():
+                    refit = Refit(
+                        (self.X, self.y),
+                        # Refitting the rest of a successful run would take long and not change the success. Not
+                        # for a ranking that fits no constants: a test metric may need those of every model.
+                        scope="best"
+                        if result.success and evaluator.ranking.needs_targets
+                        else self.settings.refit.scope,
+                        expressions=step["expressions"],
+                        background_knowledge=self.background_knowledge,
+                        settings=step["settings"].replace(evaluator={"backend": self.settings.evaluator.backend}),
+                    )
+                    refitted = refit._refit(result)
+                    result._replace_models(
+                        [
+                            evaluator.reevaluate(
+                                Expression(model.expr, self.symbol_library, model.free_constants), entry["parameters"]
+                            )
+                            for model, entry in refitted
+                            if entry["improved"]
+                        ]
+                    )
+                    if refitted and not refit._estimator.deterministic:
+                        result.deterministic = False
+            except Exception as e:
+                warnings.warn(f"[Dataset] The run on {self.dataset_name!r} is not fully refitted: {e}", UserWarning)
+            finally:
+                if opened is not None:
+                    opened.close()
         if self.test is None or not self.settings.holdout.enabled:
             return
-        # A failure (e.g. a metric that needs targets on a test split without y, or scope "all" on a
-        # result that keeps only its top models) must not lose the finished run.
+        # E.g. a metric that needs targets on a test split without y, or scope "all" on a result that
+        # keeps only its top models.
         try:
-            self.holdout_metric(seed=seed).write_results(results.results[-1])
+            metric = self.holdout_metric(seed=seed)
+            metric._fits_missing_constants = False
+            metric.write_results(result)
         except Exception as e:
             warnings.warn(f"[Dataset] The test split of {self.dataset_name!r} is not scored: {e}", UserWarning)
 
@@ -1540,13 +1615,11 @@ class Dataset:
             )
         y = self.y
         if y is None:
-            if self.ground_truth is None:
-                raise ValueError(f"{context} has neither y nor a ground truth to compute y from.")
-            y = compile_expr(self.ground_truth)(self.X, _ground_truth_parameters(self.ground_truth, context))
+            raise ValueError(f"{context} has neither y nor a ground truth to compute y from.")
         if not np.isfinite(y).all():
             raise ValueError(f"{context}: y has values that are not finite, so the noise scale is undefined.")
         source = None
-        if seed is not None and self.data_source is not None and self.y is not None:
+        if seed is not None and self.data_source is not None and "y" in self._train.arrays:
             source = NoisySource(self.data_source, self.dataset_name, level, kind=kind, seed=seed)
 
         dataset = copy.copy(self)

@@ -145,7 +145,17 @@ def full_model():
         status_detail="detail",
         advisory_violations=[CheckResult(False, "too deep", INF, True, "MaxTreeDepth", "post")],
         free_constants=specs(),
+        search_error=0.5,
+        search_parameters=np.array([1.0, -3.0], dtype=np.float32),
     )
+
+
+def without_search_fields(data):
+    """Saved ``data`` without the search fields of its models, as written before 2.1.0."""
+    if isinstance(data, dict):
+        dropped = ("search_error", "search_parameters")
+        return {key: without_search_fields(value) for key, value in data.items() if key not in dropped}
+    return [without_search_fields(value) for value in data] if isinstance(data, list) else data
 
 
 def saved(obj):
@@ -203,6 +213,8 @@ class TestSpecModelResult:
             pytest.param({"status_detail": None}, False, id="status_detail"),
             pytest.param({"advisory_violations": []}, False, id="advisory_violations"),
             pytest.param({"free_constants": None}, False, id="free_constants"),
+            pytest.param({"search_error": 0.75}, False, id="search_error"),
+            pytest.param({"search_parameters": np.array([1.0, 3.0], np.float32)}, False, id="search_parameters"),
         ],
     )
     def test_models_are_equal_iff_saved_forms_are_equal(self, changes, equal):
@@ -235,6 +247,9 @@ class TestSpecModelResult:
         assert back.ranking_data[3] == "int key"
         assert back.advisory_violations == [CheckResult(False, "too deep", INF, True, "MaxTreeDepth", "post")]
         assert [c.to_dict() for c in back.free_constants] == [c.to_dict() for c in SPECS]
+        # == compares saved forms, so it would miss a field that to_dict drops.
+        assert (back.search_error, back.search_parameters.dtype) == (0.5, np.float32)
+        np.testing.assert_array_equal(back.search_parameters, [1.0, -3.0])
 
     # Reason: clause (Raises ValueError if status is missing or not one of STATUSES).
     @pytest.mark.parametrize(
@@ -247,6 +262,25 @@ class TestSpecModelResult:
         mutate(data)
         with pytest.raises(ValueError, match="status"):
             ModelResult.from_dict(data)
+
+    @pytest.mark.parametrize(
+        "make, models",
+        [
+            (full_model, lambda model: [model]),
+            (lambda: R([full_model()], [0]), lambda result: result.all_models),
+            (
+                lambda: _compact_with(incumbents=[(1, 7, full_model())], pareto_front=[full_model()]),
+                lambda result: [result.summary.incumbents[0][2], result.summary.pareto_front[0]],
+            ),
+        ],
+        ids=["model", "full-result", "compact-result"],
+    )
+    def test_from_dict_without_search_error_loads_none(self, make, models):
+        """Files saved before 2.1.0 load, with both search fields None. (detail)"""
+        obj = make()
+        for model in models(type(obj).from_dict(without_search_fields(saved(obj)))):
+            assert (model.search_error, model.search_parameters, model.error) == (None, None, 0.25)
+            np.testing.assert_array_equal(model.parameters, [1.5, -2.0])
 
 
 MAKERS = [
@@ -420,11 +454,11 @@ class TestSpecSharedBehaviour:
 
 
 class TestSpecEvalResultRanking:
-    # Reason: clause ("None if not provided" fields, top_k 20) + implied (containers not shared).
+    # Reason: clause ("None if not provided" fields, top_k 100) + implied (containers not shared).
     def test_eval_result_defaults_and_independent_containers(self):
         a = R([], [])
         b = R([], [])
-        assert (a.success_threshold, a.top_k, a.dataset_name, a.metadata, a.wall_time) == (None, 20, None, None, None)
+        assert (a.success_threshold, a.top_k, a.dataset_name, a.metadata, a.wall_time) == (None, 100, None, None, None)
         assert (a.default_constant, a.stop_reason, a.summary, a.checkpoint) == (None, None, None, None)
         assert (a.limits, a.skips, a.augmentations) == ([], {}, {})
         a.limits.append({})
@@ -457,6 +491,23 @@ class TestSpecEvalResultRanking:
         ]
         top = R(models, list(range(7))).top_models(-1)
         assert [id(m) for m in top] == [id(models[i]) for i in [3, 2, 6, 0, 4, 5, 1]]
+
+    @pytest.mark.parametrize(
+        "first, second, order",
+        [
+            ((3, 0.5), (3, 0.3), [1, 0]),
+            ((3, 0.5), (3, None), [1, 0]),  # an unchanged model: the search found its error, 0.2
+            ((3, 0.3), (1, 0.5), [1, 0]),
+        ],
+        ids=["lower-search-error", "unchanged-model", "length-before-search-error"],
+    )
+    def test_ties_go_to_the_lower_search_error(self, first, second, order):
+        """Ties: length, then search error, then first evaluated. (clause)"""
+        # Each model is (length, search error); the final errors are equal.
+        models = [M(["X_0"] * length, 0.2, search_error=search) for length, search in (first, second)]
+        result = R(models, [0, 1])
+        assert [id(m) for m in result.top_models()] == [id(models[i]) for i in order]
+        assert [id(m) for m in result.pareto_front()] == [id(models[order[0]])]
 
     # Reason: clause (k defaults to top_k; 0 none; negative all) + detail (k = 0 and k > n).
     @pytest.mark.parametrize(
@@ -734,6 +785,13 @@ class TestSpecCompactResult:
         assert [id(m) for m in result.top_models(-1)] == [id(_CB), id(_CA)]
 
 
+def compact_result_with_refitted_front():
+    """A compact result with a checkpoint, and a model with search fields on its front."""
+    result = compact_result(checkpoint={"path": "/r.sqlite", "fingerprint": {}})
+    result.summary.pareto_front[:] = [full_model()]
+    return result
+
+
 def full_result():
     return R(
         [M(["X_0"], 0.5), full_model(), F()],
@@ -760,7 +818,7 @@ class TestSpecEvalResultSerialization:
     # as tuples, arrays/tuples/int keys in metadata, the input dict is not modified).
     @pytest.mark.parametrize(
         "make",
-        [full_result, lambda: compact_result(checkpoint={"path": "/r.sqlite", "fingerprint": {}})],
+        [full_result, compact_result_with_refitted_front],
         ids=["full", "compact"],
     )
     def test_eval_result_json_round_trip_restores_every_field(self, make):
@@ -791,6 +849,8 @@ class TestSpecEvalResultSerialization:
             assert back.symbol_library.to_dict() == result.symbol_library.to_dict()
         if result.summary is not None:
             assert all(type(entry) is tuple for entry in back.summary.incumbents)
+            assert back.summary.pareto_front[0].search_error == 0.5
+            np.testing.assert_array_equal(back.summary.pareto_front[0].search_parameters, [1.0, -3.0])
         else:
             assert back.default_constant.to_dict() == result.default_constant.to_dict()
             assert back.metadata["arr"].dtype == np.int32

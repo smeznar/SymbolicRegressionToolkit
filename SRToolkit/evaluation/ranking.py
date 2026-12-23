@@ -121,7 +121,8 @@ class RankingFunction(ABC):
         name: Display name, used in [describe][SRToolkit.evaluation.ranking.RankingFunction.describe]
             and generic status messages (``"rmse"``, ``"bed"``).
         needs_targets: Whether the ranking requires ``y``; datasets and benchmarks then load or
-            generate it.
+            generate it, and constants refitted after the search are scored with it (see
+            [Reevaluation][SRToolkit.evaluation.evaluator]).
         needs_ground_truth: Whether the ranking requires a ``ground_truth``; benchmarks reject
             datasets without one.
         deterministic: Whether its scores are reproducible for a given seed, across runs and
@@ -179,8 +180,11 @@ class RankingFunction(ABC):
     def score(self, expr: Expression) -> RankingResult:
         """Score one expression; lower is better.
 
-        Called once per new valid expression. It may raise; the evaluator then records the status
-        ``"error"`` with the error ``+inf``.
+        Called once per new valid expression. If ``needs_targets``, it is also called to
+        [reevaluate][SRToolkit.evaluation.evaluator.Evaluator.reevaluate] an expression with other
+        constants, all given as fixed specs: score it with those values, do not fit them. If it
+        raises during the search, the model gets the status ``"error"`` and the error ``+inf``; in a
+        reevaluation, the model keeps its constants.
 
         Args:
             expr: The [Expression][SRToolkit.utils.expression.Expression], in the background

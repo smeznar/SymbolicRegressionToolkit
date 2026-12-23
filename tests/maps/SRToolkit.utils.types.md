@@ -54,6 +54,7 @@ own; their tests are listed under CheckResult.
 
 **Edge cases**
 - Unknown keys are ignored. → `from_dict_ignores_unknown_keys[ModelResult]`
+- Files saved before 2.1.0 load with search_error and search_parameters None. → `from_dict_without_search_error_loads_none`
 
 **Raises**
 - TypeError (to_dict): an unsaveable value; the message gives its whole path. → `to_dict_type_error_names_full_path[MR-parameters]`, `to_dict_type_error_names_full_path[MR-ranking_data]`, `to_dict_type_error_names_full_path[MR-augmentations]`
@@ -64,7 +65,7 @@ own; their tests are listed under CheckResult.
 ## RunSummary
 
 **Behaviour**
-- Survives a JSON round trip inside an EvalResult; incumbents come back as tuples. → `eval_result_json_round_trip_restores_every_field[compact]`
+- Survives a JSON round trip inside an EvalResult; incumbents come back as tuples, a front model's search fields survive. → `eval_result_json_round_trip_restores_every_field[compact]`
 
 **Raises**
 - ValueError (EvalResult.from_dict): a missing summary field. → `from_dict_rejects_missing_field[ER-summary.pareto_front]`
@@ -75,7 +76,7 @@ own; their tests are listed under CheckResult.
 ## EvalResult
 
 **Behaviour**
-- Defaults: top_k 20, optional fields None, empty limits/skips/augmentations. → `eval_result_defaults_and_independent_containers`
+- Defaults: top_k 100, optional fields None, empty limits/skips/augmentations. → `eval_result_defaults_and_independent_containers`
 - A compact result answers every measure from its summary, not all_models. → `compact_result_reads_the_summary`
 
 **Guarantees**
@@ -97,7 +98,8 @@ own; their tests are listed under CheckResult.
 ## EvalResult.top_models
 
 **Behaviour**
-- Sorted by error, failed last; ties by length, then first evaluated. → `top_models_order`
+- Sorted by error, failed last. → `top_models_order`
+- Ties: length, then lower search error, then first evaluated. → `ties_go_to_the_lower_search_error`, `top_models_order`
 - k defaults to top_k; 0 gives none; negative or beyond n gives all. → `top_models_k`
 - Compact: k beyond the kept models, or negative, gives the kept ones. → `compact_top_models_are_the_kept_ones`
 
@@ -170,7 +172,7 @@ own; their tests are listed under CheckResult.
 - Lengths increase, errors strictly decrease, and it ends at top_models(1)[0]. → `pareto_front_is_monotone_and_ends_at_best`
 
 **Edge cases**
-- A tie keeps the first evaluated. → `pareto_front[tie-first-evaluated]`
+- Ties as in top_models: lower search error, then first evaluated. → `ties_go_to_the_lower_search_error`, `pareto_front[tie-first-evaluated]`
 - Empty without models or if all failed. → `pareto_front[all-failed]`, `pareto_front[empty]`
 
 ## EvalResult.open_checkpoint

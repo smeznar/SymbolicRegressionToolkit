@@ -69,13 +69,14 @@ to handle all starts at once, e.g. vectorised on a GPU). It receives a
 and the loss it minimised, by which the best start is chosen. That loss is the objective
 (``problem.objective(parameters)``) or one of its own (e.g. a regularised one, for sparse
 regression); the base class computes the objective of the chosen start, which is what is
-reported. Prefer the problem's generic members, ``objective``, ``residuals``, ``bounds``,
-``in_bounds``, ``lower`` and ``upper``: an estimator that uses only these does not depend on the
-regression problem. ``expr``, ``X``, ``y`` and ``predict`` give full access to it. Read your own
-settings section in ``prepare``. A fit may depend only on its arguments, the data, the settings
-and the start's ``rng``: no state may carry over between fits. Everything an estimator receives
-and returns is NumPy; one written in another array library (e.g. JAX) converts the data in
-``prepare`` and seeds its own generator from ``rng``.
+reported (``metric``, RMSE by default; an estimator can set ``self.metric`` in ``prepare``). Prefer
+the problem's generic members, ``objective``, ``residuals``, ``bounds``, ``in_bounds``, ``lower``
+and ``upper``: an estimator that uses only these does not depend on the regression problem.
+``expr``, ``X``, ``y`` and ``predict`` give full access to it. Read your own settings section in
+``prepare``. A fit may depend only on its arguments, the data, the settings and the start's ``rng``:
+no state may carry over between fits. Everything an estimator receives and returns is NumPy; one
+written in another array library (e.g. JAX) converts the data in ``prepare`` and seeds its own
+generator from ``rng``.
 
 Examples:
     >>> import numpy as np

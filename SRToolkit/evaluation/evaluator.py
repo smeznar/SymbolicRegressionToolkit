@@ -67,6 +67,25 @@ An approach loops while ``should_stop`` is ``False``. If its search returns with
 the results record ``"returned"``. Once evaluation has stopped, further ``evaluate_expr``
 calls are not evaluated: they warn, return ``None`` and are not counted.
 
+## Reevaluation
+
+The search fits constants quickly and can miss good ones. Once evaluation has stopped,
+[reevaluate][SRToolkit.evaluation.evaluator.Evaluator.reevaluate] scores expressions the run has
+already evaluated with other constants, e.g. from a longer fit. It uses the run's ranking and
+constraints, so better constants can change which expression is best and whether the run succeeded.
+A dataset with targets does this after every finished run, unless its refit is disabled (see
+[RefitSettings][SRToolkit.utils.settings.RefitSettings]). A ranking that does not use targets
+(``needs_targets`` is ``False``, e.g. BED) does not score fitted constants: they are stored, but
+the errors stay the same.
+
+Reevaluating is not a part of the search: it is not counted, recorded in ``trace`` or reported to
+the callbacks, and ``models``, ``stop_reason`` and a checkpoint stay as the search left them. So a
+run can succeed although its ``stop_reason`` is ``"max_evaluations"``. Only the results
+([get_results][SRToolkit.evaluation.evaluator.Evaluator.get_results]) get the new ``error`` and
+``parameters`` of a model, with the old ones as ``search_error`` and ``search_parameters``. Its
+``ranking_data`` then comes from the new score (empty for RMSE, which has nothing left to fit), and
+its post-check ``advisory_violations`` are those of the new constants.
+
 ## Free constants
 
 An approach can give specs for the labelled constants of an expression (priors, bounds, fixed
@@ -213,8 +232,8 @@ it with ``resume=True``. A resume must match the saved run in:
   in any order);
 - ``max_evaluations`` and ``success_threshold``, which only
   [extending the run][SRToolkit.dataset.dataset.Dataset.extend_run] changes;
-- every setting that differs from its default, in every section but ``holdout`` (which only
-  scores the test split after the run), whether the ranking reads it or not. Settings are
+- every setting that differs from its default, in every section but ``refit`` and ``holdout``
+  (which only refit and score the results after the run), whether the ranking reads it or not. Settings are
   compared by their saved form, so a setting written at its default is the same as one left out.
 
 Otherwise it raises ``ValueError`` naming what differs (a setting as ``<section>.<field>``).
@@ -265,6 +284,7 @@ until its first counted call of ``evaluate_expr`` or ``count_skip``, then the re
 To change callbacks, extend the run too: a plain resume with other callbacks only warns.
 """
 
+import copy
 import dataclasses
 import hashlib
 import json
@@ -296,7 +316,7 @@ from SRToolkit.evaluation.callbacks import (
 from SRToolkit.evaluation.model_store import _LIMIT_KEYS, ModelStore, Snapshot, _capture_rngs, _fingerprint_changes
 from SRToolkit.evaluation.ranking import RankingFunction, build_ranking
 from SRToolkit.evaluation.results import Results
-from SRToolkit.utils.expression import Expression, _as_expression, canonicalise
+from SRToolkit.utils.expression import Expression, _as_expression, _with_fixed_constants, canonicalise
 from SRToolkit.utils.expression_compiler import compile_expr
 from SRToolkit.utils.expression_constraints import (
     ExpressionConstraint,
@@ -787,6 +807,7 @@ class Evaluator:
             self._results_header()  # raises TypeError for unsaveable metadata
 
         # Last, so that a failing constructor leaves no checkpoint file behind.
+        self._reevaluated: dict[int, ModelResult] = {}  # by index into models; kept in memory only
         self._store = ModelStore(checkpoint, "resume" if resume else "create")
         self.models = self._store.models
         self.trace = self._store.trace
@@ -870,7 +891,7 @@ class Evaluator:
             parts["ground_truth_constants"] = sorted(self.ground_truth.free_constants, key=lambda c: c.label or "")
         # One entry per setting that differs from its default; the limits are in required_constraints.
         for section, fields in self.settings.to_dict()["sections"].items():
-            if section == "holdout":  # scores the test split after the run; the search ignores it
+            if section in ("refit", "holdout"):  # used on the results after the run; the search ignores them
                 continue
             for field, value in fields.items():
                 if field == "section_class":  # a custom section's class path, not a setting
@@ -1671,13 +1692,16 @@ class Evaluator:
 
         model = self._score(expr, expr_list, expr_str, verbose)
         model.advisory_violations = advisory
-        if model.status != "ok":
-            return model
+        return self._post_checked(model) if model.status == "ok" else model
 
+    def _post_checked(self, model: ModelResult) -> ModelResult:
+        # The scored model after the post-checks, rejected if a required one fails.
         failed = _failed_checks(self._required_constraints, "post", model, first_only=True)
         if failed:
             if failed[0].error is not None:
-                return self._constraint_error(failed[0], expr_list, advisory, model.parameters, model.ranking_data)
+                return self._constraint_error(
+                    failed[0], model.expr, model.advisory_violations, model.parameters, model.ranking_data
+                )
             model.error = np.inf
             model.status = "rejected"
             model.status_detail = f"{failed[0].constraint}: {failed[0].message}"
@@ -1748,6 +1772,87 @@ class Evaluator:
             status_detail=f"{result.constraint}.{result.stage}_check raised {result.error}",
             advisory_violations=advisory,
         )
+
+    def reevaluate(self, expr: list[str] | Expression, parameters: Sequence[float] | np.ndarray) -> ModelResult:
+        """Score an already-evaluated expression with other constants, after evaluation has stopped.
+
+        The new constants replace the model's in the results if they give a lower error than its current one
+        under the run's ranking and pass the required constraints' post-checks. If the ranking or a
+        check raises, a ``UserWarning`` is issued and the model stays unchanged. If the ranking does
+        not use targets (``needs_targets`` is ``False``, e.g. BED), they are always stored and the
+        error stays the same. See [Reevaluation][SRToolkit.evaluation.evaluator].
+
+        Args:
+            expr: The expression as the model stores it (``ModelResult.expr``, with its
+                ``free_constants``); it is not simplified, folded or canonicalised first.
+            parameters: One finite value per parameter of ``expr``, in the order of
+                [parameter_labels][SRToolkit.utils.expression.Expression.parameter_labels]. They may
+                lie outside the bounds of the constants.
+
+        Returns:
+            A copy of the model as the results will have it: with the new constants, or unchanged if
+            they were not kept or its status is not ``"ok"``.
+
+        Raises:
+            RuntimeError: If evaluation has not stopped yet.
+            ValueError: If no model is stored for ``expr`` and its specs, or ``parameters`` has
+                the wrong length or a value that is not finite.
+            TypeError: If ``expr`` is neither a token list nor an ``Expression``.
+
+        See Also:
+            - [Refit][SRToolkit.evaluation.result_augmentation.Refit]: finds better constants.
+            - [get_model][SRToolkit.evaluation.evaluator.Evaluator.get_model]: the model with the
+              search's constants.
+
+        Examples:
+            >>> X = np.array([[1.0], [2.0], [3.0]])
+            >>> spec = Constant(label="C_0", bounds=(0.0, 1.0))
+            >>> expr = Expression(["C_0", "*", "X_0"], free_constants=[spec])
+            >>> se = Evaluator(X, 2 * X[:, 0], seed=0)
+            >>> print(round(float(se.evaluate_expr(expr).error), 2))
+            2.16
+            >>> se.stop("done")
+            >>> model = se.reevaluate(expr, [2.0])
+            >>> print(model.error, round(model.search_error, 2), se.get_results()[0].success)
+            0.0 2.16 True
+        """
+        if self.stop_reason is None:
+            raise RuntimeError(
+                "[Evaluator.reevaluate] Evaluation has not stopped yet; expressions are reevaluated only after the search."
+            )
+        # Not brought to its stored form: a second simplification can change a stored form again.
+        stored = _as_expression(expr, self.symbol_library)
+        found = self._store.lookup(list(stored.tokens), _spec_key(stored.free_constants))
+        if found is None:
+            raise ValueError(
+                f"[Evaluator.reevaluate] No model is stored for '{stored}'; pass the expression as a model stores it "
+                "(ModelResult.expr, with its free_constants)."
+            )
+        index = found[0]
+        current = self._reevaluated.get(index) or self.models[index]
+        if current.status != "ok":
+            return current
+        parameters = np.array(parameters, dtype=float)
+        if parameters.shape != (stored.num_parameters,) or not np.all(np.isfinite(parameters)):
+            raise ValueError(
+                f"[Evaluator.reevaluate] '{stored}' needs {stored.num_parameters} finite parameters, got {parameters}."
+            )
+
+        if self.ranking.needs_targets:
+            model = self._score(_with_fixed_constants(stored, parameters), list(stored.tokens), str(stored), 0)
+            model.parameters = parameters
+            model.free_constants = current.free_constants
+            model.advisory_violations = [v for v in current.advisory_violations if v.stage == "pre"]
+            if model.status == "ok":
+                model = self._post_checked(model)
+        else:
+            model = dataclasses.replace(current, parameters=parameters)
+        if model.status == "ok" and (model.error < current.error or not self.ranking.needs_targets):
+            first = current.search_error is None
+            model.search_error = current.error if first else current.search_error
+            model.search_parameters = current.parameters if first else current.search_parameters
+            self._reevaluated[index] = current = model
+        return copy.deepcopy(current)
 
     def get_metric(
         self,
@@ -1830,16 +1935,17 @@ class Evaluator:
     def get_results(
         self,
         approach_name: str = "",
-        top_k: int = 20,
+        top_k: int = 100,
         results: "Results | None" = None,
         keep_all_models: bool = True,
     ) -> "Results":
         """Return the run's results as an [EvalResult][SRToolkit.utils.types.EvalResult] in a ``Results``.
 
-        Commits the checkpoint first. It does not stop evaluation, so it can be called during a
-        run; a checkpoint records the run as finished only once evaluation stops.
-        [Approach.run][SRToolkit.approaches.approach.Approach.run] stops it when the search
-        returns; after calling ``search`` directly, call ``stop`` yourself.
+        Models changed by [reevaluate][SRToolkit.evaluation.evaluator.Evaluator.reevaluate] have
+        their new ``error`` and ``parameters``. This commits the checkpoint but does not stop
+        evaluation, so it can be called during a run; a checkpoint records the run as finished only
+        once evaluation stops. [Approach.run][SRToolkit.approaches.approach.Approach.run] stops it when
+        the search returns; after calling ``search`` directly, call ``stop`` yourself.
 
         Args:
             approach_name: The name of the approach that produced the expressions.
@@ -1853,17 +1959,16 @@ class Evaluator:
                 file size do not grow with the run.
 
         Returns:
-            ``results`` (or the new ``Results``) with this run appended, its ``wall_time`` set, its
-            ``symbol_library`` the evaluator's, its ``stop_reason`` the evaluator's, or
-            ``"returned"`` if evaluation has not stopped, and its ``deterministic`` ``False`` if the
-            ranking of any session of the run was not deterministic.
+            ``results`` (or the new ``Results``) with this run appended. Its ``stop_reason`` is
+            ``"returned"`` if evaluation has not stopped, and its ``deterministic`` is ``False`` if
+            the ranking of any session of the run was not deterministic.
 
         Raises:
             ValueError: If ``keep_all_models`` is ``False`` and ``top_k <= 0``.
 
         See Also:
             - [Results.from_checkpoint][SRToolkit.evaluation.results.Results.from_checkpoint]: the
-              same from a checkpoint file.
+              results from a checkpoint file, with the search's constants.
 
         Examples:
             >>> X = np.array([[1, 2], [8, 4], [5, 4], [7, 9]])
@@ -1901,4 +2006,8 @@ class Evaluator:
         )
         results.results[-1].wall_time = wall_time
         results.results[-1].deterministic = self._deterministic
+        if self._reevaluated:
+            # In the order of evaluation, which breaks ties.
+            changed = [copy.deepcopy(model) for _, model in sorted(self._reevaluated.items(), key=lambda item: item[0])]
+            results.results[-1]._replace_models(changed)
         return results

@@ -33,7 +33,8 @@ sin(X_0*X_0/(X_0))  error=0.697  stop=max_evaluations
 ```
 
 Each result also has `success`, `evaluation_calls`, `num_evaluated` and `wall_time`.
-`results.print_results()` prints them all, and `detailed=True` adds the top models.
+`results.print_results()` prints them all, and `detailed=True` adds the models on the
+Pareto front (see below).
 
 ## The best models
 
@@ -67,9 +68,15 @@ for model in result.pareto_front():
 21 sin(X_0+(sin(X_0+X_0/X_0))/(X_0+X_0)) 0.694
 ```
 
+These are the errors after the run: once a search ends, its best expressions are fitted again more
+thoroughly than the search can afford, which can change their order and turn the run into a success
+(see [RefitSettings][SRToolkit.utils.settings.RefitSettings]). A model improved this way keeps the
+error the search found as `search_error`.
+
 ## How fast the search improved
 
-Every evaluation is numbered, so a run can be read as an anytime curve:
+Every evaluation is numbered, so a run can be read as an anytime curve, which uses the errors the
+search found:
 
 ```python
 print(result.best_so_far()[:4])         # (call, model index) at each improvement
@@ -159,13 +166,14 @@ Holdout r2 (best): 0.47015945143841986
 ```
 
 The data is stored in each result's `augmentations`, by augmenter name, and saved with the
-results. By default an augmenter covers the best expression and the top models (`scope="top"`);
-`scope="pareto"` covers the models on the Pareto front and `scope="all"` every evaluated model. A
+results. By default an augmenter covers the best expression and the top models (`scope="top"`), and
+`HoldoutMetric` also those on the Pareto front; `scope="pareto"` covers the models on the Pareto front and `scope="all"` every evaluated model. A
 dataset with a test split scores every finished run on it automatically, under `test_<metric>`
 (see [HoldoutSettings][SRToolkit.utils.settings.HoldoutSettings]);
 [dataset.holdout_metric][SRToolkit.dataset.dataset.Dataset.holdout_metric] builds a
-`HoldoutMetric` to score results again with other options. For an augmenter of your own, see
-[Results](../concepts/results.md).
+`HoldoutMetric` to score results again with other options.
+
+For an augmenter of your own, see [Results](../concepts/results.md).
 
 ## Next steps
 

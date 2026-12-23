@@ -20,7 +20,7 @@ import bisect
 import dataclasses
 import math
 import os
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal, get_args
 
@@ -154,7 +154,7 @@ class ModelResult:
         parameters: Fitted values, one per parameter in the order of
             [parameter_labels][SRToolkit.utils.expression.Expression.parameter_labels], shape
             ``(n_parameters,)``, fixed values included. Set by rankings that fit parameters
-            (RMSE); ``None`` otherwise, or when nothing was fitted.
+            (RMSE) and by a refit after the search; ``None`` when nothing was fitted.
         ranking_data: Extra data from the ranking function (the ``extra`` dict of its
             [RankingResult][SRToolkit.evaluation.ranking.RankingResult]); empty if it gave none.
         augmentations: Per-augmenter data keyed by augmenter name, added by
@@ -172,6 +172,11 @@ class ModelResult:
             as [Constant][SRToolkit.utils.free_constants.Constant]s sorted by label; ``None`` when
             no specs were given. Parameters without a spec, and a spec's unset fields, used
             [EvalResult.default_constant][SRToolkit.utils.types.EvalResult].
+        search_error: The error the search found, if the constants were changed after it (see
+            [Reevaluation][SRToolkit.evaluation.evaluator]); ``None`` if they were not. Equal to
+            ``error`` for a ranking without targets (BED), which does not score constants.
+        search_parameters: The ``parameters`` the search found, if ``search_error`` is set;
+            ``None`` if it fitted none.
 
     Examples:
         >>> result = ModelResult(expr=["C", "*", "X_0"], error=0.42)
@@ -188,6 +193,8 @@ class ModelResult:
     status_detail: str | None = None
     advisory_violations: list[CheckResult] = field(default_factory=list)
     free_constants: tuple["Constant", ...] | None = None
+    search_error: float | None = None
+    search_parameters: "np.ndarray | None" = None
 
     def __eq__(self, other: object) -> bool:
         """Return whether both models have the same [to_dict][SRToolkit.utils.types.ModelResult.to_dict]."""
@@ -258,6 +265,8 @@ class ModelResult:
                 if self.free_constants is None
                 else to_json_safe([c.to_dict() for c in self.free_constants], f"{prefix}free_constants")
             ),
+            "search_error": None if self.search_error is None else float(self.search_error),
+            "search_parameters": to_json_safe(self.search_parameters, f"{prefix}search_parameters"),
         }
 
     @classmethod
@@ -284,6 +293,8 @@ class ModelResult:
             >>> ModelResult.from_dict(result.to_dict()).expr
             ['X_0', '+', 'C']
         """
+        # Models saved before 2.1.0 have no search_error and search_parameters.
+        data = {"search_error": None, "search_parameters": None, **data}
         _check_fields(data, cls, "ModelResult.from_dict")
         if data["status"] not in STATUSES:
             raise ValueError(f"[ModelResult.from_dict] Unknown status {data['status']!r}; expected one of {STATUSES}.")
@@ -301,6 +312,8 @@ class ModelResult:
             status_detail=data["status_detail"],
             advisory_violations=[CheckResult(**r) for r in data["advisory_violations"]],
             free_constants=None if specs is None else tuple(Constant.from_dict(c) for c in from_json_safe(specs)),
+            search_error=data["search_error"],
+            search_parameters=from_json_safe(data["search_parameters"]),
         )
 
 
@@ -318,8 +331,9 @@ class RunSummary:
         evaluation_calls: The number of counted calls (the length of the trace).
         incumbents: One ``(call_number, model_index, model)`` per call where the best finite error
             strictly improved, in call order: as
-            [best_so_far][SRToolkit.utils.types.EvalResult.best_so_far], with each model.
-            ``model_index`` is the model's position in the full run (and in its checkpoint).
+            [best_so_far][SRToolkit.utils.types.EvalResult.best_so_far], with each model as the
+            search found it. ``model_index`` is the model's position in the full run (and in its
+            checkpoint).
         status_counts: The number of distinct models with each status, as ``status_counts()``.
         call_status_counts: The number of counted calls with each status, as
             ``status_counts(per="call")``.
@@ -344,12 +358,39 @@ def _check_fields(data: dict, cls: type, where: str) -> None:
         )
 
 
-def _ranking_key(model: ModelResult) -> tuple[bool, float, int]:
+def _search_error(model: ModelResult) -> float:
+    return model.error if model.search_error is None else model.search_error
+
+
+def _ranking_key(model: ModelResult) -> tuple[bool, float, int, float]:
     # Non-finite errors (failed models, or NaN in hand-built results) sort after every finite one;
     # NaN compares false with everything, so the flag leads and the error slot is a placeholder.
-    # Among equal errors, shorter expressions come first.
+    # Among equal errors, shorter expressions come first, then those with the lower search error (a
+    # compact result has no evaluation order to break ties by, only the order of the search errors).
     failed = not math.isfinite(model.error)
-    return failed, 0.0 if failed else model.error, len(model.expr)
+    return failed, 0.0 if failed else model.error, len(model.expr), 0.0 if failed else _search_error(model)
+
+
+def _model_key(model: ModelResult) -> tuple[tuple[str, ...], str]:
+    """Return what identifies a model: its tokens and its constant specs."""
+    # Imported here: free_constants imports symbol_library, which imports this module.
+    from .free_constants import _spec_key
+
+    return tuple(model.expr), _spec_key(model.free_constants)
+
+
+def _front(models: Iterable[ModelResult]) -> list[ModelResult]:
+    # The error-length Pareto front of models (see EvalResult.pareto_front).
+    best: dict[int, ModelResult] = {}  # per length, the first of the best-ranked models with a finite error
+    for model in models:
+        length = len(model.expr)
+        if math.isfinite(model.error) and (length not in best or _ranking_key(model) < _ranking_key(best[length])):
+            best[length] = model
+    front: list[ModelResult] = []
+    for length in sorted(best):
+        if not front or best[length].error < front[-1].error:
+            front.append(best[length])
+    return front
 
 
 @dataclass
@@ -359,6 +400,12 @@ class EvalResult:
     The stored data is the list of evaluated models and the evaluation trace; summary values
     such as ``min_error``, ``best_expr``, ``best_expression``, ``success`` and ``top_models()`` are
     derived from them.
+
+    Constants can be fitted better after the search (see
+    [Reevaluation][SRToolkit.evaluation.evaluator]). The values above and ``pareto_front()`` then use
+    the new errors, while ``best_so_far()``, ``calls_to_threshold()`` and ``best_error_within()``
+    describe the search. So a run can succeed without its search having reached the threshold.
+
     Do not modify or replace models after construction, or the summaries can be stale.
 
     A result of a long run can instead keep only its top models and a
@@ -413,9 +460,9 @@ class EvalResult:
             ``best_expression`` is read) is then used (see [symbol_library][SRToolkit.utils.symbol_library]).
             Not compared by ``==``.
         deterministic: Whether the run's scores are reproducible for its seed, across runs and
-            processes. ``False`` if the ranking of any session of the run was not deterministic
-            (e.g. its parameter estimator runs on a GPU): a rerun with the same seed may give other
-            scores. ``True`` for results saved before the field existed. See
+            processes. ``False`` if the ranking of any session, or an estimator that refitted the
+            constants, was not deterministic (e.g. it runs on a GPU). ``True`` for results saved
+            before the field existed. See
             [RankingFunction.deterministic][SRToolkit.evaluation.ranking.RankingFunction.deterministic].
 
     See Also:
@@ -438,7 +485,7 @@ class EvalResult:
     trace: list[int]
     approach_name: str
     success_threshold: float | None = None
-    top_k: int = 20
+    top_k: int = 100
     dataset_name: str | None = None
     metadata: dict | None = None
     wall_time: float | None = None
@@ -458,15 +505,28 @@ class EvalResult:
         return sorted(range(len(self.all_models)), key=lambda i: _ranking_key(self.all_models[i]))
 
     def _incumbents(self) -> list[tuple[int, int, float]]:
-        # (call_number, model_index, error) where the best finite error strictly improved.
+        # (call_number, model_index, error) where the best finite error of the search strictly improved.
         if self.summary is not None:
             return [(call, index, model.error) for call, index, model in self.summary.incumbents]
         history: list[tuple[int, int, float]] = []
         for call, index in enumerate(self.trace, start=1):
-            error = self.all_models[index].error
+            error = _search_error(self.all_models[index])
             if math.isfinite(error) and (not history or error < history[-1][2]):
                 history.append((call, index, error))
         return history
+
+    def _replace_models(self, models: Sequence[ModelResult]) -> None:
+        # Put models, which are new versions of the run's models with errors no higher, in place of
+        # the old ones.
+        new = {_model_key(model): model for model in models}
+        if self.summary is None:
+            self.all_models = [new.get(_model_key(model), model) for model in self.all_models]
+            return
+        # The models that were not kept are worse than the kept ones, so the new top models and
+        # front are among those.
+        kept = {_model_key(model): model for model in [*self.all_models, *self.summary.pareto_front]} | new
+        self.all_models = sorted(kept.values(), key=_ranking_key)[: self.top_k]
+        self.summary.pareto_front = _front(kept.values())
 
     @property
     def extended(self) -> bool:
@@ -497,7 +557,8 @@ class EvalResult:
         """Return the ``k`` best models, best first.
 
         Models are sorted by error, with failed models (non-finite error) last. Ties are broken by
-        length (fewer tokens first), then by the order of first evaluation.
+        length (fewer tokens first), then by the error the search found (``search_error``, or ``error``
+        if unchanged), then by the order of first evaluation.
 
         Args:
             k: Number of models to return. Defaults to ``top_k``. A negative value returns all
@@ -568,10 +629,11 @@ class EvalResult:
         return self.success_threshold is not None and bool(self.min_error < self.success_threshold)
 
     def best_so_far(self) -> list[tuple[int, int]]:
-        """Return the counted calls at which the best error strictly improved (the incumbent history).
+        """Return the counted calls at which the search's best error strictly improved (the incumbent history).
 
         Failed models (non-finite error) never become the incumbent. Only a strictly lower error
-        counts, so after a tie broken by length the last entry need not be ``top_models(1)[0]``.
+        counts, so after a tie broken by length, or a refit, the last entry need not be
+        ``top_models(1)[0]``.
 
         Returns:
             A list of ``(call_number, model_index)`` pairs, where ``call_number`` is 1-based and
@@ -591,7 +653,10 @@ class EvalResult:
         return [(call, index) for call, index, _ in self._incumbents()]
 
     def calls_to_threshold(self, threshold: float | None = None) -> int | None:
-        """Return the number of calls needed to first reach an error below ``threshold``.
+        """Return the number of calls the search needed to first reach an error below ``threshold``.
+
+        Uses the errors the search found, so it can be ``None`` for a run whose ``success`` is
+        ``True`` only because of a refit.
 
         Args:
             threshold: Error threshold. Defaults to ``success_threshold``.
@@ -622,7 +687,7 @@ class EvalResult:
         return next((call for call, _, error in self._incumbents() if error < threshold), None)
 
     def best_error_within(self, budgets: Sequence[int]) -> np.ndarray:
-        """Return the best error found within each of the given numbers of counted calls.
+        """Return the best error the search found within each of the given numbers of counted calls.
 
         Args:
             budgets: Numbers of calls.
@@ -630,7 +695,7 @@ class EvalResult:
         Returns:
             Array of shape ``(len(budgets),)`` with the best finite error within each budget, in the
             order of ``budgets``; ``nan`` where no model had been scored successfully yet. A budget
-            beyond ``evaluation_calls`` gets the final best error, which is only an upper bound for
+            beyond ``evaluation_calls`` gets the search's best error, which is only an upper bound for
             a run that stopped early (see [Evaluation trace][SRToolkit.evaluation.evaluator]).
 
         See Also:
@@ -691,8 +756,8 @@ class EvalResult:
         """Return the models on the error-complexity Pareto front, shortest first.
 
         Complexity is the number of tokens (``len(model.expr)``); failed models (non-finite error)
-        are excluded. Each model on the front is the best of its length (the first evaluated on
-        ties) and has a strictly lower error than every shorter one, so its last model is
+        are excluded. Each model on the front is the best of its length (ties are broken as in
+        ``top_models()``) and has a strictly lower error than every shorter one, so its last model is
         ``top_models(1)[0]`` whenever that has a finite error.
 
         Returns:
@@ -709,16 +774,7 @@ class EvalResult:
         """
         if self.summary is not None:
             return list(self.summary.pareto_front)
-        best: dict[int, ModelResult] = {}  # per length, the first model with the lowest finite error
-        for model in self.all_models:
-            length = len(model.expr)
-            if math.isfinite(model.error) and (length not in best or model.error < best[length].error):
-                best[length] = model
-        front: list[ModelResult] = []
-        for length in sorted(best):
-            if not front or best[length].error < front[-1].error:
-                front.append(best[length])
-        return front
+        return _front(self.all_models)
 
     def open_checkpoint(self, path: "str | os.PathLike | None" = None) -> "ModelStore":
         """Open the run's checkpoint read-only, to reach all its models.

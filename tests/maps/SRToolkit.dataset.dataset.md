@@ -49,12 +49,17 @@ tests in test_ranking.py and test_parameter_estimator.py), BED point selection (
 
 **Behaviour**
 - Assigning X or y replaces it; y = None drops the target. → `setters_replace_data`
+- A missing y is computed from the ground truth if the ranking needs targets, follows X and is not saved.
+  → `missing_y_is_computed_but_not_saved`
 - Assigning X or y sets data_source to None (regression). → `setters_clear_data_source`
 - The test accessors return the test split's arrays, None without a split. → `data_accessors`
 - New X, then a matching y, can be assigned one at a time. → `setters_assign_new_data_one_array_at_a_time`
 
 **Regressions**
 - A setter used to accept a 1-D X, wrong columns or a 2-D y. → `setters_reject_wrong_shape`
+
+**Raises**
+- ValueError: a missing y whose ground truth has a constant without a fixed value. → `missing_y_of_unfixed_constant_raises`
 
 ## Dataset.evaluate_approach
 
@@ -73,17 +78,29 @@ tests in test_ranking.py and test_parameter_estimator.py), BED point selection (
 - Events carry names, the evaluator's threshold, budget, seed and "<dataset>_<approach>_<seed>". → `experiment_events_describe_the_run`
 - By default one verbose experiment runs; verbose prints one line each. → `verbose_prints_per_experiment`
 - snapshot_interval (default 300 s) reaches the evaluator. → `snapshot_interval_reaches_evaluator`
-- Each finished run is scored on the test split before on_experiment_end; earlier
-  entries of results= are left alone. → `finished_runs_scored_before_experiment_end`
+- The refit updates the result before scoring and on_experiment_end; the search's values are kept.
+  → `refit_finds_constants_the_search_missed`
+- Each step refits the best of the order the last one left; compact results agree. → `refit_steps_follow_the_new_order`
+- Once a run is successful only its best expression is refitted. → `only_best_refitted_once_successful`
+- BED: the refit changes only constants, also after success. → `bed_refit_changes_only_constants`
+- No y or enabled=False: no refit, warning or estimator import. → `not_refitted_without_y_or_when_disabled`
+- Ctrl-C in the refit propagates without an end event; resuming only refits and scores. → `interrupted_refit_repeated_on_resume`
+- A failing step warns; earlier steps count and the run is scored. → `failed_refit_warns_and_run_is_scored`
+- The refit uses the dataset's symbol library and each expression's specs. → `refit_uses_the_datasets_library_and_specs`
+- The automatic score never uses constants fitted on the test split: nan without others (regression).
+  → `automatic_score_never_fits_on_the_test_split`
+- A refit estimator that is not deterministic marks the result. → `non_deterministic_refit_marks_result`
+- Each finished run is scored on the test split; earlier entries of results= are left alone. → `finished_runs_scored`
 - No test split or holdout disabled: no score, no warning. → `not_scored_without_test_split_or_when_disabled`
-- An interrupted run is not scored. → `interrupted_run_not_scored`
-- A finished checkpoint read on resume is scored (no callbacks). → `resumed_finished_checkpoint_scored`
+- An interrupted run is neither refitted nor scored. → `interrupted_run_not_refitted_or_scored`
 - Scoring that cannot be set up warns ("'<name>' ... not scored") and the run goes on.
   → `unscorable_setup_warns_and_run_continues`
 - holdout_metric(seed=run seed) reproduces the automatic score. → `automatic_score_reproduced_with_run_seed`
 
 **Edge cases**
 - Ctrl-C during adaptation, or without checkpoint_dir, propagates. → `uncaught_signals_propagate`
+- A finished run of other limits is refitted as usual (regression). → `finished_run_of_other_limits_is_refitted`
+- A finished run of other settings is scored but not refitted, with a warning. (decided) → `finished_run_of_other_settings_not_refitted`
 - Finished checkpoints are read: no adapt, run, callbacks or settings check. → `resume_reads_finished_without_running`
 
 **Raises**
@@ -98,6 +115,7 @@ tests in test_ranking.py and test_parameter_estimator.py), BED point selection (
 
 **Behaviour**
 - An extension equals a straight run with the new limits (budget, threshold, interrupted, cut). → `extension_equals_straight_run`
+- An extension continues from the search's constants, not the refitted ones. → `extension_continues_from_search_values`
 - None keeps the limits; a run that already meets them stops at once. → `limits_after_extension`
 - An interrupted extension continues with None limits. → `interrupted_extension_continues`
 - After a failed extension, None limits continue it. → `failed_extension_continues`
@@ -143,7 +161,7 @@ tests in test_ranking.py and test_parameter_estimator.py), BED point selection (
 - The metadata dict passed in is not changed (regression). → `metadata_dict_not_changed`
 
 **Raises**
-- ValueError / ImportError / FileExistsError / FileNotFoundError for the documented cases. → `create_evaluator_invalid_raises`
+- ValueError / ImportError / TypeError / FileExistsError / FileNotFoundError for the documented cases, refit estimators included. → `create_evaluator_invalid_raises`
 
 ## Dataset.holdout_metric
 

@@ -13,7 +13,7 @@ import warnings
 
 import numpy as np
 import pytest
-from strategies import result_dict
+from strategies import FitsAt1, fit_with, result_answers, result_dict
 
 from SRToolkit.evaluation import results as results_module
 from SRToolkit.evaluation.evaluator import Evaluator
@@ -96,6 +96,24 @@ class _NonDeterministicMinimize(ScipyMinimize):
 
 
 _NON_DETERMINISTIC = Settings(estimation={"estimator_class": f"{__name__}._NonDeterministicMinimize"})
+
+
+_R = np.sqrt(14 / 3)  # the RMS of X_0 = [1, 2, 3]; the error of a*X_0 is |4 - a| * _R
+
+
+def _reevaluated(constants, checkpoint=None):
+    """A stopped run on y = 4*X_0 = 2*X_1, then reevaluated with ``constants``: (expression, constant) pairs.
+
+    The search finds the errors 3r, 3r, 3r, 2r (r = ``_R``) for X_0, C*X_0, X_0*C and C*X_1.
+    """
+    X = np.array([[1.0, 2.0], [2.0, 4.0], [3.0, 6.0]])
+    se = Evaluator(X, 4 * X[:, 0], seed=0, success_threshold=1.0, settings=fit_with(FitsAt1), checkpoint=checkpoint)
+    for expr in (["X_0"], ["C", "*", "X_0"], ["X_0"], ["X_0", "*", "C"], ["C", "*", "X_1"]):
+        se.evaluate_expr(expr)
+    se.stop("done")
+    for expr, constant in constants:
+        se.reevaluate(expr, [constant])
+    return se
 
 
 class _WriteOnlyAugmenter(ResultAugmenter):
@@ -311,6 +329,46 @@ class TestResultsAssembly:
         assert (result.trace, len(result.all_models), result.skips) == ([0], 1, {})
 
     @pytest.mark.parametrize(
+        "constants, top, front, errors",
+        [
+            ([(["C", "*", "X_0"], 3.9)], ["C*X_0", "C*X_1"], ["X_0", "C*X_0"], [0.1 * _R, 2 * _R]),
+            (
+                [(["C", "*", "X_0"], 4.0), (["C", "*", "X_1"], 2.0)],
+                ["C*X_1", "C*X_0"],
+                ["X_0", "C*X_1"],
+                [0.0, 0.0],
+            ),
+            (
+                [(["X_0", "*", "C"], 4.0), (["C", "*", "X_0"], 4.0)],
+                ["C*X_0", "X_0*C"],
+                ["X_0", "C*X_0"],
+                [0.0, 0.0],
+            ),
+        ],
+        ids=["enters-top-k", "tie-lower-search-error", "tie-first-evaluated"],
+    )
+    def test_reevaluated_models_rank_alike_in_full_and_compact(self, constants, top, front, errors):
+        """Top models and front use the new errors, full or compact. (clause)"""
+        se = _reevaluated(constants)
+        full = se.get_results(top_k=2)[0]
+        compact = se.get_results(top_k=2, keep_all_models=False)[0]
+        assert ["".join(m.expr) for m in full.top_models()] == top
+        assert ["".join(m.expr) for m in full.pareto_front()] == front
+        np.testing.assert_allclose([m.error for m in full.top_models()], errors, atol=1e-12)
+        np.testing.assert_equal(result_answers(compact, 2), result_answers(full, 2))
+
+    @pytest.mark.parametrize("keep_all_models", [True, False], ids=["full", "compact"])
+    def test_search_measures_ignore_reevaluation(self, keep_all_models):
+        """Trace measures describe the search, not later constants. (clause)"""
+        se = _reevaluated([(["C", "*", "X_0"], 3.9)])  # error 0.1r = 0.22, below the threshold 1
+        result = se.get_results(top_k=2, keep_all_models=keep_all_models)[0]
+        assert (result.success, result.calls_to_threshold(), result.calls_to_threshold(5.0)) == (True, None, 5)
+        assert result.best_so_far() == [(1, 0), (5, 3)]
+        np.testing.assert_allclose(result.best_error_within([1, 4, 5, 99]), [3 * _R, 3 * _R, 2 * _R, 2 * _R])
+        if not keep_all_models:
+            np.testing.assert_allclose([m.error for _, _, m in result.summary.incumbents], [3 * _R, 2 * _R])
+
+    @pytest.mark.parametrize(
         "source, calls, warns",
         [
             ("get_results", [["X_0"], ["C"]], True),
@@ -402,20 +460,22 @@ class TestResultsPrintResults:
 
     @pytest.mark.parametrize("number", [None, 0], ids=["all-experiments", "selected"])
     @pytest.mark.parametrize(
-        "kwargs, lines",
+        "kwargs, shown",
         [
-            ({}, 0),
-            ({"detailed": True}, 2),
-            ({"detailed": True, "model_scope": "best"}, 1),
-            ({"detailed": True, "model_scope": "top"}, 2),
-            ({"detailed": True, "model_scope": "all"}, 3),
+            ({}, []),
+            ({"detailed": True}, ["X_0", "C*X_1-X_0"]),
+            ({"detailed": True, "model_scope": "pareto"}, ["X_0", "C*X_1-X_0"]),
+            ({"detailed": True, "model_scope": "best"}, ["C*X_1-X_0"]),
+            ({"detailed": True, "model_scope": "top"}, ["C*X_1-X_0", "X_0"]),
+            ({"detailed": True, "model_scope": "all"}, ["C*X_1-X_0", "X_0+X_1", "X_0"]),
         ],
-        ids=["default-not-detailed", "default-scope-top", "best", "top", "all"],
+        ids=["default-not-detailed", "default-scope-pareto", "pareto", "best", "top", "all"],
     )
-    def test_model_scope_selects_models(self, capsys, kwargs, lines, number):
-        """detailed prints the best / top-k / all models. (clause)"""
+    def test_model_scope_selects_models(self, capsys, kwargs, shown, number):
+        """detailed prints the Pareto / best / top-k / all models. (clause)"""
+        # Errors: X_0 sqrt(88/4) = 4.69, X_0+X_1 sqrt(205/4) = 7.16, C*X_1-X_0 about 0.
         _three_model_evaluator().get_results(top_k=2).print_results(number, **kwargs)
-        assert len(_model_lines(capsys.readouterr().out)) == lines
+        assert [line.split()[0] for line in _model_lines(capsys.readouterr().out)] == shown
 
     @pytest.mark.parametrize("full_first", [False, True], ids=["compact-only", "full-then-compact"])
     def test_model_scope_all_on_compact_raises_before_printing(self, capsys, full_first):
@@ -434,7 +494,7 @@ class TestResultsPrintResults:
         assert len(_model_lines(capsys.readouterr().out)) == 3
 
     def test_unknown_model_scope_raises(self):
-        """A model_scope other than best/top/all raises ValueError. (clause)"""
+        """A model_scope other than best/top/pareto/all raises ValueError. (clause)"""
         with pytest.raises(ValueError, match="model_scope"):
             _single_result().print_results(detailed=True, model_scope="everything")
 
@@ -485,6 +545,19 @@ class TestResultsPrintResults:
         _results_of(EvalResult(all_models=[model], trace=[0], approach_name="")).print_results(detailed=True)
         lines = capsys.readouterr().out.splitlines()
         assert ("Models:" in lines, "  C*X_0  (error=0.125, params=[1.5])" in lines) == (True, True)
+
+    def test_detailed_print_shows_the_search_error_of_improved_models(self, capsys):
+        """Only a model with an improved error shows the search's. (clause)"""
+        models = [
+            ModelResult(["C", "*", "X_0"], 0.125, search_error=0.5),
+            ModelResult(["X_0"], 0.75),
+            ModelResult(["C", "*", "X_1"], 0.25, search_error=0.25),  # BED: only the constants changed
+        ]
+        result = EvalResult(all_models=models, trace=[0, 1, 2], approach_name="")
+        _results_of(result).print_results(detailed=True, model_scope="all")
+        lines = _model_lines(capsys.readouterr().out)
+        assert ["(search: 0.5)" in line for line in lines] == [True, False, False]
+        assert ["search" in line for line in lines] == [True, False, False]
 
     def test_detailed_print_without_models(self, capsys):
         """No models: no Models section, empty best expression, nan error. (detail)"""
@@ -768,6 +841,21 @@ class TestFromCheckpoint:
         restored = Results.from_checkpoint(path)[0].to_dict()
         assert (live.wall_time is not None, live.limits != []) == (True, True)
         assert restored == {**live.to_dict(), "checkpoint": restored["checkpoint"]}
+        assert restored["top_k"] == 100
+
+    @pytest.mark.parametrize("keep_all_models", [True, False], ids=["full", "compact"])
+    def test_from_checkpoint_gives_the_search_values(self, tmp_path, keep_all_models):
+        """A checkpoint gives the search's errors and constants. (clause)"""
+        path = tmp_path / "run.sqlite"
+        se = _reevaluated([(["C", "*", "X_0"], 3.9)], checkpoint=path)
+        live = se.get_results(top_k=2, keep_all_models=keep_all_models)[0]
+        se.close()
+        restored = Results.from_checkpoint(path, top_k=2, keep_all_models=keep_all_models)[0]
+        assert (live.best_expr, live.success) == ("C*X_0", True)
+        assert (restored.best_expr, restored.success) == ("C*X_1", False)
+        assert restored.min_error == pytest.approx(2 * _R)
+        best = restored.top_models(1)[0]
+        assert (list(best.parameters), best.search_error, best.search_parameters) == ([1.0], None, None)
 
     def test_from_checkpoint_uses_last_session_settings(self, tmp_path):
         """Settings such as metadata come from the last session. (clause)"""
