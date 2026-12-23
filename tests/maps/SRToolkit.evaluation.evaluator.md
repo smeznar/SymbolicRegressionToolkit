@@ -196,6 +196,22 @@ the file (about 8 s: simplify and the Hypothesis tests dominate).
 **Regressions**
 - An unknown metric on an unevaluated model reported "not evaluated". → `get_metric_invalid_input_raises[unknown-name-not-evaluated]`
 
+## Evaluator.y
+
+**Behaviour**
+- A read from outside is recorded in targets_accessed; the evaluator's own use is not. → `only_outside_reads_are_recorded`
+- A read after evaluation stopped is not recorded. → `read_after_stop_is_not_recorded`
+- A read in any session, also a resumed one, marks the run from then on. → `read_is_kept_by_checkpoint_and_resume`
+
+**Edge cases**
+- y is None when none was given, and reading it is not recorded. → `missing_targets_are_not_recorded`
+- y can be read after close. → `y_can_be_read_after_close`
+
+**Not tested, on purpose**
+- The array is read-only. (covered) by `test_data_is_read_only_and_callers_arrays_stay_writable`
+- A callable metric of get_metric gets y without setting the flag. (decided: disclosure, not protection)
+- A read after a finished run is extended. (covered) by `test_read_is_kept_by_checkpoint_and_resume`: an extension resumes
+
 ## Evaluator.get_results
 
 **Behaviour**
@@ -206,6 +222,7 @@ the file (about 8 s: simplify and the Hypothesis tests dominate).
 - Compact results answer like the full ones from top_k models. → `get_results_compact_answers_like_full`
 - deterministic is False iff the ranking is not. → `result_deterministic_follows_ranking[default]`, `result_deterministic_follows_ranking[nondet-ranking]` (a non-deterministic estimator through the Evaluator is covered in the results map)
 - A resumed run stays not deterministic once a session was not. → `resumed_run_stays_not_deterministic` (one case: both values)
+- targets_accessed tells whether y was read. (covered) by the tests of Evaluator.y
 
 **Raises**
 - ValueError: compact results with top_k not positive. → `compact_rejects_nonpositive_top_k`

@@ -815,7 +815,13 @@ def compact_result_with_refitted_front():
 def old_format(result, version, skips):
     """The saved form of ``result`` as SRToolkit wrote it in format 4 (2.0) or 5."""
     data = {**saved(result), "format_version": version, "trace": result.trace(), "skips": skips}
-    for name in ("history", "counts", "deterministic", *(["symbol_library"] if version == 4 else [])):
+    for name in (
+        "history",
+        "counts",
+        "deterministic",
+        "targets_accessed",
+        *(["symbol_library"] if version == 4 else []),
+    ):
         del data[name]
     for model in data["all_models"]:
         del model["scored"]
@@ -852,6 +858,7 @@ def full_result():
         limits=[_SEGMENT, {**_SEGMENT, "calls": 4}],
         symbol_library=SymbolLibrary.from_symbol_list(["+", "*", "C"], 1),
         deterministic=False,
+        targets_accessed=True,
     )
 
 
@@ -884,6 +891,7 @@ class TestSpecEvalResultSerialization:
             "limits",
             "deterministic",
             "ranking",
+            "targets_accessed",
         ):
             assert getattr(back, name) == getattr(result, name), name
         np.testing.assert_equal(back.history.step_times, result.history.step_times)  # not compared by ==
@@ -922,6 +930,7 @@ class TestSpecEvalResultSerialization:
         assert (back.trace(), back.skips) == ([0, 1, 0, 2, 3, 4], {"evaluated": 2})
         assert back.counts == {"generated": None, "proposed": 6, "unique": 5, "scored": None, "steps": 0}
         assert (back.symbol_library is None, back.deterministic) == (True, True)
+        assert back.targets_accessed is None
         # max_evaluations became the budget's limit on calls; negative was no limit.
         assert [segment.pop("budget") for segment in back.limits] == [Budget(proposed=50).to_dict(), Budget().to_dict()]
         assert back.limits[1] == {

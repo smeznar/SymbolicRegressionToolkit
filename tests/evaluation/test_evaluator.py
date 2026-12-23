@@ -4129,6 +4129,56 @@ class TestDeterministic:
         assert (results[0].deterministic, Results.from_checkpoint(path)[0].deterministic) == (False, False)
 
 
+class TestTargetsAccessed:
+    """EvalResult.targets_accessed tells whether y was read during the run."""
+
+    def test_only_outside_reads_are_recorded(self, tmp_path):
+        """The evaluator's own use of y does not count, a read does. (clause)"""
+        path = tmp_path / "run.db"
+        se = Evaluator(_CX, _CY, seed=0, success_threshold=-1, checkpoint=path)
+        se.evaluate_expr(["C", "*", "X_0"])
+        se.get_metric(["C", "*", "X_0"], "r2")
+        assert se.get_results()[0].targets_accessed is False
+        np.testing.assert_array_equal(se.y, _CY)
+        assert se.get_results()[0].targets_accessed is True
+        se.close()
+        assert Results.from_checkpoint(path)[0].targets_accessed is True
+
+    def test_read_after_stop_is_not_recorded(self):
+        """A read once evaluation has stopped cannot affect the search. (clause)"""
+        se = Evaluator(_CX, _CY, seed=0)
+        se.stop("done")
+        assert se.y is not None
+        assert se.get_results()[0].targets_accessed is False
+
+    def test_missing_targets_are_not_recorded(self):
+        """Reading y when none was given reveals nothing. (boundary)"""
+        se = Evaluator(_CX, ground_truth=["X_0"], seed=0)
+        assert se.y is None
+        assert se.get_results()[0].targets_accessed is False
+
+    def test_read_is_kept_by_checkpoint_and_resume(self, tmp_path):
+        """A read in a resumed session marks the run from then on. (clause)"""
+        path = tmp_path / "run.db"
+        run = {"seed": 0, "success_threshold": -1, "checkpoint": path}
+        Evaluator(_CX, _CY, **run).close()
+        assert Results.from_checkpoint(path)[0].targets_accessed is False
+        second = Evaluator(_CX, _CY, **run, resume=True)
+        assert second.y is not None
+        second.close()
+        assert Results.from_checkpoint(path)[0].targets_accessed is True
+        third = Evaluator(_CX, _CY, **run, resume=True)  # does not read y
+        results = third.get_results()
+        third.close()
+        assert (results[0].targets_accessed, Results.from_checkpoint(path)[0].targets_accessed) == (True, True)
+
+    def test_y_can_be_read_after_close(self, tmp_path):
+        """Reading y of a closed evaluator that never stopped does not raise. (boundary)"""
+        se = Evaluator(_CX, _CY, seed=0, checkpoint=tmp_path / "run.db")
+        se.close()
+        np.testing.assert_array_equal(se.y, _CY)
+
+
 class TestReadOnlyData:
     """The evaluator's data cannot be changed by the code it calls."""
 

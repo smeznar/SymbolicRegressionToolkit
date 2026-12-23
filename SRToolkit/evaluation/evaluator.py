@@ -185,6 +185,20 @@ records, the same as the dataset's, e.g. to build an LLM prompt. Neither mention
 the evaluator does not hide it: ``ground_truth`` is a public attribute, which an approach must not
 read.
 
+## Reading the targets
+
+An approach should evaluate its expressions only through
+[evaluate_expr][SRToolkit.evaluation.evaluator.Evaluator.evaluate_expr], so that the budget and the
+history cover all of them. Reading the targets ``y`` is allowed but discouraged, because the budget
+does not limit what an approach computes from them. Read them only for what ``evaluate_expr`` cannot
+give, e.g. to scale proposals or as the input of a pretrained model, not to score expressions.
+
+Such reads are recorded: [EvalResult.targets_accessed][SRToolkit.utils.types.EvalResult] is ``True``
+if ``y`` was read before evaluation stopped. Report these runs separately. Only reads of the
+evaluator's ``y`` are noticed, so an approach must not take the targets from elsewhere, e.g. from the
+``ranking`` or through a callable metric of
+[get_metric][SRToolkit.evaluation.evaluator.Evaluator.get_metric].
+
 ## Evaluation trace
 
 The evaluator records everything the approach puts forward in order: every counted call to
@@ -613,7 +627,6 @@ class Evaluator:
 
     Attributes:
         X: The input data, read-only (the array you passed stays writable).
-        y: The targets, read-only, or ``None``.
         symbol_library: The symbol library.
         ranking: The active [RankingFunction][SRToolkit.evaluation.ranking.RankingFunction].
         settings: The settings.
@@ -771,7 +784,8 @@ class Evaluator:
 
         self._callbacks = CallbackDispatcher()
         self.X = X
-        self.y = y
+        self._y = y
+        self._targets_accessed: bool | None = False  # None: resumed from a checkpoint that does not say
 
         # The callbacks' saved state, restored before the first evaluation event after a resume.
         self._callback_states: list[dict] | None = None
@@ -834,6 +848,7 @@ class Evaluator:
             self._deterministic = self._deterministic and self._store.get_header("results", {}).get(
                 "deterministic", True
             )
+            self._targets_accessed = self._store.get_header("results", {}).get("targets_accessed")
             saved_reason = self._store.get_header("stop_reason")
             if saved_reason not in (None, "interrupted"):  # finished: kept whole, and stays stopped
                 self.stop_reason = saved_reason
@@ -880,7 +895,7 @@ class Evaluator:
         # One hash per setting a resumed run must share with the saved one (see Checkpoints).
         parts: dict[str, Any] = {
             "X": self.X,
-            "y": self.y,
+            "y": self._y,
             "ground_truth": None if self.ground_truth is None else list(self.ground_truth.tokens),
             "ranking_function": self.ranking,
             "required_constraints": list(self._required_constraints),
@@ -925,7 +940,24 @@ class Evaluator:
             "symbol_library": self.symbol_library.to_dict(),
             "deterministic": self._deterministic,
             "ranking": self.ranking.name,
+            "targets_accessed": self._targets_accessed,
         }
+
+    @property
+    def y(self) -> np.ndarray | None:
+        """The targets, read-only, or ``None`` if none were given.
+
+        Reading them in an approach is allowed but discouraged: evaluate expressions through
+        [evaluate_expr][SRToolkit.evaluation.evaluator.Evaluator.evaluate_expr]. A read before
+        evaluation stops is recorded in the results (see
+        [Reading the targets][SRToolkit.evaluation.evaluator]).
+        """
+        # The evaluator itself uses _y, so only outside reads count.
+        if self._y is not None and self.stop_reason is None and not self._targets_accessed:
+            self._targets_accessed = True
+            if self.checkpoint is not None and not self._store.closed:
+                self._store.set_header("results", self._results_header())  # saved with the next commit
+        return self._y
 
     @property
     def should_stop(self) -> bool:
@@ -1965,7 +1997,7 @@ class Evaluator:
         """Return another metric of an already-evaluated model, without using the budget.
 
         Lets an approach steer its search by a measure other than the ranking error (e.g. R² or a
-        custom callable) without access to ``X`` and ``y``. The metric is computed with the
+        custom callable) without reading ``y`` itself. The metric is computed with the
         model's fitted parameters on the evaluator's ``X`` and ``y``; nothing is counted or
         recorded. The model must already have been evaluated with the same specs by
         [evaluate_expr][SRToolkit.evaluation.evaluator.Evaluator.evaluate_expr], so that
@@ -2020,7 +2052,7 @@ class Evaluator:
 
         # Prediction-based metrics need targets and a fitted model: undefined for rankings
         # without targets (BED) and for models that could not be scored.
-        if not self.ranking.needs_targets or self.y is None:
+        if not self.ranking.needs_targets or self._y is None:
             return float("nan")
         if model.status != "ok":
             return float("nan")
@@ -2029,7 +2061,7 @@ class Evaluator:
             stored,
             model.parameters,
             self.X,
-            self.y,
+            self._y,
             metric,
             self.symbol_library,
             backend=self.settings.evaluator.backend,
@@ -2064,7 +2096,9 @@ class Evaluator:
         Returns:
             ``results`` (or the new ``Results``) with this run appended. Its ``stop_reason`` is
             ``"returned"`` if evaluation has not stopped, and its ``deterministic`` is ``False`` if
-            the ranking of any session of the run was not deterministic.
+            the ranking of any session of the run was not deterministic. Its ``targets_accessed`` is
+            ``True`` if ``y`` was read before evaluation stopped, in any session (see
+            [Reading the targets][SRToolkit.evaluation.evaluator]).
 
         Raises:
             ValueError: If ``keep_all_models`` is ``False`` and ``top_k <= 0``.
@@ -2109,6 +2143,7 @@ class Evaluator:
         results.results[-1].wall_time = wall_time
         results.results[-1].deterministic = self._deterministic
         results.results[-1].ranking = self.ranking.name
+        results.results[-1].targets_accessed = self._targets_accessed
         if self._reevaluated:
             # In the order of evaluation, which breaks ties.
             changed = [copy.deepcopy(model) for _, model in sorted(self._reevaluated.items(), key=lambda item: item[0])]

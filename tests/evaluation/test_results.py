@@ -454,6 +454,12 @@ class TestResultsPrintResults:
         _results_of(_plain_result(["X_0"], deterministic=deterministic)).print_results()
         assert ("not reproducible" in capsys.readouterr().out.lower()) is (not deterministic)
 
+    @pytest.mark.parametrize("accessed", [True, False, None])
+    def test_marks_run_that_read_the_targets(self, capsys, accessed):
+        """Only a run known to have read the targets is marked. (clause)"""
+        _results_of(_plain_result(["X_0"], targets_accessed=accessed)).print_results()
+        assert ("read the targets" in capsys.readouterr().out.lower()) is (accessed is True)
+
     def test_unset_dataset_and_approach_are_not_printed(self, capsys):
         """No dataset, approach or metadata line when unset or empty. (detail)"""
         _results_of(_plain_result(["X_0"], metadata={})).print_results(detailed=True)
@@ -920,18 +926,19 @@ class TestFromCheckpoint:
         assert Results.from_checkpoint(path)[0].deterministic is False
 
     def test_from_checkpoint_without_saved_library(self, tmp_path):
-        """A 2.0 checkpoint: no library (None), deterministic True. (boundary)"""
+        """Entries missing from a checkpoint get their defaults. (boundary)"""
         path = tmp_path / "run.sqlite"
         _run(path, -1, _CALLS, settings=_NON_DETERMINISTIC).close()  # False if the flag were still read
-        with sqlite3.connect(path) as con:  # as written by SRToolkit 2.0: no library or flag in the header
+        with sqlite3.connect(path) as con:  # remove the library and flags from the header
             (header,) = con.execute("SELECT value FROM header WHERE key = 'results'").fetchone()
             header = json.loads(header)
-            del header["symbol_library"], header["deterministic"]
+            del header["symbol_library"], header["deterministic"], header["targets_accessed"]
             con.execute("UPDATE header SET value = ? WHERE key = 'results'", (json.dumps(header),))
         con.close()
         result = Results.from_checkpoint(path)[0]
         assert result.symbol_library is None
         assert result.deterministic is True
+        assert result.targets_accessed is None
         assert result.best_expr == "C*X_1-X_0"
 
     @pytest.mark.parametrize(

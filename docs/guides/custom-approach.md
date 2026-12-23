@@ -78,8 +78,11 @@ What the evaluator offers a search:
 - `stop(reason)` ends the search early, e.g. when the search space is exhausted; the reason is
   saved as the result's `stop_reason`.
 
-The approach must not read the answer: `evaluator.ground_truth` and the targets `evaluator.y`
-are there for the framework.
+Evaluate expressions only through `evaluate_expr`, so that the budget and the run's history cover all
+of them. The approach must not read the answer, `evaluator.ground_truth`. Reading the targets
+`evaluator.y` is allowed but discouraged, because the budget does not limit what the approach computes
+from them. It is recorded: the result then has `targets_accessed=True` and `print_results` says so.
+Report such runs separately.
 
 ## A step approach
 

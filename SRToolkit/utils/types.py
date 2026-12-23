@@ -723,6 +723,10 @@ class EvalResult:
             [RankingFunction.deterministic][SRToolkit.evaluation.ranking.RankingFunction.deterministic].
         ranking: Name of the ranking that scored the run, e.g. ``"rmse"``. ``None`` if it was not
             recorded (e.g. results saved by SRToolkit 2.0).
+        targets_accessed: Whether the targets ``y`` were read from the evaluator before evaluation
+            stopped (in any session), so the budget does not cover all use of them (see
+            [Reading the targets][SRToolkit.evaluation.evaluator]). ``None`` if it was not recorded
+            (e.g. results saved by SRToolkit 2.0).
 
     See Also:
         - [Results][SRToolkit.evaluation.results.Results]: the results of several runs.
@@ -757,6 +761,7 @@ class EvalResult:
     symbol_library: "SymbolLibrary | None" = field(default=None, compare=False)
     deterministic: bool = True
     ranking: str | None = None
+    targets_accessed: bool | None = None
 
     def _ranking(self) -> list[int]:
         # Indices into all_models from best to worst. The sort is stable, so models that tie on
@@ -1301,6 +1306,7 @@ class EvalResult:
             "symbol_library": None if self.symbol_library is None else self.symbol_library.to_dict(),
             "deterministic": bool(self.deterministic),
             "ranking": self.ranking,
+            "targets_accessed": self.targets_accessed,
         }
 
     @classmethod
@@ -1345,8 +1351,8 @@ class EvalResult:
 
         if fmt != 6:
             data = _upgrade_result(data)
-        # Results saved before 2.1.0 have neither; every estimator then was deterministic.
-        data = {"deterministic": True, "ranking": None, **data}
+        # Results saved before 2.1.0 have none of these; every estimator then was deterministic.
+        data = {"deterministic": True, "ranking": None, "targets_accessed": None, **data}
 
         _check_fields(data, cls, "EvalResult.from_dict")
         default = data["default_constant"]
@@ -1376,4 +1382,5 @@ class EvalResult:
             symbol_library=None if data["symbol_library"] is None else SymbolLibrary.from_dict(data["symbol_library"]),
             deterministic=bool(data["deterministic"]),
             ranking=data["ranking"],
+            targets_accessed=data["targets_accessed"],
         )

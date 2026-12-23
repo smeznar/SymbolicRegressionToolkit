@@ -391,8 +391,8 @@ class Approach(ABC):
 
         The default runs the step interface: ``start``, then the step loop shown in the
         [module docs][SRToolkit.approaches.approach]. Approaches without the step interface
-        override it, keeping the search state in local variables. Score expressions with
-        ``evaluate_expr``, which returns their [ModelResult][SRToolkit.utils.types.ModelResult];
+        override it, keeping the search state in local variables. Evaluate expressions only
+        through ``evaluate_expr``, which returns their [ModelResult][SRToolkit.utils.types.ModelResult];
         the framework collects the results.
 
         Search while ``evaluator.should_stop`` is ``False``; it turns ``True`` when the run must
@@ -402,6 +402,8 @@ class Approach(ABC):
 
         The task is in ``evaluator.symbol_library``, ``evaluator.background_knowledge`` and, as
         text, ``evaluator.describe()``. Do not read ``evaluator.ground_truth``: it is the answer.
+        Reading the targets ``evaluator.y`` is allowed but discouraged, and recorded in the results
+        (see [Reading the targets][SRToolkit.evaluation.evaluator]).
         Report expressions discarded without evaluation with
         [count_skip][SRToolkit.evaluation.evaluator.Evaluator.count_skip]. If the search works in
         iterations, wrap each in ``with evaluator.step():`` (see
