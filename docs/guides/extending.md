@@ -67,7 +67,7 @@ from SRToolkit.utils.settings import Settings
 from my_extensions import PenalisedRMSESettings
 
 task = Dataset.from_samplers(
-    ["X_0", "^2", "+", "X_0"], [UniformSampling(-3, 3)], n_samples=200, seed=0, max_evaluations=1000,
+    ["X_0", "^2", "+", "X_0"], [UniformSampling(-3, 3)], n_samples=200, seed=0, budget=1000,
     ranking_function="my_extensions.PenalisedRMSE",
     settings=Settings(penalised_rmse=PenalisedRMSESettings(alpha=0.05)),
 )
@@ -189,7 +189,7 @@ from SRToolkit.dataset import Nguyen
 from my_extensions import StopOnStagnation
 
 dataset = Nguyen().create_dataset("NG-6")
-dataset.max_evaluations = 3000
+dataset.budget = 3000
 results = dataset.evaluate_approach(
     ProGED(), num_experiments=1, initial_seed=0, verbose=False, callbacks=[StopOnStagnation(patience=300)]
 )

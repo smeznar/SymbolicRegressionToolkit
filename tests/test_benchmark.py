@@ -26,6 +26,7 @@ from SRToolkit.utils.free_constants import Constant
 from SRToolkit.utils.grammar.grammar import Grammar, Rule
 from SRToolkit.utils.settings import Settings
 from SRToolkit.utils.symbol_library import SymbolLibrary
+from SRToolkit.utils.types import Budget
 from SRToolkit.utils.units import Unit
 
 _GT = ["X_0", "+", "X_1"]
@@ -284,7 +285,7 @@ class TestAddDataset:
         c0, c1 = Constant("C_0", value=2.0, fixed=True), Constant("C_1", value=1.0, fixed=True)
         kwargs = dict(
             ground_truth=Expression(["C_1", "*", "X_0", "+", "C_0"], free_constants=[c1, c0]),  # specs unsorted
-            success_threshold=1e-3, max_evaluations=50, seed=7, max_constants=3, max_expr_length=12,
+            success_threshold=1e-3, budget=50, seed=7, max_constants=3, max_expr_length=12,
             constant_bounds=(-2.0, 2.0), description="toy", ranking_resample=True, samplers=_u01(),
             variables={"X_0": VariableInfo("x", unit=u.m)}, target=VariableInfo("z"),
             named_constants={"pi": VariableInfo("π", unit=Unit())}, default_constant=_LU_DEFAULT,
@@ -344,7 +345,7 @@ class TestAddDataset:
     @pytest.mark.parametrize(
         "make_kwargs, match",
         [
-            (lambda: dict(dataset=(_X3, _Y3), max_evaluations=0), "max_evaluations"),
+            (lambda: dict(dataset=(_X3, _Y3), budget=0), "proposed"),
             (lambda: dict(dataset=(_X3, _Y3), ranking_function="mae"), "ranking_function"),
             (
                 # value 10 lies outside the default spec's bounds (-5, 5)
@@ -356,12 +357,12 @@ class TestAddDataset:
             (lambda: dict(dataset=(_X3, _Y3, _Y3)), "dataset"),
             (lambda: dict(dataset=(_X3, [3.0, 7.0, 11.0])), "dataset"),
         ],
-        ids=["max-evaluations-zero", "unknown-ranking-name", "spec-value-out-of-bounds", "one-tuple", "three-tuple",
+        ids=["zero-budget", "unknown-ranking-name", "spec-value-out-of-bounds", "one-tuple", "three-tuple",
              "tuple-y-not-array"],
     )  # fmt: skip
     def test_add_dataset_rejects_detail_inputs(self, make_kwargs, match):
         """Further rejected inputs raise ValueError naming them. (detail)"""
-        # Decided: max_evaluations=0, an unknown bare ranking name, a spec value outside its bounds
+        # Decided: budget=0, an unknown bare ranking name, a spec value outside its bounds
         # and a dataset tuple that is not (X, y) raise ValueError.
         with pytest.raises(ValueError, match=match):
             Benchmark("BM").add_dataset(_lib(), dataset_name="t", **make_kwargs())
@@ -466,7 +467,7 @@ class TestAddFromSamplers:
         """Same args and seed give Dataset.from_samplers' X, y and config. (clause)"""
         kwargs = dict(
             ranking_function="bed", original_equation="z = x + y", success_threshold=1e-6,
-            max_evaluations=50, dataset_metadata={"cite": "x"}, variables={"X_0": VariableInfo("x", unit=u.m)},
+            budget=50, dataset_metadata={"cite": "x"}, variables={"X_0": VariableInfo("x", unit=u.m)},
             target=VariableInfo("z"), named_constants={"pi": VariableInfo("π", unit=Unit())}, description="toy",
             constant_bounds=(-2.0, 3.0), default_constant=_LU_DEFAULT, reference_grammar=_grammar(),
             max_constants=2, max_expr_length=9, required_constraints=[MaxTreeDepth(5)],
@@ -496,13 +497,13 @@ class TestAddFromSamplers:
                 dict(ground_truth=Expression(["C_0", "*", "X_0", "+", "X_1"], _lib(), [_FREE])),
                 "constant|C_0",
             ),
-            (dict(max_evaluations=0), "max_evaluations"),
+            (dict(budget=0), "proposed"),
         ],
-        ids=["none", "empty-list", "empty-mapping", "unfixed-constant", "max-evaluations-zero"],
+        ids=["none", "empty-list", "empty-mapping", "unfixed-constant", "zero-budget"],
     )
     def test_add_from_samplers_invalid_raises(self, kwargs, match):
-        """Missing samplers, an unfixed constant or 0 evaluations raise. (clause)"""
-        # max_evaluations=0 is decided (detail); the unfixed constant raises at add time.
+        """Missing samplers, an unfixed constant or a zero budget raise. (clause)"""
+        # budget=0 is decided (detail); the unfixed constant raises at add time.
         bm = Benchmark("BM")
         args = {"ground_truth": _GT, "samplers": _u01(), **kwargs}
         with pytest.raises(ValueError, match=match):
@@ -639,7 +640,7 @@ class TestCreateDataset:
     @pytest.mark.parametrize(
         "break_entry, error, match",
         [
-            (lambda e: e.update(max_evaluations=0), ValueError, "broken_entry"),
+            (lambda e: e["budget"].update(proposed=0), ValueError, "broken_entry"),
             (lambda e: e["background_knowledge"]["samplers"][0].update(sampler_class="no_such_mod.S"), ImportError,
              "no_such_mod"),
         ],
@@ -808,17 +809,22 @@ class TestToDictFromDict:
         loaded.metadata["new"] = 1  # the loaded benchmark does not share the input's metadata
         assert d == before
 
-    @pytest.mark.parametrize("version", [2, 3, 4])
+    @pytest.mark.parametrize("version", [2, 3, 4, 5])
     def test_from_dict_reads_old_entry_formats(self, version):
-        """Dataset entries of formats 2-4 build the cached data. (detail)"""
+        """Dataset entries of formats 2-5 build the cached data. (detail)"""
         bm = Benchmark("BM")
         bm.add_dataset(_lib(), (_X3, _Y3), "t", ground_truth=_GT, samplers=_u01())
         d = bm.to_dict()
         entry = d["datasets"]["t"]
-        bk = entry.pop("background_knowledge")
-        for key in ["settings", "ranking_resample"]:
-            entry.pop(key)
-        if version == 4:
+        del entry["budget"]
+        entry.update(format_version=5, max_evaluations=40)
+        if version < 5:
+            bk = entry.pop("background_knowledge")
+            for key in ["settings", "ranking_resample"]:
+                entry.pop(key)
+        if version == 5:
+            pass
+        elif version == 4:
             entry.update(background_knowledge=bk, format_version=4, kwargs={})
         else:
             for key in ["required_constraints", "ground_truth_constants"]:
@@ -829,5 +835,6 @@ class TestToDictFromDict:
         if version == 2:
             entry.pop("test", None), entry.pop("aux", None)
         ds = Benchmark.from_dict(d).create_dataset("t")
+        assert ds.budget == Budget(proposed=40)
         np.testing.assert_array_equal(ds.X, _X3)
         np.testing.assert_array_equal(ds.y, _Y3)

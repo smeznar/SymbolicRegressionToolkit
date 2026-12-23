@@ -50,7 +50,7 @@ class RandomSearch(Approach):
 from SRToolkit.dataset import Nguyen
 
 dataset = Nguyen().create_dataset("NG-8")  # y = sqrt(x)
-dataset.max_evaluations = 2000
+dataset.budget = 2000
 results = dataset.evaluate_approach(RandomSearch(), num_experiments=3, initial_seed=0, verbose=False)
 for result in results:
     print(result.best_expr, result.evaluation_calls, result.skips)
@@ -164,7 +164,7 @@ dataset = Dataset.from_samplers(
     ["0.5", "*", "X_0", "*", "X_1", "^2"],
     [UniformSampling(1, 5), UniformSampling(1, 5)],
     symbol_library=SymbolLibrary.from_symbol_list(["+", "-", "*", "/", "^2", "sqrt", "sin", "C"], num_variables=2),
-    n_samples=200, seed=0, max_evaluations=300,
+    n_samples=200, seed=0, budget=300,
 )
 results = dataset.evaluate_approach(Grow(), num_experiments=5, initial_seed=0, verbose=False)
 for result in results:
@@ -173,9 +173,9 @@ for result in results:
 
 ```text
 C*X_1^2*X_0  (151 evaluations, stopped by success_threshold)
-C+X_1^2*sqrt(X_0)+X_0  (300 evaluations, stopped by max_evaluations)
+C+X_1^2*sqrt(X_0)+X_0  (300 evaluations, stopped by budget:proposed)
 C*X_1^2*X_0  (262 evaluations, stopped by success_threshold)
-C+X_1^2*sqrt(X_0)-sin(X_0)  (300 evaluations, stopped by max_evaluations)
+C+X_1^2*sqrt(X_0)-sin(X_0)  (300 evaluations, stopped by budget:proposed)
 C*X_1^2*X_0  (258 evaluations, stopped by success_threshold)
 ```
 
@@ -255,7 +255,7 @@ class GrammarSearch(Approach):
 
 ```python
 dataset = Nguyen().create_dataset("NG-8")
-dataset.max_evaluations = 500
+dataset.budget = 500
 results = dataset.evaluate_approach(GrammarSearch(), num_experiments=2, adaptation_path="grammar.json")
 ```
 

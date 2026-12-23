@@ -755,7 +755,7 @@ class TestEvaluator:
             y=_y,
             ground_truth=["X_1", "+", "X_1", "-", "X_0"],
             success_threshold=0.001,
-            max_evaluations=123,
+            budget=123,
             advisory_constraints=[MaxTreeDepth(4)],
             description="A toy task.",
         )

@@ -188,7 +188,7 @@ own; their tests are listed under CheckResult.
 - reached: the first limit reached, in the order of the arguments. → `budget_reached`
 
 **Raises**
-- TypeError, ValueError: a limit of a wrong type or not positive, naming the field. → `budget_rejects_bad_limits`
+- TypeError, ValueError: a limit of a wrong type, not positive or infinite, naming the field. → `budget_rejects_bad_limits`
 
 ## Budget.to_dict, Budget.from_dict
 

@@ -15,7 +15,7 @@ from SRToolkit.approaches import ProGED
 from SRToolkit.dataset import Nguyen
 
 dataset = Nguyen().create_dataset("NG-6")  # y = sin(x) + sin(x + x^2)
-dataset.max_evaluations = 2000
+dataset.budget = 2000
 results = dataset.evaluate_approach(ProGED(), num_experiments=3, initial_seed=0, verbose=False)
 ```
 
@@ -27,9 +27,9 @@ for result in results:
 ```
 
 ```text
-sin(X_0+(sin(X_0+X_0/X_0))/(X_0+X_0))  error=0.694  stop=max_evaluations
-sin(X_0)  error=0.697  stop=max_evaluations
-sin(X_0*X_0/(X_0))  error=0.697  stop=max_evaluations
+sin(X_0+(sin(X_0+X_0/X_0))/(X_0+X_0))  error=0.694  stop=budget:proposed
+sin(X_0)  error=0.697  stop=budget:proposed
+sin(X_0*X_0/(X_0))  error=0.697  stop=budget:proposed
 ```
 
 Each result also has `success`, `evaluation_calls`, `num_evaluated` and `wall_time`.
@@ -154,7 +154,7 @@ Approach: ProGED
 Best expression: sin(X_0+(sin(X_0+X_0/X_0))/(X_0+X_0))
 Error: 0.6944745824926785
 Evaluated: 2000 expressions | Calls: 2000 | Success: False
-Stopped: max_evaluations
+Stopped: budget:proposed
 Wall time: 3.770s
 
 --- ExpressionSimplifier ---

@@ -188,7 +188,7 @@ from SRToolkit.utils.serialization import from_json_safe, to_json_safe
 if TYPE_CHECKING:
     # Imported for annotations only: SRToolkit.dataset imports this module.
     from SRToolkit.dataset.background_knowledge import BackgroundKnowledge
-    from SRToolkit.utils.types import ModelResult
+    from SRToolkit.utils.types import Budget, ModelResult
 
 
 def check_dependencies(modules: Sequence[str], extra: str = "approaches") -> None:
@@ -229,6 +229,15 @@ def _check_adaptation_scope(approach: "Approach") -> None:
         raise ValueError(
             f"[{type(approach).__name__}] adaptation_scope is {approach.adaptation_scope!r}; "
             f"it must be one of {', '.join(repr(v) for v in _ADAPTATION_SCOPES)}."
+        )
+
+
+def _check_step_budget(approach: "Approach", budget: "Budget") -> None:
+    """Raise ValueError if ``budget`` limits steps and ``approach`` lacks the step interface."""
+    if budget.steps is not None and not approach.supports_steps:
+        raise ValueError(
+            f"[{type(approach).__name__}] A budget on steps needs an approach with the step interface "
+            "(start/ask/tell); limit something else, e.g. Budget(proposed=...)."
         )
 
 
@@ -394,7 +403,10 @@ class Approach(ABC):
         The task is in ``evaluator.symbol_library``, ``evaluator.background_knowledge`` and, as
         text, ``evaluator.describe()``. Do not read ``evaluator.ground_truth``: it is the answer.
         Report expressions discarded without evaluation with
-        [count_skip][SRToolkit.evaluation.evaluator.Evaluator.count_skip].
+        [count_skip][SRToolkit.evaluation.evaluator.Evaluator.count_skip]. If the search works in
+        iterations, wrap each in ``with evaluator.step():`` (see
+        [step][SRToolkit.evaluation.evaluator.Evaluator.step]), so the results record its steps. A
+        dataset's budget on steps still needs the step interface.
 
         Args:
             evaluator: Evaluator used to score expressions.

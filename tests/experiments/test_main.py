@@ -90,7 +90,7 @@ class TestEntryPoint:
     def test_python_m_runs_job(self, tmp_path):
         """``python -m`` run_job runs one job and saves its result. (clause)"""
         run = tmp_path / "run"
-        make_grid(str(run), datasets=[make_dataset(max_evaluations=200)]).save()
+        make_grid(str(run), datasets=[make_dataset(budget=200)]).save()
         argv = ["run_job", "--grid", str(run / "grid.json"), "--dataset", "ds1", "--approach", "ProGED"]
         result = subprocess.run(
             [sys.executable, "-m", "SRToolkit.experiments", *argv, "--seed", "7"], capture_output=True, text=True
@@ -151,7 +151,7 @@ class TestRunJob:
         """Running an interrupted job again resumes and finishes it. (clause)"""
         isolate_cache(monkeypatch, tmp_path / "cache")
         run = tmp_path / "run"
-        dataset = make_dataset(max_evaluations=6)
+        dataset = make_dataset(budget=6)
         stepped = dict(datasets=[dataset], approaches=[SteppedApproach()], num_experiments=1)
         make_grid(str(run), callbacks=[SignalAfter(4)], **stepped).save()
         assert _cli_run_job(monkeypatch, run, approach="stepped") == 130

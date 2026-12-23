@@ -469,7 +469,7 @@ def refit_with(*steps, **estimation):
 # --- Experiment grids ------------------------------------------------------------------------
 
 
-def make_dataset(name="ds1", benchmark="unit_test", version="1.0.0", max_evaluations=-1, settings=None):
+def make_dataset(name="ds1", benchmark="unit_test", version="1.0.0", budget=None, settings=None):
     """A small, network-free sample-source dataset (no arrays embedded in config). Without
     ``settings`` the (slow) refit after each run is off."""
     return Dataset.from_samplers(
@@ -480,7 +480,7 @@ def make_dataset(name="ds1", benchmark="unit_test", version="1.0.0", max_evaluat
         dataset_name=name,
         benchmark=benchmark,
         version=version,
-        max_evaluations=max_evaluations,
+        budget=budget,
         settings=Settings(refit={"enabled": False}) if settings is None else settings,
     )
 

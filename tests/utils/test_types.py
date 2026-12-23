@@ -1038,11 +1038,12 @@ class TestBudget:
             ({"generated": -1}, ValueError),
             ({"time": 0}, ValueError),
             ({"time": NAN}, ValueError),
+            ({"time": float("inf")}, ValueError),
         ],
-        ids=["bool", "float", "str", "time-str", "zero", "negative", "time-zero", "time-nan"],
+        ids=["bool", "float", "str", "time-str", "zero", "negative", "time-zero", "time-nan", "time-inf"],
     )
     def test_budget_rejects_bad_limits(self, limits, error):
-        """A limit of a wrong type or not positive raises, naming the field. (clause)"""
+        """A limit of a wrong type, not positive or infinite raises, naming the field. (clause)"""
         with pytest.raises(error, match=next(iter(limits))):
             Budget(**limits)
 

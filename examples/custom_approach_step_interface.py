@@ -86,7 +86,7 @@ dataset = Dataset.from_samplers(
     symbol_library=SymbolLibrary.from_symbol_list(["+", "-", "*", "/", "^2", "sqrt", "sin", "C"], num_variables=2),
     n_samples=200,
     seed=0,
-    max_evaluations=300,
+    budget=300,
 )
 results = dataset.evaluate_approach(Grow(), num_experiments=5, initial_seed=0, verbose=False)
 for result in results:
@@ -96,14 +96,14 @@ for result in results:
 # With checkpoint_dir, each run is saved as it goes. After Ctrl-C or a crash, the same call with resume=True
 # continues it; with keep_checkpoint=True, a finished run can be extended with a larger budget.
 shutil.rmtree(OUT / "checkpoints", ignore_errors=True)  # an existing checkpoint is never overwritten: start afresh
-dataset.max_evaluations = 20  # too small on purpose: the run stops before it finds the formula
+dataset.budget = 20  # too small on purpose: the run stops before it finds the formula
 results = dataset.evaluate_approach(
     Grow(), initial_seed=0, checkpoint_dir=OUT / "checkpoints", keep_checkpoint=True, verbose=False
 )
 print(f"\nAfter {results[0].evaluation_calls} evaluations: {results[0].best_expr}")
 
 # The extended run continues where it stopped; its result equals that of a run with the larger budget from the start.
-results = dataset.extend_run(Grow(), results[0].checkpoint["path"], max_evaluations=300)
+results = dataset.extend_run(Grow(), results[0].checkpoint["path"], budget=300)
 print(f"After {results[0].evaluation_calls} evaluations: {results[0].best_expr}")
 
 # ------------------------------------------------ Hyperparameters and saving ------------------------------------

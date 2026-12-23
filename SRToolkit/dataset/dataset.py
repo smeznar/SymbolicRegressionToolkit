@@ -30,7 +30,7 @@ separate arguments and gathered into one
 ``dataset.background_knowledge``. Advisory constraints only record violations.
 
 The objective is how expressions are scored: the ranking function, the success threshold, the
-evaluation budget and the ``required_constraints``. An expression that breaks a required constraint
+budget of each run and the ``required_constraints``. An expression that breaks a required constraint
 is rejected with error ``+inf``. The ``max_constants`` (8 by default) and ``max_expr_length`` (no
 limit by default) arguments are added to ``required_constraints`` as
 [MaxConstants][SRToolkit.utils.expression_constraints.MaxConstants] and
@@ -55,9 +55,9 @@ ranking and the answer, [original_equation][SRToolkit.dataset.dataset.Dataset.or
 
 ## File format
 
-[to_dict][SRToolkit.dataset.dataset.Dataset.to_dict] writes format 5.
-[from_dict][SRToolkit.dataset.dataset.Dataset.from_dict] also reads formats 2–4 of earlier
-releases, with the same objective; saving the result writes format 5.
+[to_dict][SRToolkit.dataset.dataset.Dataset.to_dict] writes format 6.
+[from_dict][SRToolkit.dataset.dataset.Dataset.from_dict] also reads formats 2–5 of earlier
+releases, with the same objective; saving the result writes format 6.
 """
 
 import copy
@@ -74,7 +74,7 @@ from typing import Any, cast
 
 import numpy as np
 
-from SRToolkit.approaches.approach import Approach, _check_adaptation_scope
+from SRToolkit.approaches.approach import Approach, _check_adaptation_scope, _check_step_budget
 from SRToolkit.bundle._relocate import _auto_bind
 from SRToolkit.evaluation.callbacks import Callback, CallbackDispatcher, ExperimentEvent
 from SRToolkit.evaluation.evaluator import (
@@ -104,7 +104,7 @@ from SRToolkit.utils.free_constants import Constant, _ground_truth_parameters
 from SRToolkit.utils.grammar.grammar import Grammar
 from SRToolkit.utils.serialization import from_json_safe, to_json_safe
 from SRToolkit.utils.settings import Settings
-from SRToolkit.utils.types import EvalResult
+from SRToolkit.utils.types import Budget, EvalResult, _as_budget, _budget_of_2_0
 
 from . import data_cache
 from .background_knowledge import BackgroundKnowledge, VariableInfo
@@ -241,7 +241,8 @@ class Dataset:
             or the import path of a custom [RankingFunction][SRToolkit.evaluation.ranking.RankingFunction].
         y: Targets of shape ``(n_samples,)``. ``None``: computed from ``ground_truth`` if the ranking
             needs targets (e.g. ``"rmse"``), otherwise there are none.
-        max_evaluations: Evaluation budget; negative means no limit.
+        budget: When each run ends: a [Budget][SRToolkit.utils.types.Budget], or an ``int`` for the most
+            calls to ``evaluate_expr``. ``None`` for no limit.
         ground_truth: The answer, as infix tokens or an
             [Expression][SRToolkit.utils.expression.Expression] carrying the specs of its labelled
             constants; constants without a spec use ``default_constant``. ``None`` for none.
@@ -290,10 +291,11 @@ class Dataset:
 
     Raises:
         ValueError: If ``X`` or ``test_X`` is not 2-D with one column per variable of the symbol
-            library; ``y`` or ``test_y`` is not 1-D with one entry per row of its ``X``; ``max_evaluations`` is ``0``; ``max_constants`` / ``max_expr_length``
-            disagrees with a listed ``MaxConstants`` / ``MaxTokens``; ``settings`` sets
-            ``evaluator.max_constants`` or ``evaluator.max_expr_length`` (use the arguments); or
-            another argument is invalid (the message names it).
+            library; ``y`` or ``test_y`` is not 1-D with one entry per row of its ``X``;
+            ``max_constants`` / ``max_expr_length`` disagrees with a listed ``MaxConstants`` /
+            ``MaxTokens``; ``settings`` sets ``evaluator.max_constants`` or
+            ``evaluator.max_expr_length`` (use the arguments); or another argument is invalid (the
+            message names it).
         TypeError: If an argument has the wrong type (the message names it).
         ExpressionParseError: If ``ground_truth`` does not parse.
 
@@ -329,7 +331,7 @@ class Dataset:
         symbol_library: SymbolLibrary,
         ranking_function: str = "rmse",
         y: np.ndarray | None = None,
-        max_evaluations: int = -1,
+        budget: Budget | int | None = None,
         ground_truth: list[str] | Expression | None = None,
         original_equation: str | None = None,
         success_threshold: float | None = None,
@@ -381,11 +383,7 @@ class Dataset:
         _check_xy(X, y, self._n_variables, "X", "y")
         _check_xy(test_X, test_y, self._n_variables, "test_X", "test_y")
 
-        if isinstance(max_evaluations, bool) or not isinstance(max_evaluations, (int, np.integer)):
-            raise TypeError(f"[Dataset] max_evaluations must be an int, got {type(max_evaluations).__name__}.")
-        if max_evaluations == 0:
-            raise ValueError("[Dataset] max_evaluations must be positive, or negative for no limit; got 0.")
-        self.max_evaluations = max_evaluations
+        self.budget = budget
         self.success_threshold = success_threshold
         self.ranking_function = ranking_function
         try:
@@ -435,6 +433,27 @@ class Dataset:
     def background_knowledge(self) -> BackgroundKnowledge:
         """The background knowledge (read-only)."""
         return self._background_knowledge
+
+    @property
+    def budget(self) -> Budget:
+        """When each run ends, as a [Budget][SRToolkit.utils.types.Budget].
+
+        Assign one, an ``int`` or ``None``, as for the constructor.
+        """
+        return self._budget
+
+    @budget.setter
+    def budget(self, value: Budget | int | None) -> None:
+        self._budget = _as_budget(value)
+
+    @property
+    def max_evaluations(self) -> int:
+        """Replaced by ``budget``; raises ``AttributeError``."""
+        raise AttributeError("[Dataset] max_evaluations was replaced by budget, e.g. dataset.budget = 1000.")
+
+    @max_evaluations.setter
+    def max_evaluations(self, value: int) -> None:
+        raise AttributeError("[Dataset] max_evaluations was replaced by budget, e.g. dataset.budget = 1000.")
 
     @property
     def symbol_library(self) -> SymbolLibrary:
@@ -673,9 +692,10 @@ class Dataset:
             ``checkpoint`` refers to its file if the file remains (kept or interrupted), else ``None``.
 
         Raises:
-            ValueError: If ``num_experiments < 1``; if ``checkpoint_dir`` is given but the
-                experiments are unseeded (a checkpoint is named by its seed); if ``keep_all_models``
-                is ``False`` and ``top_k <= 0``; or, when an interrupted experiment continues, as for
+            ValueError: If ``num_experiments < 1``; if the budget limits ``steps`` and the approach lacks
+                the step interface; if ``checkpoint_dir`` is given but the experiments are unseeded (a
+                checkpoint is named by its seed); if ``keep_all_models`` is ``False`` and
+                ``top_k <= 0``; or, when an interrupted experiment continues, as for
                 [Evaluator][SRToolkit.evaluation.evaluator.Evaluator] with ``resume=True`` (e.g. its
                 checkpoint is of a run with other settings).
             FileExistsError: If ``resume`` is ``False`` and an experiment's checkpoint exists.
@@ -687,6 +707,7 @@ class Dataset:
               datasets and approaches, each experiment saved to its own file.
         """
         _check_adaptation_scope(approach)
+        _check_step_budget(approach, self.budget)
         if num_experiments < 1:
             raise ValueError(f"[Dataset.evaluate_approach] num_experiments must be at least 1, got {num_experiments}.")
         base_seed = self.seed if initial_seed is None else initial_seed
@@ -803,7 +824,7 @@ class Dataset:
         approach: Approach,
         checkpoint: str | os.PathLike,
         *,
-        max_evaluations: int | None = None,
+        budget: Budget | int | None = None,
         success_threshold: float | None = None,
         callbacks: Callback | CallbackDispatcher | list[Callback] | None = None,
         top_k: int = 100,
@@ -814,10 +835,9 @@ class Dataset:
         """Continue the run saved in ``checkpoint`` with new limits.
 
         Use it to give a finished or interrupted run a larger budget, a lower threshold or other
-        callbacks (e.g. a longer time limit). The run goes back to its last snapshot and continues
-        from there with its seed (see [Extending runs][SRToolkit.evaluation.evaluator]). Limits left
-        as ``None`` stay as they were; this dataset's own ``max_evaluations`` and
-        ``success_threshold`` are not used. As in
+        callbacks. The run goes back to its last snapshot and continues from there with its seed (see
+        [Extending runs][SRToolkit.evaluation.evaluator]). Limits left as ``None`` stay as they were;
+        this dataset's own ``budget`` and ``success_threshold`` are not used. As in
         [evaluate_approach][SRToolkit.dataset.dataset.Dataset.evaluate_approach], the approach
         adapts first, the callbacks get ``on_experiment_start`` and ``on_experiment_end``, and
         Ctrl-C during the search stops the run cleanly; call ``extend_run`` again with ``None`` limits to
@@ -833,8 +853,9 @@ class Dataset:
             approach: The approach of the run, which must implement the step interface (see
                 [supports_steps][SRToolkit.approaches.approach.Approach.supports_steps]).
             checkpoint: The run's checkpoint.
-            max_evaluations: The new total budget, at least the calls the run made; negative for
-                no limit; ``None`` (default) keeps the last one.
+            budget: The new budget of the whole run, what it already used included, as for
+                [Dataset][SRToolkit.dataset.dataset.Dataset]. It replaces all limits of the last one,
+                so an ``int`` also drops e.g. a time limit; ``None`` (default) keeps the last one.
             success_threshold: The new threshold; ``None`` (default) keeps the last one.
             callbacks: A [Callback][SRToolkit.evaluation.callbacks.Callback], a list of them,
                 or a [CallbackDispatcher][SRToolkit.evaluation.callbacks.CallbackDispatcher];
@@ -853,11 +874,11 @@ class Dataset:
             ``stop_reason`` is ``"interrupted"`` after Ctrl-C or SIGTERM (with a ``UserWarning``).
 
         Raises:
-            TypeError: If ``max_evaluations`` or ``success_threshold`` has the wrong type, or a
+            TypeError: If ``budget`` or ``success_threshold`` has the wrong type, or a
                 callback's ``to_dict`` holds a value that cannot be saved (see
                 [serialization][SRToolkit.utils.serialization]). Nothing is changed.
-            ValueError: If ``max_evaluations`` is ``0`` or below the calls the run made; if
-                ``keep_all_models`` is ``False`` and ``top_k <= 0``; if the approach does not
+            ValueError: If an ``int`` ``budget`` is not positive, or a new limit is below what the run
+                used; if ``keep_all_models`` is ``False`` and ``top_k <= 0``; if the approach does not
                 support snapshots; or if the file is not a checkpoint, or is of a run with other
                 settings than this dataset's (the message names them). Nothing is changed.
             FileNotFoundError: If no file exists at ``checkpoint``.
@@ -870,11 +891,11 @@ class Dataset:
             >>> import tempfile
             >>> from SRToolkit.approaches import ProGED
             >>> dataset = Dataset(np.array([[1.0], [2.0], [3.0]]), SymbolLibrary.default_symbols(1),
-            ...                      y=np.array([2.0, 4.0, 6.0]), max_evaluations=5, success_threshold=-1, seed=0)
+            ...                      y=np.array([2.0, 4.0, 6.0]), budget=5, success_threshold=-1, seed=0)
             >>> with tempfile.TemporaryDirectory() as tmpdir:
             ...     first = dataset.evaluate_approach(ProGED(), checkpoint_dir=tmpdir, keep_checkpoint=True,
             ...                                       verbose=False)
-            ...     extended = dataset.extend_run(ProGED(), first[0].checkpoint["path"], max_evaluations=10)
+            ...     extended = dataset.extend_run(ProGED(), first[0].checkpoint["path"], budget=10)
             >>> extended[0].evaluation_calls, extended[0].extended
             (10, True)
 
@@ -883,12 +904,7 @@ class Dataset:
             The results of the original run do not change.
         """
         _check_adaptation_scope(approach)
-        if isinstance(max_evaluations, bool) or not isinstance(max_evaluations, (int, np.integer, type(None))):
-            raise TypeError(
-                f"[Dataset.extend_run] max_evaluations must be an int or None, got {type(max_evaluations).__name__}."
-            )
-        if max_evaluations == 0:
-            raise ValueError("[Dataset.extend_run] max_evaluations must be positive, or negative for no limit.")
+        new_budget = None if budget is None else _as_budget(budget)
         if isinstance(success_threshold, bool) or not isinstance(success_threshold, (numbers.Real, type(None))):
             raise TypeError(
                 "[Dataset.extend_run] success_threshold must be a real number or None, got "
@@ -910,19 +926,22 @@ class Dataset:
             seed = store.get_header("seed")
             last = from_json_safe(store.get_header("limits"))[-1]
             saved = store.get_header("fingerprint", {})
-            calls = store.counts["proposed"]
+            used = {**store.counts, "time": store.get_header("wall_time") or 0.0}
         finally:
             store.close()
-        if max_evaluations is not None and 0 <= max_evaluations < calls:
-            raise ValueError(
-                f"[Dataset.extend_run] max_evaluations={max_evaluations} is below the {calls} calls the run "
-                "made; an extension does not shorten a run."
-            )
+        last_budget = Budget.from_dict(last["budget"])
+        if new_budget is None:
+            new_budget = last_budget
+        for name, limit in new_budget.to_dict().items():
+            # A limit the run already had may be exceeded, e.g. a time limit by the last evaluation.
+            if limit is not None and limit < used[name] and limit != getattr(last_budget, name):
+                raise ValueError(
+                    f"[Dataset.extend_run] budget: {name}={limit:.10g} is below the {used[name]:.10g} the run used; "
+                    "an extension does not shorten a run."
+                )
         # A copy of this dataset with the new limits builds the run's evaluators.
         dataset = copy.copy(self)
-        dataset.max_evaluations = (
-            (last["budget"]["proposed"] or -1) if max_evaluations is None else int(max_evaluations)
-        )
+        dataset.budget = new_budget
         dataset.success_threshold = last["success_threshold"] if success_threshold is None else float(success_threshold)
         probe = dataset.create_evaluator(seed=seed)
         fingerprint = probe._fingerprint()
@@ -1113,7 +1132,7 @@ class Dataset:
         return Evaluator(
             X=self.X,
             y=self.y,
-            budget=None if self.max_evaluations < 0 else self.max_evaluations,
+            budget=self.budget,
             success_threshold=self.success_threshold,
             ranking_function=self.ranking_function,
             ground_truth=self.ground_truth,
@@ -1203,7 +1222,7 @@ class Dataset:
         Examples:
             >>> X = np.array([[1.0], [2.0], [3.0]])
             >>> dataset = Dataset(X, SymbolLibrary.default_symbols(1), y=2 * X[:, 0],
-            ...     test_X=np.array([[4.0], [5.0]]), test_y=np.array([8.0, 10.0]), max_evaluations=1)
+            ...     test_X=np.array([[4.0], [5.0]]), test_y=np.array([8.0, 10.0]), budget=1)
             >>> evaluator = dataset.create_evaluator()
             >>> _ = evaluator.evaluate_expr(["C", "*", "X_0"])
             >>> results = evaluator.get_results()
@@ -1253,7 +1272,7 @@ class Dataset:
                     # With the limits of the run, which may differ from the dataset's (e.g. after an extension).
                     dataset = copy.copy(self)
                     limits = result.limits[-1]
-                    dataset.max_evaluations = limits["budget"]["proposed"] or -1
+                    dataset.budget = Budget.from_dict(limits["budget"])
                     dataset.success_threshold = limits["success_threshold"]
                     evaluator = opened = dataset.create_evaluator(seed=seed, checkpoint=checkpoint, resume=True)
                 for step in self.settings.refit._steps():
@@ -1661,7 +1680,7 @@ class Dataset:
             np.savez(str(cache_path), **split.arrays)  # type: ignore[arg-type]
 
     def to_dict(self) -> dict:
-        """Return a JSON-safe dictionary of this dataset's configuration (format 5).
+        """Return a JSON-safe dictionary of this dataset's configuration (format 6).
 
         Arrays are not embedded but live in the [data cache][SRToolkit.dataset.data_cache]: this call
         writes there every split without a ``data_source`` that is not cached yet, so the result
@@ -1671,7 +1690,7 @@ class Dataset:
         dataset's, or this one's before its data changed), it raises and writes nothing.
 
         Returns:
-            The format 5 dictionary: the arguments, the background knowledge, the required
+            The format 6 dictionary: the arguments, the background knowledge, the required
             constraints (limits included), the settings and where each split's data comes from.
 
         Raises:
@@ -1690,7 +1709,7 @@ class Dataset:
             >>> dataset = Dataset(X, SymbolLibrary.default_symbols(2), y=np.array([3, 7, 11]),
             ...     benchmark="test", version="1.0.0")
             >>> dataset.to_dict()["format_version"]
-            5
+            6
         """
         if self.benchmark is None:
             raise ValueError("[Dataset.to_dict] 'benchmark' is None. Set self.benchmark before serialising.")
@@ -1712,12 +1731,12 @@ class Dataset:
             }
 
         return {
-            "format_version": 5,
+            "format_version": 6,
             "dataset_name": self.dataset_name,
             "benchmark": self.benchmark,
             "version": self.version,
             "ranking_function": self.ranking_function,
-            "max_evaluations": self.max_evaluations,
+            "budget": self.budget.to_dict(),
             "success_threshold": self.success_threshold,
             "original_equation": self._original_equation,
             "seed": self.seed,
@@ -1739,7 +1758,7 @@ class Dataset:
     def from_dict(cls, d: dict | str | Path) -> "Dataset":
         """Load a dataset from its dictionary representation or a JSON file.
 
-        Arrays come from the data cache, or are generated from their ``data_source``. Formats 2–4
+        Arrays come from the data cache, or are generated from their ``data_source``. Formats 2–5
         of earlier releases are also read. For ``d = ds.to_dict()``, ``from_dict(d).to_dict() == d``.
 
         Args:
@@ -1750,7 +1769,7 @@ class Dataset:
             The dataset.
 
         Raises:
-            ValueError: If ``format_version`` is not 2–5, or the dictionary or the configuration it
+            ValueError: If ``format_version`` is not 2–6, or the dictionary or the configuration it
                 holds is invalid (the message names the problem).
             TypeError: As for the constructor.
             ImportError: If a saved sampler, constraint, ranking or settings section class cannot be
@@ -1781,17 +1800,17 @@ class Dataset:
         # Apply bundle relocation if needed
         dd = _auto_bind(dd)
 
-        # Accept the current v5 layout and the v2-v4 configs of earlier releases. A v2 dict has no
+        # Accept the current v6 layout and the v2-v5 configs of earlier releases. A v2 dict has no
         # "test" / "aux" entries, so only the train split loads; its cache key is the dataset name in
         # every version, and symbolic ground truth still loads from dd["ground_truth"]. (v2 datasets
         # that stored an ndarray ground truth in a separate _gt.npy are not migrated — ndarray ground
         # truth is no longer supported; provide a symbolic ground truth or rebuild such datasets.)
         fmt = dd.get("format_version")
-        if fmt not in (2, 3, 4, 5):
-            raise ValueError(f"[Dataset.from_dict] Unsupported format_version: {fmt!r}. Expected 2, 3, 4 or 5.")
+        if fmt not in (2, 3, 4, 5, 6):
+            raise ValueError(f"[Dataset.from_dict] Unsupported format_version: {fmt!r}. Expected 2, 3, 4, 5 or 6.")
         # Read the task part in either layout, validating it before any data is loaded or generated.
         task_args: dict[str, Any] = {}
-        if fmt == 5:
+        if fmt >= 5:
             task_args["settings"] = Settings.from_dict(dd["settings"])
             task_args["ranking_resample"] = dd["ranking_resample"]
         else:  # flat kwargs: sort them into settings sections and task arguments
@@ -1813,7 +1832,7 @@ class Dataset:
             if "ranking_seed" in old and old["ranking_seed"] is None:
                 task_args["ranking_resample"] = True
             task_args["settings"] = Settings.from_dict({"format_version": 1, "sections": sections})
-        if "background_knowledge" in dd:  # formats 4 and 5
+        if "background_knowledge" in dd:  # formats 4 to 6
             required = tuple(ExpressionConstraint.from_dict(c) for c in dd.get("required_constraints") or ())
             bk = BackgroundKnowledge.from_dict(dd["background_knowledge"])
             task_args.update(
@@ -1874,7 +1893,7 @@ class Dataset:
             train.X,
             ranking_function=dd["ranking_function"],
             y=train.y,
-            max_evaluations=dd["max_evaluations"],
+            budget=Budget.from_dict(dd["budget"]) if fmt == 6 else _budget_of_2_0(dd["max_evaluations"]),
             ground_truth=ground_truth,
             original_equation=dd["original_equation"],
             success_threshold=dd["success_threshold"],
@@ -1906,7 +1925,7 @@ class Dataset:
         ranking_function: str = "rmse",
         original_equation: str | None = None,
         success_threshold: float | None = None,
-        max_evaluations: int = -1,
+        budget: Budget | int | None = None,
         dataset_name: str = "unnamed",
         dataset_metadata: dict | None = None,
         benchmark: str | None = None,
@@ -1953,7 +1972,7 @@ class Dataset:
             ranking_function: As for ``Dataset``; ``y`` is generated only if the ranking needs targets.
             original_equation: As for ``Dataset``.
             success_threshold: As for ``Dataset``.
-            max_evaluations: As for ``Dataset``.
+            budget: As for ``Dataset``.
             dataset_name: As for ``Dataset``.
             dataset_metadata: As for ``Dataset``.
             benchmark: As for ``Dataset``.
@@ -2017,7 +2036,7 @@ class Dataset:
             ground_truth=ground_truth,
             original_equation=original_equation,
             success_threshold=success_threshold,
-            max_evaluations=max_evaluations,
+            budget=budget,
             dataset_name=dataset_name,
             dataset_metadata=dataset_metadata,
             samplers=samplers,

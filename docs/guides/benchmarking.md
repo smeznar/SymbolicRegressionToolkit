@@ -65,13 +65,13 @@ print(small.X.shape)
 
 [evaluate_approach][SRToolkit.dataset.dataset.Dataset.evaluate_approach] runs independent
 experiments, seeded `initial_seed`, `initial_seed + 1`, ... Each one stops when an expression's
-error falls below the dataset's `success_threshold` or the budget `max_evaluations` runs out
+error falls below the dataset's `success_threshold` or its `budget` runs out
 (100 000 for Nguyen):
 
 ```python
 from SRToolkit.approaches import ProGED
 
-dataset.max_evaluations = 2000
+dataset.budget = 2000
 results = dataset.evaluate_approach(ProGED(), num_experiments=5, initial_seed=0, top_k=20)
 ```
 
@@ -156,7 +156,7 @@ results = dataset.evaluate_approach(
 
 ```python
 path = results[0].checkpoint["path"]
-extended = dataset.extend_run(ProGED(), path, max_evaluations=4000)
+extended = dataset.extend_run(ProGED(), path, budget=4000)
 print(results[0].evaluation_calls, "->", extended[0].evaluation_calls)
 ```
 

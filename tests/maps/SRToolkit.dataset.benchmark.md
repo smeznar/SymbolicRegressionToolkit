@@ -114,7 +114,7 @@ reads a missing one as None). The private entry dict is not tested.
 **Edge cases**
 - An entry without num_variables counts its library's variables. → `from_dict_infers_num_variables_from_library`
 - Only benchmark_name given: version 1.0.0, no datasets. → `from_dict_minimal_dict`
-- Entries of formats 2-4 build the cached data. → `from_dict_reads_old_entry_formats`
+- Entries of formats 2-5 build the cached data. → `from_dict_reads_old_entry_formats`
 
 **Raises**
 - ValueError: a .zip path points to share.load. → `from_dict_rejects_zip_path`

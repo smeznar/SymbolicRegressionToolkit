@@ -14,7 +14,7 @@ description and variable names (data).
 - Data is downloaded first, then sampled with the constructor's n_samples and seed; force_generate only samples. → `builtin_benchmarks_use_fallback_source[Feynman]`
 
 **Regressions**
-- I.12.1 and I.16.6 score and constrain as recorded (format 5 entries). → `builtin_scores_unchanged`
+- I.12.1 and I.16.6 score and constrain as recorded (format 6 entries). → `builtin_scores_unchanged`
 
 ## Regressions of the other catalogues (listed so every test in the shared file is referenced)
 

@@ -30,7 +30,7 @@ dataset = Dataset(
     dataset_name="kinetic_energy",
     ground_truth=["C", "*", "X_0", "*", "X_1", "^2"],
     success_threshold=0.02,  # near the noise level: the default 1e-7 suits exact data only
-    max_evaluations=5000,
+    budget=5000,
     seed=0,
     # Data the search never sees: a test split, and extra data for measures of your own.
     test_X=X[400:],
@@ -76,7 +76,7 @@ class Mechanics(Benchmark):
             dataset_name="kinetic_energy",
             n_samples=1000,
             seed=0,
-            max_evaluations=10000,
+            budget=10000,
         )
         self.add_from_samplers(
             ["X_0", "*", "X_1"],
@@ -85,7 +85,7 @@ class Mechanics(Benchmark):
             dataset_name="momentum",
             n_samples=1000,
             seed=0,
-            max_evaluations=10000,
+            budget=10000,
         )
 
 

@@ -15,7 +15,7 @@ OUT = Path(__file__).parent / "out"
 OUT.mkdir(exist_ok=True)
 
 dataset = Nguyen().create_dataset("NG-6")  # y = sin(x) + sin(x + x^2)
-dataset.max_evaluations = 2000
+dataset.budget = 2000
 results = dataset.evaluate_approach(ProGED(), num_experiments=3, initial_seed=0, verbose=False)
 
 # ---------------------------------------------- One result per experiment ---------------------------------------

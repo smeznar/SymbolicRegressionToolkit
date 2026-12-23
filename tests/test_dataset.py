@@ -10,6 +10,7 @@ import warnings
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
+from unittest.mock import ANY
 
 import numpy as np
 import pytest
@@ -34,7 +35,8 @@ from SRToolkit.dataset.data_source import NoisySource, SampleSource
 from SRToolkit.dataset.data_split import DataSplit
 from SRToolkit.dataset.dataset import Dataset
 from SRToolkit.dataset.sampling import UniformSampling
-from SRToolkit.evaluation.callbacks import Callback, CallbackDispatcher
+from SRToolkit.evaluation import model_store
+from SRToolkit.evaluation.callbacks import Callback, CallbackDispatcher, EarlyStoppingCallback
 from SRToolkit.evaluation.model_store import ModelStore
 from SRToolkit.evaluation.results import Results
 from SRToolkit.utils.expression import Expression
@@ -208,15 +210,6 @@ class _Unsaveable(Callback):
         return {**super().to_dict(), "limit": {1}}
 
 
-class _Tick(Callback):
-    """Advances the fake clock by one second per evaluation."""
-
-    now = [0.0]
-
-    def on_expr_evaluated(self, event):
-        _Tick.now[0] += 1.0
-
-
 class _FailingStepped(SteppedApproach):
     """A SteppedApproach whose ask raises once the search state reaches ``fail_at`` asks."""
 
@@ -280,8 +273,8 @@ def _ck(scale=2.0, seed=None, settings=None, **kwargs):
     )  # fmt: skip
 
 
-def _lim(max_evaluations, success_threshold=-1.0, scale=2.0, settings=None):
-    return _ck(scale=scale, max_evaluations=max_evaluations, success_threshold=success_threshold, settings=settings)
+def _lim(budget, success_threshold=-1.0, scale=2.0, settings=None):
+    return _ck(scale=scale, budget=budget, success_threshold=success_threshold, settings=settings)
 
 
 def _first_run(tmp_path, approach, dataset, **kwargs):
@@ -435,9 +428,32 @@ class TestDatasetInit:
     def test_default_arguments(self):
         """Defaults: ranking "rmse", name "unnamed", no budget, no resampling. (clause)"""
         ds = Dataset(_X1, SymbolLibrary.default_symbols(1))
-        assert (ds.ranking_function, ds.dataset_name, ds.max_evaluations, ds.ranking_resample) == (
-            "rmse", "unnamed", -1, False,
+        assert (ds.ranking_function, ds.dataset_name, ds.budget, ds.ranking_resample) == (
+            "rmse", "unnamed", Budget(), False,
         )  # fmt: skip
+
+    def test_budget_is_a_budget(self):
+        """An int, a Budget or None, given or assigned, is checked and kept as a Budget. (clause)"""
+        ds = _ck(budget=5)
+        assert ds.budget == Budget(proposed=5)
+        for value, expected in [
+            (np.int64(7), Budget(proposed=7)),
+            (Budget(time=60), Budget(time=60)),
+            (None, Budget()),
+        ]:
+            ds.budget = value
+            assert ds.budget == expected
+        with pytest.raises(ValueError, match="proposed"):
+            ds.budget = 0
+        assert ds.budget == Budget()
+
+    def test_max_evaluations_points_to_budget(self):
+        """The attribute of 2.0 raises instead of being ignored. (clause)"""
+        ds = _ck(budget=5)
+        with pytest.raises(AttributeError, match="budget"):
+            ds.max_evaluations = 2000
+        with pytest.raises(AttributeError, match="budget"):
+            _ = ds.max_evaluations
 
     def test_contains_constants(self):
         """contains_constants follows the library's free-constant symbol. (clause)"""
@@ -576,7 +592,7 @@ class TestDatasetInit:
         "kwargs, match",
         [
             ({"X": np.zeros((6, 3))}, r"\bX\b"),
-            ({"max_evaluations": 0}, "max_evaluations"),
+            ({"budget": 0}, "proposed"),
             ({"max_constants": 3, "required_constraints": [MaxConstants(5)]}, "max_constants"),
             ({"max_expr_length": 3, "required_constraints": [MaxTokens(4)]}, "max_expr_length"),
             ({"settings": Settings(evaluator={"max_constants": 3})}, "max_constants"),
@@ -634,8 +650,8 @@ class TestDatasetInit:
             ({"settings": {"evaluator": {}}}, "settings"),
             ({"ranking_resample": "yes"}, "ranking_resample"),
             ({"ground_truth": 5}, "ground_truth"),
-            ({"max_evaluations": True}, "max_evaluations"),
-            ({"max_evaluations": 2.5}, "max_evaluations"),
+            ({"budget": True}, "proposed"),
+            ({"budget": 2.5}, "proposed"),
         ],
         ids=["constraint-item", "settings", "ranking-resample", "ground-truth-int", "budget-bool", "budget-float"],
     )
@@ -932,7 +948,7 @@ class TestEvaluateApproach:
         run = dict(initial_seed=0, verbose=False, checkpoint_dir=tmp_path, keep_checkpoint=True)
         first = _ck().evaluate_approach(_Recorder("experiment"), 2, **run)
         approach, events = _Recorder("experiment"), _Experiments()
-        again = _ck(max_evaluations=3).evaluate_approach(approach, 2, resume=True, callbacks=events, **run)
+        again = _ck(budget=3).evaluate_approach(approach, 2, resume=True, callbacks=events, **run)
         assert (approach.events, events.starts, events.ends) == ([], 0, 0)
         assert [result_dict(r) for r in again] == [result_dict(r) for r in first]
         assert [r.extended for r in again] == [False, False]
@@ -962,10 +978,36 @@ class TestEvaluateApproach:
         assert (a.starts, a.ends) == (3, 3)
         assert (b.starts, b.ends) == ((0, 0) if form in ("single", "list-of-one") else (3, 3))
 
+    @pytest.mark.parametrize(
+        "budget, reason, calls",
+        [(Budget(scored=2), "scored", ANY), (Budget(steps=2), "steps", 4), (Budget(time=1e-9), "time", 1)],
+        ids=["scored", "steps", "time"],
+    )
+    def test_dataset_budget_stops_the_run(self, budget, reason, calls):
+        """Every limit of the dataset's budget reaches the run. (clause)"""
+        result = _lim(budget).evaluate_approach(SteppedApproach(batch=2), initial_seed=0, verbose=False)[0]
+        assert (result.stop_reason, result.evaluation_calls) == (f"budget:{reason}", calls)
+
+    def test_step_budget_needs_the_step_interface(self, tmp_path):
+        """A budget on steps with an own search raises before anything is adapted or written. (clause)"""
+        with pytest.raises(ValueError, match="step interface"):
+            _ck(budget=Budget(steps=3), seed=0).evaluate_approach(ScriptedApproach(), checkpoint_dir=tmp_path)
+        assert list(tmp_path.iterdir()) == []
+
+    def test_finished_run_is_refitted_with_its_budget(self, tmp_path):
+        """A finished run read from its checkpoint is refitted under its own budget. (regression)"""
+        ds = _ck(budget=Budget(scored=2), seed=0, settings=refit_with(FitsAt2), success_threshold=-1.0)
+        run = dict(checkpoint_dir=tmp_path, keep_checkpoint=True, verbose=False)
+        first = ds.evaluate_approach(SteppedApproach(batch=1), **run)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", UserWarning)  # a refit that fails only warns
+            again = ds.evaluate_approach(SteppedApproach(batch=1), resume=True, **run)
+        assert result_dict(again[0]) == result_dict(first[0])
+
     @pytest.mark.parametrize("threshold", [None, 0.5], ids=["ranking-default", "given"])
     def test_experiment_events_describe_the_run(self, threshold):
         """Events: names, the evaluator's threshold, budget, seed, id. (clause)"""
-        ds, events = _ck(seed=4, max_evaluations=7, success_threshold=threshold), _Experiments()
+        ds, events = _ck(seed=4, budget=7, success_threshold=threshold), _Experiments()
         results = ds.evaluate_approach(_Recorder(), 2, verbose=False, callbacks=events)
         used = ds.create_evaluator().success_threshold  # the threshold the evaluator applies
         assert [(e.dataset_name, e.approach_name, e.success_threshold, e.budget.proposed, e.seed)
@@ -1155,7 +1197,7 @@ class TestEvaluateApproach:
         """Other limits do not keep a finished run from its refit. (regression)"""
         run = dict(checkpoint_dir=tmp_path, keep_checkpoint=True)
         _run_once(_ck(settings=fit_with(FitsAt1).replace(refit={"enabled": False})), _CX, **run)
-        ds = _ck(max_evaluations=50, success_threshold=1e-3, settings=refit_with(FitsAt2))
+        ds = _ck(budget=50, success_threshold=1e-3, settings=refit_with(FitsAt2))
         with warnings.catch_warnings():
             warnings.simplefilter("error")
             result = _run_once(ds, _CX, resume=True, **run)
@@ -1248,12 +1290,14 @@ class TestExtendRun:
     @pytest.mark.parametrize(
         "batch, first, first_kwargs, new, final, calls",
         [
-            (1, (6, -1.0), None, {"max_evaluations": 12}, (12, -1.0), 6),
+            (1, (6, -1.0), None, {"budget": 12}, (12, -1.0), 6),
+            (1, (Budget(scored=2), -1.0), None, {"budget": Budget(scored=3)}, (Budget(scored=3), -1.0), None),
+            (2, (Budget(steps=2), -1.0), None, {"budget": Budget(steps=4)}, (Budget(steps=4), -1.0), 4),
             (1, (12, 1.0), None, {"success_threshold": 0.5}, (12, 0.5), 3),
-            (1, (6, -1.0), lambda: {"callbacks": SignalAfter(3)}, {"max_evaluations": 10}, (10, -1.0), 3),
-            (2, (5, -1.0), lambda: {"snapshot_interval": None}, {"max_evaluations": 10}, (10, -1.0), 0),
+            (1, (6, -1.0), lambda: {"callbacks": SignalAfter(3)}, {"budget": 10}, (10, -1.0), 3),
+            (2, (5, -1.0), lambda: {"snapshot_interval": None}, {"budget": 10}, (10, -1.0), 0),
         ],
-        ids=["budget", "threshold", "from-interrupted", "cut-without-snapshot"],
+        ids=["budget", "scored", "steps", "threshold", "from-interrupted", "cut-without-snapshot"],
     )
     def test_extension_equals_straight_run(self, tmp_path, batch, first, first_kwargs, new, final, calls):
         """An extension equals a straight run with the new limits. (clause)"""
@@ -1264,7 +1308,8 @@ class TestExtendRun:
         assert len(extended) == 1
         assert _run_dict(extended[0]) == _run_dict(_straight(_lim(*final), SteppedApproach(batch=batch)))
         assert extended[0].limits[1:] == [
-            {"calls": calls, "budget": Budget(proposed=final[0]).to_dict(), "success_threshold": final[1], "callbacks": [],
+            {"calls": original[0].evaluation_calls if calls is None else calls,
+             "budget": _lim(*final).budget.to_dict(), "success_threshold": final[1], "callbacks": [],
              "previous_stop_reason": original[0].stop_reason}
         ]  # fmt: skip
         assert extended[0].checkpoint["path"] == str(path)
@@ -1276,24 +1321,24 @@ class TestExtendRun:
         [
             (lambda: SteppedApproach(batch=1), lambda: _lim(6), {}, (6, "budget:proposed", 1)),
             (lambda: SteppedApproach(batch=1), lambda: _lim(6, -1), {}, (6, "budget:proposed", 1)),
-            (lambda: SteppedApproach(batch=1), lambda: _lim(6), {"max_evaluations": 6}, (6, "budget:proposed", 1)),
+            (lambda: SteppedApproach(batch=1), lambda: _lim(6), {"budget": 6}, (6, "budget:proposed", 1)),
             (
                 lambda: SteppedApproach(batch=1),
                 lambda: _lim(6),
-                {"max_evaluations": np.int64(10)},
+                {"budget": np.int64(10)},
                 (10, "budget:proposed", 2),
             ),
             (lambda: SteppedApproach(batch=1), lambda: _lim(20, 100.0), {}, (1, "success_threshold", 1)),
             (
                 lambda: _Skipper(batch=1),
-                lambda: _lim(-1, settings=Settings(evaluator={"max_consecutive_skips": 2})),
-                {"max_evaluations": 10},
+                lambda: _lim(None, settings=Settings(evaluator={"max_consecutive_skips": 2})),
+                {"budget": 10},
                 (1, "max_consecutive_skips", 2),
             ),
             (
                 lambda: SteppedApproach(batch=1),
                 lambda: _lim(20, 100.0),
-                {"success_threshold": -1.0, "max_evaluations": 8},
+                {"success_threshold": -1.0, "budget": 8},
                 (8, "budget:proposed", 2),
             ),
         ],
@@ -1320,7 +1365,7 @@ class TestExtendRun:
         """An interrupted extension continues with None limits. (clause)"""
         _, path = _first_run(tmp_path, SteppedApproach(batch=1), _lim(6))
         with pytest.warns(UserWarning):
-            stopped = _lim(6).extend_run(SteppedApproach(batch=1), path, max_evaluations=10, callbacks=SignalAfter(1))
+            stopped = _lim(6).extend_run(SteppedApproach(batch=1), path, budget=10, callbacks=SignalAfter(1))
         assert stopped[0].stop_reason == "interrupted"
         extended = _quiet(_lim(6).extend_run, SteppedApproach(batch=1), path)[0]
         assert _run_dict(extended) == _run_dict(_straight(_lim(10), SteppedApproach(batch=1)))
@@ -1329,7 +1374,7 @@ class TestExtendRun:
         """After a failed extension, None limits continue it. (clause)"""
         _, path = _first_run(tmp_path, SteppedApproach(), _lim(6))
         with pytest.raises(RuntimeError, match="boom"):
-            _lim(6).extend_run(_FailingStepped(5), path, max_evaluations=12, snapshot_interval=1e-9)
+            _lim(6).extend_run(_FailingStepped(5), path, budget=12, snapshot_interval=1e-9)
         # snapshot_interval 1e-9: a snapshot before every step, so 5 asks of two calls are saved
         store = ModelStore(path, "read")
         assert (store.snapshot.num_calls, len(store.get_header("limits"))) == (10, 2)
@@ -1348,7 +1393,7 @@ class TestExtendRun:
         log, ds = [], _lim(6)
         approach, events = _LoggingStepped(scope, log), _Experiments(log)
         results = _quiet(ds.extend_run, approach, tmp_path / "ds" / "stepped" / "exp_10.sqlite",
-                         max_evaluations=8, callbacks=events, adaptation_path=state)  # fmt: skip
+                         budget=8, callbacks=events, adaptation_path=state)  # fmt: skip
         assert log == expected
         assert approach.adapt_args == [(ds.X, ds.background_knowledge, ds.required_constraints)] * log.count("adapt")
         [event] = events.started
@@ -1360,15 +1405,15 @@ class TestExtendRun:
     def test_extension_keeps_top_k_models(self, tmp_path):
         """keep_all_models=False keeps the top_k models. (clause)"""
         _, path = _first_run(tmp_path, SteppedApproach(batch=1), _lim(6))
-        extended = _quiet(_lim(6).extend_run, SteppedApproach(batch=1), path, max_evaluations=12, top_k=1,
+        extended = _quiet(_lim(6).extend_run, SteppedApproach(batch=1), path, budget=12, top_k=1,
                           keep_all_models=False)[0]  # fmt: skip
         assert extended.all_models == _straight(_lim(12), SteppedApproach(batch=1)).top_models(1)
 
     def test_finished_extension_scored(self, tmp_path):
         """A finished extension is scored under the plain name. (clause)"""
-        ds = _t1(max_evaluations=6, success_threshold=-1.0)
+        ds = _t1(budget=6, success_threshold=-1.0)
         _, path = _first_run(tmp_path, SteppedApproach(batch=1), ds)
-        extended = _quiet(ds.extend_run, SteppedApproach(batch=1), path, max_evaluations=12)[0]
+        extended = _quiet(ds.extend_run, SteppedApproach(batch=1), path, budget=12)[0]
         ds.holdout_metric(seed=10, name="by_hand").write_results(extended)
         assert {"test_rmse", "by_hand"} <= set(extended.augmentations)
         assert "test_rmse_1" not in extended.augmentations
@@ -1380,13 +1425,52 @@ class TestExtendRun:
 
         def dataset(budget):  # y = X_0 + 2: X_0+C has error 1 at C = 1 and 0 at C = 2
             return Dataset(_X1, SymbolLibrary.default_symbols(1), y=_X1[:, 0] + 2, dataset_name="ds",
-                           max_evaluations=budget, settings=refit_with(FitsAt2))  # fmt: skip
+                           budget=budget, settings=refit_with(FitsAt2))  # fmt: skip
 
         first, path = _first_run(tmp_path, SteppedApproach(batch=1), dataset(6))
         assert (first[0].success, first[0].calls_to_threshold()) == (True, None)  # by the refit only
-        extended = _quiet(dataset(6).extend_run, SteppedApproach(batch=1), path, max_evaluations=12)[0]
+        extended = _quiet(dataset(6).extend_run, SteppedApproach(batch=1), path, budget=12)[0]
         assert (extended.evaluation_calls, extended.success) == (12, True)
         assert _run_dict(extended) == _run_dict(_straight(dataset(12), SteppedApproach(batch=1)))
+
+    def test_extension_keeps_or_replaces_the_whole_budget(self, tmp_path):
+        """Without a budget every limit stays; a new one replaces them all. (clause, regression)"""
+        # Code review: only the limit on calls was kept, so this run went on without a limit.
+        first = Budget(scored=2, generated=500)
+        _, path = _first_run(tmp_path, SteppedApproach(batch=1), _lim(first))
+        kept = _quiet(_lim(None).extend_run, SteppedApproach(batch=1), path, success_threshold=1e-9)[0]
+        assert (kept.limits[-1]["budget"], kept.stop_reason) == (first.to_dict(), "budget:scored")
+        same = _quiet(_lim(None).extend_run, SteppedApproach(batch=1), path, budget=kept.evaluation_calls)[0]
+        assert (same.stop_reason, same.evaluation_calls) == ("budget:proposed", kept.evaluation_calls)
+        replaced = _quiet(_lim(None).extend_run, SteppedApproach(batch=1), path, budget=30)[0]
+        assert (replaced.limits[-1]["budget"], replaced.evaluation_calls) == (Budget(proposed=30).to_dict(), 30)
+
+    def test_extension_with_other_callbacks_only(self, tmp_path):
+        """New callbacks alone, with the limits kept, continue a finished run. (clause)"""
+        original, path = _first_run(
+            tmp_path, SteppedApproach(batch=1), _lim(6), callbacks=EarlyStoppingCallback(budget=3)
+        )
+        assert original[0].evaluation_calls == 3
+        later = EarlyStoppingCallback(budget=5)
+        extended = _quiet(_lim(6).extend_run, SteppedApproach(batch=1), path, callbacks=later)[0]
+        assert (extended.evaluation_calls, extended.stop_reason) == (5, "early_stopping:budget:proposed")
+
+    def test_extension_may_keep_an_exceeded_time_limit(self, tmp_path, monkeypatch):
+        """The run's own time limit may be given again, a new one below its time not. (boundary)"""
+        now = [0.0]
+        monkeypatch.setattr(model_store.time, "monotonic", lambda: now[0])
+
+        class _Slow(SteppedApproach):
+            def ask(self, evaluator, state):
+                now[0] += 1_000_001.0  # seconds per step
+                return super().ask(evaluator, state)
+
+        original, path = _first_run(tmp_path, _Slow(batch=1), _lim(Budget(time=2_500_000)))
+        assert (original[0].wall_time, original[0].stop_reason) == (3_000_003.0, "budget:time")
+        with pytest.raises(ValueError, match="time=3000002 is below the 3000003 "):
+            _lim(None).extend_run(_Slow(batch=1), path, budget=Budget(time=3_000_002))
+        again = _quiet(_lim(None).extend_run, _Slow(batch=1), path, budget=Budget(time=2_500_000, proposed=50))[0]
+        assert again.stop_reason == "budget:time"
 
     def test_unsaveable_callback_raises_before_adapting(self, tmp_path):
         """An unsaveable callback raises before the approach adapts. (regression)"""
@@ -1400,18 +1484,19 @@ class TestExtendRun:
     @pytest.mark.parametrize(
         "approach, dataset, target, kwargs, error, match",
         [
-            (SteppedApproach, lambda: _lim(6), None, {"max_evaluations": "10"}, TypeError, "max_evaluations"),
-            (SteppedApproach, lambda: _lim(6), None, {"max_evaluations": True}, TypeError, "max_evaluations"),
+            (SteppedApproach, lambda: _lim(6), None, {"budget": "10"}, TypeError, "proposed"),
+            (SteppedApproach, lambda: _lim(6), None, {"budget": True}, TypeError, "proposed"),
             (SteppedApproach, lambda: _lim(6), None, {"success_threshold": True}, TypeError, "success_threshold"),
             (SteppedApproach, lambda: _lim(6), None, {"success_threshold": "0.1"}, TypeError, "success_threshold"),
             (SteppedApproach, lambda: _lim(6), None, {"callbacks": _Unsaveable()}, TypeError, "set"),
-            (SteppedApproach, lambda: _lim(6), None, {"max_evaluations": 0}, ValueError, "max_evaluations"),
-            (SteppedApproach, lambda: _lim(6), None, {"max_evaluations": 4}, ValueError, "max_evaluations"),
+            (SteppedApproach, lambda: _lim(6), None, {"budget": 0}, ValueError, "proposed"),
+            (SteppedApproach, lambda: _lim(6), None, {"budget": 4}, ValueError, "proposed=4"),
+            (SteppedApproach, lambda: _lim(6), None, {"budget": Budget(steps=2)}, ValueError, "steps=2"),
             (SteppedApproach, lambda: _lim(6), None, {"keep_all_models": False, "top_k": 0}, ValueError, "top_k"),
             (ScriptedApproach, lambda: _lim(6), None, {}, ValueError, "snapshot"),
             (SteppedApproach, lambda: _lim(6), _plain_file, {}, ValueError, "checkpoint"),
             (SteppedApproach, lambda: _lim(6, scale=3.0), None, {}, ValueError, r"\by\b"),
-            (SteppedApproach, lambda: _lim(6, scale=3.0), None, {"max_evaluations": 10}, ValueError, r"\by\b"),
+            (SteppedApproach, lambda: _lim(6, scale=3.0), None, {"budget": 10}, ValueError, r"\by\b"),
             (
                 SteppedApproach,
                 lambda: _lim(6),
@@ -1429,6 +1514,7 @@ class TestExtendRun:
             "unsaveable-callback",
             "zero",
             "below-calls",
+            "below-steps",
             "top-k",
             "no-snapshots",
             "not-checkpoint",
@@ -2212,7 +2298,7 @@ def _rich():
         aux_data={"extra": {"X": np.ones((2, 2)), "z": np.arange(2.0)}},
         seed=3,
         success_threshold=0.5,
-        max_evaluations=100,
+        budget=100,
         dataset_name="rich",
         benchmark="b",
         version="1",
@@ -2367,7 +2453,7 @@ class TestSerialization:
         "make, error, match",
         [
             (lambda d: {**d, "format_version": 1}, ValueError, "format_version"),
-            (lambda d: {**d, "format_version": 6}, ValueError, "format_version"),
+            (lambda d: {**d, "format_version": 7}, ValueError, "format_version"),
             ("not-cached", FileNotFoundError, None),
             (
                 lambda d: json.loads(json.dumps(d).replace("SRToolkit.dataset.sampling", "no_such_module")),
@@ -2397,7 +2483,7 @@ class TestSerialization:
         ],
         ids=[
             "format-1",
-            "format-6",
+            "format-7",
             "not-cached",
             "bad-import",
             "zip",
@@ -2420,11 +2506,12 @@ class TestSerialization:
     @pytest.mark.parametrize(
         "version, seed_kwargs, resample, make",
         [(2, {"ranking_seed": None}, True, _sampled), (3, {"ranking_seed": None}, True, _sampled),
-         (4, {"ranking_seed": None}, True, _sampled), (3, {}, False, _sampled), (3, {}, False, _ds)],
-        ids=["2", "3", "4", "3-no-ranking-seed", "3-no-samplers"],
+         (4, {"ranking_seed": None}, True, _sampled), (5, {}, True, _sampled), (3, {}, False, _sampled),
+         (3, {}, False, _ds)],
+        ids=["2", "3", "4", "5", "3-no-ranking-seed", "3-no-samplers"],
     )  # fmt: skip
     def test_migrates_old_formats(self, version, seed_kwargs, resample, make):
-        """Formats 2-4 load with the same objective as the equivalent dataset. (detail)"""
+        """Formats 2-5 load with the same objective as the equivalent dataset. (detail)"""
         new = make(
             constant_bounds=(-3, 3),
             max_constants=4,
@@ -2434,10 +2521,14 @@ class TestSerialization:
             benchmark="b",
             version="1",
             dataset_name="old",
+            budget=50,
         )
-        d5 = new.to_dict()
+        d6 = new.to_dict()
+        d5 = {**{k: v for k, v in d6.items() if k != "budget"}, "format_version": 5, "max_evaluations": 50}
         kwargs = {"tol": 1e-3, **seed_kwargs}
-        if version == 4:
+        if version == 5:
+            old = d5
+        elif version == 4:
             old = {k: v for k, v in d5.items() if k not in ("settings", "ranking_resample")}
             old.update(format_version=4, kwargs=kwargs)
         else:
@@ -2451,8 +2542,15 @@ class TestSerialization:
             if version == 2:
                 old.pop("test"), old.pop("aux")
         restored = Dataset.from_dict(old)
-        assert restored.to_dict() == d5
+        assert restored.to_dict() == d6
         np.testing.assert_array_equal(restored.X, new.X)  # also arrays from the cache, without samplers
+
+    def test_from_dict_reads_max_evaluations(self):
+        """In format 5 a negative max_evaluations is no limit and 0 is invalid. (clause)"""
+        old = {**{k: v for k, v in _rich().to_dict().items() if k != "budget"}, "format_version": 5}
+        assert Dataset.from_dict({**old, "max_evaluations": -1}).budget == Budget()
+        with pytest.raises(ValueError, match="proposed"):
+            Dataset.from_dict({**old, "max_evaluations": 0})
 
     def test_v3_cache_loads_without_drift(self, tmp_path, monkeypatch):
         """A real format-3 file and cache load and re-save without warnings. (detail)"""
@@ -2482,11 +2580,11 @@ class TestSerialization:
         ds = _ds(original_equation=given, benchmark="b", version="1")
         assert ds.to_dict()["original_equation"] == saved
 
-    def test_to_dict_format5_keys(self):
-        """The format 5 key list. (detail)"""
+    def test_to_dict_format6_keys(self):
+        """The format 6 key list. (detail)"""
         # golden: the key list is the format decision itself
         assert set(_ds(benchmark="b", version="1").to_dict()) == {
-            "format_version", "dataset_name", "benchmark", "version", "ranking_function", "max_evaluations",
+            "format_version", "dataset_name", "benchmark", "version", "ranking_function", "budget",
             "success_threshold", "original_equation", "seed", "dataset_metadata", "settings",
             "ranking_resample", "ground_truth", "ground_truth_constants", "data_source", "test", "aux",
             "background_knowledge", "required_constraints",
@@ -2560,7 +2658,7 @@ class TestFromSamplers:
     def test_from_samplers_forwards_arguments(self):
         """Other arguments pass through; seed is the draw seed only. (clause)"""
         args = dict(
-            max_constants=3, success_threshold=0.1, original_equation="z = a + b", max_evaluations=50,
+            max_constants=3, success_threshold=0.1, original_equation="z = a + b", budget=50,
             dataset_name="fs", description="Toy", settings=Settings(minimize={"tol": 1e-3}),
             dataset_metadata={"citation": "x"}, variables={"X_0": VariableInfo("a")}, target=VariableInfo("F"),
             named_constants={"pi": VariableInfo("circle constant")}, constant_bounds=(-2, 2),
@@ -2573,7 +2671,7 @@ class TestFromSamplers:
         assert ds.background_knowledge.to_dict() == direct.background_knowledge.to_dict()
         assert _multiset(ds.required_constraints) == _multiset(direct.required_constraints)
         assert str(ds) == str(direct)
-        assert (ds.max_evaluations, ds.dataset_name, ds.seed) == (50, "fs", None)
+        assert (ds.budget, ds.dataset_name, ds.seed) == (Budget(proposed=50), "fs", None)
         assert (ds.dataset_metadata, ds.ranking_resample) == ({"citation": "x"}, True)
         # unseeded: the test split is drawn unseeded too
         bed = Dataset.from_samplers(_GT, _samplers(), n_samples=5, n_test=3, ranking_function="bed")
@@ -2593,7 +2691,7 @@ class TestFromSamplers:
         [
             ({"samplers": []}, "samplers"),
             ({"ground_truth": Expression(["C_0", "*", "X_0"], _lib2(), [Constant("C_0", value=1.0)])}, "C_0"),
-            ({"max_evaluations": 0}, "max_evaluations"),
+            ({"budget": 0}, "proposed"),
             ({"test_samplers": _WIDE}, "n_test"),
         ],
         ids=["empty", "unfixed-constant", "zero-budget", "test-samplers-without-n-test"],

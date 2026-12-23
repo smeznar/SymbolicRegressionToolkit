@@ -50,7 +50,7 @@ classifiers = [
 
 [project.optional-dependencies]
 approaches = ["torch>=2.0", "pymoo"]
-dev = ["pytest", "pytest-cov", "hypothesis", "mutmut>=3.0", "ruff", "mypy", "pre-commit", "cython>=3.0"]
+dev = ["pytest", "pytest-cov", "hypothesis", "mutmut>=3.0", "ruff", "mypy==2.5.0", "pre-commit", "cython>=3.0"]
 
 [project.urls]
 Homepage = "https://github.com/smeznar/SymbolicRegressionToolkit"

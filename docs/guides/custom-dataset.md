@@ -32,7 +32,7 @@ dataset = Dataset(
     dataset_name="kinetic_energy",
     ground_truth=["C", "*", "X_0", "*", "X_1", "^2"],
     success_threshold=0.02,
-    max_evaluations=5000,
+    budget=5000,
     seed=0,
 )
 print(dataset)
@@ -55,7 +55,7 @@ The main arguments:
 | `ground_truth` | the answer, as tokens, if known; used for reporting and by BED ranking |
 | `ranking_function` | how expressions are scored: `"rmse"` (default) or `"bed"` |
 | `success_threshold` | error below which an expression counts as found. The default `1e-7` suits exact data; with noisy data, set it near the noise level, as here |
-| `max_evaluations` | the budget of each run; negative (default) for none |
+| `budget` | when each run ends: the most calls to `evaluate_expr`, or a [Budget][SRToolkit.utils.types.Budget] with other limits, e.g. on time; `None` (default) for no limit |
 | `max_constants` | most free constants an expression may have; expressions with more are rejected. Default 8 (the "at most 8 free constants" above); negative for no limit |
 | `max_expr_length` | most tokens an expression may have; default and negative: no limit |
 | `seed` | the default seed of runs on this dataset |
@@ -177,13 +177,13 @@ class Mechanics(Benchmark):
             ["0.5", "*", "X_0", "*", "X_1", "^2"],
             [UniformSampling(0.1, 10), UniformSampling(0, 20)],
             symbol_library=library, dataset_name="kinetic_energy", n_samples=1000, seed=0,
-            max_evaluations=10000,
+            budget=10000,
         )
         self.add_from_samplers(
             ["X_0", "*", "X_1"],
             [LogUniformSampling(0.1, 100), UniformSampling(0, 10)],
             symbol_library=library, dataset_name="momentum", n_samples=1000, seed=0,
-            max_evaluations=10000,
+            budget=10000,
         )
 
 

@@ -137,7 +137,7 @@ class Budget:
 
     Raises:
         TypeError: If a limit has the wrong type, e.g. a float for a count.
-        ValueError: If a limit is not positive.
+        ValueError: If a limit is not positive and finite.
 
     Examples:
         >>> budget = Budget(proposed=1000, scored=200)
@@ -159,12 +159,12 @@ class Budget:
                 continue
             if name == "time" and isinstance(value, timedelta):
                 value = value.total_seconds()
-            kind = numbers.Real if name == "time" else numbers.Integral
+            kind: Any = numbers.Real if name == "time" else numbers.Integral
             if isinstance(value, bool) or not isinstance(value, kind):
                 expected = "a number of seconds or a timedelta" if name == "time" else "an int"
                 raise TypeError(f"[Budget] {name} must be {expected} or None, got {type(value).__name__}.")
-            if not value > 0:
-                raise ValueError(f"[Budget] {name} must be positive, or None for no limit; got {value}.")
+            if not 0 < value < math.inf:
+                raise ValueError(f"[Budget] {name} must be positive and finite, or None for no limit; got {value}.")
             object.__setattr__(self, name, float(value) if name == "time" else int(value))
 
     def reached(self, counts: Mapping[str, int], time: float = 0.0) -> str | None:
@@ -197,6 +197,11 @@ class Budget:
 def _as_budget(value: Budget | int | None) -> Budget:
     # A budget= argument as a Budget: a plain int limits the proposed calls, None is no limit.
     return value if isinstance(value, Budget) else Budget(proposed=value)
+
+
+def _budget_of_2_0(max_evaluations: int) -> Budget:
+    # The budget of a file saved by SRToolkit 2.0, where a negative max_evaluations was no limit.
+    return Budget(proposed=None if max_evaluations < 0 else max_evaluations)
 
 
 @dataclass(eq=False)
@@ -587,7 +592,7 @@ def _upgrade_result(data: dict) -> dict:
             "status_counts": {"proposed": summary["call_status_counts"], "unique": summary["status_counts"]},
             "pareto_front": summary["pareto_front"],
         }
-    # A negative max_evaluations was no limit; the budget takes its place in the limit segments.
+    # The budget takes the place of max_evaluations in the limit segments and stop reasons.
     renamed = {
         "max_evaluations": "budget:proposed",
         "early_stopping:max_evaluations": "early_stopping:budget:proposed",
@@ -595,7 +600,7 @@ def _upgrade_result(data: dict) -> dict:
     limits = [
         {
             "calls": segment["calls"],
-            "budget": Budget(proposed=n if (n := segment["max_evaluations"]) > 0 else None).to_dict(),
+            "budget": _budget_of_2_0(segment["max_evaluations"]).to_dict(),
             "success_threshold": segment["success_threshold"],
             "callbacks": segment["callbacks"],
             "previous_stop_reason": renamed.get(segment["previous_stop_reason"], segment["previous_stop_reason"]),

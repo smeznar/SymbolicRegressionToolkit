@@ -242,7 +242,7 @@ class TestEventsFromDatasetRun:
     def test_experiment_event_describes_the_run(self):
         """Start and end get the run's ExperimentEvent; end its EvalResult. (clause)"""
         rec = _Recorder()
-        results = _run(_S, rec, max_evaluations=50, success_threshold=0.5, seed=3)
+        results = _run(_S, rec, budget=50, success_threshold=0.5, seed=3)
         expected = ExperimentEvent("toy", "script", Budget(proposed=50), 0.5, 3)
         (start,), (end,) = _of(rec, "on_experiment_start"), _of(rec, "on_experiment_end")
         assert start == expected
@@ -533,6 +533,11 @@ class TestEarlyStoppingCallbackSpec:
     def test_early_stopping_budget(self, budget, hook, event, expected):
         """Stops at a call or skip once a limit of the budget is reached. (clause)"""
         assert getattr(EarlyStoppingCallback(budget=budget), hook)(event) in expected
+
+    def test_time_limit_config_of_2_0_loads(self):
+        """A saved TimeLimitCallback of SRToolkit 2.0 becomes a time budget. (clause)"""
+        config = {"callback_class": "SRToolkit.evaluation.callbacks.TimeLimitCallback", "time_limit": 90.0}
+        assert Callback.from_config_dict(config).to_dict() == EarlyStoppingCallback(budget=Budget(time=90)).to_dict()
 
     def test_early_stopping_reads_old_config(self):
         """A config saved by SRToolkit 2.0 has max_evaluations, a limit on calls. (clause)"""

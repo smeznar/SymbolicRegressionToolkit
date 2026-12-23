@@ -265,7 +265,7 @@ To give a run a larger budget or a lower threshold, extend it with
 ```python
 results = dataset.evaluate_approach(approach, checkpoint_dir="runs", keep_checkpoint=True)
 path = results[0].checkpoint["path"]
-results = dataset.extend_run(approach, path, max_evaluations=50_000)
+results = dataset.extend_run(approach, path, budget=50_000)
 ```
 
 The run goes back to its last snapshot and continues from there with the new limits. So the result

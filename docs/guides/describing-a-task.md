@@ -28,7 +28,7 @@ library = SymbolLibrary.from_symbol_list(["+", "-", "*", "/", "^2", "sqrt", "sin
 dataset = Dataset.from_samplers(
     ["0.5", "*", "X_0", "*", "X_1", "^2"],
     [UniformSampling(0.1, 10), UniformSampling(0, 20)],
-    symbol_library=library, n_samples=500, seed=0, dataset_name="kinetic_energy", max_evaluations=3000,
+    symbol_library=library, n_samples=500, seed=0, dataset_name="kinetic_energy", budget=3000,
     # what the task is about
     description="Energy of a moving body, measured in a lab.",
     variables={

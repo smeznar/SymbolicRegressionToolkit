@@ -16,7 +16,7 @@ Data lives in the [data cache][SRToolkit.dataset.data_cache], keyed by benchmark
 dataset name; saving never replaces cached data under the same key (rename the dataset instead).
 [to_dict][SRToolkit.dataset.benchmark.Benchmark.to_dict] and
 [from_dict][SRToolkit.dataset.benchmark.Benchmark.from_dict] save and load the configuration only
-(dataset entries of the older formats 2-4 are read);
+(dataset entries of the older formats 2-5 are read);
 [share.save][SRToolkit.share.save] and [share.load][SRToolkit.share.load] bundle it with the data.
 
 The built-in benchmarks [Feynman][SRToolkit.dataset.feynman.Feynman],
@@ -42,6 +42,7 @@ from SRToolkit.utils.free_constants import Constant, _ground_truth_parameters
 from SRToolkit.utils.grammar.grammar import Grammar
 from SRToolkit.utils.settings import Settings
 from SRToolkit.utils.symbol_library import SymbolLibrary
+from SRToolkit.utils.types import Budget, _as_budget
 
 from . import data_cache
 from .background_knowledge import VariableInfo
@@ -181,7 +182,7 @@ class Benchmark:
         dataset: np.ndarray | tuple[np.ndarray, np.ndarray] | None = None,
         dataset_name: str | None = None,
         ranking_function: str = "rmse",
-        max_evaluations: int = -1,
+        budget: Budget | int | None = None,
         ground_truth: list[str] | Expression | None = None,
         original_equation: str | None = None,
         success_threshold: float | None = None,
@@ -221,7 +222,7 @@ class Benchmark:
                 unused index counting from the number of entries plus 1.
             ranking_function: ``"rmse"``, ``"bed"`` or an import path, as for
                 [Dataset][SRToolkit.dataset.dataset.Dataset].
-            max_evaluations: Maximum expressions to evaluate; negative for no limit.
+            budget: When each run ends, as for [Dataset][SRToolkit.dataset.dataset.Dataset].
             ground_truth: Ground-truth expression as a token list or an
                 [Expression][SRToolkit.utils.expression.Expression] with its specs, as for
                 ``Dataset``.
@@ -282,10 +283,7 @@ class Benchmark:
         # Fail fast before any cache files are written, mirroring add_dataset_instance.
         if dataset_name in self.datasets:
             raise ValueError(f"[Benchmark.add_dataset] Dataset '{dataset_name}' already exists in the benchmark.")
-        if max_evaluations == 0:
-            raise ValueError(
-                "[Benchmark.add_dataset] max_evaluations must be positive, or negative for no limit; got 0."
-            )
+        budget = _as_budget(budget)
 
         # Validate the task (background knowledge, required constraints) before anything is written.
         # Array data is checked against the library too (dataset is ignored when data_source is given).
@@ -346,12 +344,12 @@ class Benchmark:
             merged_metadata.update(dataset_metadata)
 
         entry: dict[str, Any] = {
-            "format_version": 5,
+            "format_version": 6,
             "dataset_name": dataset_name,
             "benchmark": self.benchmark_name,
             "version": self.version,
             "ranking_function": ranking_function,
-            "max_evaluations": max_evaluations,
+            "budget": budget.to_dict(),
             "success_threshold": success_threshold,
             "seed": seed,
             "dataset_metadata": merged_metadata,
@@ -430,7 +428,7 @@ class Benchmark:
         dataset_name: str | None = None,
         original_equation: str | None = None,
         success_threshold: float | None = None,
-        max_evaluations: int = -1,
+        budget: Budget | int | None = None,
         dataset_metadata: dict | None = None,
         variables: Mapping[str, VariableInfo] | None = None,
         target: VariableInfo | None = None,
@@ -472,7 +470,7 @@ class Benchmark:
             original_equation: Human-readable answer; ``None`` derives it from ``ground_truth``.
             success_threshold: Error threshold for success. ``None``: the ranking's default, as
                 for ``Dataset``.
-            max_evaluations: Maximum expressions to evaluate; negative for no limit.
+            budget: When each run ends, as for [Dataset][SRToolkit.dataset.dataset.Dataset].
             dataset_metadata: Dataset-level metadata, merged over the benchmark's metadata.
             variables: Information per variable, as for
                 [Dataset][SRToolkit.dataset.dataset.Dataset].
@@ -530,7 +528,7 @@ class Benchmark:
             dataset=None,
             dataset_name=dataset_name,
             ranking_function=ranking_function,
-            max_evaluations=max_evaluations,
+            budget=budget,
             ground_truth=ground_truth,
             original_equation=original_equation,
             success_threshold=success_threshold,

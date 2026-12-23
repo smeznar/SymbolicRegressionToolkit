@@ -8,11 +8,13 @@ the verbose line when an experiment is read from a checkpoint (decided: no test)
 same across run seeds (covered by `create_evaluator_ranking_seed_rule` and the ranking / estimator seed
 tests in test_ranking.py and test_parameter_estimator.py), BED point selection (test_ranking.py).
 
-## Dataset, Dataset.background_knowledge, Dataset.symbol_library, Dataset.samplers, Dataset.constant_bounds, Dataset.default_constant, Dataset.required_constraints, Dataset.ground_truth_constants, Dataset.original_equation
+## Dataset, Dataset.background_knowledge, Dataset.symbol_library, Dataset.samplers, Dataset.constant_bounds, Dataset.default_constant, Dataset.required_constraints, Dataset.ground_truth_constants, Dataset.original_equation, Dataset.budget, Dataset.max_evaluations
 
 **Behaviour**
 - X, y and the test split are as given; no data_source. → `data_accessors`
 - Defaults: ranking "rmse", name "unnamed", no budget, no resampling. → `default_arguments`
+- budget: an int, a Budget or None, given or assigned, is checked and kept as a Budget. → `budget_is_a_budget`
+- max_evaluations of 2.0 raises AttributeError naming budget. → `max_evaluations_points_to_budget`
 - contains_constants follows the library's free-constant symbol. → `contains_constants`
 - Flat arguments form background_knowledge; the shortcuts are its fields. → `flat_arguments_build_background_knowledge`
 - constant_bounds None is (-5, 5); default_constant is uniform_default(bounds). → `constant_defaults`
@@ -43,7 +45,7 @@ tests in test_ranking.py and test_parameter_estimator.py), BED point selection (
 - Constants used to sort C_10 before C_2. → `ground_truth_constants_sorted_or_none[label-index]`
 - test_y without test_X used to be dropped silently. → `init_invalid_value_raises[test-y-without-test-x]`
 - A 1-D X, a y of other length or shape, a misfit test split were accepted. → `init_invalid_value_raises[x-1d]`, `init_invalid_value_raises[y-rows]`, `init_invalid_value_raises[y-column-vector]`, `init_invalid_value_raises[test-x-columns]`, `init_invalid_value_raises[test-y-rows]`
-- max_evaluations True / 2.5 used to be accepted. → `init_wrong_type_raises[budget-bool]`, `init_wrong_type_raises[budget-float]`
+- budget True / 2.5 used to be accepted. → `init_wrong_type_raises[budget-bool]`, `init_wrong_type_raises[budget-float]`
 
 ## Dataset.X, Dataset.y, Dataset.test_X, Dataset.test_y, Dataset.data_source
 
@@ -75,6 +77,9 @@ tests in test_ranking.py and test_parameter_estimator.py), BED point selection (
 - A raising search propagates; checkpoints are kept, committed and closed. → `search_exception_keeps_checkpoints`
 - keep_all_models=False keeps the top_k models, also for runs read from checkpoints. → `keep_all_models_false`
 - Callbacks in any form get experiment start and end events. → `callbacks_get_experiment_events`
+- Every limit of the dataset's budget reaches the run. → `dataset_budget_stops_the_run`
+- A finished run read from its checkpoint is refitted under its own budget. → `finished_run_is_refitted_with_its_budget`
+- A budget on steps with an own search raises before anything is adapted or written. → `step_budget_needs_the_step_interface`
 - Events carry names, the evaluator's threshold, budget, seed and "<dataset>_<approach>_<seed>". → `experiment_events_describe_the_run`
 - By default one verbose experiment runs; verbose prints one line each. → `verbose_prints_per_experiment`
 - snapshot_interval (default 300 s) reaches the evaluator. → `snapshot_interval_reaches_evaluator`
@@ -114,7 +119,10 @@ tests in test_ranking.py and test_parameter_estimator.py), BED point selection (
 ## Dataset.extend_run
 
 **Behaviour**
-- An extension equals a straight run with the new limits (budget, threshold, interrupted, cut). → `extension_equals_straight_run`
+- An extension equals a straight run with the new limits (calls, scored, steps, threshold, interrupted, cut). → `extension_equals_straight_run`
+- Without a budget every limit of the run stays; a new one replaces them all. → `extension_keeps_or_replaces_the_whole_budget`
+- A limit the run already had may be exceeded, a new one not. → `extension_may_keep_an_exceeded_time_limit`
+- New callbacks alone, with the limits kept, continue a finished run. → `extension_with_other_callbacks_only`
 - An extension continues from the search's constants, not the refitted ones. → `extension_continues_from_search_values`
 - None keeps the limits; a run that already meets them stops at once. → `limits_after_extension`
 - An interrupted extension continues with None limits. → `interrupted_extension_continues`
@@ -265,10 +273,11 @@ tests in test_ranking.py and test_parameter_estimator.py), BED point selection (
 - Saving the same data again is accepted (same object or equal copy). → `to_dict_accepts_identical_cached_data`
 
 **Edge cases**
-- Formats 2 to 4 load with the same objective as the equivalent dataset, also without samplers. → `migrates_old_formats`
+- Formats 2 to 5 load with the same objective as the equivalent dataset, also without samplers. → `migrates_old_formats`
+- In format 5 a negative max_evaluations is no limit and 0 is invalid. → `from_dict_reads_max_evaluations`
 - A real format-3 file and cache load and re-save without a warning. → `v3_cache_loads_without_drift`
 - original_equation is saved as given, None when derived. → `to_dict_saves_given_equation_only`
-- The format 5 key list. → `to_dict_format5_keys`
+- The format 6 key list. → `to_dict_format6_keys`
 - An invalid aux key added later raises when saved. → `invalid_aux_key_added_later_raises_on_save`
 - NaN equals NaN in the overwrite check. (detail) → `to_dict_accepts_identical_cached_data[nan-values]`
 - Aux arrays given as lists are compared as arrays (crashed the second save). (regression) → `to_dict_accepts_identical_cached_data[aux-list-values]`

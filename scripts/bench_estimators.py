@@ -792,7 +792,7 @@ def search_job(job: tuple) -> dict:
     name, seed, (label, estimator, options), num_starts, seconds = job
     dataset = Feynman().create_dataset(name)
     dataset.settings = settings_of(estimator, options, num_starts)
-    dataset.max_evaluations = 10**8
+    dataset.budget = 10**8
     improvements = Improvements()
     limit = EarlyStoppingCallback(budget=Budget(time=seconds))
     with warnings.catch_warnings(), np.errstate(all="ignore"):

@@ -261,7 +261,7 @@ _X2 = np.array([[1.0, 4.0], [2.0, 5.0], [3.0, 7.0]])
 
 def _dataset(**kwargs):
     lib = SymbolLibrary.from_symbol_list(["+", "*", "C"], num_variables=2)
-    return Dataset(_X2, lib, y=_X2[:, 0] + _X2[:, 1], seed=0, max_evaluations=2, **kwargs)
+    return Dataset(_X2, lib, y=_X2[:, 0] + _X2[:, 1], seed=0, budget=2, **kwargs)
 
 
 class TestAdaptationScope:

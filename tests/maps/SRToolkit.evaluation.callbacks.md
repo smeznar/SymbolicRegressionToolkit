@@ -104,6 +104,7 @@ Tests: `tests/evaluation/test_callbacks.py`
 - Stops when a new best is strictly below threshold. → `stops_below_threshold`
 - Stops at a call or skip once a limit of the budget is reached. → `early_stopping_budget`
 - A config saved by 2.0 (max_evaluations) loads. → `early_stopping_reads_old_config`
+- A saved TimeLimitCallback of 2.0 becomes a time budget. → `time_limit_config_of_2_0_loads`
 - None for a limit never takes the experiment's limit. → `none_ignores_experiment_limits`
 
 **Raises**

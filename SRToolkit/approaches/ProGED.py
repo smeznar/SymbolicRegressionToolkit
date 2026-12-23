@@ -75,7 +75,7 @@ class ProGED(Approach):
     Examples:
         >>> from SRToolkit.dataset import Nguyen
         >>> dataset = Nguyen().create_dataset("NG-1")
-        >>> dataset.max_evaluations = 100
+        >>> dataset.budget = 100
         >>> results = dataset.evaluate_approach(ProGED(), num_experiments=1, initial_seed=19, verbose=False)
         >>> results[0].best_expr
         '(X_0)^3'

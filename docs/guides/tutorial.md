@@ -22,8 +22,8 @@ gravitational accelerations $g$. The law to find is $T = 2\pi\sqrt{L/g}$.
 computes the target from a formula; the formula is hidden from the approaches. The rest describes
 the task:
 
-- `symbol_library`: the symbols expressions may use, and `max_evaluations`, the budget of one run
-  (the number of expressions an approach may evaluate);
+- `symbol_library`: the symbols expressions may use, and `budget`, when each run ends (here after
+  2000 evaluations);
 - what the variables are and their units, with a hint that the answer should be dimensionally
   consistent;
 - a second hint, as a `reference_grammar`: a guess at the form of the answer. Dimensional analysis
@@ -58,7 +58,7 @@ V -> 'X_0' [0.5] | 'X_1' [0.5]
 task = Dataset.from_samplers(
     ["6.283", "*", "sqrt", "(", "X_0", "/", "X_1", ")"],  # 2*pi*sqrt(L/g)
     [UniformSampling(0.1, 2), UniformSampling(1, 25)],
-    symbol_library=library, n_samples=300, n_test=200, seed=0, max_evaluations=2000,
+    symbol_library=library, n_samples=300, n_test=200, seed=0, budget=2000,
     dataset_name="pendulum", benchmark="tutorial", version="1.0.0",
     description="Period of small swings of a pendulum, measured on several planets.",
     variables={
@@ -179,7 +179,7 @@ they came closer than the baseline, with $\sqrt{L/g}$-like parts. Because the ru
 checkpoint, one can be continued with a larger budget instead of started again:
 
 ```python
-extended = task.extend_run(ProGED(), results[0].checkpoint["path"], max_evaluations=6000)
+extended = task.extend_run(ProGED(), results[0].checkpoint["path"], budget=6000)
 result = extended[0]
 print(f"{result.best_expr}  (error {result.min_error:.2g}, {result.evaluation_calls} evaluations, success: {result.success})")
 ```
@@ -192,7 +192,7 @@ It found the law after 3767 evaluations and stopped: `success` means the error f
 task's threshold.
 
 A larger budget is a different condition, though: to compare approaches, keep the task's
-`max_evaluations`. More: [Benchmarking SR Approaches](benchmarking.md),
+`budget`. More: [Benchmarking SR Approaches](benchmarking.md),
 [Grammar-Guided Generation](grammars.md).
 
 ## 4. Compare the approaches

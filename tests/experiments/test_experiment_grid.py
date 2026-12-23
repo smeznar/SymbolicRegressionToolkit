@@ -35,7 +35,7 @@ import SRToolkit
 from SRToolkit.approaches import Approach, ProGED
 from SRToolkit.dataset import Benchmark, Dataset, data_cache
 from SRToolkit.dataset.sampling import UniformSampling
-from SRToolkit.evaluation.callbacks import ExperimentEvent
+from SRToolkit.evaluation.callbacks import EarlyStoppingCallback, ExperimentEvent
 from SRToolkit.evaluation.model_store import ModelStore
 from SRToolkit.evaluation.results import Results
 from SRToolkit.experiments import ExperimentGrid, ExperimentInfo, ExperimentJob
@@ -66,7 +66,7 @@ def _task_dataset():
         dataset_name="ds1",
         benchmark="unit_test",
         version="1.0.0",
-        max_evaluations=5,
+        budget=5,
         required_constraints=[MaxTreeDepth(5)],
         max_expr_length=20,
         advisory_constraints=[MaxTreeDepth(3)],
@@ -233,13 +233,13 @@ def _before_lock(monkeypatch, action):
     monkeypatch.setattr(fcntl, "flock", flock)
 
 
-def _grid_with_statuses(tmp_path, monkeypatch, budget=-1):
+def _grid_with_statuses(tmp_path, monkeypatch, budget=None):
     """A grid of seeds 7-11: 7 done, 8 crashed, 9 running (lock held by the caller), 10 interrupted,
-    11 not started. ``budget`` is the dataset's max_evaluations."""
+    11 not started. ``budget`` is the dataset's."""
     isolate_cache(monkeypatch, tmp_path / "cache")
     run = tmp_path / "run"
     grid = make_grid(
-        str(run), datasets=[make_dataset(max_evaluations=budget)],
+        str(run), datasets=[make_dataset(budget=budget)],
         approaches=[ScriptedApproach(raise_seed=8, kill_seed=10)], num_experiments=5,
     )  # fmt: skip
     grid.build_job("ds1", "scripted", 7).run()
@@ -252,7 +252,11 @@ def _grid_with_statuses(tmp_path, monkeypatch, budget=-1):
 
 def _running_with_checkpoint(tmp_path, monkeypatch):
     """_grid_with_statuses with budget 1000, but seed 10 (3 calls checkpointed) is the running one."""
-    grid, _ = _grid_with_statuses(tmp_path, monkeypatch, budget=1000)
+    return _running_with_budget(tmp_path, monkeypatch, 1000)
+
+
+def _running_with_budget(tmp_path, monkeypatch, budget):
+    grid, _ = _grid_with_statuses(tmp_path, monkeypatch, budget)
     return grid, tmp_path / "run" / "ds1" / "scripted" / "exp_10.lock"
 
 
@@ -346,7 +350,7 @@ def _budget_job(tmp_path, approach=None, budget=5, keep_checkpoint=True, callbac
     return _job(
         tmp_path,
         approach or SteppedApproach(),
-        dataset=make_dataset(max_evaluations=budget),
+        dataset=make_dataset(budget=budget),
         keep_checkpoint=keep_checkpoint,
         callbacks=callbacks,
         name=name,
@@ -594,6 +598,13 @@ class TestJobRun:
         assert _refitted(tmp_path / "r.json") == improved
         assert (_files(tmp_path), job.status) == (["r.json"], "done")
 
+    def test_step_budget_needs_the_step_interface(self, tmp_path):
+        """A budget on steps with an own search raises before a checkpoint is written. (clause)"""
+        job = _job(tmp_path, ScriptedApproach(), dataset=make_dataset(budget=Budget(steps=3)))
+        with pytest.raises(ValueError, match="step interface"):
+            job.run()
+        assert job.status == "not started"
+
     def test_run_events_describe_the_job(self, tmp_path):
         """Events carry the job's names, limits, seed and experiment id. (clause)"""
         _clear_log()
@@ -740,7 +751,7 @@ class TestJobRun:
     @pytest.mark.parametrize(
         "other",
         [
-            lambda tmp_path: _job(tmp_path, SteppedApproach(), dataset=make_dataset(max_evaluations=50)),
+            lambda tmp_path: _job(tmp_path, SteppedApproach(), dataset=make_dataset(budget=50)),
             lambda tmp_path: ExperimentJob(
                 make_dataset(),
                 SteppedApproach(stop_after_asks=5),
@@ -855,7 +866,7 @@ class TestJobExtend:
         with pytest.raises(KeyboardInterrupt) if interrupt else contextlib.nullcontext():
             job.run()
         _clear_log()
-        job.extend(max_evaluations=10, success_threshold=5e-8)  # below RMSE's default 1e-7, met by no candidate
+        job.extend(budget=10, success_threshold=5e-8)  # below RMSE's default 1e-7, met by no candidate
         assert EventLog.events == []
         assert (_files(tmp_path), _journal_modes(tmp_path)) == (["r.json", "r.sqlite"], {"r.sqlite": "delete"})
         _budget_job(tmp_path, budget=10, keep_checkpoint=False, name="fresh.json", **info).run()
@@ -875,7 +886,7 @@ class TestJobExtend:
         job.run()
         before = _bytes(tmp_path, "r.json")
         with pytest.raises(KeyboardInterrupt):
-            job.extend(max_evaluations=10, callbacks=SignalAfter(1))
+            job.extend(budget=10, callbacks=SignalAfter(1))
         assert (_bytes(tmp_path, "r.json"), job.status, (tmp_path / "r.sqlite").exists()) == (before, "done", True)
 
     def test_extend_uses_adapted_state_and_snapshot_interval(self, tmp_path):
@@ -886,7 +897,7 @@ class TestJobExtend:
         job.run()
         run_interval = approach.evaluator.snapshot_interval
         approach.events.clear()
-        job.extend(max_evaluations=10)
+        job.extend(budget=10)
         assert (run_interval, approach.events, approach.evaluator.snapshot_interval) == (60.0, ["load"], 60.0)
 
     @pytest.mark.parametrize(
@@ -905,7 +916,7 @@ class TestJobExtend:
             job.run()
         with held_lock(tmp_path / "r.lock") if locked else contextlib.nullcontext():
             with pytest.raises(error, match=match):
-                job.extend(max_evaluations=10)
+                job.extend(budget=10)
 
 
 class TestGridSetup:
@@ -1472,6 +1483,28 @@ class TestGridCommands:
         assert out == [line.replace("<best>", best) for line in expected]
 
     @pytest.mark.parametrize(
+        "budget, details",
+        [
+            (Budget(scored=100, proposed=1000), "3/1,000 evaluations · 2/100 scored · best <best> · Ns"),
+            (Budget(scored=100, proposed=10), "3/10 evaluations · best <best> · Ns"),
+            (Budget(time=36000, scored=10**9), "3 evaluations · best <best> · Ns/10h00m"),
+        ],
+        ids=["scored", "calls", "time"],
+    )
+    def test_progress_shows_the_closest_limit(self, tmp_path, monkeypatch, capsys, budget, details):
+        """Besides the calls a job shows the limit it is closest to reaching. (clause)"""
+        grid, lock = _running_with_budget(tmp_path, monkeypatch, budget)
+        store = ModelStore(str(lock).replace(".lock", ".sqlite"), "resume")
+        assert store.counts["scored"] == 2
+        store.set_header("wall_time", 9.0)
+        store.close()
+        with held_lock(lock):
+            capsys.readouterr()
+            grid.progress(state="running")
+        line = re.sub(r"\b\d+s\b", "Ns", capsys.readouterr().out.splitlines()[-1])
+        assert line.endswith(details.replace("<best>", _best_after_three_calls(make_dataset())))
+
+    @pytest.mark.parametrize(
         "kwargs, match",
         [({"by": "seed"}, "by"), ({"state": "finished"}, "finished"), ({"dataset": "zz"}, "dataset")],
         ids=["unknown-by", "unknown-state", "dataset-not-in-grid"],
@@ -1490,6 +1523,19 @@ class TestGridCommands:
         grid = make_grid(str(tmp_path / "run"), approaches=[ScriptedApproach()])
         grid.progress(**filters)
         assert (grid.jobs(**filters), capsys.readouterr().out) == ([], "No jobs selected.\n")
+
+    def test_progress_counts_seeds_and_filters_noise_kind(self, tmp_path, capsys):
+        """A cell counts all its finished seeds, and noise_kind leaves out the other kinds. (clause)"""
+        grid = make_grid(
+            str(tmp_path / "run"), approaches=[ScriptedApproach()], noise_levels=[0.0, 0.1],
+            noise_kinds=["gaussian", "uniform"],
+        )  # fmt: skip
+        for job in grid.jobs()[:2]:  # both seeds without noise
+            job.run()
+        capsys.readouterr()
+        grid.progress(noise_kind="uniform")
+        rows = [line.split() for line in capsys.readouterr().out.splitlines() if line.startswith(("ds1", "Total"))]
+        assert rows == [["ds1", "none", "2/2"], ["ds1", "uniform", "0.1", "0/2"], ["Total", "2/4"]]
 
     def test_progress_listed_job_without_checkpoint(self, tmp_path, monkeypatch, capsys):
         """A listed job whose checkpoint is gone (e.g. it just finished) gets no details. (regression)"""
@@ -1688,6 +1734,17 @@ class TestGridRecipe:
             warnings.simplefilter("error")
             grid = ExperimentGrid.from_dict(d, results_dir=run)
         assert len(grid.jobs(state="remaining")) == 2
+
+    def test_from_dict_converts_time_limit_callback(self, tmp_path):
+        """A grid of 2.0 with a TimeLimitCallback loads without a warning. (regression)"""
+        # The class is gone, so loading warned that the jobs would fail, though they ran.
+        run = str(tmp_path / "run")
+        d = make_grid(run, approaches=[ScriptedApproach()]).to_dict()
+        d["callbacks"] = [{"callback_class": "SRToolkit.evaluation.callbacks.TimeLimitCallback", "time_limit": 60.0}]
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            grid = ExperimentGrid.from_dict(d, results_dir=run)
+        assert grid.to_dict()["callbacks"] == [EarlyStoppingCallback(budget=Budget(time=60)).to_dict()]
 
     def test_from_dict_warning_lists_each_missing_class_once(self, tmp_path):
         """One warning lists every unimportable class, each once. (detail)"""

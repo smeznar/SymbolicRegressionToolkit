@@ -7,6 +7,7 @@ from SRToolkit.dataset import Feynman, Nguyen, SRSD_Feynman
 from SRToolkit.evaluation.evaluator import Evaluator
 from SRToolkit.utils.expression_compiler import compile_expr
 from SRToolkit.utils.symbol_library import SymbolLibrary
+from SRToolkit.utils.types import Budget
 
 _CATALOGUES = [(Nguyen, 10, 2), (Feynman, 100, 9), (SRSD_Feynman, 120, 8)]
 _IDS = ["Nguyen", "Feynman", "SRSD"]
@@ -22,6 +23,7 @@ def test_catalogue_integrity(benchmark, n_datasets, max_variables):
     """Every entry has a seed from the constructor and a ground truth over its library's variables. (clause)"""
     bm = benchmark(seed=7)
     assert len(bm.list_datasets(verbose=False)) == n_datasets
+    assert all(entry["budget"] == Budget(proposed=100000).to_dict() for entry in bm.datasets.values())
     assert max(e["num_variables"] for e in bm.datasets.values()) == max_variables
     for name, entry in bm.datasets.items():
         library = _library(entry)
@@ -62,7 +64,7 @@ def test_builtin_benchmarks_use_fallback_source(benchmark):
 def test_builtin_scores_unchanged(name):
     """Feynman entries score and constrain as recorded. (regression)"""
     bm = Feynman(n_samples=100, force_generate=True)
-    assert bm.datasets[name]["format_version"] == 5
+    assert bm.datasets[name]["format_version"] == 6
     ds = bm.create_dataset(name)
     ev = ds.create_evaluator()
     reference = Evaluator(ds.X, ds.y, symbol_library=ds.symbol_library, ground_truth=ds.ground_truth, seed=0)

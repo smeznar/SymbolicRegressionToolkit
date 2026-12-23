@@ -19,7 +19,7 @@ OUT = Path(__file__).parent / "out" / "grid"
 nguyen = Nguyen()
 datasets = [nguyen.create_dataset(name) for name in ["NG-1", "NG-8"]]
 for dataset in datasets:
-    dataset.max_evaluations = 2000
+    dataset.budget = 2000
 
 # The approaches of a grid need different names: two variants of one approach are told apart by name.
 proged, noskip = ProGED(), ProGED(skip_evaluated=False, name="ProGED-noskip")
@@ -43,7 +43,7 @@ for result in grid.load_results("NG-8", proged.name):
 # these two datasets share their symbols, so they share one trained model, adapted once.
 two_variables = [nguyen.create_dataset(name) for name in nguyen.list_datasets(num_variables=2, verbose=False)]
 for dataset in two_variables:
-    dataset.max_evaluations = 2000
+    dataset.budget = 2000
 
 edhie = EDHiE(
     num_expressions=5000, epochs=5, verbose=False

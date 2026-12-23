@@ -288,9 +288,16 @@ class Callback(ABC):
                 installed.
             TypeError: If ``callback_class`` is not a ``Callback`` subclass.
         """
-        config = _auto_bind(config)
+        config = _upgrade_callback_config(_auto_bind(config))
         target_cls = _import_class(config["callback_class"], "callback", Callback)
         return target_cls.from_dict(config)
+
+
+def _upgrade_callback_config(config: dict) -> dict:
+    # SRToolkit 2.0 had a TimeLimitCallback, which a time budget replaced.
+    if config["callback_class"] == "SRToolkit.evaluation.callbacks.TimeLimitCallback":
+        return EarlyStoppingCallback(budget=Budget(time=config["time_limit"])).to_dict()
+    return config
 
 
 def _stop_reason(callback: Callback, signal: bool | str | None) -> str | None:

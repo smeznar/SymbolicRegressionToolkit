@@ -19,7 +19,7 @@ from SRToolkit.experiments import ExperimentGrid
 nguyen = Nguyen()
 datasets = [nguyen.create_dataset(name) for name in ["NG-1", "NG-8"]]
 for dataset in datasets:
-    dataset.max_evaluations = 2000
+    dataset.budget = 2000
 
 proged, noskip = ProGED(), ProGED(skip_evaluated=False, name="ProGED-noskip")
 grid = ExperimentGrid(
@@ -123,7 +123,7 @@ checkpoint; nothing else is needed after a crash, a timeout or a killed process.
 job again from scratch, use `job.run(rerun=True)`.
 
 To give finished jobs a larger budget later, create the grid with `keep_checkpoint=True` and
-extend them: `job.extend(max_evaluations=50_000)` continues the run where it stopped, as
+extend them: `job.extend(budget=50_000)` continues the run where it stopped, as
 [Dataset.extend_run][SRToolkit.dataset.dataset.Dataset.extend_run] does.
 
 ## Approaches that adapt once

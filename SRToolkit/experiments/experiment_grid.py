@@ -44,7 +44,7 @@ noise, e.g. ``NG-1_gaussian0.01``):
 [ExperimentJob.status][SRToolkit.experiments.experiment_grid.ExperimentJob.status] reads the job's
 state from these files, and running an unfinished job again resumes it from its checkpoint.
 [ExperimentJob.extend][SRToolkit.experiments.experiment_grid.ExperimentJob.extend] continues a
-job's run with new limits (a larger budget, a longer time limit); a done job can be extended only
+job's run with new limits (e.g. a larger budget); a done job can be extended only
 if its checkpoint was kept, and stays done with its old result until the extension finishes. The
 grid and ``grid.json`` keep the limits the grid was created with. Reading a running job's
 checkpoint from another node over a network filesystem is not guaranteed to work.
@@ -74,12 +74,17 @@ try:
 except ImportError:  # e.g. Windows: jobs are not locked
     fcntl = None  # type: ignore[assignment]
 
-from SRToolkit.approaches.approach import Approach, _check_adaptation_scope
+from SRToolkit.approaches.approach import Approach, _check_adaptation_scope, _check_step_budget
 from SRToolkit.bundle._relocate import _auto_bind, _class_refs, _import_class
 from SRToolkit.dataset.benchmark import Benchmark
 from SRToolkit.dataset.data_source import _check_noise
 from SRToolkit.dataset.dataset import Dataset
-from SRToolkit.evaluation.callbacks import Callback, CallbackDispatcher, ExperimentEvent
+from SRToolkit.evaluation.callbacks import (
+    Callback,
+    CallbackDispatcher,
+    ExperimentEvent,
+    _upgrade_callback_config,
+)
 from SRToolkit.evaluation.model_store import (
     ModelStore,
     _checkpoint_reference,
@@ -90,6 +95,7 @@ from SRToolkit.evaluation.model_store import (
 from SRToolkit.evaluation.ranking import build_ranking
 from SRToolkit.evaluation.results import Results
 from SRToolkit.utils.serialization import from_json_safe
+from SRToolkit.utils.types import Budget
 
 # Lock files this process holds. status() must not open them: on NFS, flock is emulated by fcntl
 # locks, and closing any descriptor of a file drops all of this process's locks on it.
@@ -167,6 +173,13 @@ def _job_states(state: str | Sequence[str] | None) -> set[str] | None:
             raise ValueError(f"[ExperimentGrid] Unknown job state {name!r}; expected one of {list(_JOB_STATES)}.")
         states.update(_JOB_STATES[name])
     return states
+
+
+def _duration(seconds: float) -> str:
+    # E.g. "45s", "4m05s" or "2h07m".
+    minutes, secs = divmod(int(seconds), 60)
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours}h{minutes:02d}m" if hours else f"{minutes}m{secs:02d}s" if minutes else f"{secs}s"
 
 
 def _aligned(rows: list[list[str]], right_from: int) -> list[str]:
@@ -444,9 +457,10 @@ class ExperimentJob:
         Raises:
             KeyboardInterrupt: If the run was stopped by Ctrl-C or SIGTERM.
             RuntimeError: If another process is running the job.
-            ValueError: If ``info.keep_all_models`` is ``False`` and ``info.top_k < 1``, or the
-                job resumes a checkpoint whose run had other data, seed, limits or evaluator
-                settings (see [checkpoints][SRToolkit.evaluation.evaluator]).
+            ValueError: If ``info.keep_all_models`` is ``False`` and ``info.top_k < 1``; if the dataset's
+                budget limits ``steps`` and the approach lacks the step interface; or if the job
+                resumes a checkpoint whose run had other data, seed, limits or evaluator settings
+                (see [checkpoints][SRToolkit.evaluation.evaluator]).
 
         See Also:
             - [extend][SRToolkit.experiments.experiment_grid.ExperimentJob.extend]: continue a
@@ -477,6 +491,7 @@ class ExperimentJob:
                 return
 
             dataset, approach = self._dataset_and_approach()
+            _check_step_budget(approach, dataset.budget)
             if approach.adaptation_scope == "once":
                 dataset.adapt_or_load(approach, self.info.adapted_state_path)
             elif approach.adaptation_scope == "experiment":
@@ -537,7 +552,7 @@ class ExperimentJob:
 
     def extend(
         self,
-        max_evaluations: int | None = None,
+        budget: Budget | int | None = None,
         success_threshold: float | None = None,
         callbacks: Callback | list[Callback] | None = None,
     ) -> None:
@@ -552,7 +567,7 @@ class ExperimentJob:
         raises ``KeyboardInterrupt``.
 
         Args:
-            max_evaluations: As for ``extend_run``.
+            budget: As for ``extend_run``.
             success_threshold: As for ``extend_run``.
             callbacks: As for ``extend_run``. The job's own callbacks are not used: give new ones.
 
@@ -581,7 +596,7 @@ class ExperimentJob:
             results = dataset.extend_run(
                 approach,
                 self.checkpoint_path,
-                max_evaluations=max_evaluations,
+                budget=budget,
                 success_threshold=success_threshold,
                 callbacks=callbacks,
                 top_k=info.top_k,
@@ -1247,9 +1262,10 @@ class ExperimentGrid:
         has one row per combination of all axes and one ``Progress`` column instead. A cell shows
         ``done/total`` over its seeds, then ``▸n`` for running and ``✗n`` for interrupted or crashed
         jobs. Below it, one line per selected job in ``state``, by dataset, noise condition,
-        approach and seed, with its evaluations out of the run's ``max_evaluations`` (if it has
-        one), best error and wall time so far, read from its checkpoint if it has one (a running
-        job's lags by up to 30 seconds).
+        approach and seed, with its evaluations, best error and wall time so far. Evaluations are
+        shown out of the budget's limit on calls, if it has one; if the run is closer to another
+        limit, that one is shown too, e.g. ``120/200 scored``. The numbers come from the job's
+        checkpoint, if it has one (a running job's lag by up to 30 seconds).
 
         Args:
             state: States of the listed jobs, as in ``jobs``; the summary and table count every
@@ -1364,18 +1380,25 @@ class ExperimentGrid:
             try:
                 store = ModelStore(job.checkpoint_path, "read")
                 try:
-                    calls = store.counts["proposed"]
-                    budget = from_json_safe(store.get_header("limits"))[-1]["budget"]["proposed"]
+                    used = {**store.counts, "time": store.get_header("wall_time") or 0}
+                    budget = from_json_safe(store.get_header("limits"))[-1]["budget"]
                     best = store.min_error
-                    minutes, secs = divmod(int(store.get_header("wall_time") or 0), 60)
                 finally:
                     store.close()
-                hours, minutes = divmod(minutes, 60)
-                details = " · ".join(
-                    [f"{calls:,}/{budget:,} evaluations" if budget else f"{calls:,} evaluations"]
-                    + ([f"best {best:.3g}"] if best != float("inf") else [])
-                    + [f"{hours}h{minutes:02d}m" if hours else f"{minutes}m{secs:02d}s" if minutes else f"{secs}s"]
-                )
+                limits = {name: limit for name, limit in budget.items() if limit is not None}
+                closest = max(limits, key=lambda name: used[name] / limits[name], default="proposed")
+                calls, time = f"{used['proposed']:,}", _duration(used["time"])
+                if "proposed" in limits:
+                    calls += f"/{limits['proposed']:,}"
+                if closest == "time":
+                    time += f"/{_duration(limits['time'])}"
+                parts = [f"{calls} evaluations"]
+                if closest not in ("proposed", "time"):
+                    parts.append(f"{used[closest]:,}/{limits[closest]:,} {closest}")
+                if best != float("inf"):
+                    parts.append(f"best {best:.3g}")
+                parts.append(time)
+                details = " · ".join(parts)
             except (OSError, ValueError, TypeError, KeyError, IndexError, sqlite3.Error):  # none, or unreadable
                 pass
             listing.append([status] + [values[a][1] for a in shown] + [f"seed {job.seed}", details])
@@ -1553,7 +1576,9 @@ class ExperimentGrid:
         grid.datasets = {name: _bind_or_warn(cfg) for name, cfg in d["datasets"].items()}
         grid.approach_configs = [_bind_or_warn(cfg) for cfg in d["approaches"]]
         callbacks = d.get("callbacks")
-        grid.callback_configs = [_bind_or_warn(cfg) for cfg in callbacks] if callbacks is not None else None
+        grid.callback_configs = (
+            None if callbacks is None else [_upgrade_callback_config(_bind_or_warn(cfg)) for cfg in callbacks]
+        )
 
         _warn_missing_class_deps(list(grid.datasets.values()) + grid.approach_configs + (grid.callback_configs or []))
         return grid

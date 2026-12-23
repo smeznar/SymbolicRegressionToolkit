@@ -135,7 +135,7 @@ class SRSD_Feynman(Benchmark):
         sl_7v = SymbolLibrary.from_symbol_list(_SYMBOL_LIST, 7)
         sl_8v = SymbolLibrary.from_symbol_list(_SYMBOL_LIST, 8)
 
-        self.add_dataset(sl_2v, None, dataset_name="SRSD I.6.20", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_2v, None, dataset_name="SRSD I.6.20", ranking_function="rmse", budget=100000,
                          ground_truth=['exp', '(', 'u-', '(', '(', 'X_0', '/', 'X_1', ')', '^2', ')', '/', '2', ')',
                                        '/', '(', 'sqrt', '(', '2', '*', 'pi', ')', '*', 'X_1', ')'],
                          success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata,
@@ -149,7 +149,7 @@ class SRSD_Feynman(Benchmark):
                              "integrates to one over theta; a larger spread gives a lower and broader peak."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_1v, None, dataset_name="SRSD I.6.20a", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_1v, None, dataset_name="SRSD I.6.20a", ranking_function="rmse", budget=100000,
                          ground_truth=['exp', '(', '(', 'u-', '(', 'X_0', '^2', ')', ')', '/', '2', ')', '/', 'sqrt',
                                        '(', '2', '*', 'pi', ')'],
                          success_threshold=1e-7, seed=seed,
@@ -163,7 +163,7 @@ class SRSD_Feynman(Benchmark):
                              "one."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="SRSD I.6.20b", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="SRSD I.6.20b", ranking_function="rmse", budget=100000,
                          ground_truth=['exp', '(', 'u-', '(', '(', '(', 'X_0', '-', 'X_1', ')', '/', 'X_2', ')', '^2',
                                        ')', '/', '2', ')', '/', '(', 'sqrt', '(', '2', '*', 'pi', ')', '*', 'X_2', ')'],
                          success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata, samplers=[
@@ -183,7 +183,7 @@ class SRSD_Feynman(Benchmark):
                              "broader peak."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_4v, None, dataset_name="SRSD I.8.14", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_4v, None, dataset_name="SRSD I.8.14", ranking_function="rmse", budget=100000,
                          ground_truth=['sqrt', '(', '(', '(', '(', 'X_0', '-', 'X_1', ')', ')', '^2', '+', '(', '(',
                                        'X_2', '-', 'X_3', ')', ')', '^2', ')', ')'],
                          success_threshold=1e-7, seed=seed,
@@ -204,7 +204,7 @@ class SRSD_Feynman(Benchmark):
                              "points, and unchanged when both points are shifted or rotated together."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_8v, None, dataset_name="SRSD I.9.18", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_8v, None, dataset_name="SRSD I.9.18", ranking_function="rmse", budget=100000,
                          ground_truth=[f'{self.GRAVITATIONAL_CONSTANT}', '*', 'X_0', '*', 'X_1', '/', '(', '(', 'X_2',
                                        '-', 'X_3', ')', '^2', '+', '(', 'X_4', '-', 'X_5', ')', '^2', '+', '(', 'X_6',
                                        '-', 'X_7', ')', '^2', ')'],
@@ -234,7 +234,7 @@ class SRSD_Feynman(Benchmark):
                              "diverges as the bodies approach each other and vanishes at large separation."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_2v, None, dataset_name="SRSD I.10.7", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_2v, None, dataset_name="SRSD I.10.7", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '/', 'sqrt', '(', '1', '-', 'X_1', '^2', '/', f'{self.SPEED_OF_LIGHT}',
                                        '^2', ')'], success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata, samplers=[
                 LogUniformSampling(0.1, 10.0),
@@ -250,7 +250,7 @@ class SRSD_Feynman(Benchmark):
                              " defined only for speeds below the speed of light."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_6v, None, dataset_name="SRSD I.11.19", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_6v, None, dataset_name="SRSD I.11.19", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '*', 'X_1', '+', 'X_2', '*', 'X_3', '+', 'X_4', '*', 'X_5'],
                          success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[
@@ -275,7 +275,7 @@ class SRSD_Feynman(Benchmark):
                              "exchanged or rotated together, and zero when they are perpendicular."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_2v, None, dataset_name="SRSD I.12.1", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_2v, None, dataset_name="SRSD I.12.1", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '*', 'X_1'], success_threshold=1e-7,
                          seed=seed, dataset_metadata=self.metadata,
                          samplers=[LogUniformSampling(0.01, 1.0),
@@ -289,7 +289,7 @@ class SRSD_Feynman(Benchmark):
                              "depend on the contact area or the sliding speed."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="SRSD I.12.2", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="SRSD I.12.2", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '*', 'X_1', '/', '(', '4', '*', 'pi', '*', f'{self.ELECTRIC_CONSTANT}',
                                        '*', 'X_2', '^2', ')'],
                          success_threshold=1e-7,
@@ -309,7 +309,7 @@ class SRSD_Feynman(Benchmark):
                              "distance, diverging as r -> 0 and vanishing as r -> infinity."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_2v, None, dataset_name="SRSD I.12.4", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_2v, None, dataset_name="SRSD I.12.4", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '/', '(', '4', '*', 'pi', '*', f'{self.ELECTRIC_CONSTANT}', '*', 'X_1',
                                        '^2', ')'], success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata,
                          samplers=[LogUniformSampling(0.1, 10.0, mirror=True), LogUniformSampling(0.1, 10.0)],
@@ -322,7 +322,7 @@ class SRSD_Feynman(Benchmark):
                              " at the charge and vanishing far away."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_2v, None, dataset_name="SRSD I.12.5", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_2v, None, dataset_name="SRSD I.12.5", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '*', 'X_1'], success_threshold=1e-7,
                          seed=seed, dataset_metadata=self.metadata,
                          samplers=[LogUniformSampling(0.1, 10.0, mirror=True), LogUniformSampling(0.1, 10.0, mirror=True)],
@@ -335,7 +335,7 @@ class SRSD_Feynman(Benchmark):
                              "zero."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_5v, None, dataset_name="SRSD I.12.11", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_5v, None, dataset_name="SRSD I.12.11", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '*', '(', 'X_1', '+', 'X_2', '*', 'X_3', '*', 'sin', '(', 'X_4', ')',
                                        ')'], success_threshold=1e-7,
                          seed=seed, dataset_metadata=self.metadata, samplers=[
@@ -359,7 +359,7 @@ class SRSD_Feynman(Benchmark):
                              "perpendicular to the field."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_4v, None, dataset_name="SRSD I.13.4", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_4v, None, dataset_name="SRSD I.13.4", ranking_function="rmse", budget=100000,
                          ground_truth=['0.5', '*', 'X_0', '*', '(', 'X_1', '^2', '+', 'X_2', '^2', '+', 'X_3', '^2',
                                        ')'], success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata, samplers=[
                 LogUniformSampling(0.1, 10.0),
@@ -379,7 +379,7 @@ class SRSD_Feynman(Benchmark):
                              "for a body at rest."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_4v, None, dataset_name="SRSD I.13.12", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_4v, None, dataset_name="SRSD I.13.12", ranking_function="rmse", budget=100000,
                          ground_truth=[f'{self.GRAVITATIONAL_CONSTANT}', '*', 'X_0', '*', 'X_1', '*', '(', '1', '/',
                                        'X_2', '-', '1', '/', 'X_3', ')'],
                          success_threshold=1e-7,
@@ -400,7 +400,7 @@ class SRSD_Feynman(Benchmark):
                              " r1 and r2 are exchanged, and is proportional to each mass."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_2v, None, dataset_name="SRSD I.14.3", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_2v, None, dataset_name="SRSD I.14.3", ranking_function="rmse", budget=100000,
                          ground_truth=[f'{self.GRAVITATIONAL_ACCELERATION}', '*', 'X_0', '*', 'X_1'],
                          success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata,
@@ -414,7 +414,7 @@ class SRSD_Feynman(Benchmark):
                              "reference level."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_2v, None, dataset_name="SRSD I.14.4", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_2v, None, dataset_name="SRSD I.14.4", ranking_function="rmse", budget=100000,
                          ground_truth=['0.5', '*', 'X_0', '*', 'X_1', '^2'],
                          success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata,
@@ -429,7 +429,7 @@ class SRSD_Feynman(Benchmark):
                              " grows faster than linearly with the displacement."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_2v, None, dataset_name="SRSD I.15.10", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_2v, None, dataset_name="SRSD I.15.10", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '*', 'X_1', '/', 'sqrt', '(', '1', '-', 'X_1', '^2', '/',
                                        f'{self.SPEED_OF_LIGHT}', '^2', ')'],
                          success_threshold=1e-7,
@@ -446,7 +446,7 @@ class SRSD_Feynman(Benchmark):
                              "light."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="SRSD I.15.3t", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="SRSD I.15.3t", ranking_function="rmse", budget=100000,
                          ground_truth=['(', 'X_0', '-', 'X_1', '*', 'X_2', '/', f'{self.SPEED_OF_LIGHT}', '^2', ')',
                                        '/', 'sqrt', '(', '1', '-', 'X_1', '^2', '/', f'{self.SPEED_OF_LIGHT}', '^2',
                                        ')'],
@@ -466,7 +466,7 @@ class SRSD_Feynman(Benchmark):
                              "is defined only for |u| below the speed of light."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="SRSD I.15.3x", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="SRSD I.15.3x", ranking_function="rmse", budget=100000,
                          ground_truth=['(', 'X_0', '-', 'X_1', '*', 'X_2', ')', '/', 'sqrt', '(', '1', '-', 'X_1', '^2',
                                        '/', f'{self.SPEED_OF_LIGHT}', '^2', ')'],
                          success_threshold=1e-7,
@@ -486,7 +486,7 @@ class SRSD_Feynman(Benchmark):
                              "smaller than the speed of light, and is defined only for |u| below the speed of light."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_2v, None, dataset_name="SRSD I.16.6", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_2v, None, dataset_name="SRSD I.16.6", ranking_function="rmse", budget=100000,
                          ground_truth=['(', 'X_0', '+', 'X_1', ')', '/', '(', '1', '+', 'X_0', '*', 'X_1', '/',
                                        f'{self.SPEED_OF_LIGHT}', '^2', ')'],
                          success_threshold=1e-7,
@@ -504,7 +504,7 @@ class SRSD_Feynman(Benchmark):
                              "equals the speed of light when either input does."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_4v, None, dataset_name="SRSD I.18.4", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_4v, None, dataset_name="SRSD I.18.4", ranking_function="rmse", budget=100000,
                          ground_truth=['(', 'X_0', '*', 'X_1', '+', 'X_2', '*', 'X_3', ')', '/', '(', 'X_0', '+', 'X_2',
                                        ')'], success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata, samplers=[
                 LogUniformSampling(0.1, 10.0),
@@ -524,7 +524,7 @@ class SRSD_Feynman(Benchmark):
                              "the midpoint for equal masses."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="SRSD I.18.12", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="SRSD I.18.12", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '*', 'X_1', '*', 'sin', '(', 'X_2', ')'],
                          success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[
@@ -542,7 +542,7 @@ class SRSD_Feynman(Benchmark):
                              "0 or pi) and largest when the force is perpendicular to the arm."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_4v, None, dataset_name="SRSD I.18.16", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_4v, None, dataset_name="SRSD I.18.16", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '*', 'X_1', '*', 'X_2', '*', 'sin', '(', 'X_3', ')'],
                          success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[
@@ -562,7 +562,7 @@ class SRSD_Feynman(Benchmark):
                              " (theta = 0 or pi) and largest for motion perpendicular to the position vector."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_4v, None, dataset_name="SRSD I.24.6", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_4v, None, dataset_name="SRSD I.24.6", ranking_function="rmse", budget=100000,
                          ground_truth=['0.25', '*', 'X_0', '*', '(', 'X_1', '^2', '+', 'X_2', '^2', ')', '*', 'X_3',
                                        '^2'],
                          success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata, samplers=[
@@ -583,7 +583,7 @@ class SRSD_Feynman(Benchmark):
                              "and is symmetric under exchanging the two frequencies."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_2v, None, dataset_name="SRSD I.25.13", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_2v, None, dataset_name="SRSD I.25.13", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '/', 'X_1'], success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[LogUniformSampling(1e-05, 0.001, mirror=True),
                                                                    LogUniformSampling(1e-05, 0.001)],
@@ -595,7 +595,7 @@ class SRSD_Feynman(Benchmark):
                              "decreases with increasing capacitance."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_2v, None, dataset_name="SRSD I.26.2", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_2v, None, dataset_name="SRSD I.26.2", ranking_function="rmse", budget=100000,
                          ground_truth=['sin', '(', 'X_0', ')', '/', 'sin', '(', 'X_1', ')'],
                          success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[
@@ -613,7 +613,7 @@ class SRSD_Feynman(Benchmark):
                              "and decreases with theta2."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="SRSD I.27.6", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="SRSD I.27.6", ranking_function="rmse", budget=100000,
                          ground_truth=['1', '/', '(', '1', '/', 'X_0', '+', 'X_1', '/', 'X_2', ')'],
                          success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[
@@ -632,7 +632,7 @@ class SRSD_Feynman(Benchmark):
                              "and is smaller than d1 and smaller than d2/n."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_1v, None, dataset_name="SRSD I.29.4", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_1v, None, dataset_name="SRSD I.29.4", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '/', f'{self.SPEED_OF_LIGHT}'], success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata,
                          samplers=[LogUniformSampling(1000000000.0, 100000000000.0)],
                          variables={"X_0": VariableInfo("omega", "angular frequency of the wave")},
@@ -642,7 +642,7 @@ class SRSD_Feynman(Benchmark):
                              "frequency. It is proportional to the frequency."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_4v, None, dataset_name="SRSD I.29.16", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_4v, None, dataset_name="SRSD I.29.16", ranking_function="rmse", budget=100000,
                          ground_truth=['sqrt', '(', 'X_0', '^2', '+', 'X_1', '^2', '+', '2', '*', 'X_0', '*', 'X_1',
                                        '*', 'cos', '(', 'X_2', '-', 'X_3', ')', ')'],
                          success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata, samplers=[
@@ -664,7 +664,7 @@ class SRSD_Feynman(Benchmark):
                              "and is symmetric in the two oscillations."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="SRSD I.30.3", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="SRSD I.30.3", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '*', 'sin', '(', 'X_1', '*', 'X_2', '/', '2', ')', '^2', '/', 'sin', '(',
                                        'X_2', '/', '2', ')', '^2'],
                          success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata, samplers=[
@@ -684,7 +684,7 @@ class SRSD_Feynman(Benchmark):
                              "maxima."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="SRSD I.30.5", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="SRSD I.30.5", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '/', '(', 'X_1', '*', 'sin', '(', 'X_2', ')', ')'],
                          success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[
@@ -703,7 +703,7 @@ class SRSD_Feynman(Benchmark):
                              "< pi/2)."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_2v, None, dataset_name="SRSD I.32.5", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_2v, None, dataset_name="SRSD I.32.5", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '^2', '*', 'X_1', '^2', '/', '(', '6', '*', 'pi', '*',
                                        f'{self.ELECTRIC_CONSTANT}', '*', f'{self.SPEED_OF_LIGHT}', '^3', ')'],
                          success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata,
@@ -718,7 +718,7 @@ class SRSD_Feynman(Benchmark):
                              "acceleration, zero for an unaccelerated charge, and grows with both."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_4v, None, dataset_name="SRSD I.32.17", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_4v, None, dataset_name="SRSD I.32.17", ranking_function="rmse", budget=100000,
                          ground_truth=[f'{self.ELECTRIC_CONSTANT}', '*', f'{self.SPEED_OF_LIGHT}', '*', 'X_0', '^2',
                                        '*', '8', '*', 'pi', '*', 'X_1', '^2', '/', '3', '*', 'X_2', '^4', '/', '(', '(',
                                        'X_2', '^2', '-', 'X_3', '^2', ')', '^2', ')', '/', '2'],
@@ -740,7 +740,7 @@ class SRSD_Feynman(Benchmark):
                              "approaches a constant far above it."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_2v, None, dataset_name="SRSD I.34.10", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_2v, None, dataset_name="SRSD I.34.10", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '/', '(', '1', '-', 'X_1', '/', f'{self.SPEED_OF_LIGHT}', ')'],
                          success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[
@@ -757,7 +757,7 @@ class SRSD_Feynman(Benchmark):
                              " receding source (v < 0)."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_4v, None, dataset_name="SRSD I.34.8", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_4v, None, dataset_name="SRSD I.34.8", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '*', 'X_1', '*', 'X_2', '/', 'X_3'], success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata, samplers=[
                 LogUniformSampling(1e-11, 1e-09, mirror=True),
                 LogUniformSampling(100000.0, 10000000.0, mirror=True),
@@ -775,7 +775,7 @@ class SRSD_Feynman(Benchmark):
                              "decreases with increasing momentum."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_2v, None, dataset_name="SRSD I.34.14", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_2v, None, dataset_name="SRSD I.34.14", ranking_function="rmse", budget=100000,
                          ground_truth=['(', '1', '+', 'X_0', '/', f'{self.SPEED_OF_LIGHT}', ')', '*', 'X_1', '/',
                                        'sqrt', '(', '1', '-', 'X_0', '^2', '/', f'{self.SPEED_OF_LIGHT}', '^2', ')'],
                          success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata, samplers=[
@@ -793,7 +793,7 @@ class SRSD_Feynman(Benchmark):
                              "frequency ratio."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_1v, None, dataset_name="SRSD I.34.27", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_1v, None, dataset_name="SRSD I.34.27", ranking_function="rmse", budget=100000,
                          ground_truth=[f'{self.DIRAC_CONSTANT}', '*', 'X_0'],
                          success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata,
@@ -805,7 +805,7 @@ class SRSD_Feynman(Benchmark):
                              "angular frequency. It is positive and proportional to the frequency."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="SRSD I.37.4", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="SRSD I.37.4", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '+', 'X_1', '+', '2', '*', 'sqrt', '(', 'X_0', '*', 'X_1', ')', '*',
                                        'cos', '(', 'X_2', ')'],
                          success_threshold=1e-7,
@@ -825,7 +825,7 @@ class SRSD_Feynman(Benchmark):
                              " sum of the two intensities."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_2v, None, dataset_name="SRSD I.38.12", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_2v, None, dataset_name="SRSD I.38.12", ranking_function="rmse", budget=100000,
                          ground_truth=['4', '*', 'pi', '*', f'{self.ELECTRIC_CONSTANT}', '*', f'{self.DIRAC_CONSTANT}',
                                        '^2', '/', '(', 'X_0', '*', 'X_1', '^2', ')'],
                          success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata, samplers=[
@@ -841,7 +841,7 @@ class SRSD_Feynman(Benchmark):
                              "theory. It decreases with the particle mass and with the charge magnitude."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_2v, None, dataset_name="SRSD I.39.10", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_2v, None, dataset_name="SRSD I.39.10", ranking_function="rmse", budget=100000,
                          ground_truth=['1.5', '*', 'X_0', '*', 'X_1'], success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata, samplers=[
                 LogUniformSampling(10000.0, 1000000.0),
                 LogUniformSampling(1e-05, 0.001),
@@ -854,7 +854,7 @@ class SRSD_Feynman(Benchmark):
                              " is proportional to both the pressure and the volume."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="SRSD I.39.11", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="SRSD I.39.11", ranking_function="rmse", budget=100000,
                          ground_truth=['X_1', '*', 'X_2', '/', '(', 'X_0', '-', '1', ')'],
                          success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[
@@ -872,7 +872,7 @@ class SRSD_Feynman(Benchmark):
                              "increasing gamma and diverges as gamma approaches one."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="SRSD I.39.22", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="SRSD I.39.22", ranking_function="rmse", budget=100000,
                          ground_truth=[f'{self.BOLTZMANN_CONSTANT}', '*', 'X_0', '*', 'X_1', '/', 'X_2'],
                          success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[
@@ -890,7 +890,7 @@ class SRSD_Feynman(Benchmark):
                              "volume, and does not depend on the kind of molecule."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_4v, None, dataset_name="SRSD I.40.1", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_4v, None, dataset_name="SRSD I.40.1", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '*', 'exp', '(', 'u-', f'{self.GRAVITATIONAL_ACCELERATION}', '*', 'X_1',
                                        '*', 'X_2', '/', '(', f'{self.BOLTZMANN_CONSTANT}', '*', 'X_3', ')', ')'],
                          success_threshold=1e-7,
@@ -912,7 +912,7 @@ class SRSD_Feynman(Benchmark):
                              "temperature) and tends to zero far up."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_2v, None, dataset_name="SRSD I.41.16", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_2v, None, dataset_name="SRSD I.41.16", ranking_function="rmse", budget=100000,
                          ground_truth=[f'{self.DIRAC_CONSTANT}', '*', 'X_0', '^3', '/', '(', 'pi', '^2', '*',
                                        f'{self.SPEED_OF_LIGHT}', '^2', '*', '(', 'exp', '(', f'{self.DIRAC_CONSTANT}',
                                        '*', 'X_0', '/', '(', f'{self.BOLTZMANN_CONSTANT}', '*', 'X_1', ')', ')', '-',
@@ -932,7 +932,7 @@ class SRSD_Feynman(Benchmark):
                              "linear in temperature."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_4v, None, dataset_name="SRSD I.43.16", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_4v, None, dataset_name="SRSD I.43.16", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '*', 'X_1', '*', 'X_2', '/', 'X_3'],
                          success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[
@@ -952,7 +952,7 @@ class SRSD_Feynman(Benchmark):
                              " the voltage, and decreases with the length."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_2v, None, dataset_name="SRSD I.43.31", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_2v, None, dataset_name="SRSD I.43.31", ranking_function="rmse", budget=100000,
                          ground_truth=[f'{self.BOLTZMANN_CONSTANT}', '*', 'X_0', '*', 'X_1'],
                          success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[
@@ -967,7 +967,7 @@ class SRSD_Feynman(Benchmark):
                              "their mobility. It is proportional to both the mobility and the temperature."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="SRSD I.43.43", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="SRSD I.43.43", ranking_function="rmse", budget=100000,
                          ground_truth=[f'{self.BOLTZMANN_CONSTANT}', '*', 'X_1', '/', '(', '(', 'X_0', '-', '1', ')',
                                        '*', 'X_2', ')'], success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata, samplers=[
                 UniformSampling(1, 2),
@@ -985,7 +985,7 @@ class SRSD_Feynman(Benchmark):
                              " gamma approaches one."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_4v, None, dataset_name="SRSD I.44.4", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_4v, None, dataset_name="SRSD I.44.4", ranking_function="rmse", budget=100000,
                          ground_truth=[f'{self.BOLTZMANN_CONSTANT}', '*', 'X_0', '*', 'X_1', '*', 'ln', '(', 'X_2', '/',
                                        'X_3', ')'], success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata, samplers=[
                 LogUniformSampling(1e25, 1e27),
@@ -1005,7 +1005,7 @@ class SRSD_Feynman(Benchmark):
                              "proportional to n and T."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="SRSD I.47.23", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="SRSD I.47.23", ranking_function="rmse", budget=100000,
                          ground_truth=['sqrt', '(', 'X_0', '*', 'X_1', '/', 'X_2', ')'],
                          success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[
@@ -1023,7 +1023,7 @@ class SRSD_Feynman(Benchmark):
                              "ratio."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_2v, None, dataset_name="SRSD I.48.2", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_2v, None, dataset_name="SRSD I.48.2", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '*', f'{self.SPEED_OF_LIGHT}', '^2', '/', 'sqrt', '(', '1', '-', 'X_1',
                                        '^2', '/', f'{self.SPEED_OF_LIGHT}', '^2', ')'],
                          success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata, samplers=[
@@ -1039,7 +1039,7 @@ class SRSD_Feynman(Benchmark):
                              " increases monotonically without bound as the speed approaches the speed of light."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_4v, None, dataset_name="SRSD I.50.26", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_4v, None, dataset_name="SRSD I.50.26", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '*', '(', 'cos', '(', 'X_1', '*', 'X_2', ')', '+', 'X_3', '*', 'cos', '(',
                                        'X_1', '*', 'X_2', ')', '^2', ')'],
                          success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata, samplers=[
@@ -1060,7 +1060,7 @@ class SRSD_Feynman(Benchmark):
                              " offset and a component at twice the driving frequency."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_5v, None, dataset_name="SRSD II.2.42", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_5v, None, dataset_name="SRSD II.2.42", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '*', '(', 'X_1', '-', 'X_2', ')', '*', 'X_3', '/', 'X_4'],
                          success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[
@@ -1083,7 +1083,7 @@ class SRSD_Feynman(Benchmark):
                              "sign when the temperatures are exchanged."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_2v, None, dataset_name="SRSD II.3.24", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_2v, None, dataset_name="SRSD II.3.24", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '/', '(', '4', '*', 'pi', '*', 'X_1', '^2', ')'],
                          success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata,
@@ -1097,7 +1097,7 @@ class SRSD_Feynman(Benchmark):
                              "monotonically with distance."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_2v, None, dataset_name="SRSD II.4.23", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_2v, None, dataset_name="SRSD II.4.23", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '/', '(', '4', '*', 'pi', '*', f'{self.ELECTRIC_CONSTANT}', '*', 'X_1',
                                        ')'], success_threshold=1e-7,
                          seed=seed, dataset_metadata=self.metadata,
@@ -1111,7 +1111,7 @@ class SRSD_Feynman(Benchmark):
                              "decreases monotonically with distance, diverging at the charge."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="SRSD II.6.11", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="SRSD II.6.11", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '*', 'cos', '(', 'X_1', ')', '/', '(', '4', '*', 'pi', '*',
                                        f'{self.ELECTRIC_CONSTANT}', '*', 'X_2', '^2', ')'],
                          success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata, samplers=[
@@ -1131,7 +1131,7 @@ class SRSD_Feynman(Benchmark):
                              "of a single charge."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_5v, None, dataset_name="SRSD II.6.15a", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_5v, None, dataset_name="SRSD II.6.15a", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '/', '(', '4', '*', 'pi', '*', f'{self.ELECTRIC_CONSTANT}', ')', '*', '3',
                                        '*', 'X_1', '/', '(', 'X_2', '^5', ')', '*', 'sqrt', '(', 'X_3', '^2', '+',
                                        'X_4', '^2', ')'],
@@ -1156,7 +1156,7 @@ class SRSD_Feynman(Benchmark):
                          ),
                          data_source=data_source)
 
-        self.add_dataset(sl_3v, None, dataset_name="SRSD II.6.15b", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="SRSD II.6.15b", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '/', '(', '4', '*', 'pi', '*', f'{self.ELECTRIC_CONSTANT}', ')', '*', '3',
                                        '*', 'cos', '(', 'X_1', ')', '*', 'sin', '(', 'X_1', ')', '/', '(', 'X_2', '^3',
                                        ')'],
@@ -1177,7 +1177,7 @@ class SRSD_Feynman(Benchmark):
                          ),
                          data_source=data_source)
 
-        self.add_dataset(sl_2v, None, dataset_name="SRSD II.8.7", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_2v, None, dataset_name="SRSD II.8.7", ranking_function="rmse", budget=100000,
                          ground_truth=['3', '*', 'X_0', '^2', '/', '(', '5', '*', '4', '*', 'pi', '*',
                                        f'{self.ELECTRIC_CONSTANT}', '*', 'X_1', ')'],
                          success_threshold=1e-7,
@@ -1192,7 +1192,7 @@ class SRSD_Feynman(Benchmark):
                              " the radius."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_1v, None, dataset_name="SRSD II.8.31", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_1v, None, dataset_name="SRSD II.8.31", ranking_function="rmse", budget=100000,
                          ground_truth=[f'{self.ELECTRIC_CONSTANT}', '*', 'X_0', '^2', '/', '2'],
                          success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata,
@@ -1204,7 +1204,7 @@ class SRSD_Feynman(Benchmark):
                              "in the field and zero without field."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_2v, None, dataset_name="SRSD II.10.9", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_2v, None, dataset_name="SRSD II.10.9", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '/', '(', f'{self.ELECTRIC_CONSTANT}', '*', '(', '1', '+', 'X_1', ')',
                                        ')'], success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata,
                          samplers=[LogUniformSampling(0.001, 0.1, mirror=True), LogUniformSampling(1.0, 100.0)],
@@ -1218,7 +1218,7 @@ class SRSD_Feynman(Benchmark):
                              "susceptibility grows."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_5v, None, dataset_name="SRSD II.11.3", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_5v, None, dataset_name="SRSD II.11.3", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '*', 'X_1', '/', '(', 'X_2', '*', '(', 'X_3', '^2', '-', 'X_4', '^2', ')',
                                        ')'], success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata, samplers=[
                 LogUniformSampling(1e-11, 1e-09, mirror=True),
@@ -1240,7 +1240,7 @@ class SRSD_Feynman(Benchmark):
                              "resonance, negative (in antiphase) above it, and diverges at resonance."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_5v, None, dataset_name="SRSD II.11.17", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_5v, None, dataset_name="SRSD II.11.17", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '*', '(', '1', '+', 'X_1', '*', 'X_2', '*', 'cos', '(', 'X_3', ')', '/',
                                        '(', f'{self.BOLTZMANN_CONSTANT}', '*', 'X_4', ')', ')'],
                          success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata, samplers=[
@@ -1264,7 +1264,7 @@ class SRSD_Feynman(Benchmark):
                              "field and the dipole moment and decreases with temperature."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_4v, None, dataset_name="SRSD II.11.20", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_4v, None, dataset_name="SRSD II.11.20", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '*', 'X_1', '^2', '*', 'X_2', '/', '(', '3', '*',
                                        f'{self.BOLTZMANN_CONSTANT}', '*', 'X_3', ')'],
                          success_threshold=1e-7,
@@ -1285,7 +1285,7 @@ class SRSD_Feynman(Benchmark):
                              "dipole moment (growing with its magnitude) and decreases with temperature."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="SRSD II.11.27", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="SRSD II.11.27", ranking_function="rmse", budget=100000,
                          ground_truth=[f'{self.ELECTRIC_CONSTANT}', '*', 'X_0', '*', 'X_1', '*', 'X_2', '/', '(', '1',
                                        '-', 'X_0', '*', 'X_1', '/', '3', ')'],
                          success_threshold=1e-7,
@@ -1305,7 +1305,7 @@ class SRSD_Feynman(Benchmark):
                              "product and diverges at a finite value of it."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_2v, None, dataset_name="SRSD II.11.28", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_2v, None, dataset_name="SRSD II.11.28", ranking_function="rmse", budget=100000,
                          ground_truth=['1', '+', 'X_0', '*', 'X_1', '/', '(', '1', '-', 'X_0', '*', 'X_1', '/', '3',
                                        ')'], success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata, samplers=[
                 LogUniformSampling(1e23, 1e25),
@@ -1321,7 +1321,7 @@ class SRSD_Feynman(Benchmark):
                              " a finite value of it."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_2v, None, dataset_name="SRSD II.13.17", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_2v, None, dataset_name="SRSD II.13.17", ranking_function="rmse", budget=100000,
                          ground_truth=['2', '*', 'X_0', '/', '(', '4', '*', 'pi', '*', f'{self.ELECTRIC_CONSTANT}', '*',
                                        f'{self.SPEED_OF_LIGHT}', '^2', '*', 'X_1', ')'],
                          success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata,
@@ -1335,7 +1335,7 @@ class SRSD_Feynman(Benchmark):
                              " the same at all points of a circle around the wire."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_2v, None, dataset_name="SRSD II.13.23", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_2v, None, dataset_name="SRSD II.13.23", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '/', 'sqrt', '(', '1', '-', 'X_1', '^2', '/', f'{self.SPEED_OF_LIGHT}',
                                        '^2', ')'], success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata, samplers=[
                 LogUniformSampling(1e27, 1e29),
@@ -1351,7 +1351,7 @@ class SRSD_Feynman(Benchmark):
                              "as v approaches the speed of light."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_2v, None, dataset_name="SRSD II.13.34", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_2v, None, dataset_name="SRSD II.13.34", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '*', 'X_1', '/', 'sqrt', '(', '1', '-', 'X_1', '^2', '/',
                                        f'{self.SPEED_OF_LIGHT}', '^2', ')'],
                          success_threshold=1e-7,
@@ -1369,7 +1369,7 @@ class SRSD_Feynman(Benchmark):
                              "without bound as the speed approaches the speed of light."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="SRSD II.15.4", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="SRSD II.15.4", ranking_function="rmse", budget=100000,
                          ground_truth=['u-', 'X_0', '*', 'X_1', '*', 'cos', '(', 'X_2', ')'],
                          success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[
@@ -1387,7 +1387,7 @@ class SRSD_Feynman(Benchmark):
                              "field, zero when perpendicular, and highest when anti-aligned."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="SRSD II.15.5", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="SRSD II.15.5", ranking_function="rmse", budget=100000,
                          ground_truth=['u-', 'X_0', '*', 'X_1', '*', 'cos', '(', 'X_2', ')'],
                          success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[
@@ -1405,7 +1405,7 @@ class SRSD_Feynman(Benchmark):
                              "field, zero when perpendicular, and highest when anti-aligned."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="SRSD II.21.32", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="SRSD II.21.32", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '/', '(', '4', '*', 'pi', '*', f'{self.ELECTRIC_CONSTANT}', '*', 'X_1',
                                        '*', '(', '1', '-', 'X_2', '/', f'{self.SPEED_OF_LIGHT}', ')', ')'],
                          success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata, samplers=[
@@ -1425,7 +1425,7 @@ class SRSD_Feynman(Benchmark):
                              "light."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_2v, None, dataset_name="SRSD II.24.17", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_2v, None, dataset_name="SRSD II.24.17", ranking_function="rmse", budget=100000,
                          ground_truth=['sqrt', '(', 'X_0', '^2', '/', f'{self.SPEED_OF_LIGHT}', '^2', '-', 'pi', '^2',
                                        '/', 'X_1', '^2', ')'],
                          success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata,
@@ -1441,7 +1441,7 @@ class SRSD_Feynman(Benchmark):
                              "approaches the free-space wavenumber at high frequency."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_1v, None, dataset_name="SRSD II.27.16", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_1v, None, dataset_name="SRSD II.27.16", ranking_function="rmse", budget=100000,
                          ground_truth=[f'{self.ELECTRIC_CONSTANT}', '*', f'{self.SPEED_OF_LIGHT}', '*', 'X_0', '^2'],
                          success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[LogUniformSampling(0.1, 10.0)],
@@ -1452,7 +1452,7 @@ class SRSD_Feynman(Benchmark):
                              " is non-negative, even in the field strength and zero without field."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_1v, None, dataset_name="SRSD II.27.18", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_1v, None, dataset_name="SRSD II.27.18", ranking_function="rmse", budget=100000,
                          ground_truth=[f'{self.ELECTRIC_CONSTANT}', '*', 'X_0', '^2'],
                          success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[LogUniformSampling(0.1, 10.0)],
@@ -1464,7 +1464,7 @@ class SRSD_Feynman(Benchmark):
                              " field."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="SRSD II.34.2a", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="SRSD II.34.2a", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '*', 'X_1', '/', '(', '2', '*', 'pi', '*', 'X_2', ')'],
                          success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[
@@ -1481,7 +1481,7 @@ class SRSD_Feynman(Benchmark):
                              " is proportional to the charge and to the speed and decreases with the radius."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="SRSD II.34.2", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="SRSD II.34.2", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '*', 'X_1', '*', 'X_2', '/', '2'], success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata, samplers=[
                 LogUniformSampling(1e-11, 1e-09, mirror=True),
                 LogUniformSampling(100000.0, 10000000.0, mirror=True),
@@ -1496,7 +1496,7 @@ class SRSD_Feynman(Benchmark):
                              "proportional to the charge, the speed and the radius, and its sign follows the charge."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_4v, None, dataset_name="SRSD II.34.11", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_4v, None, dataset_name="SRSD II.34.11", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '*', 'X_1', '*', 'X_2', '/', '(', '2', '*', 'X_3', ')'],
                          success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[
@@ -1516,7 +1516,7 @@ class SRSD_Feynman(Benchmark):
                              "charge and the field, and decreases with the mass."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_2v, None, dataset_name="SRSD II.34.29a", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_2v, None, dataset_name="SRSD II.34.29a", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '*', f'{self.PLANCK_CONSTANT}', '/', '(', '4', '*', 'pi', '*', 'X_1',
                                        ')'], success_threshold=1e-7,
                          seed=seed, dataset_metadata=self.metadata, samplers=[LogUniformSampling(1e-11, 1e-09, mirror=True),
@@ -1530,7 +1530,7 @@ class SRSD_Feynman(Benchmark):
                              "proportional to the charge and decreases with the mass."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="SRSD II.34.29b", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="SRSD II.34.29b", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '*', f'{self.BOHR_MAGNETON}', '*', 'X_1', '*', 'X_2', '*', '2', '*', 'pi',
                                        '/', f'{self.PLANCK_CONSTANT}'],
                          success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata, samplers=[
@@ -1549,7 +1549,7 @@ class SRSD_Feynman(Benchmark):
                              "component and vanishes without field."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_4v, None, dataset_name="SRSD II.35.18", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_4v, None, dataset_name="SRSD II.35.18", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '/', '(', 'exp', '(', 'X_1', '*', 'X_2', '/', '(',
                                        f'{self.BOLTZMANN_CONSTANT}', '*', 'X_3', ')', ')', '+', 'exp', '(', 'u-', 'X_1',
                                        '*', 'X_2', '/', '(', f'{self.BOLTZMANN_CONSTANT}', '*', 'X_3', ')', ')', ')'],
@@ -1572,7 +1572,7 @@ class SRSD_Feynman(Benchmark):
                              "relative to the thermal energy."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_4v, None, dataset_name="SRSD II.35.21", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_4v, None, dataset_name="SRSD II.35.21", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '*', 'X_1', '*', 'tanh', '(', 'X_1', '*', 'X_2', '/', '(',
                                        f'{self.BOLTZMANN_CONSTANT}', '*', 'X_3', ')', ')'],
                          success_threshold=1e-7,
@@ -1594,7 +1594,7 @@ class SRSD_Feynman(Benchmark):
                              " it increases with the field and decreases with temperature."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_5v, None, dataset_name="SRSD II.36.38", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_5v, None, dataset_name="SRSD II.36.38", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '*', 'X_1', '/', '(', f'{self.BOLTZMANN_CONSTANT}', '*', 'X_2', ')', '+',
                                        'X_0', '*', 'X_3', '/', '(', f'{self.ELECTRIC_CONSTANT}', '*',
                                        f'{self.SPEED_OF_LIGHT}', '^2', '*', f'{self.BOLTZMANN_CONSTANT}', '*', 'X_2',
@@ -1620,7 +1620,7 @@ class SRSD_Feynman(Benchmark):
                              " and decreases with temperature."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="SRSD II.37.1", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="SRSD II.37.1", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '*', '(', '1', '+', 'X_1', ')', '*', 'X_2'],
                          success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata,
@@ -1637,7 +1637,7 @@ class SRSD_Feynman(Benchmark):
                              "value at chi = 0."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_4v, None, dataset_name="SRSD II.38.3", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_4v, None, dataset_name="SRSD II.38.3", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '*', 'X_1', '*', 'X_2', '/', 'X_3'], success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata, samplers=[
                 LogUniformSampling(0.1, 10.0),
                 LogUniformSampling(0.0001, 0.01),
@@ -1655,7 +1655,7 @@ class SRSD_Feynman(Benchmark):
                              "of the rod."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_2v, None, dataset_name="SRSD II.38.14", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_2v, None, dataset_name="SRSD II.38.14", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '/', '(', '2', '*', '(', '1', '+', 'X_1', ')', ')'],
                          success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[LogUniformSampling(0.1, 10.0),
@@ -1669,7 +1669,7 @@ class SRSD_Feynman(Benchmark):
                              "half of Young's modulus when Poisson's ratio is zero."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_2v, None, dataset_name="SRSD III.4.32", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_2v, None, dataset_name="SRSD III.4.32", ranking_function="rmse", budget=100000,
                          ground_truth=['1', '/', '(', 'exp', '(', '(', f'{self.PLANCK_CONSTANT}', '/', '(', '2', '*',
                                        'pi', ')', ')', '*', 'X_0', '/', '(', f'{self.BOLTZMANN_CONSTANT}', '*', 'X_1',
                                        ')', ')', '-', '1', ')'],
@@ -1687,7 +1687,7 @@ class SRSD_Feynman(Benchmark):
                              "thermal energy over quantum energy) and exponentially small at high frequency."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_2v, None, dataset_name="SRSD III.4.33", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_2v, None, dataset_name="SRSD III.4.33", ranking_function="rmse", budget=100000,
                          ground_truth=[f'{self.DIRAC_CONSTANT}', '*', 'X_0', '/', '(', 'exp', '(',
                                        f'{self.DIRAC_CONSTANT}', '*', 'X_0', '/', '(', f'{self.BOLTZMANN_CONSTANT}',
                                        '*', 'X_1', ')', ')', '-', '1', ')'],
@@ -1706,7 +1706,7 @@ class SRSD_Feynman(Benchmark):
                              "increases with temperature and decreases with frequency."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_2v, None, dataset_name="SRSD III.7.38", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_2v, None, dataset_name="SRSD III.7.38", ranking_function="rmse", budget=100000,
                          ground_truth=['2', '*', 'X_0', '*', 'X_1', '/', '(', f'{self.PLANCK_CONSTANT}', '/', '(', '2',
                                        '*', 'pi', ')', ')'], success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata,
                          samplers=[LogUniformSampling(1e-11, 1e-09, mirror=True), LogUniformSampling(0.001, 0.1, mirror=True)],
@@ -1719,7 +1719,7 @@ class SRSD_Feynman(Benchmark):
                              "proportional to the moment and to the field."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_2v, None, dataset_name="SRSD III.8.54", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_2v, None, dataset_name="SRSD III.8.54", ranking_function="rmse", budget=100000,
                          ground_truth=['sin', '(', 'X_0', '*', 'X_1', '/', '(', f'{self.PLANCK_CONSTANT}', '/', '(',
                                        '2', '*', 'pi', ')', ')', ')', '^2'],
                          success_threshold=1e-7,
@@ -1736,7 +1736,7 @@ class SRSD_Feynman(Benchmark):
                          ),
                          data_source=data_source)
 
-        self.add_dataset(sl_5v, None, dataset_name="SRSD III.9.52", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_5v, None, dataset_name="SRSD III.9.52", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '^2', '*', 'X_1', '^2', '*', 'X_2', '^2', '/', '(',
                                        f'{self.PLANCK_CONSTANT}', '/', '(', '2', '*', 'pi', ')', ')', '^2', '*', 'sin',
                                        '(', '(', 'X_3', '-', 'X_4', ')', '*', 'X_2', '/', '2', ')', '^2', '/', '(', '(',
@@ -1762,7 +1762,7 @@ class SRSD_Feynman(Benchmark):
                              "dipole moment, the field and the interaction time."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_4v, None, dataset_name="SRSD III.10.19", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_4v, None, dataset_name="SRSD III.10.19", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '*', 'sqrt', '(', 'X_1', '^2', '+', 'X_2', '^2', '+', 'X_3', '^2', ')'],
                          success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[
@@ -1783,7 +1783,7 @@ class SRSD_Feynman(Benchmark):
                              "component."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_1v, None, dataset_name="SRSD III.12.43", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_1v, None, dataset_name="SRSD III.12.43", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '*', f'{self.DIRAC_CONSTANT}'],
                          success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[IntegerUniformSampling(1, 99)],
@@ -1794,7 +1794,7 @@ class SRSD_Feynman(Benchmark):
                              "a quantum number n. The values are proportional to n and evenly spaced."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="SRSD III.13.18", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="SRSD III.13.18", ranking_function="rmse", budget=100000,
                          ground_truth=['2', '*', 'X_0', '*', 'X_1', '^2', '*', 'X_2', '/', '(',
                                        f'{self.PLANCK_CONSTANT}', '/', '(', '2', '*', 'pi', ')', ')'],
                          success_threshold=1e-7,
@@ -1813,7 +1813,7 @@ class SRSD_Feynman(Benchmark):
                              " energy, and increases with the lattice spacing."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_4v, None, dataset_name="SRSD III.14.14", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_4v, None, dataset_name="SRSD III.14.14", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '*', '(', 'exp', '(', 'X_1', '*', 'X_2', '/', '(',
                                        f'{self.BOLTZMANN_CONSTANT}', '*', 'X_3', ')', ')', '-', '1', ')'],
                          success_threshold=1e-7,
@@ -1834,7 +1834,7 @@ class SRSD_Feynman(Benchmark):
                              " for reverse bias (strongly rectifying); it is proportional to I_0."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="SRSD III.15.12", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="SRSD III.15.12", ranking_function="rmse", budget=100000,
                          ground_truth=['2', '*', 'X_0', '*', '(', '1', '-', 'cos', '(', 'X_1', '*', 'X_2', ')', ')'],
                          success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[
@@ -1853,7 +1853,7 @@ class SRSD_Feynman(Benchmark):
                              "pi/d."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_2v, None, dataset_name="SRSD III.15.14", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_2v, None, dataset_name="SRSD III.15.14", ranking_function="rmse", budget=100000,
                          ground_truth=[f'{self.DIRAC_CONSTANT}', '^2', '/', '(', '2', '*', 'X_0', '*', 'X_1', '^2',
                                        ')'], success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata, samplers=[
                 LogUniformSampling(1e-18, 1e-16),
@@ -1868,7 +1868,7 @@ class SRSD_Feynman(Benchmark):
                              "lattice spacing."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="SRSD III.15.27", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="SRSD III.15.27", ranking_function="rmse", budget=100000,
                          ground_truth=['2', '*', 'pi', '*', 'X_0', '/', '(', 'X_1', '*', 'X_2', ')'],
                          success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[
@@ -1886,7 +1886,7 @@ class SRSD_Feynman(Benchmark):
                              "decrease with the number of atoms and with the spacing."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="SRSD III.17.37", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="SRSD III.17.37", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '*', '(', '1', '+', 'X_1', '*', 'cos', '(', 'X_2', ')', ')'],
                          success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[
@@ -1904,7 +1904,7 @@ class SRSD_Feynman(Benchmark):
                              " = pi/2, and alpha sets the forward-backward asymmetry."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="SRSD III.19.51", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="SRSD III.19.51", ranking_function="rmse", budget=100000,
                          ground_truth=['u-', 'X_0', '*', 'X_1', '^4', '/', '(', '2', '*', '(', '4', '*', 'pi', '*',
                                        f'{self.ELECTRIC_CONSTANT}', ')', '^2', '*', '(', f'{self.PLANCK_CONSTANT}', '/',
                                        '(', '2', '*', 'pi', ')', ')', '^2', ')', '*', '(', '1', '/', 'X_2', '^2', ')'],
@@ -1924,7 +1924,7 @@ class SRSD_Feynman(Benchmark):
                              "mass, and become deeper for larger charge."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_4v, None, dataset_name="SRSD III.21.20", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_4v, None, dataset_name="SRSD III.21.20", ranking_function="rmse", budget=100000,
                          ground_truth=['u-', 'X_0', '*', 'X_1', '*', 'X_2', '/', 'X_3'],
                          success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[
@@ -1945,7 +1945,7 @@ class SRSD_Feynman(Benchmark):
                              "charge, and decreases with the carrier mass."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_4v, None, dataset_name="SRSD Bonus 1", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_4v, None, dataset_name="SRSD Bonus 1", ranking_function="rmse", budget=100000,
                          ground_truth=['(', 'X_0', '*', 'X_1', '*', f'{self.FINE_STRUCTURE_CONSTANT}', '*',
                                        f'{self.DIRAC_CONSTANT}', '*', f'{self.SPEED_OF_LIGHT}', '/', '(', '4', '*',
                                        'X_2', '*', 'sin', '(', 'X_3', '/', '2', ')', '^2', ')', ')', '^2'],
@@ -1968,7 +1968,7 @@ class SRSD_Feynman(Benchmark):
                              " 0) with its minimum at backscattering."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_6v, None, dataset_name="SRSD Bonus 2", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_6v, None, dataset_name="SRSD Bonus 2", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '*', 'X_1', '/', 'X_2', '^2', '*', '(', '1', '+', 'sqrt', '(', '1', '+',
                                        '2', '*', 'X_3', '*', 'X_2', '^2', '/', '(', 'X_0', '*', 'X_1', '^2', ')', ')',
                                        '*', 'cos', '(', 'X_4', '-', 'X_5', ')', ')'],
@@ -1995,7 +1995,7 @@ class SRSD_Feynman(Benchmark):
                              "= theta2)."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_4v, None, dataset_name="SRSD Bonus 3", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_4v, None, dataset_name="SRSD Bonus 3", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '*', '(', '1', '-', 'X_1', '^2', ')', '/', '(', '1', '+', 'X_1', '*',
                                        'cos', '(', 'X_2', '-', 'X_3', ')', ')'],
                          success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata, samplers=[
@@ -2016,7 +2016,7 @@ class SRSD_Feynman(Benchmark):
                              "major axis, and constant (a circle) for zero eccentricity."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_5v, None, dataset_name="SRSD Bonus 4", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_5v, None, dataset_name="SRSD Bonus 4", ranking_function="rmse", budget=100000,
                          ground_truth=['sqrt', '(', '2', '/', 'X_0', '*', '(', 'X_1', '-', 'X_2', '-', 'X_3', '^2', '/',
                                        '(', '2', '*', 'X_0', '*', 'X_4', '^2', ')', ')', ')'],
                          success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata, samplers=[
@@ -2039,7 +2039,7 @@ class SRSD_Feynman(Benchmark):
                              "total energy and decreases with the potential energy and the angular momentum."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="SRSD Bonus 5", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="SRSD Bonus 5", ranking_function="rmse", budget=100000,
                          ground_truth=['2', '*', 'pi', '*', 'sqrt', '(', 'X_0', '^3', ')', '/', 'sqrt', '(',
                                        f'{self.GRAVITATIONAL_CONSTANT}', '*', '(', 'X_1', '+', 'X_2', ')', ')'],
                          success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata, samplers=[
@@ -2057,7 +2057,7 @@ class SRSD_Feynman(Benchmark):
                              "only through their sum, and does not depend on the eccentricity."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_7v, None, dataset_name="SRSD Bonus 6", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_7v, None, dataset_name="SRSD Bonus 6", ranking_function="rmse", budget=100000,
                          ground_truth=['sqrt', '(', '1', '+', '2', '*', 'X_0', '^2', '*', 'X_1', '*', 'X_2', '^2', '/',
                                        '(', 'X_3', '*', '(', 'X_4', '*', 'X_5', '*', 'X_6', '^2', ')', '^2', ')', ')'],
                          success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata, samplers=[
@@ -2084,7 +2084,7 @@ class SRSD_Feynman(Benchmark):
                              "and grows with the angular momentum when the energy is positive."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="SRSD Bonus 7", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="SRSD Bonus 7", ranking_function="rmse", budget=100000,
                          ground_truth=['sqrt', '(', '8', '*', 'pi', '*', f'{self.GRAVITATIONAL_CONSTANT}', '*', 'X_0',
                                        '/', '3', '-', 'X_1', '*', f'{self.SPEED_OF_LIGHT}', '^2', '/', 'X_2', '^2',
                                        ')'],
@@ -2103,7 +2103,7 @@ class SRSD_Feynman(Benchmark):
                              "curvature raises it, and for flat space it does not depend on the scale factor."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_2v, None, dataset_name="SRSD Bonus 8", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_2v, None, dataset_name="SRSD Bonus 8", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '/', '(', '1', '+', 'X_0', '/', '(', f'{self.ELECTRON_MASS}', '*',
                                        f'{self.SPEED_OF_LIGHT}', '^2', ')', '*', '(', '1', '-', 'cos', '(', 'X_1', ')',
                                        ')', ')'],
@@ -2121,7 +2121,7 @@ class SRSD_Feynman(Benchmark):
                              "periodic in theta, and is almost unchanged for low-energy photons."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="SRSD Bonus 9", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="SRSD Bonus 9", ranking_function="rmse", budget=100000,
                          ground_truth=['u-', '32', '/', '5', '*', f'{self.GRAVITATIONAL_CONSTANT}', '^4', '/',
                                        f'{self.SPEED_OF_LIGHT}', '^5', '*', 'X_0', '^2', '*', 'X_1', '^2', '*', '(',
                                        'X_0', '+', 'X_1', ')', '/', 'X_2', '^5'],
@@ -2141,7 +2141,7 @@ class SRSD_Feynman(Benchmark):
                              " steeply with the separation."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_2v, None, dataset_name="SRSD Bonus 10", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_2v, None, dataset_name="SRSD Bonus 10", ranking_function="rmse", budget=100000,
                          ground_truth=['(', 'cos', '(', 'X_0', ')', '-', 'X_1', '/', f'{self.SPEED_OF_LIGHT}', ')', '/',
                                        '(', '1', '-', 'X_1', '/', f'{self.SPEED_OF_LIGHT}', '*', 'cos', '(', 'X_0', ')',
                                        ')'],
@@ -2159,7 +2159,7 @@ class SRSD_Feynman(Benchmark):
                              "along the motion (theta2 = 0 or pi), and decreases monotonically with v."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_4v, None, dataset_name="SRSD Bonus 11", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_4v, None, dataset_name="SRSD Bonus 11", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '*', 'sin', '(', 'X_1', '/', '2', ')', '^2', '*', 'sin', '(', 'X_2', '*',
                                        'X_3', '/', '2', ')', '^2', '/', '(', 'X_1', '^2', '/', '4', '*', 'sin', '(',
                                        'X_3', '/', '2', ')', '^2', ')'],
@@ -2182,7 +2182,7 @@ class SRSD_Feynman(Benchmark):
                              "between neighbouring ones."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_5v, None, dataset_name="SRSD Bonus 12", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_5v, None, dataset_name="SRSD Bonus 12", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '/', '(', '4', '*', 'pi', '*', 'X_1', '*', 'X_2', '^2', ')', '*', '(',
                                        '4', '*', 'pi', '*', 'X_1', '*', 'X_3', '*', 'X_4', '-', 'X_0', '*', 'X_4', '*',
                                        'X_2', '^3', '/', '(', 'X_2', '^2', '-', 'X_4', '^2', ')', '^2', ')'],
@@ -2206,7 +2206,7 @@ class SRSD_Feynman(Benchmark):
                              "surface, where the force diverges as y approaches d."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_5v, None, dataset_name="SRSD Bonus 13", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_5v, None, dataset_name="SRSD Bonus 13", ranking_function="rmse", budget=100000,
                          ground_truth=['X_1', '/', '(', '4', '*', 'pi', '*', 'X_0', '*', 'sqrt', '(', 'X_2', '^2', '+',
                                        'X_3', '^2', '-', '2', '*', 'X_2', '*', 'X_3', '*', 'cos', '(', 'X_4', ')', ')',
                                        ')'],
@@ -2231,7 +2231,7 @@ class SRSD_Feynman(Benchmark):
                          ),
                          data_source=data_source)
 
-        self.add_dataset(sl_5v, None, dataset_name="SRSD Bonus 14", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_5v, None, dataset_name="SRSD Bonus 14", ranking_function="rmse", budget=100000,
                          ground_truth=['X_0', '*', 'cos', '(', 'X_1', ')', '*', '(', 'u-', 'X_2', '+', 'X_3', '^3', '/',
                                        'X_2', '^2', '*', '(', 'X_4', '-', '1', ')', '/', '(', 'X_4', '+', '2', ')',
                                        ')'],
@@ -2255,7 +2255,7 @@ class SRSD_Feynman(Benchmark):
                              "potential of the uniform field when alpha = 1 or far from the sphere."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="SRSD Bonus 15", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="SRSD Bonus 15", ranking_function="rmse", budget=100000,
                          ground_truth=['sqrt', '(', '1', '-', 'X_0', '^2', '/', f'{self.SPEED_OF_LIGHT}', '^2', ')',
                                        '*', 'X_1', '/', '(', '1', '+', 'X_0', '/', f'{self.SPEED_OF_LIGHT}', '*', 'cos',
                                        '(', 'X_2', ')', ')'],
@@ -2274,7 +2274,7 @@ class SRSD_Feynman(Benchmark):
                              "at fixed speed is smallest for theta = 0 and largest for theta = pi."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_5v, None, dataset_name="SRSD Bonus 16", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_5v, None, dataset_name="SRSD Bonus 16", ranking_function="rmse", budget=100000,
                          ground_truth=['sqrt', '(', '(', 'X_0', '-', 'X_1', '*', 'X_2', ')', '^2', '*',
                                        f'{self.SPEED_OF_LIGHT}', '^2', '+', 'X_3', '^2', '*', f'{self.SPEED_OF_LIGHT}',
                                        '^4', ')', '+', 'X_1', '*', 'X_4'],
@@ -2298,7 +2298,7 @@ class SRSD_Feynman(Benchmark):
                              "plus q*Volt, and is linear in the scalar potential."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_6v, None, dataset_name="SRSD Bonus 17", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_6v, None, dataset_name="SRSD Bonus 17", ranking_function="rmse", budget=100000,
                          ground_truth=['(', 'X_1', '^2', '+', 'X_0', '^2', '*', 'X_2', '^2', '*', 'X_3', '^2', '*', '(',
                                        '1', '+', 'X_4', '*', 'X_3', '/', 'X_5', ')', ')', '/', '(', '2', '*', 'X_0',
                                        ')'],
@@ -2324,7 +2324,7 @@ class SRSD_Feynman(Benchmark):
                              "negative displacements."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="SRSD Bonus 18", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="SRSD Bonus 18", ranking_function="rmse", budget=100000,
                          ground_truth=['3', '/', '(', '8', '*', 'pi', '*', f'{self.GRAVITATIONAL_CONSTANT}', ')', '*',
                                        '(', f'{self.SPEED_OF_LIGHT}', '^2', '*', 'X_0', '/', 'X_1', '^2', '+', 'X_2',
                                        '^2', ')'],
@@ -2344,7 +2344,7 @@ class SRSD_Feynman(Benchmark):
                              " the scale factor."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_4v, None, dataset_name="SRSD Bonus 19", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_4v, None, dataset_name="SRSD Bonus 19", ranking_function="rmse", budget=100000,
                          ground_truth=['u-', '1', '/', '(', '8', '*', 'pi', '*', f'{self.GRAVITATIONAL_CONSTANT}', ')',
                                        '*', '(', f'{self.SPEED_OF_LIGHT}', '^4', '*', 'X_0', '/', 'X_1', '^2', '+',
                                        'X_2', '^2', '*', f'{self.SPEED_OF_LIGHT}', '^2', '*', '(', '1', '-', '2', '*',
@@ -2367,7 +2367,7 @@ class SRSD_Feynman(Benchmark):
                              "deceleration parameter is one half."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="SRSD Bonus 20", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="SRSD Bonus 20", ranking_function="rmse", budget=100000,
                          ground_truth=[f'{self.FINE_STRUCTURE_CONSTANT}', '^2', '*', f'{self.PLANCK_CONSTANT}', '^2',
                                        '/', '(', '4', '*', 'pi', '*', f'{self.ELECTRON_MASS}', '^2', '*',
                                        f'{self.SPEED_OF_LIGHT}', '^2', ')', '*', 'X_0', '^2', '/', 'X_1', '^2', '*',

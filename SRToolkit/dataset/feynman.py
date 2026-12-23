@@ -114,7 +114,7 @@ class Feynman(Benchmark):
             ["+", "-", "*", "/", "u-", "sqrt", "sin", "cos", "exp", "arcsin", "tanh", "ln", "^2", "^3", "pi", "C"], 9
         )
 
-        self.add_dataset(sl_3v, None, dataset_name="I.16.6", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="I.16.6", ranking_function="rmse", budget=100000,
                          ground_truth=["(", "X_2", "+", "X_1", ")", "/", "(", "1", "+", "(", "X_2", "*", "X_1", ")",
                                        "/", "(", "X_0", "^2", ")", ")"], original_equation="v1 = (u+v)/(1+u*v/c^2)",
                          success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata,
@@ -133,7 +133,7 @@ class Feynman(Benchmark):
                              "equals the speed of light when either input does."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="II.15.4", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="II.15.4", ranking_function="rmse", budget=100000,
                          ground_truth=["u-", "X_0", "*", "X_1", "*", "cos", "(", "X_2", ")"],
                          original_equation="E_n = -mom*B*cos(theta)", success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[UniformSampling(1, 5),
@@ -149,7 +149,7 @@ class Feynman(Benchmark):
                              "field, zero when perpendicular, and highest when anti-aligned."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="II.27.16", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="II.27.16", ranking_function="rmse", budget=100000,
                          ground_truth=["X_0", "*", "X_1", "*", "X_2", "^2"], original_equation="flux = epsilon*c*Ef^2",
                          success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata,
                          samplers=[UniformSampling(1, 5),
@@ -164,7 +164,7 @@ class Feynman(Benchmark):
                              " is non-negative, even in the field strength and zero without field."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_6v, None, dataset_name="I.11.19", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_6v, None, dataset_name="I.11.19", ranking_function="rmse", budget=100000,
                          ground_truth=["X_0", "*", "X_3", "+", "X_1", "*", "X_4", "+", "X_2", "*", "X_5"],
                          original_equation="A = x1*y1+x2*y2+x3*y3", success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[UniformSampling(1, 5),
@@ -187,7 +187,7 @@ class Feynman(Benchmark):
                              "exchanged or rotated together, and zero when they are perpendicular."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_4v, None, dataset_name="I.15.3x", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_4v, None, dataset_name="I.15.3x", ranking_function="rmse", budget=100000,
                          ground_truth=["(", "X_0", "-", "X_1", "*", "X_3", ")", "/", "sqrt", "(", "1", "-", "X_1", "^2",
                                        "/", "X_2", "^2", ")"], original_equation="x1 = (x-u*t)/sqrt(1-u^2/c^2)",
                          success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata,
@@ -207,7 +207,7 @@ class Feynman(Benchmark):
                              "smaller than the speed of light, and is defined only for |u| below the speed of light."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="I.10.7", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="I.10.7", ranking_function="rmse", budget=100000,
                          ground_truth=["X_0", "/", "sqrt", "(", "1", "-", "X_1", "^2", "/", "X_2", "^2", ")"],
                          original_equation="m = m_0/sqrt(1-v^2/c^2)", success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[UniformSampling(1, 5),
@@ -224,7 +224,7 @@ class Feynman(Benchmark):
                              " defined only for speeds below the speed of light."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_9v, None, dataset_name="I.9.18", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_9v, None, dataset_name="I.9.18", ranking_function="rmse", budget=100000,
                          ground_truth=["X_2", "*", "X_0", "*", "X_1", "/", "(", "(", "X_4", "-", "X_3", ")", "^2", "+",
                                        "(", "X_6", "-", "X_5", ")", "^2", "+", "(", "X_8", "-", "X_7", ")", "^2", ")"],
                          original_equation="F = G*m1*m2/((x2-x1)^2+(y2-y1)^2+(z2-z1)^2)", success_threshold=1e-7,
@@ -255,7 +255,7 @@ class Feynman(Benchmark):
                              "diverges as the bodies approach each other and vanishes at large separation."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_4v, None, dataset_name="I.15.3t", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_4v, None, dataset_name="I.15.3t", ranking_function="rmse", budget=100000,
                          ground_truth=["(", "X_3", "-", "X_2", "*", "X_0", "/", "X_1", "^2", ")", "/", "sqrt", "(", "1",
                                        "-", "X_2", "^2", "/", "X_1", "^2", ")"],
                          original_equation="t1 = (t-u*x/c^2)/sqrt(1-u^2/c^2)", success_threshold=1e-7, seed=seed,
@@ -275,7 +275,7 @@ class Feynman(Benchmark):
                              "is defined only for |u| below the speed of light."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_8v, None, dataset_name="II.36.38", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_8v, None, dataset_name="II.36.38", ranking_function="rmse", budget=100000,
                          ground_truth=["(", "X_0", "*", "X_1", ")", "/", "(", "X_2", "*", "X_3", ")", "+", "(", "(",
                                        "X_0", "*", "X_4", ")", "/", "(", "X_5", "*", "X_6", "^2", "*", "X_2", "*",
                                        "X_3", ")", ")", "*", "X_7"],
@@ -306,7 +306,7 @@ class Feynman(Benchmark):
                              " and decreases with temperature."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_4v, None, dataset_name="I.43.43", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_4v, None, dataset_name="I.43.43", ranking_function="rmse", budget=100000,
                          ground_truth=["(", "1", "/", "(", "X_0", "-", "1", ")", ")", "*", "X_1", "*", "X_3", "/",
                                        "X_2"], original_equation="kappa = 1/(gamma-1)*kb*v/A", success_threshold=1e-7,
                          seed=seed, dataset_metadata=self.metadata,
@@ -326,7 +326,7 @@ class Feynman(Benchmark):
                              " gamma approaches one."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="II.15.5", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="II.15.5", ranking_function="rmse", budget=100000,
                          ground_truth=["u-", "X_0", "*", "X_1", "*", "cos", "(", "X_2", ")"],
                          original_equation="E_n = -p_d*Ef*cos(theta)", success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[UniformSampling(1, 5),
@@ -342,7 +342,7 @@ class Feynman(Benchmark):
                              "field, zero when perpendicular, and highest when anti-aligned."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="I.37.4", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="I.37.4", ranking_function="rmse", budget=100000,
                          ground_truth=["X_0", "+", "X_1", "+", "2", "*", "sqrt", "(", "X_0", "*", "X_1", ")", "*",
                                        "cos", "(", "X_2", ")"],
                          original_equation="Int = I1+I2+2*sqrt(I1*I2)*cos(delta)", success_threshold=1e-7, seed=seed,
@@ -360,7 +360,7 @@ class Feynman(Benchmark):
                              " sum of the two intensities."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_4v, None, dataset_name="II.6.11", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_4v, None, dataset_name="II.6.11", ranking_function="rmse", budget=100000,
                          ground_truth=["(", "1", "/", "(", "4", "*", "pi", "*", "X_0", ")", ")", "*", "X_1", "*", "cos",
                                        "(", "X_2", ")", "/", "X_3", "^2"],
                          original_equation="Volt = 1/(4*pi*epsilon)*p_d*cos(theta)/r^2", success_threshold=1e-7,
@@ -382,7 +382,7 @@ class Feynman(Benchmark):
                              "of a single charge."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="III.7.38", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="III.7.38", ranking_function="rmse", budget=100000,
                          ground_truth=["2", "*", "X_0", "*", "X_1", "/", "(", "X_2", "/", "(", "2", "*", "pi", ")",
                                        ")"], original_equation="omega = 2*mom*B/(h/(2*pi))", success_threshold=1e-7,
                          seed=seed, dataset_metadata=self.metadata,
@@ -399,7 +399,7 @@ class Feynman(Benchmark):
                              "proportional to the moment and to the field."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="II.34.2a", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="II.34.2a", ranking_function="rmse", budget=100000,
                          ground_truth=["X_0", "*", "X_1", "/", "(", "2", "*", "pi", "*", "X_2", ")"],
                          original_equation="I = q*v/(2*pi*r)", success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[UniformSampling(1, 5),
@@ -414,7 +414,7 @@ class Feynman(Benchmark):
                              " is proportional to the charge and to the speed and decreases with the radius."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="II.13.23", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="II.13.23", ranking_function="rmse", budget=100000,
                          ground_truth=["X_0", "/", "sqrt", "(", "1", "-", "X_1", "^2", "/", "X_2", "^2", ")"],
                          original_equation="rho_c = rho_c_0/sqrt(1-v^2/c^2)", success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[UniformSampling(1, 5),
@@ -431,7 +431,7 @@ class Feynman(Benchmark):
                              "as v approaches the speed of light."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_2v, None, dataset_name="I.29.4", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_2v, None, dataset_name="I.29.4", ranking_function="rmse", budget=100000,
                          ground_truth=["X_0", "/", "X_1"], original_equation="k = omega/c", success_threshold=1e-7,
                          seed=seed, dataset_metadata=self.metadata,
                          samplers=[UniformSampling(1, 10),
@@ -444,7 +444,7 @@ class Feynman(Benchmark):
                              "frequency. It is proportional to the frequency."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_4v, None, dataset_name="I.38.12", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_4v, None, dataset_name="I.38.12", ranking_function="rmse", budget=100000,
                          ground_truth=["4", "*", "pi", "*", "X_3", "*", "(", "X_2", "/", "(", "2", "*", "pi", ")", ")",
                                        "^2", "/", "(", "X_0", "*", "X_1", "^2", ")"],
                          original_equation="r = 4*pi*epsilon*(h/(2*pi))^2/(m*q^2)", success_threshold=1e-7, seed=seed,
@@ -463,7 +463,7 @@ class Feynman(Benchmark):
                              "theory. It decreases with the particle mass and with the charge magnitude."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="III.15.27", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="III.15.27", ranking_function="rmse", budget=100000,
                          ground_truth=["2", "*", "pi", "*", "X_0", "/", "(", "X_1", "*", "X_2", ")"],
                          original_equation="k = 2*pi*alpha/(n*d)", success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[UniformSampling(1, 5),
@@ -479,7 +479,7 @@ class Feynman(Benchmark):
                              "decrease with the number of atoms and with the spacing."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_5v, None, dataset_name="I.41.16", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_5v, None, dataset_name="I.41.16", ranking_function="rmse", budget=100000,
                          ground_truth=["(", "X_2", "/", "(", "2", "*", "pi", ")", ")", "*", "X_0", "^3", "/", "(", "pi",
                                        "^2", "*", "X_4", "^2", "*", "(", "exp", "(", "(", "X_2", "/", "(", "2", "*",
                                        "pi", ")", ")", "*", "X_0", "/", "(", "X_3", "*", "X_1", ")", ")", "-", "1", ")",
@@ -505,7 +505,7 @@ class Feynman(Benchmark):
                              "linear in temperature."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="I.48.20", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="I.48.20", ranking_function="rmse", budget=100000,
                          ground_truth=["X_0", "*", "X_2", "^2", "/", "sqrt", "(", "1", "-", "X_1", "^2", "/", "X_2",
                                        "^2", ")"], original_equation="E_n = m*c^2/sqrt(1-v^2/c^2)",
                          success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata,
@@ -522,7 +522,7 @@ class Feynman(Benchmark):
                              " increases monotonically without bound as the speed approaches the speed of light."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_5v, None, dataset_name="II.11.20", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_5v, None, dataset_name="II.11.20", ranking_function="rmse", budget=100000,
                          ground_truth=["X_0", "*", "X_1", "^2", "*", "X_2", "/", "(", "3", "*", "X_3", "*", "X_4", ")"],
                          original_equation="Pol = n_rho*p_d^2*Ef/(3*kb*T)", success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[UniformSampling(1, 5),
@@ -542,7 +542,7 @@ class Feynman(Benchmark):
                              "dipole moment (growing with its magnitude) and decreases with temperature."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_2v, None, dataset_name="I.25.13", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_2v, None, dataset_name="I.25.13", ranking_function="rmse", budget=100000,
                          ground_truth=["X_0", "/", "X_1"], original_equation="Volt = q/C", success_threshold=1e-7,
                          seed=seed, dataset_metadata=self.metadata,
                          samplers=[UniformSampling(1, 5),
@@ -555,7 +555,7 @@ class Feynman(Benchmark):
                              "decreases with increasing capacitance."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="III.15.12", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="III.15.12", ranking_function="rmse", budget=100000,
                          ground_truth=["2", "*", "X_0", "*", "(", "1", "-", "cos", "(", "X_1", "*", "X_2", ")", ")"],
                          original_equation="E_n = 2*U*(1-cos(k*d))", success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[UniformSampling(1, 5),
@@ -572,7 +572,7 @@ class Feynman(Benchmark):
                              "pi/d."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_4v, None, dataset_name="I.24.6", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_4v, None, dataset_name="I.24.6", ranking_function="rmse", budget=100000,
                          ground_truth=["0.25", "*", "X_0", "*", "(", "X_1", "^2", "+", "X_2", "^2", ")", "*", "X_3",
                                        "^2"], original_equation="E_n = 1/2*m*(omega^2+omega_0^2)*1/2*x^2",
                          success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata,
@@ -592,7 +592,7 @@ class Feynman(Benchmark):
                              "and is symmetric under exchanging the two frequencies."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_2v, None, dataset_name="I.34.27", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_2v, None, dataset_name="I.34.27", ranking_function="rmse", budget=100000,
                          ground_truth=["(", "X_1", "/", "(", "2", "*", "pi", ")", ")", "*", "X_0"],
                          original_equation="E_n = (h/(2*pi))*omega", success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[UniformSampling(1, 5),
@@ -605,7 +605,7 @@ class Feynman(Benchmark):
                              "angular frequency. It is positive and proportional to the frequency."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="I.43.31", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="I.43.31", ranking_function="rmse", budget=100000,
                          ground_truth=["X_0", "*", "X_2", "*", "X_1"], original_equation="D = mob*kb*T",
                          success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata,
                          samplers=[UniformSampling(1, 5),
@@ -620,7 +620,7 @@ class Feynman(Benchmark):
                              "their mobility. It is proportional to both the mobility and the temperature."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_4v, None, dataset_name="I.29.16", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_4v, None, dataset_name="I.29.16", ranking_function="rmse", budget=100000,
                          ground_truth=["sqrt", "(", "X_0", "^2", "+", "X_1", "^2", "-", "2", "*", "X_0", "*", "X_1",
                                        "*", "cos", "(", "X_2", "-", "X_3", ")", ")"],
                          original_equation="x = sqrt(x1^2+x2^2-2*x1*x2*cos(theta1-theta2))", success_threshold=1e-7,
@@ -641,7 +641,7 @@ class Feynman(Benchmark):
                              "directions, and is symmetric under exchanging the points."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_4v, None, dataset_name="I.18.4", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_4v, None, dataset_name="I.18.4", ranking_function="rmse", budget=100000,
                          ground_truth=["(", "X_0", "*", "X_2", "+", "X_1", "*", "X_3", ")", "/", "(", "X_0", "+", "X_1",
                                        ")"], original_equation="r = (m1*r1+m2*r2)/(m1+m2)", success_threshold=1e-7,
                          seed=seed, dataset_metadata=self.metadata,
@@ -661,7 +661,7 @@ class Feynman(Benchmark):
                              "the midpoint for equal masses."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_6v, None, dataset_name="II.6.15a", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_6v, None, dataset_name="II.6.15a", ranking_function="rmse", budget=100000,
                          ground_truth=["(", "X_1", "/", "(", "4", "*", "pi", "*", "X_0", ")", ")", "*", "(", "3", "*",
                                        "X_5", "/", "(", "X_2", "^2", "*", "X_2", "^3", ")", ")", "*", "sqrt", "(",
                                        "X_3", "^2", "+", "X_4", "^2", ")"],
@@ -687,7 +687,7 @@ class Feynman(Benchmark):
                              "and y only through the distance from the axis, and decays rapidly with r."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="I.30.3", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="I.30.3", ranking_function="rmse", budget=100000,
                          ground_truth=["X_0", "*", "sin", "(", "X_2", "*", "X_1", "/", "2", ")", "^2", "/", "sin", "(",
                                        "X_1", "/", "2", ")", "^2"],
                          original_equation="Int = Int_0*sin(n*theta/2)^2/sin(theta/2)^2", success_threshold=1e-7,
@@ -707,7 +707,7 @@ class Feynman(Benchmark):
                              "maxima."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_6v, None, dataset_name="III.9.52", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_6v, None, dataset_name="III.9.52", ranking_function="rmse", budget=100000,
                          ground_truth=["(", "X_0", "*", "X_1", "*", "X_2", "/", "(", "X_3", "/", "(", "2", "*", "pi",
                                        ")", ")", ")", "*", "sin", "(", "(", "X_4", "-", "X_5", ")", "*", "X_2", "/",
                                        "2", ")", "^2", "/", "(", "(", "X_4", "-", "X_5", ")", "*", "X_2", "/", "2", ")",
@@ -734,7 +734,7 @@ class Feynman(Benchmark):
                              "its peak grows with the dipole moment, the field and the interaction time."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="II.34.2", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="II.34.2", ranking_function="rmse", budget=100000,
                          ground_truth=["X_0", "*", "X_1", "*", "X_2", "/", "2"], original_equation="mom = q*v*r/2",
                          success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata,
                          samplers=[UniformSampling(1, 5),
@@ -749,7 +749,7 @@ class Feynman(Benchmark):
                              "proportional to the charge, the speed and the radius, and its sign follows the charge."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="I.39.11", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="I.39.11", ranking_function="rmse", budget=100000,
                          ground_truth=["(", "1", "/", "(", "X_0", "-", "1", ")", ")", "*", "X_1", "*", "X_2"],
                          original_equation="E_n = (1/(gamma-1))*pr*V", success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[UniformSampling(2, 5),
@@ -765,7 +765,7 @@ class Feynman(Benchmark):
                              "increasing gamma and diverges as gamma approaches one."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_2v, None, dataset_name="II.11.28", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_2v, None, dataset_name="II.11.28", ranking_function="rmse", budget=100000,
                          ground_truth=["1", "+", "X_0", "*", "X_1", "/", "(", "1", "-", "(", "X_0", "*", "X_1", "/",
                                        "3", ")", ")"], original_equation="theta = 1+n*alpha/(1-(n*alpha/3))",
                          success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata,
@@ -781,7 +781,7 @@ class Feynman(Benchmark):
                              " a finite value of it."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_2v, None, dataset_name="II.3.24", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_2v, None, dataset_name="II.3.24", ranking_function="rmse", budget=100000,
                          ground_truth=["X_0", "/", "(", "4", "*", "pi", "*", "X_1", "^2", ")"],
                          original_equation="flux = Pwr/(4*pi*r^2)", success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[UniformSampling(1, 5),
@@ -795,7 +795,7 @@ class Feynman(Benchmark):
                              "monotonically with distance."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="II.24.17", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="II.24.17", ranking_function="rmse", budget=100000,
                          ground_truth=["sqrt", "(", "X_0", "^2", "/", "X_1", "^2", "-", "pi", "^2", "/", "X_2", "^2",
                                        ")"], original_equation="k = sqrt(omega^2/c^2-pi^2/d^2)", success_threshold=1e-7,
                          seed=seed, dataset_metadata=self.metadata,
@@ -813,7 +813,7 @@ class Feynman(Benchmark):
                              "approaches the free-space wavenumber at high frequency."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_4v, None, dataset_name="II.13.17", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_4v, None, dataset_name="II.13.17", ranking_function="rmse", budget=100000,
                          ground_truth=["(", "1", "/", "(", "4", "*", "pi", "*", "X_0", "*", "X_1", "^2", ")", ")", "*",
                                        "2", "*", "X_2", "/", "X_3"], original_equation="B = 1/(4*pi*epsilon*c^2)*2*I/r",
                          success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata,
@@ -832,7 +832,7 @@ class Feynman(Benchmark):
                              " the same at all points of a circle around the wire."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_2v, None, dataset_name="I.12.5", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_2v, None, dataset_name="I.12.5", ranking_function="rmse", budget=100000,
                          ground_truth=["X_0", "*", "X_1"], original_equation="F = q2*Ef", success_threshold=1e-7,
                          seed=seed, dataset_metadata=self.metadata,
                          samplers=[UniformSampling(1, 5),
@@ -846,7 +846,7 @@ class Feynman(Benchmark):
                              "zero."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_5v, None, dataset_name="II.35.18", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_5v, None, dataset_name="II.35.18", ranking_function="rmse", budget=100000,
                          ground_truth=["X_0", "/", "(", "exp", "(", "X_3", "*", "X_4", "/", "(", "X_1", "*", "X_2", ")",
                                        ")", "+", "exp", "(", "u-", "X_3", "*", "X_4", "/", "(", "X_1", "*", "X_2", ")",
                                        ")", ")"], original_equation="n = n_0/(exp(mom*B/(kb*T))+exp(-mom*B/(kb*T)))",
@@ -870,7 +870,7 @@ class Feynman(Benchmark):
                              "relative to the thermal energy."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_4v, None, dataset_name="II.34.11", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_4v, None, dataset_name="II.34.11", ranking_function="rmse", budget=100000,
                          ground_truth=["X_0", "*", "X_1", "*", "X_2", "/", "(", "2", "*", "X_3", ")"],
                          original_equation="omega = g_*q*B/(2*m)", success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[UniformSampling(1, 5),
@@ -888,7 +888,7 @@ class Feynman(Benchmark):
                              "charge and the field, and decreases with the mass."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="II.34.29a", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="II.34.29a", ranking_function="rmse", budget=100000,
                          ground_truth=["X_0", "*", "X_1", "/", "(", "4", "*", "pi", "*", "X_2", ")"],
                          original_equation="mom = q*h/(4*pi*m)", success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[UniformSampling(1, 5),
@@ -904,7 +904,7 @@ class Feynman(Benchmark):
                              "proportional to the charge and decreases with the mass."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_6v, None, dataset_name="I.32.17", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_6v, None, dataset_name="I.32.17", ranking_function="rmse", budget=100000,
                          ground_truth=["(", "0.5", "*", "X_0", "*", "X_1", "*", "X_2", "^2", ")", "*", "(", "8", "*",
                                        "pi", "*", "X_3", "^2", "/", "3", ")", "*", "(", "(", "X_4", "^2", "*", "X_4",
                                        "^2", ")", "/", "(", "X_4", "^2", "-", "X_5", "^2", ")", "^2", ")"],
@@ -930,7 +930,7 @@ class Feynman(Benchmark):
                              "approaches a constant far above it."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_5v, None, dataset_name="II.35.21", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_5v, None, dataset_name="II.35.21", ranking_function="rmse", budget=100000,
                          ground_truth=["X_0", "*", "X_1", "*", "tanh", "(", "X_1", "*", "X_2", "/", "(", "X_3", "*",
                                        "X_4", ")", ")"], original_equation="M = n_rho*mom*tanh(mom*B/(kb*T))",
                          success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata,
@@ -952,7 +952,7 @@ class Feynman(Benchmark):
                              " it increases with the field and decreases with temperature."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_5v, None, dataset_name="I.44.4", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_5v, None, dataset_name="I.44.4", ranking_function="rmse", budget=100000,
                          ground_truth=["X_0", "*", "X_1", "*", "X_2", "*", "ln", "(", "X_4", "/", "X_3", ")"],
                          original_equation="E_n = n*kb*T*ln(V2/V1)", success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[UniformSampling(1, 5),
@@ -973,7 +973,7 @@ class Feynman(Benchmark):
                              "proportional to n and T."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_4v, None, dataset_name="III.4.32", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_4v, None, dataset_name="III.4.32", ranking_function="rmse", budget=100000,
                          ground_truth=["1", "/", "(", "exp", "(", "(", "X_0", "/", "(", "2", "*", "pi", ")", ")", "*",
                                        "X_1", "/", "(", "X_2", "*", "X_3", ")", ")", "-", "1", ")"],
                          original_equation="n = 1/(exp((h/(2*pi))*omega/(kb*T))-1)", success_threshold=1e-7, seed=seed,
@@ -993,7 +993,7 @@ class Feynman(Benchmark):
                              "thermal energy over quantum energy) and exponentially small at high frequency."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="II.10.9", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="II.10.9", ranking_function="rmse", budget=100000,
                          ground_truth=["(", "X_0", "/", "X_1", ")", "*", "1", "/", "(", "1", "+", "X_2", ")"],
                          original_equation="Ef = sigma_den/epsilon*1/(1+chi)", success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[UniformSampling(1, 5),
@@ -1010,7 +1010,7 @@ class Feynman(Benchmark):
                              "susceptibility grows."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_4v, None, dataset_name="II.38.3", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_4v, None, dataset_name="II.38.3", ranking_function="rmse", budget=100000,
                          ground_truth=["X_0", "*", "X_1", "*", "X_3", "/", "X_2"], original_equation="F = Y*A*x/d",
                          success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata,
                          samplers=[UniformSampling(1, 5),
@@ -1028,7 +1028,7 @@ class Feynman(Benchmark):
                              "of the rod."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="I.6.2b", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="I.6.2b", ranking_function="rmse", budget=100000,
                          ground_truth=["exp", "(", "u-", "(", "(", "(", "X_1", "-", "X_2", ")", "/", "X_0", ")", "^2",
                                        ")", "/", "2", ")", "/", "(", "sqrt", "(", "2", "*", "pi", ")", "*", "X_0", ")"],
                          original_equation="f = exp(-((theta-theta1)/sigma)**2/2)/(sqrt(2*pi)*sigma)",
@@ -1048,7 +1048,7 @@ class Feynman(Benchmark):
                              "broader peak."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_2v, None, dataset_name="II.8.31", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_2v, None, dataset_name="II.8.31", ranking_function="rmse", budget=100000,
                          ground_truth=["X_0", "*", "X_1", "^2", "/", "2"], original_equation="E_den = epsilon*Ef**2/2",
                          success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata,
                          samplers=[UniformSampling(1, 5),
@@ -1061,7 +1061,7 @@ class Feynman(Benchmark):
                              "in the field and zero without field."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_1v, None, dataset_name="I.6.2a", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_1v, None, dataset_name="I.6.2a", ranking_function="rmse", budget=100000,
                          ground_truth=["exp", "(", "u-", "X_0", "^2", "/", "2", ")", "/", "sqrt", "(", "2", "*", "pi",
                                        ")"], original_equation="f = exp(-theta**2/2)/sqrt(2*pi)",
                          success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata,
@@ -1075,7 +1075,7 @@ class Feynman(Benchmark):
                              "one."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_2v, None, dataset_name="III.12.43", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_2v, None, dataset_name="III.12.43", ranking_function="rmse", budget=100000,
                          ground_truth=["X_0", "*", "(", "X_1", "/", "(", "2", "*", "pi", ")", ")"],
                          original_equation="L = n*(h/(2*pi))", success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[UniformSampling(1, 5),
@@ -1088,7 +1088,7 @@ class Feynman(Benchmark):
                              "a quantum number n. The values are proportional to n and evenly spaced."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="III.17.37", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="III.17.37", ranking_function="rmse", budget=100000,
                          ground_truth=["X_0", "*", "(", "1", "+", "X_1", "*", "cos", "(", "X_2", ")", ")"],
                          original_equation="f = beta*(1+alpha*cos(theta))", success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[UniformSampling(1, 5),
@@ -1104,7 +1104,7 @@ class Feynman(Benchmark):
                              " = pi/2, and alpha sets the forward-backward asymmetry."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_4v, None, dataset_name="III.10.19", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_4v, None, dataset_name="III.10.19", ranking_function="rmse", budget=100000,
                          ground_truth=["X_0", "*", "sqrt", "(", "X_1", "^2", "+", "X_2", "^2", "+", "X_3", "^2", ")"],
                          original_equation="E_n = mom*sqrt(Bx**2+By**2+Bz**2)", success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[UniformSampling(1, 5),
@@ -1123,7 +1123,7 @@ class Feynman(Benchmark):
                              "component."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_6v, None, dataset_name="II.11.7", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_6v, None, dataset_name="II.11.7", ranking_function="rmse", budget=100000,
                          ground_truth=["X_0", "*", "(", "1", "+", "X_4", "*", "X_5", "*", "cos", "(", "X_3", ")", "/",
                                        "(", "X_1", "*", "X_2", ")", ")"],
                          original_equation="n = n_0*(1+p_d*Ef*cos(theta)/(kb*T))", success_threshold=1e-7, seed=seed,
@@ -1148,7 +1148,7 @@ class Feynman(Benchmark):
                              "field and the dipole moment and decreases with temperature."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_2v, None, dataset_name="I.39.1", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_2v, None, dataset_name="I.39.1", ranking_function="rmse", budget=100000,
                          ground_truth=["1.5", "*", "X_0", "*", "X_1"], original_equation="E_n = 3/2*pr*V",
                          success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata,
                          samplers=[UniformSampling(1, 5),
@@ -1161,7 +1161,7 @@ class Feynman(Benchmark):
                              " is proportional to both the pressure and the volume."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="II.37.1", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="II.37.1", ranking_function="rmse", budget=100000,
                          ground_truth=["X_0", "*", "(", "1", "+", "X_2", ")", "*", "X_1"],
                          original_equation="E_n = mom*(1+chi)*B", success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[UniformSampling(1, 5),
@@ -1178,7 +1178,7 @@ class Feynman(Benchmark):
                              "value at chi = 0."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="I.12.4", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="I.12.4", ranking_function="rmse", budget=100000,
                          ground_truth=["X_0", "*", "X_2", "/", "(", "4", "*", "pi", "*", "X_1", "*", "X_2", "^3", ")"],
                          original_equation="Ef = q1*r/(4*pi*epsilon*r**3)", success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[UniformSampling(1, 5),
@@ -1194,7 +1194,7 @@ class Feynman(Benchmark):
                              " at the charge and vanishing far away."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_2v, None, dataset_name="II.27.18", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_2v, None, dataset_name="II.27.18", ranking_function="rmse", budget=100000,
                          ground_truth=["X_0", "*", "X_1", "^2"], original_equation="E_den = epsilon*Ef**2",
                          success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata,
                          samplers=[UniformSampling(1, 5),
@@ -1208,7 +1208,7 @@ class Feynman(Benchmark):
                              " field."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_4v, None, dataset_name="I.12.2", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_4v, None, dataset_name="I.12.2", ranking_function="rmse", budget=100000,
                          ground_truth=["X_0", "*", "X_1", "*", "X_3", "/", "(", "4", "*", "pi", "*", "X_2", "*", "X_3",
                                        "^3", ")"], original_equation="F = q1*q2*r/(4*pi*epsilon*r**3)",
                          success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata,
@@ -1228,7 +1228,7 @@ class Feynman(Benchmark):
                              "distance, diverging as r -> 0 and vanishing as r -> infinity."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_4v, None, dataset_name="III.13.18", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_4v, None, dataset_name="III.13.18", ranking_function="rmse", budget=100000,
                          ground_truth=["2", "*", "X_0", "*", "X_1", "^2", "*", "X_2", "/", "(", "X_3", "/", "(", "2",
                                        "*", "pi", ")", ")"], original_equation="v = 2*E_n*d**2*k/(h/(2*pi))",
                          success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata,
@@ -1247,7 +1247,7 @@ class Feynman(Benchmark):
                              " energy, and increases with the lattice spacing."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_5v, None, dataset_name="II.11.3", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_5v, None, dataset_name="II.11.3", ranking_function="rmse", budget=100000,
                          ground_truth=["X_0", "*", "X_1", "/", "(", "X_2", "*", "(", "X_3", "^2", "-", "X_4", "^2", ")",
                                        ")"], original_equation="x = q*Ef/(m*(omega_0**2-omega**2))",
                          success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata,
@@ -1269,7 +1269,7 @@ class Feynman(Benchmark):
                              "resonance, negative (in antiphase) above it, and diverges at resonance."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_6v, None, dataset_name="I.40.1", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_6v, None, dataset_name="I.40.1", ranking_function="rmse", budget=100000,
                          ground_truth=["X_0", "*", "exp", "(", "u-", "X_1", "*", "X_4", "*", "X_2", "/", "(", "X_5",
                                        "*", "X_3", ")", ")"], original_equation="n = n_0*exp(-m*g*x/(kb*T))",
                          success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata,
@@ -1293,7 +1293,7 @@ class Feynman(Benchmark):
                              "temperature) and tends to zero far up."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_4v, None, dataset_name="III.21.20", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_4v, None, dataset_name="III.21.20", ranking_function="rmse", budget=100000,
                          ground_truth=["u-", "X_0", "*", "X_1", "*", "X_2", "/", "X_3"],
                          original_equation="j = -rho_c_0*q*A_vec/m", success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[UniformSampling(1, 5),
@@ -1312,7 +1312,7 @@ class Feynman(Benchmark):
                              "charge, and decreases with the carrier mass."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_4v, None, dataset_name="I.43.16", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_4v, None, dataset_name="I.43.16", ranking_function="rmse", budget=100000,
                          ground_truth=["X_0", "*", "X_1", "*", "X_2", "/", "X_3"],
                          original_equation="v = mu_drift*q*Volt/d", success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[UniformSampling(1, 5),
@@ -1330,7 +1330,7 @@ class Feynman(Benchmark):
                              " the voltage, and decreases with the length."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="I.15.10", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="I.15.10", ranking_function="rmse", budget=100000,
                          ground_truth=["X_0", "*", "X_1", "/", "sqrt", "(", "1", "-", "X_1", "^2", "/", "X_2", "^2",
                                        ")"], original_equation="p = m_0*v/sqrt(1-v**2/c**2)", success_threshold=1e-7,
                          seed=seed, dataset_metadata=self.metadata,
@@ -1348,7 +1348,7 @@ class Feynman(Benchmark):
                              "light."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="I.30.5", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="I.30.5", ranking_function="rmse", budget=100000,
                          ground_truth=["arcsin", "(", "X_0", "/", "(", "X_2", "*", "X_1", ")", ")"],
                          original_equation="theta = arcsin(lambd/(n*d))", success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[UniformSampling(1, 2),
@@ -1365,7 +1365,7 @@ class Feynman(Benchmark):
                              "while the wavelength does not exceed the total length of the row."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_4v, None, dataset_name="I.50.26", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_4v, None, dataset_name="I.50.26", ranking_function="rmse", budget=100000,
                          ground_truth=["X_0", "*", "(", "cos", "(", "X_1", "*", "X_2", ")", "+", "X_3", "*", "cos", "(",
                                        "X_1", "*", "X_2", ")", "^2", ")"],
                          original_equation="x = x1*(cos(omega*t)+alpha*cos(omega*t)**2)", success_threshold=1e-7,
@@ -1386,7 +1386,7 @@ class Feynman(Benchmark):
                              " offset and a component at twice the driving frequency."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_5v, None, dataset_name="I.12.11", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_5v, None, dataset_name="I.12.11", ranking_function="rmse", budget=100000,
                          ground_truth=["X_0", "*", "(", "X_1", "+", "X_2", "*", "X_3", "*", "sin", "(", "X_4", ")",
                                        ")"], original_equation="F = q*(Ef+B*v*sin(theta))", success_threshold=1e-7,
                          seed=seed, dataset_metadata=self.metadata,
@@ -1409,7 +1409,7 @@ class Feynman(Benchmark):
                              "perpendicular to the field."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_2v, None, dataset_name="I.6.2", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_2v, None, dataset_name="I.6.2", ranking_function="rmse", budget=100000,
                          ground_truth=["exp", "(", "u-", "(", "(", "X_1", "/", "X_0", ")", "^2", ")", "/", "2", ")",
                                        "/", "(", "sqrt", "(", "2", "*", "pi", ")", "*", "X_0", ")"],
                          original_equation="f = exp(-(theta/sigma)**2/2)/(sqrt(2*pi)*sigma)", success_threshold=1e-7,
@@ -1425,7 +1425,7 @@ class Feynman(Benchmark):
                              "integrates to one over theta; a larger spread gives a lower and broader peak."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_2v, None, dataset_name="I.14.4", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_2v, None, dataset_name="I.14.4", ranking_function="rmse", budget=100000,
                          ground_truth=["0.5", "*", "X_0", "*", "X_1", "^2"], original_equation="U = 1/2*k_spring*x**2",
                          success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata,
                          samplers=[UniformSampling(1, 5),
@@ -1439,7 +1439,7 @@ class Feynman(Benchmark):
                              " grows faster than linearly with the displacement."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="I.47.23", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="I.47.23", ranking_function="rmse", budget=100000,
                          ground_truth=["sqrt", "(", "X_0", "*", "X_1", "/", "X_2", ")"],
                          original_equation="c = sqrt(gamma*pr/rho)", success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[UniformSampling(1, 5),
@@ -1455,7 +1455,7 @@ class Feynman(Benchmark):
                              "ratio."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="II.8.7", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="II.8.7", ranking_function="rmse", budget=100000,
                          ground_truth=["0.6", "*", "X_0", "^2", "/", "(", "4", "*", "pi", "*", "X_1", "*", "X_2", ")"],
                          original_equation="E_n = 3/5*q**2/(4*pi*epsilon*d)", success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[UniformSampling(1, 5),
@@ -1471,7 +1471,7 @@ class Feynman(Benchmark):
                              " the radius."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="III.15.14", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="III.15.14", ranking_function="rmse", budget=100000,
                          ground_truth=["(", "X_0", "/", "(", "2", "*", "pi", ")", ")", "^2", "/", "(", "2", "*", "X_1",
                                        "*", "X_2", "^2", ")"], original_equation="m = (h/(2*pi))**2/(2*E_n*d**2)",
                          success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata,
@@ -1488,7 +1488,7 @@ class Feynman(Benchmark):
                              "lattice spacing."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="I.34.14", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="I.34.14", ranking_function="rmse", budget=100000,
                          ground_truth=["(", "(", "1", "+", "(", "X_1", "/", "X_0", ")", ")", "/", "sqrt", "(", "1", "-",
                                        "X_1", "^2", "/", "X_0", "^2", ")", ")", "*", "X_2"],
                          original_equation="omega = ((1+v/c)/sqrt(1-v**2/c**2))*omega_0", success_threshold=1e-7,
@@ -1508,7 +1508,7 @@ class Feynman(Benchmark):
                              "frequency ratio."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="III.8.54", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="III.8.54", ranking_function="rmse", budget=100000,
                          ground_truth=["sin", "(", "X_0", "*", "X_1", "/", "(", "X_2", "/", "(", "2", "*", "pi", ")",
                                        ")", ")", "^2"], original_equation="prob = sin(E_n*t/(h/(2*pi)))**2",
                          success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata,
@@ -1526,7 +1526,7 @@ class Feynman(Benchmark):
                              "stronger coupling."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_2v, None, dataset_name="I.26.2", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_2v, None, dataset_name="I.26.2", ranking_function="rmse", budget=100000,
                          ground_truth=["arcsin", "(", "X_0", "*", "sin", "(", "X_1", ")", ")"],
                          original_equation="theta1 = arcsin(n*sin(theta2))", success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[UniformSampling(0, 1),
@@ -1541,7 +1541,7 @@ class Feynman(Benchmark):
                              " ray can leave the medium (beyond a critical inside angle it is totally reflected)."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_5v, None, dataset_name="III.19.51", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_5v, None, dataset_name="III.19.51", ranking_function="rmse", budget=100000,
                          ground_truth=["(", "u-", "X_0", "*", "(", "X_1", "^2", "*", "X_1", "^2", ")", "/", "(", "(",
                                        "2", "*", "(", "4", "*", "pi", "*", "X_4", ")", "^2", ")", "*", "(", "X_2", "/",
                                        "(", "2", "*", "pi", ")", ")", "^2", ")", "*", "(", "1", "/", "X_3", "^2", ")",
@@ -1566,7 +1566,7 @@ class Feynman(Benchmark):
                              "mass, and become deeper for larger charge."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_4v, None, dataset_name="III.4.33", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_4v, None, dataset_name="III.4.33", ranking_function="rmse", budget=100000,
                          ground_truth=["(", "X_0", "/", "(", "2", "*", "pi", ")", ")", "*", "X_1", "/", "(", "exp", "(",
                                        "(", "X_0", "/", "(", "2", "*", "pi", ")", ")", "*", "X_1", "/", "(", "X_2", "*",
                                        "X_3", ")", ")", "-", "1", ")"],
@@ -1589,7 +1589,7 @@ class Feynman(Benchmark):
                              "increases with temperature and decreases with frequency."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="I.34.1", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="I.34.1", ranking_function="rmse", budget=100000,
                          ground_truth=["X_2", "/", "(", "1", "-", "X_1", "/", "X_0", ")"],
                          original_equation="omega = omega_0/(1-v/c)", success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[UniformSampling(3, 10),
@@ -1606,7 +1606,7 @@ class Feynman(Benchmark):
                              " receding source (v < 0)."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_4v, None, dataset_name="II.11.27", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_4v, None, dataset_name="II.11.27", ranking_function="rmse", budget=100000,
                          ground_truth=["(", "X_0", "*", "X_1", "/", "(", "1", "-", "(", "X_0", "*", "X_1", "/", "3",
                                        ")", ")", ")", "*", "X_2", "*", "X_3"],
                          original_equation="Pol = n*alpha/(1-(n*alpha/3))*epsilon*Ef", success_threshold=1e-7,
@@ -1627,7 +1627,7 @@ class Feynman(Benchmark):
                              "product and diverges at a finite value of it."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="II.13.34", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="II.13.34", ranking_function="rmse", budget=100000,
                          ground_truth=["X_0", "*", "X_1", "/", "sqrt", "(", "1", "-", "X_1", "^2", "/", "X_2", "^2",
                                        ")"], original_equation="j = rho_c_0*v/sqrt(1-v**2/c**2)",
                          success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata,
@@ -1645,7 +1645,7 @@ class Feynman(Benchmark):
                              "without bound as the speed approaches the speed of light."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="II.4.23", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="II.4.23", ranking_function="rmse", budget=100000,
                          ground_truth=["X_0", "/", "(", "4", "*", "pi", "*", "X_1", "*", "X_2", ")"],
                          original_equation="Volt = q/(4*pi*epsilon*r)", success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[UniformSampling(1, 5),
@@ -1661,7 +1661,7 @@ class Feynman(Benchmark):
                              "decreases monotonically with distance, diverging at the charge."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_4v, None, dataset_name="I.32.5", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_4v, None, dataset_name="I.32.5", ranking_function="rmse", budget=100000,
                          ground_truth=["X_0", "^2", "*", "X_1", "^2", "/", "(", "6", "*", "pi", "*", "X_2", "*", "X_3",
                                        "^3", ")"], original_equation="Pwr = q**2*a**2/(6*pi*epsilon*c**3)",
                          success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata,
@@ -1680,7 +1680,7 @@ class Feynman(Benchmark):
                              "acceleration, zero for an unaccelerated charge, and grows with both."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_5v, None, dataset_name="I.13.12", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_5v, None, dataset_name="I.13.12", ranking_function="rmse", budget=100000,
                          ground_truth=["X_4", "*", "X_0", "*", "X_1", "*", "(", "1", "/", "X_3", "-", "1", "/", "X_2",
                                        ")"], original_equation="U = G*m1*m2*(1/r2-1/r1)", success_threshold=1e-7,
                          seed=seed, dataset_metadata=self.metadata,
@@ -1701,7 +1701,7 @@ class Feynman(Benchmark):
                              " r1 and r2 are exchanged, and is proportional to each mass."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_5v, None, dataset_name="II.2.42", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_5v, None, dataset_name="II.2.42", ranking_function="rmse", budget=100000,
                          ground_truth=["X_0", "*", "(", "X_2", "-", "X_1", ")", "*", "X_3", "/", "X_4"],
                          original_equation="Pwr = kappa*(T2-T1)*A/d", success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[UniformSampling(1, 5),
@@ -1722,7 +1722,7 @@ class Feynman(Benchmark):
                              "sign when the temperatures are exchanged."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="I.27.6", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="I.27.6", ranking_function="rmse", budget=100000,
                          ground_truth=["1", "/", "(", "1", "/", "X_0", "+", "X_2", "/", "X_1", ")"],
                          original_equation="foc = 1/(1/d1+n/d2)", success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[UniformSampling(1, 5),
@@ -1739,7 +1739,7 @@ class Feynman(Benchmark):
                              "and is smaller than d1 and smaller than d2/n."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_5v, None, dataset_name="III.14.14", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_5v, None, dataset_name="III.14.14", ranking_function="rmse", budget=100000,
                          ground_truth=["X_0", "*", "(", "exp", "(", "X_1", "*", "X_2", "/", "(", "X_3", "*", "X_4", ")",
                                        ")", "-", "1", ")"], original_equation="I = I_0*(exp(q*Volt/(kb*T))-1)",
                          success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata,
@@ -1760,7 +1760,7 @@ class Feynman(Benchmark):
                              " for reverse bias (strongly rectifying); it is proportional to I_0."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="I.18.12", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="I.18.12", ranking_function="rmse", budget=100000,
                          ground_truth=["X_0", "*", "X_1", "*", "sin", "(", "X_2", ")"],
                          original_equation="tau = r*F*sin(theta)", success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[UniformSampling(1, 5),
@@ -1776,7 +1776,7 @@ class Feynman(Benchmark):
                              "0 or pi) and largest when the force is perpendicular to the arm."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_4v, None, dataset_name="I.18.14", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_4v, None, dataset_name="I.18.14", ranking_function="rmse", budget=100000,
                          ground_truth=["X_0", "*", "X_1", "*", "X_2", "*", "sin", "(", "X_3", ")"],
                          original_equation="L = m*r*v*sin(theta)", success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[UniformSampling(1, 5),
@@ -1794,7 +1794,7 @@ class Feynman(Benchmark):
                              " (theta = 0 or pi) and largest for motion perpendicular to the position vector."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_5v, None, dataset_name="II.21.32", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_5v, None, dataset_name="II.21.32", ranking_function="rmse", budget=100000,
                          ground_truth=["X_0", "/", "(", "4", "*", "pi", "*", "X_1", "*", "X_2", "*", "(", "1", "-",
                                        "X_3", "/", "X_4", ")", ")"],
                          original_equation="Volt = q/(4*pi*epsilon*r*(1-v/c))", success_threshold=1e-7, seed=seed,
@@ -1817,7 +1817,7 @@ class Feynman(Benchmark):
                              "light."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_2v, None, dataset_name="II.38.14", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_2v, None, dataset_name="II.38.14", ranking_function="rmse", budget=100000,
                          ground_truth=["X_0", "/", "(", "2", "*", "(", "1", "+", "X_1", ")", ")"],
                          original_equation="mu_S = Y/(2*(1+sigma))", success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[UniformSampling(1, 5),
@@ -1831,7 +1831,7 @@ class Feynman(Benchmark):
                              "half of Young's modulus when Poisson's ratio is zero."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_4v, None, dataset_name="I.34.8", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_4v, None, dataset_name="I.34.8", ranking_function="rmse", budget=100000,
                          ground_truth=["X_0", "*", "X_1", "*", "X_2", "/", "X_3"], original_equation="omega = q*v*B/p",
                          success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata,
                          samplers=[UniformSampling(1, 5),
@@ -1849,7 +1849,7 @@ class Feynman(Benchmark):
                              "decreases with increasing momentum."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_4v, None, dataset_name="I.8.14", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_4v, None, dataset_name="I.8.14", ranking_function="rmse", budget=100000,
                          ground_truth=["sqrt", "(", "(", "X_1", "-", "X_0", ")", "^2", "+", "(", "X_3", "-", "X_2", ")",
                                        "^2", ")"], original_equation="d = sqrt((x2-x1)**2+(y2-y1)**2)",
                          success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata,
@@ -1868,7 +1868,7 @@ class Feynman(Benchmark):
                              "points, and unchanged when both points are shifted or rotated together."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_4v, None, dataset_name="II.6.15b", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_4v, None, dataset_name="II.6.15b", ranking_function="rmse", budget=100000,
                          ground_truth=["(", "X_1", "/", "(", "4", "*", "pi", "*", "X_0", ")", ")", "*", "3", "*", "cos",
                                        "(", "X_2", ")", "*", "sin", "(", "X_2", ")", "/", "X_3", "^3"],
                          original_equation="Ef = p_d/(4*pi*epsilon)*3*cos(theta)*sin(theta)/r**3",
@@ -1889,7 +1889,7 @@ class Feynman(Benchmark):
                              "under theta -> pi - theta, and decays rapidly with distance."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_2v, None, dataset_name="I.12.1", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_2v, None, dataset_name="I.12.1", ranking_function="rmse", budget=100000,
                          ground_truth=["X_0", "*", "X_1"], original_equation="F = mu*Nn", success_threshold=1e-7,
                          seed=seed, dataset_metadata=self.metadata,
                          samplers=[UniformSampling(1, 5),
@@ -1903,7 +1903,7 @@ class Feynman(Benchmark):
                              "depend on the contact area or the sliding speed."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_5v, None, dataset_name="II.34.29b", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_5v, None, dataset_name="II.34.29b", ranking_function="rmse", budget=100000,
                          ground_truth=["X_0", "*", "X_3", "*", "X_4", "*", "X_2", "/", "(", "X_1", "/", "(", "2", "*",
                                        "pi", ")", ")"], original_equation="E_n = g_*mom*B*Jz/(h/(2*pi))",
                          success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata,
@@ -1925,7 +1925,7 @@ class Feynman(Benchmark):
                              "component and vanishes without field."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_4v, None, dataset_name="I.13.4", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_4v, None, dataset_name="I.13.4", ranking_function="rmse", budget=100000,
                          ground_truth=["0.5", "*", "X_0", "*", "(", "X_1", "^2", "+", "X_2", "^2", "+", "X_3", "^2",
                                        ")"], original_equation="K = 1/2*m*(v**2+u**2+w**2)", success_threshold=1e-7,
                          seed=seed, dataset_metadata=self.metadata,
@@ -1945,7 +1945,7 @@ class Feynman(Benchmark):
                              "for a body at rest."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_4v, None, dataset_name="I.39.22", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_4v, None, dataset_name="I.39.22", ranking_function="rmse", budget=100000,
                          ground_truth=["X_0", "*", "X_3", "*", "X_1", "/", "X_2"], original_equation="pr = n*kb*T/V",
                          success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata,
                          samplers=[UniformSampling(1, 5),
@@ -1963,7 +1963,7 @@ class Feynman(Benchmark):
                              "volume, and does not depend on the kind of molecule."
                          ),
                          data_source=data_source)
-        self.add_dataset(sl_3v, None, dataset_name="I.14.3", ranking_function="rmse", max_evaluations=100000,
+        self.add_dataset(sl_3v, None, dataset_name="I.14.3", ranking_function="rmse", budget=100000,
                          ground_truth=["X_0", "*", "X_1", "*", "X_2"], original_equation="U = m*g*z",
                          success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata,
                          samplers=[UniformSampling(1, 5),

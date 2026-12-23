@@ -60,6 +60,7 @@ the `stacklevel` of warnings; the indentation of `grid.json`;
 **Behaviour**
 - Saves the refitted result Dataset.evaluate_approach returns, full or compact. → `run_saves_same_result_as_evaluate_approach`
 - Callback events carry the job's names, limits, seed and experiment id. → `run_events_describe_the_job`
+- A budget on steps with an own search raises before a checkpoint is written. → `step_budget_needs_the_step_interface`
 - Adapts per adaptation_scope; "once" reuses a state path. → `run_adapts_as_scope_says`
 - An "experiment" job adapts on the dataset's X, knowledge and constraints. → `run_adapts_on_the_dataset_task`
 - The job's lock is held while it adapts and searches. → `lock_is_held_during_adaptation_and_search`
@@ -260,6 +261,8 @@ the `stacklevel` of warnings; the indentation of `grid.json`;
 - state=None lists every selected job, [] none; summary and table unchanged.
   → `progress_prints_summary_table_and_jobs[state-none-lists-all]`, `progress_prints_summary_table_and_jobs[state-empty-lists-none]`
 - A running job's line shows calls/budget from its checkpoint. → `progress_prints_summary_table_and_jobs[running-with-checkpoint]`
+- Besides the calls a job shows the limit it is closest to reaching. → `progress_shows_the_closest_limit`
+- A cell counts all its finished seeds; noise_kind leaves out the other kinds. → `progress_counts_seeds_and_filters_noise_kind`
 - by="dataset" puts datasets in columns; filters narrow summary and table. → `progress_prints_summary_table_and_jobs[filtered-by-dataset]`
 - With several noise conditions: a noise axis, "N noise conditions", noise labels in the list, a Total row.
   → `noise_commands_and_progress`
@@ -316,6 +319,7 @@ the `stacklevel` of warnings; the indentation of `grid.json`;
   → `from_dict_warns_but_loads`
 - One warning lists each unimportable class once. (decided) → `from_dict_warning_lists_each_missing_class_once`
 - A dotless built-in alias in a *_class key is not reported as unimportable. → `from_dict_builtin_alias_not_warned`
+- A grid of 2.0 with a TimeLimitCallback loads without a warning, as a time budget. → `from_dict_converts_time_limit_callback`
 
 **Raises**
 - ValueError: no results_dir for a dict, a zip path, not a recipe, bad format_version, compact top_k

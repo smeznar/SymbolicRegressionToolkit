@@ -33,7 +33,7 @@ print("Fresh data:", nguyen.create_dataset("NG-5", n_samples=500, seed=1).X.shap
 
 # ------------------------------------------------- Running an approach ------------------------------------------
 # Each experiment stops at the success threshold or when the budget runs out (100 000 for Nguyen; lowered here).
-dataset.max_evaluations = 2000
+dataset.budget = 2000
 results = dataset.evaluate_approach(ProGED(), num_experiments=3, initial_seed=0, top_k=20)
 results.print_results()
 
@@ -71,5 +71,5 @@ results = dataset.evaluate_approach(
 
 # A larger budget afterwards: the result is the same as a run that had it from the start.
 path = results[0].checkpoint["path"]
-extended = dataset.extend_run(ProGED(), path, max_evaluations=4000)
+extended = dataset.extend_run(ProGED(), path, budget=4000)
 print("\nExtended:", results[0].evaluation_calls, "->", extended[0].evaluation_calls)
