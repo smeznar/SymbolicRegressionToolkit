@@ -3793,8 +3793,11 @@ expressions from a grammar:</p>
 <li><code>stop(reason)</code> ends the search early, e.g. when the search space is exhausted; the reason is
   saved as the result's <code>stop_reason</code>.</li>
 </ul>
-<p>The approach must not read the answer: <code>evaluator.ground_truth</code> and the targets <code>evaluator.y</code>
-are there for the framework.</p>
+<p>Evaluate expressions only through <code>evaluate_expr</code>, so that the budget and the run's history cover all
+of them. The approach must not read the answer, <code>evaluator.ground_truth</code>. Reading the targets
+<code>evaluator.y</code> is allowed but discouraged, because the budget does not limit what the approach computes
+from them. It is recorded: the result then has <code>targets_accessed=True</code> and <code>print_results</code> says so.
+Report such runs separately.</p>
 <h2 id="a-step-approach">A step approach</h2>
 <p>With the step interface, the framework runs the loop and the approach writes three methods:</p>
 <ul>
