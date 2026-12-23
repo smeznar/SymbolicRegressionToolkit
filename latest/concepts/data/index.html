@@ -3846,10 +3846,10 @@ imports the class named in the config, only load configs you trust.</p>
     <div class="doc doc-contents first">
 
         <p>Persistent on-disk cache for benchmark datasets.</p>
-<p>Datasets live under <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;data_root&lt;/span&gt;" href="../../references/dataset/data_cache/#SRToolkit.dataset.data_cache.data_root">data_root</a> (a per-user data folder)
-as <code>&lt;benchmark&gt;/&lt;version_slug&gt;/&lt;key&gt;.npz</code>, where the version slug replaces <code>.</code> and <code>-</code> with
-<code>_</code> (<code>"1.0.0"</code> becomes <code>1_0_0</code>). A dataset's test and aux data sit in a folder named after
-it: <code>&lt;key&gt;/test.npz</code> and <code>&lt;key&gt;/aux/&lt;name&gt;.npz</code>.</p>
+<p>Datasets live under <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;data_root&lt;/span&gt;" href="../../references/dataset/data_cache/#SRToolkit.dataset.data_cache.data_root">data_root</a> (a per-user data folder, or
+<code>$SRTOOLKIT_DATA_DIR/data</code>) as <code>&lt;benchmark&gt;/&lt;version_slug&gt;/&lt;key&gt;.npz</code>, where the version slug
+replaces <code>.</code> and <code>-</code> with <code>_</code> (<code>"1.0.0"</code> becomes <code>1_0_0</code>). A dataset's test and aux data
+sit in a folder named after it: <code>&lt;key&gt;/test.npz</code> and <code>&lt;key&gt;/aux/&lt;name&gt;.npz</code>.</p>
 <p>Drift detection: next to each file, a <code>.meta.json</code> sidecar records a hash of the parts of the
 dataset config that generate the data: its data source, its samplers (in its background
 knowledge) and its ground truth. When a dataset is loaded with a config
