@@ -3657,7 +3657,7 @@ noise, e.g. <code>NG-1_gaussian0.01</code>):</p>
   &lt;/span&gt;" href="../../references/experiments/experiment_grid/#SRToolkit.experiments.experiment_grid.ExperimentJob.status">ExperimentJob.status</a> reads the job's
 state from these files, and running an unfinished job again resumes it from its checkpoint.
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;extend&lt;/span&gt;" href="../../references/experiments/experiment_grid/#SRToolkit.experiments.experiment_grid.ExperimentJob.extend">ExperimentJob.extend</a> continues a
-job's run with new limits (a larger budget, a longer time limit); a done job can be extended only
+job's run with new limits (e.g. a larger budget); a done job can be extended only
 if its checkpoint was kept, and stays done with its old result until the extension finishes. The
 grid and <code>grid.json</code> keep the limits the grid was created with. Reading a running job's
 checkpoint from another node over a network filesystem is not guaranteed to work.</p>

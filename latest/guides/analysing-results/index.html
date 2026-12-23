@@ -3718,16 +3718,16 @@ on new data. The examples use three runs of ProGED on Nguyen-6:</p>
 <a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.dataset</span><span class="w"> </span><span class="kn">import</span> <span class="n">Nguyen</span>
 <a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>
 <a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="n">dataset</span> <span class="o">=</span> <span class="n">Nguyen</span><span class="p">()</span><span class="o">.</span><span class="n">create_dataset</span><span class="p">(</span><span class="s2">"NG-6"</span><span class="p">)</span>  <span class="c1"># y = sin(x) + sin(x + x^2)</span>
-<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="n">dataset</span><span class="o">.</span><span class="n">max_evaluations</span> <span class="o">=</span> <span class="mi">2000</span>
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="n">dataset</span><span class="o">.</span><span class="n">budget</span> <span class="o">=</span> <span class="mi">2000</span>
 <a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="n">results</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">evaluate_approach</span><span class="p">(</span><span class="n">ProGED</span><span class="p">(),</span> <span class="n">num_experiments</span><span class="o">=</span><span class="mi">3</span><span class="p">,</span> <span class="n">initial_seed</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">verbose</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 </code></pre></div>
 <h2 id="one-result-per-experiment">One result per experiment</h2>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="k">for</span> <span class="n">result</span> <span class="ow">in</span> <span class="n">results</span><span class="p">:</span>
 <a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">result</span><span class="o">.</span><span class="n">best_expr</span><span class="si">}</span><span class="s2">  error=</span><span class="si">{</span><span class="n">result</span><span class="o">.</span><span class="n">min_error</span><span class="si">:</span><span class="s2">.3g</span><span class="si">}</span><span class="s2">  stop=</span><span class="si">{</span><span class="n">result</span><span class="o">.</span><span class="n">stop_reason</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
 </code></pre></div>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>sin(X_0+(sin(X_0+X_0/X_0))/(X_0+X_0))  error=0.694  stop=max_evaluations
-<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>sin(X_0)  error=0.697  stop=max_evaluations
-<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>sin(X_0*X_0/(X_0))  error=0.697  stop=max_evaluations
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>sin(X_0+(sin(X_0+X_0/X_0))/(X_0+X_0))  error=0.694  stop=budget:proposed
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>sin(X_0)  error=0.697  stop=budget:proposed
+<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>sin(X_0*X_0/(X_0))  error=0.697  stop=budget:proposed
 </code></pre></div>
 <p>Each result also has <code>success</code>, <code>evaluation_calls</code>, <code>num_evaluated</code> and <code>wall_time</code>.
 <code>results.print_results()</code> prints them all, and <code>detailed=True</code> adds the models on the
@@ -3831,7 +3831,7 @@ The statuses are explained in <a href="../../concepts/evaluator/">The evaluator<
 <a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a>Best expression: sin(X_0+(sin(X_0+X_0/X_0))/(X_0+X_0))
 <a id="__codelineno-13-4" name="__codelineno-13-4" href="#__codelineno-13-4"></a>Error: 0.6944745824926785
 <a id="__codelineno-13-5" name="__codelineno-13-5" href="#__codelineno-13-5"></a>Evaluated: 2000 expressions | Calls: 2000 | Success: False
-<a id="__codelineno-13-6" name="__codelineno-13-6" href="#__codelineno-13-6"></a>Stopped: max_evaluations
+<a id="__codelineno-13-6" name="__codelineno-13-6" href="#__codelineno-13-6"></a>Stopped: budget:proposed
 <a id="__codelineno-13-7" name="__codelineno-13-7" href="#__codelineno-13-7"></a>Wall time: 3.770s
 <a id="__codelineno-13-8" name="__codelineno-13-8" href="#__codelineno-13-8"></a>
 <a id="__codelineno-13-9" name="__codelineno-13-9" href="#__codelineno-13-9"></a>--- ExpressionSimplifier ---

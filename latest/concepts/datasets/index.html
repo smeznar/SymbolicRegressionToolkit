@@ -3704,7 +3704,7 @@ separate arguments and gathered into one
   &lt;/span&gt;" href="../../references/dataset/background_knowledge/#SRToolkit.dataset.background_knowledge.BackgroundKnowledge">BackgroundKnowledge</a>, available as
 <code>dataset.background_knowledge</code>. Advisory constraints only record violations.</p>
 <p>The objective is how expressions are scored: the ranking function, the success threshold, the
-evaluation budget and the <code>required_constraints</code>. An expression that breaks a required constraint
+budget of each run and the <code>required_constraints</code>. An expression that breaks a required constraint
 is rejected with error <code>+inf</code>. The <code>max_constants</code> (8 by default) and <code>max_expr_length</code> (no
 limit by default) arguments are added to <code>required_constraints</code> as
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;MaxConstants&lt;/span&gt;" href="../../references/utils/expression_constraints/#SRToolkit.utils.expression_constraints.MaxConstants">MaxConstants</a> and
@@ -3728,14 +3728,14 @@ ranking and the answer, <a class="autorefs autorefs-internal" title="&lt;code cl
       &lt;small class=&quot;doc doc-label doc-label-property&quot;&gt;&lt;code&gt;property&lt;/code&gt;&lt;/small&gt;
   &lt;/span&gt;" href="../../references/dataset/dataset/#SRToolkit.dataset.dataset.Dataset.original_equation">original_equation</a>.</p>
 <h2 id="SRToolkit.dataset.dataset--file-format">File format</h2>
-<p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;to_dict&lt;/span&gt;" href="../../references/dataset/dataset/#SRToolkit.dataset.dataset.Dataset.to_dict">to_dict</a> writes format 5.
+<p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;to_dict&lt;/span&gt;" href="../../references/dataset/dataset/#SRToolkit.dataset.dataset.Dataset.to_dict">to_dict</a> writes format 6.
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;from_dict&lt;/span&gt;
 
 
   &lt;span class=&quot;doc doc-labels&quot;&gt;
       &lt;small class=&quot;doc doc-label doc-label-classmethod&quot;&gt;&lt;code&gt;classmethod&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt;" href="../../references/dataset/dataset/#SRToolkit.dataset.dataset.Dataset.from_dict">from_dict</a> also reads formats 2–4 of earlier
-releases, with the same objective; saving the result writes format 5.</p>
+  &lt;/span&gt;" href="../../references/dataset/dataset/#SRToolkit.dataset.dataset.Dataset.from_dict">from_dict</a> also reads formats 2–5 of earlier
+releases, with the same objective; saving the result writes format 6.</p>
 
 
 

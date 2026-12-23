@@ -3738,7 +3738,7 @@ jobs are never run again, and interrupted ones resume.</p>
 <a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="n">nguyen</span> <span class="o">=</span> <span class="n">Nguyen</span><span class="p">()</span>
 <a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="n">datasets</span> <span class="o">=</span> <span class="p">[</span><span class="n">nguyen</span><span class="o">.</span><span class="n">create_dataset</span><span class="p">(</span><span class="n">name</span><span class="p">)</span> <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="p">[</span><span class="s2">"NG-1"</span><span class="p">,</span> <span class="s2">"NG-8"</span><span class="p">]]</span>
 <a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="k">for</span> <span class="n">dataset</span> <span class="ow">in</span> <span class="n">datasets</span><span class="p">:</span>
-<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>    <span class="n">dataset</span><span class="o">.</span><span class="n">max_evaluations</span> <span class="o">=</span> <span class="mi">2000</span>
+<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>    <span class="n">dataset</span><span class="o">.</span><span class="n">budget</span> <span class="o">=</span> <span class="mi">2000</span>
 <a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>
 <a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a><span class="n">proged</span><span class="p">,</span> <span class="n">noskip</span> <span class="o">=</span> <span class="n">ProGED</span><span class="p">(),</span> <span class="n">ProGED</span><span class="p">(</span><span class="n">skip_evaluated</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"ProGED-noskip"</span><span class="p">)</span>
 <a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a><span class="n">grid</span> <span class="o">=</span> <span class="n">ExperimentGrid</span><span class="p">(</span>
@@ -3835,7 +3835,7 @@ Ctrl-C or SIGTERM) or <code>"crashed"</code>. Running an interrupted or crashed 
 checkpoint; nothing else is needed after a crash, a timeout or a killed process. To run a done
 job again from scratch, use <code>job.run(rerun=True)</code>.</p>
 <p>To give finished jobs a larger budget later, create the grid with <code>keep_checkpoint=True</code> and
-extend them: <code>job.extend(max_evaluations=50_000)</code> continues the run where it stopped, as
+extend them: <code>job.extend(budget=50_000)</code> continues the run where it stopped, as
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;extend_run&lt;/span&gt;" href="../../references/dataset/dataset/#SRToolkit.dataset.dataset.Dataset.extend_run">Dataset.extend_run</a> does.</p>
 <h2 id="approaches-that-adapt-once">Approaches that adapt once</h2>
 <p>Some approaches learn something from the task before they search. EDHiE, for example, trains a
