@@ -3921,8 +3921,9 @@ per operator precedence level: <code>E</code> (additive), <code>F</code> (multip
 <code>L_p</code> for a custom precedence <code>p</code>; only levels with operators are created. The lowest level is
 the start symbol. The chain ends in <code>T</code> (a term), which expands to <code>V</code> (variables), <code>K</code>
 (constants) or <code>R</code> (prefix functions, postfix functions and brackets around the start symbol).
-Weights are heuristics (recursion about 30 % at <code>E</code>, 40 % at <code>F</code> and custom levels, 5 % at
-<code>B</code>). The grammar is unambiguous with respect to
+Weights are heuristics: recursion about 30 % at <code>E</code>, 40 % at <code>F</code> and custom levels, 5 % at
+<code>B</code>, and the free constant four times as likely as each named constant (<code>pi</code> and <code>1</code>
+included). The grammar is unambiguous with respect to
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;tokens_to_tree&lt;/span&gt;" href="../../references/utils/expression_tree/#SRToolkit.utils.expression_tree.tokens_to_tree">tokens_to_tree</a>: every operator level recurses on
 the left, matching the parser's left grouping (<code>a ^ b ^ c</code> is <code>(a ^ b) ^ c</code>), and postfix
 functions bracket their argument (<code>( E ) ^2</code>).</p>

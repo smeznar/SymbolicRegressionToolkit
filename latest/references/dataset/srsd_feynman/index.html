@@ -3645,8 +3645,15 @@
 <p>The 100 Feynman equations and 20 bonus equations, re-designed by Matsubara et al. with
 realistic sampling ranges per variable (log-uniform, uniform, or integer, with sign
 constraints).</p>
+<p>All datasets offer the same symbols, whatever their equation needs: operators, functions,
+<code>pi</code>, <code>1</code>, a free constant within [-10, 10] and the physical constants <code>c</code>, <code>G</code>, <code>h</code>,
+<code>hbar</code>, <code>k_B</code>, <code>eps_0</code> and <code>m_e</code>. With them every equation can be fitted below its
+<code>success_threshold</code>. On 14 datasets success says little about whether the equation was found
+(see Notes).</p>
 <p>Each dataset's data (10,000 rows) is downloaded from the SRToolkit repository the first time it
-is built; if the download fails, it is sampled from the dataset's samplers.
+is built; if the download fails, it is sampled from the dataset's samplers. The same holds for
+its test split of 2,000 other rows from the same input ranges, which every finished run is scored
+on (<code>test_rmse</code>).
 Data is built once per dataset and cached; to apply changed arguments to it, call
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;refresh&lt;/span&gt;" href="../dataset/#SRToolkit.dataset.dataset.Dataset.refresh">Dataset.refresh</a>, or pass <code>n_samples</code> and <code>seed</code>
 to <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;create_dataset&lt;/span&gt;" href="../benchmark/#SRToolkit.dataset.benchmark.Benchmark.create_dataset">create_dataset</a> for a fresh, uncached
@@ -3662,7 +3669,7 @@ draw.</p>
 )
           –
           <div class="doc-md-description">
-            <p>Rows to sample per dataset when the data is sampled rather than downloaded.
+            <p>Training rows to sample per dataset when the data is sampled rather than downloaded.
 Defaults to <code>10000</code>, the size of the downloaded data.</p>
           </div>
         </li>
@@ -3691,15 +3698,6 @@ experiments. Defaults to <code>42</code>.</p>
     </ul>
 
 
-<details class="warning" open>
-  <summary>Warning</summary>
-  <p>Every dataset uses <code>success_threshold=1e-7</code> on the absolute RMSE, while the scale of <code>y</code>
-ranges from below 1e-30 to above 1e30. On about a quarter of the datasets the best constant
-already scores below the threshold, and on those with the largest targets (e.g.
-<code>SRSD II.6.15a</code>, <code>SRSD III.19.51</code>) rounding alone can push the ground truth above it.
-Read success rates on this benchmark with care.</p>
-</details>
-
 <details class="see-also" open>
   <summary>See Also</summary>
   <ul>
@@ -3717,6 +3715,31 @@ Read success rates on this benchmark with care.</p>
 <a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="go">120</span>
 </code></pre></div>
 
+
+<details class="notes" open>
+  <summary>Notes</summary>
+  <p><strong>Thresholds.</strong> Each <code>success_threshold</code> is an RMSE of <code>1e-10 * std(y)</code> of the downloaded
+data, or higher where rounding or the constant fit cannot get that low (<code>I.41.16</code>,
+<code>II.11.27</code>, <code>II.11.28</code>, <code>III.4.32</code>, <code>III.4.33</code>, <code>Bonus 1</code>). Set your own for data
+sampled from other ranges.</p>
+<p><strong>Where success says little.</strong> The data is kept as published, so:</p>
+<ul>
+<li>on <code>I.41.16</code>, <code>II.36.38</code>, <code>III.4.32</code>, <code>III.9.52</code>, <code>III.14.14</code>, <code>III.17.37</code>,
+  <code>Bonus 4</code>, <code>Bonus 11</code>, <code>Bonus 12</code>, <code>Bonus 16</code> and <code>Bonus 17</code>, part of the equation
+  has almost no effect on <code>y</code>, and a simpler, wrong expression also succeeds;</li>
+<li>on <code>II.11.27</code> and <code>II.11.28</code>, <code>1 + C*n*alpha</code> in place of <code>1/(1 - C*n*alpha)</code> also
+  succeeds;</li>
+<li>on <code>III.15.12</code>, <code>y</code> is mostly rounding error, and an equivalent form of the equation
+  can fail;</li>
+<li>on <code>III.12.43</code>, whose only input is an integer from 1 to 99, the test split holds no value
+  that is not in the training data.</li>
+</ul>
+<p><strong>Where the right equation can fail.</strong> <code>h/(2*pi)</code> and <code>hbar</code> differ by 0.001 % (<code>h</code> is
+rounded more), so only the one an equation was made with succeeds. <code>Bonus 1</code> is hard to fit
+as <code>sin(C*theta)^2</code>, but not as <code>1 - cos(theta)</code>. Leave the evaluator setting
+<code>fold_constants</code> at <code>"none"</code>: folding <code>C/k_B</code> into one <code>C</code> puts its value out of the
+bounds.</p>
+</details>
 
 <details class="references" open>
   <summary>References</summary>
@@ -3736,27 +3759,27 @@ Read success rates on this benchmark with care.</p>
 
                   <details class="mkdocstrings-source">
                     <summary>Source code in <code>SRToolkit/dataset/srsd_feynman.py</code></summary>
-                    <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-90"> 90</a></span>
-<span class="normal"><a href="#SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-91"> 91</a></span>
-<span class="normal"><a href="#SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-92"> 92</a></span>
-<span class="normal"><a href="#SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-93"> 93</a></span>
-<span class="normal"><a href="#SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-94"> 94</a></span>
-<span class="normal"><a href="#SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-95"> 95</a></span>
-<span class="normal"><a href="#SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-96"> 96</a></span>
-<span class="normal"><a href="#SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-97"> 97</a></span>
-<span class="normal"><a href="#SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-98"> 98</a></span>
-<span class="normal"><a href="#SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-99"> 99</a></span>
-<span class="normal"><a href="#SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-100">100</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-90" name="SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-90"></a><span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span>
-<a id="SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-91" name="SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-91"></a>    <span class="bp">self</span><span class="p">,</span>
-<a id="SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-92" name="SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-92"></a>    <span class="n">n_samples</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">10000</span><span class="p">,</span>
-<a id="SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-93" name="SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-93"></a>    <span class="n">seed</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="mi">42</span><span class="p">,</span>
-<a id="SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-94" name="SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-94"></a>    <span class="n">force_generate</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
-<a id="SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-95" name="SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-95"></a><span class="p">):</span>
-<a id="SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-96" name="SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-96"></a>    <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="s2">"SRSD_Feynman"</span><span class="p">,</span> <span class="n">version</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">__data_version__</span><span class="p">)</span>
-<a id="SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-97" name="SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-97"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_n_samples</span> <span class="o">=</span> <span class="n">n_samples</span>
-<a id="SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-98" name="SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-98"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_seed</span> <span class="o">=</span> <span class="n">seed</span>
-<a id="SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-99" name="SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-99"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_force_generate</span> <span class="o">=</span> <span class="n">force_generate</span>
-<a id="SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-100" name="SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-100"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_populate</span><span class="p">()</span>
+                    <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-114">114</a></span>
+<span class="normal"><a href="#SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-115">115</a></span>
+<span class="normal"><a href="#SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-116">116</a></span>
+<span class="normal"><a href="#SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-117">117</a></span>
+<span class="normal"><a href="#SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-118">118</a></span>
+<span class="normal"><a href="#SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-119">119</a></span>
+<span class="normal"><a href="#SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-120">120</a></span>
+<span class="normal"><a href="#SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-121">121</a></span>
+<span class="normal"><a href="#SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-122">122</a></span>
+<span class="normal"><a href="#SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-123">123</a></span>
+<span class="normal"><a href="#SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-124">124</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-114" name="SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-114"></a><span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span>
+<a id="SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-115" name="SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-115"></a>    <span class="bp">self</span><span class="p">,</span>
+<a id="SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-116" name="SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-116"></a>    <span class="n">n_samples</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">10000</span><span class="p">,</span>
+<a id="SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-117" name="SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-117"></a>    <span class="n">seed</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="mi">42</span><span class="p">,</span>
+<a id="SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-118" name="SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-118"></a>    <span class="n">force_generate</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+<a id="SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-119" name="SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-119"></a><span class="p">):</span>
+<a id="SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-120" name="SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-120"></a>    <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="s2">"SRSD_Feynman"</span><span class="p">,</span> <span class="n">version</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">__data_version__</span><span class="p">)</span>
+<a id="SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-121" name="SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-121"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_n_samples</span> <span class="o">=</span> <span class="n">n_samples</span>
+<a id="SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-122" name="SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-122"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_seed</span> <span class="o">=</span> <span class="n">seed</span>
+<a id="SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-123" name="SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-123"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_force_generate</span> <span class="o">=</span> <span class="n">force_generate</span>
+<a id="SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-124" name="SRToolkit.dataset.srsd_feynman.SRSD_Feynman--source--__codelineno-0-124"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">_populate</span><span class="p">()</span>
 </code></pre></div></td></tr></table></div>
                   </details>
 

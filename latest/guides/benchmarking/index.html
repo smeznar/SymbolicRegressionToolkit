@@ -3706,7 +3706,7 @@ one as a <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-s
 </code></pre></div>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>['NG-9', 'NG-10']
 <a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>(10000, 1) (10000,) y = sin(x^2)*cos(x)-1
-<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>Symbols: +, -, *, /, sqrt, sin, cos, exp, log, ^2, ^3, X_0
+<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>Symbols: +, -, *, /, sqrt, sin, cos, exp, ln, ^2, ^3, X_0
 <a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>Input distribution:
 <a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a>  X_0: uniform on [-20, 20]
 <a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a>Enforced constraints (expressions that break them are rejected):
@@ -3722,15 +3722,24 @@ its cached data and results stay apart from those of <code>NG-5</code>:</p>
 </code></pre></div>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>(500, 1)
 </code></pre></div>
+<p>Each dataset also has a test set, 2000 other rows from the same input ranges, in <code>dataset.test_X</code>
+and <code>dataset.test_y</code>. The search never sees it; finished runs are scored on it, as <code>test_rmse</code>
+(see <a href="../analysing-results/">Analysing Results</a>). To see how expressions behave outside the training
+range, replace it with rows from another range:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="n">wider</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">resample_test</span><span class="p">(</span><span class="mi">2000</span><span class="p">,</span> <span class="n">samplers</span><span class="o">=</span><span class="p">[(</span><span class="mi">20</span><span class="p">,</span> <span class="mi">40</span><span class="p">)],</span> <span class="n">seed</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>  <span class="c1"># trained on [-20, 20]</span>
+<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="nb">print</span><span class="p">(</span><span class="n">wider</span><span class="o">.</span><span class="n">test_X</span><span class="o">.</span><span class="n">shape</span><span class="p">,</span> <span class="n">wider</span><span class="o">.</span><span class="n">test_X</span><span class="o">.</span><span class="n">min</span><span class="p">()</span> <span class="o">&gt;=</span> <span class="mi">20</span><span class="p">)</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>(2000, 1) True
+</code></pre></div>
 <h2 id="running-an-approach">Running an approach</h2>
 <p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;evaluate_approach&lt;/span&gt;" href="../../references/dataset/dataset/#SRToolkit.dataset.dataset.Dataset.evaluate_approach">evaluate_approach</a> runs independent
 experiments, seeded <code>initial_seed</code>, <code>initial_seed + 1</code>, ... Each one stops when an expression's
 error falls below the dataset's <code>success_threshold</code> or its <code>budget</code> runs out
 (100 000 for Nguyen):</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.approaches</span><span class="w"> </span><span class="kn">import</span> <span class="n">ProGED</span>
-<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>
-<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="n">dataset</span><span class="o">.</span><span class="n">budget</span> <span class="o">=</span> <span class="mi">2000</span>
-<a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="n">results</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">evaluate_approach</span><span class="p">(</span><span class="n">ProGED</span><span class="p">(),</span> <span class="n">num_experiments</span><span class="o">=</span><span class="mi">5</span><span class="p">,</span> <span class="n">initial_seed</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">top_k</span><span class="o">=</span><span class="mi">20</span><span class="p">)</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.approaches</span><span class="w"> </span><span class="kn">import</span> <span class="n">ProGED</span>
+<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>
+<a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a><span class="n">dataset</span><span class="o">.</span><span class="n">budget</span> <span class="o">=</span> <span class="mi">2000</span>
+<a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a><span class="n">results</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">evaluate_approach</span><span class="p">(</span><span class="n">ProGED</span><span class="p">(),</span> <span class="n">num_experiments</span><span class="o">=</span><span class="mi">5</span><span class="p">,</span> <span class="n">initial_seed</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">top_k</span><span class="o">=</span><span class="mi">20</span><span class="p">)</span>
 </code></pre></div>
 <p><code>top_k</code> is the number of best expressions kept per experiment. Every evaluated expression is kept
 too (<code>keep_all_models=True</code>), which the analysis methods use; pass <code>keep_all_models=False</code> for
@@ -3743,28 +3752,36 @@ long runs (several days) that would not fit in memory.</p>
       &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
   &lt;/span&gt;" href="../../references/utils/types/#SRToolkit.utils.types.Budget">Budget</a> can limit other things too, and ends the run at the first
 limit it reaches:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.utils.types</span><span class="w"> </span><span class="kn">import</span> <span class="n">Budget</span>
-<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>
-<a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="n">dataset</span><span class="o">.</span><span class="n">budget</span> <span class="o">=</span> <span class="n">Budget</span><span class="p">(</span><span class="n">scored</span><span class="o">=</span><span class="mi">2000</span><span class="p">,</span> <span class="n">time</span><span class="o">=</span><span class="mi">3600</span><span class="p">)</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.utils.types</span><span class="w"> </span><span class="kn">import</span> <span class="n">Budget</span>
+<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>
+<a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a><span class="n">dataset</span><span class="o">.</span><span class="n">budget</span> <span class="o">=</span> <span class="n">Budget</span><span class="p">(</span><span class="n">scored</span><span class="o">=</span><span class="mi">2000</span><span class="p">,</span> <span class="n">time</span><span class="o">=</span><span class="mi">3600</span><span class="p">)</span>
 </code></pre></div>
 <p>This stops a run after 2000 distinct expressions were scored, or after an hour. Compare approaches
 under the same budget, and prefer a count to a time limit, which makes runs impossible to reproduce
 exactly. The counts are explained in <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.utils.types&lt;/span&gt;" href="../../references/utils/types/#SRToolkit.utils.types">What is counted</a>.</p>
+<p>To change how expressions are scored, make a copy with
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;replace&lt;/span&gt;" href="../../references/dataset/dataset/#SRToolkit.dataset.dataset.Dataset.replace">replace</a>. This one is ranked by
+<a href="../../concepts/measures/">BED</a>, which compares the behavior of expressions instead of fitting them:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="n">bed_dataset</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="n">ranking_function</span><span class="o">=</span><span class="s2">"bed"</span><span class="p">,</span> <span class="n">budget</span><span class="o">=</span><span class="mi">500</span><span class="p">)</span>
+<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="n">bed_results</span> <span class="o">=</span> <span class="n">bed_dataset</span><span class="o">.</span><span class="n">evaluate_approach</span><span class="p">(</span><span class="n">ProGED</span><span class="p">(),</span> <span class="n">num_experiments</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">initial_seed</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+</code></pre></div>
+<p>A new ranking also resets the success threshold to its own default, because the benchmark's threshold
+is an RMSE. <code>replace</code> takes a <code>success_threshold</code> and <code>settings</code> as well.</p>
 <h2 id="watching-and-stopping-a-run">Watching and stopping a run</h2>
 <p>Callbacks receive an event for each evaluated expression and each new best one, and can stop the
 run. Pass them to <code>evaluate_approach</code>:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.evaluation.callbacks</span><span class="w"> </span><span class="kn">import</span> <span class="n">EarlyStoppingCallback</span><span class="p">,</span> <span class="n">LoggingCallback</span><span class="p">,</span> <span class="n">ProgressBarCallback</span>
-<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.utils.types</span><span class="w"> </span><span class="kn">import</span> <span class="n">Budget</span>
-<a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a>
-<a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a><span class="n">results</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">evaluate_approach</span><span class="p">(</span>
-<a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a>    <span class="n">ProGED</span><span class="p">(),</span>
-<a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a>    <span class="n">num_experiments</span><span class="o">=</span><span class="mi">5</span><span class="p">,</span>
-<a id="__codelineno-7-7" name="__codelineno-7-7" href="#__codelineno-7-7"></a>    <span class="n">callbacks</span><span class="o">=</span><span class="p">[</span>
-<a id="__codelineno-7-8" name="__codelineno-7-8" href="#__codelineno-7-8"></a>        <span class="n">ProgressBarCallback</span><span class="p">(),</span>
-<a id="__codelineno-7-9" name="__codelineno-7-9" href="#__codelineno-7-9"></a>        <span class="n">EarlyStoppingCallback</span><span class="p">(</span><span class="n">budget</span><span class="o">=</span><span class="n">Budget</span><span class="p">(</span><span class="n">time</span><span class="o">=</span><span class="mi">600</span><span class="p">)),</span>  <span class="c1"># 10 minutes</span>
-<a id="__codelineno-7-10" name="__codelineno-7-10" href="#__codelineno-7-10"></a>        <span class="n">LoggingCallback</span><span class="p">(</span><span class="s2">"logs/</span><span class="si">{dataset_name}</span><span class="s2">_</span><span class="si">{seed}</span><span class="s2">.log"</span><span class="p">),</span>
-<a id="__codelineno-7-11" name="__codelineno-7-11" href="#__codelineno-7-11"></a>    <span class="p">],</span>
-<a id="__codelineno-7-12" name="__codelineno-7-12" href="#__codelineno-7-12"></a><span class="p">)</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.evaluation.callbacks</span><span class="w"> </span><span class="kn">import</span> <span class="n">EarlyStoppingCallback</span><span class="p">,</span> <span class="n">LoggingCallback</span><span class="p">,</span> <span class="n">ProgressBarCallback</span>
+<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.utils.types</span><span class="w"> </span><span class="kn">import</span> <span class="n">Budget</span>
+<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a>
+<a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a><span class="n">results</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">evaluate_approach</span><span class="p">(</span>
+<a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a>    <span class="n">ProGED</span><span class="p">(),</span>
+<a id="__codelineno-10-6" name="__codelineno-10-6" href="#__codelineno-10-6"></a>    <span class="n">num_experiments</span><span class="o">=</span><span class="mi">5</span><span class="p">,</span>
+<a id="__codelineno-10-7" name="__codelineno-10-7" href="#__codelineno-10-7"></a>    <span class="n">callbacks</span><span class="o">=</span><span class="p">[</span>
+<a id="__codelineno-10-8" name="__codelineno-10-8" href="#__codelineno-10-8"></a>        <span class="n">ProgressBarCallback</span><span class="p">(),</span>
+<a id="__codelineno-10-9" name="__codelineno-10-9" href="#__codelineno-10-9"></a>        <span class="n">EarlyStoppingCallback</span><span class="p">(</span><span class="n">budget</span><span class="o">=</span><span class="n">Budget</span><span class="p">(</span><span class="n">time</span><span class="o">=</span><span class="mi">600</span><span class="p">)),</span>  <span class="c1"># 10 minutes</span>
+<a id="__codelineno-10-10" name="__codelineno-10-10" href="#__codelineno-10-10"></a>        <span class="n">LoggingCallback</span><span class="p">(</span><span class="s2">"logs/</span><span class="si">{dataset_name}</span><span class="s2">_</span><span class="si">{seed}</span><span class="s2">.log"</span><span class="p">),</span>
+<a id="__codelineno-10-11" name="__codelineno-10-11" href="#__codelineno-10-11"></a>    <span class="p">],</span>
+<a id="__codelineno-10-12" name="__codelineno-10-12" href="#__codelineno-10-12"></a><span class="p">)</span>
 </code></pre></div>
 <table>
 <thead>
@@ -3790,22 +3807,22 @@ run. Pass them to <code>evaluate_approach</code>:</p>
 </table>
 <p>For anything else, subclass <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Callback&lt;/span&gt;" href="../../references/evaluation/callbacks/#SRToolkit.evaluation.callbacks.Callback">Callback</a> and override the
 events you need. This one prints every improvement:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.evaluation.callbacks</span><span class="w"> </span><span class="kn">import</span> <span class="n">BestExpressionFound</span><span class="p">,</span> <span class="n">Callback</span>
-<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>
-<a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a>
-<a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a><span class="k">class</span><span class="w"> </span><span class="nc">PrintEveryImprovement</span><span class="p">(</span><span class="n">Callback</span><span class="p">):</span>
-<a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a>    <span class="k">def</span><span class="w"> </span><span class="nf">on_best_expression</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">event</span><span class="p">:</span> <span class="n">BestExpressionFound</span><span class="p">):</span>
-<a id="__codelineno-8-6" name="__codelineno-8-6" href="#__codelineno-8-6"></a>        <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"  [</span><span class="si">{</span><span class="n">event</span><span class="o">.</span><span class="n">evaluation_number</span><span class="si">}</span><span class="s2">] </span><span class="si">{</span><span class="n">event</span><span class="o">.</span><span class="n">expression</span><span class="si">}</span><span class="s2">  error=</span><span class="si">{</span><span class="n">event</span><span class="o">.</span><span class="n">error</span><span class="si">:</span><span class="s2">.3g</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
-<a id="__codelineno-8-7" name="__codelineno-8-7" href="#__codelineno-8-7"></a>
-<a id="__codelineno-8-8" name="__codelineno-8-8" href="#__codelineno-8-8"></a>
-<a id="__codelineno-8-9" name="__codelineno-8-9" href="#__codelineno-8-9"></a><span class="n">results</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">evaluate_approach</span><span class="p">(</span>
-<a id="__codelineno-8-10" name="__codelineno-8-10" href="#__codelineno-8-10"></a>    <span class="n">ProGED</span><span class="p">(),</span> <span class="n">num_experiments</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">initial_seed</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">verbose</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">callbacks</span><span class="o">=</span><span class="p">[</span><span class="n">PrintEveryImprovement</span><span class="p">()]</span>
-<a id="__codelineno-8-11" name="__codelineno-8-11" href="#__codelineno-8-11"></a><span class="p">)</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.evaluation.callbacks</span><span class="w"> </span><span class="kn">import</span> <span class="n">BestExpressionFound</span><span class="p">,</span> <span class="n">Callback</span>
+<a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a>
+<a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a>
+<a id="__codelineno-11-4" name="__codelineno-11-4" href="#__codelineno-11-4"></a><span class="k">class</span><span class="w"> </span><span class="nc">PrintEveryImprovement</span><span class="p">(</span><span class="n">Callback</span><span class="p">):</span>
+<a id="__codelineno-11-5" name="__codelineno-11-5" href="#__codelineno-11-5"></a>    <span class="k">def</span><span class="w"> </span><span class="nf">on_best_expression</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">event</span><span class="p">:</span> <span class="n">BestExpressionFound</span><span class="p">):</span>
+<a id="__codelineno-11-6" name="__codelineno-11-6" href="#__codelineno-11-6"></a>        <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"  [</span><span class="si">{</span><span class="n">event</span><span class="o">.</span><span class="n">evaluation_number</span><span class="si">}</span><span class="s2">] </span><span class="si">{</span><span class="n">event</span><span class="o">.</span><span class="n">expression</span><span class="si">}</span><span class="s2">  error=</span><span class="si">{</span><span class="n">event</span><span class="o">.</span><span class="n">error</span><span class="si">:</span><span class="s2">.3g</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<a id="__codelineno-11-7" name="__codelineno-11-7" href="#__codelineno-11-7"></a>
+<a id="__codelineno-11-8" name="__codelineno-11-8" href="#__codelineno-11-8"></a>
+<a id="__codelineno-11-9" name="__codelineno-11-9" href="#__codelineno-11-9"></a><span class="n">results</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">evaluate_approach</span><span class="p">(</span>
+<a id="__codelineno-11-10" name="__codelineno-11-10" href="#__codelineno-11-10"></a>    <span class="n">ProGED</span><span class="p">(),</span> <span class="n">num_experiments</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">initial_seed</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">verbose</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">callbacks</span><span class="o">=</span><span class="p">[</span><span class="n">PrintEveryImprovement</span><span class="p">()]</span>
+<a id="__codelineno-11-11" name="__codelineno-11-11" href="#__codelineno-11-11"></a><span class="p">)</span>
 </code></pre></div>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>  [1] X_0  error=11.7
-<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>  [2] X_0/X_0  error=2.04
-<a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a>  [11] X_0-X_0  error=1.1
-<a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a>  [39] X_0-X_0/X_0-X_0  error=0.49
+<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>  [1] X_0  error=11.7
+<a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a>  [2] X_0/X_0  error=2.04
+<a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a>  [11] X_0-X_0  error=1.1
+<a id="__codelineno-12-4" name="__codelineno-12-4" href="#__codelineno-12-4"></a>  [39] X_0-X_0/X_0-X_0  error=0.49
 </code></pre></div>
 <p>To stop the run, return a reason (a string) from <code>on_expr_evaluated</code>, <code>on_best_expression</code> or
 <code>on_skip</code>; it is saved as the result's <code>stop_reason</code>. The events and their order are described in
@@ -3813,9 +3830,9 @@ events you need. This one prints every improvement:</p>
 <h2 id="checkpoints-surviving-crashes-and-extending-runs">Checkpoints: surviving crashes and extending runs</h2>
 <p>With <code>checkpoint_dir</code>, each experiment writes what it evaluates to a file as it goes, at
 <code>checkpoint_dir/{dataset}/{approach}/exp_{seed}.sqlite</code>:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="n">results</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">evaluate_approach</span><span class="p">(</span>
-<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a>    <span class="n">ProGED</span><span class="p">(),</span> <span class="n">num_experiments</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">initial_seed</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">checkpoint_dir</span><span class="o">=</span><span class="s2">"runs"</span><span class="p">,</span> <span class="n">keep_checkpoint</span><span class="o">=</span><span class="kc">True</span>
-<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a><span class="p">)</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a><span class="n">results</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">evaluate_approach</span><span class="p">(</span>
+<a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a>    <span class="n">ProGED</span><span class="p">(),</span> <span class="n">num_experiments</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">initial_seed</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">checkpoint_dir</span><span class="o">=</span><span class="s2">"runs"</span><span class="p">,</span> <span class="n">keep_checkpoint</span><span class="o">=</span><span class="kc">True</span>
+<a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a><span class="p">)</span>
 </code></pre></div>
 <ul>
 <li><strong>Interrupted or crashed run:</strong> call <code>evaluate_approach</code> again with the same arguments and
@@ -3828,11 +3845,11 @@ events you need. This one prints every improvement:</p>
   experiments are kept, and <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;extend_run&lt;/span&gt;" href="../../references/dataset/dataset/#SRToolkit.dataset.dataset.Dataset.extend_run">extend_run</a> continues
   one with new limits. The result is the same as a run that had them from the start:</li>
 </ul>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="n">path</span> <span class="o">=</span> <span class="n">results</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">checkpoint</span><span class="p">[</span><span class="s2">"path"</span><span class="p">]</span>
-<a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a><span class="n">extended</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">extend_run</span><span class="p">(</span><span class="n">ProGED</span><span class="p">(),</span> <span class="n">path</span><span class="p">,</span> <span class="n">budget</span><span class="o">=</span><span class="mi">4000</span><span class="p">)</span>
-<a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a><span class="nb">print</span><span class="p">(</span><span class="n">results</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">evaluation_calls</span><span class="p">,</span> <span class="s2">"-&gt;"</span><span class="p">,</span> <span class="n">extended</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">evaluation_calls</span><span class="p">)</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a><span class="n">path</span> <span class="o">=</span> <span class="n">results</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">checkpoint</span><span class="p">[</span><span class="s2">"path"</span><span class="p">]</span>
+<a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a><span class="n">extended</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">extend_run</span><span class="p">(</span><span class="n">ProGED</span><span class="p">(),</span> <span class="n">path</span><span class="p">,</span> <span class="n">budget</span><span class="o">=</span><span class="mi">4000</span><span class="p">)</span>
+<a id="__codelineno-14-3" name="__codelineno-14-3" href="#__codelineno-14-3"></a><span class="nb">print</span><span class="p">(</span><span class="n">results</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">evaluation_calls</span><span class="p">,</span> <span class="s2">"-&gt;"</span><span class="p">,</span> <span class="n">extended</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">evaluation_calls</span><span class="p">)</span>
 </code></pre></div>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>2000 -&gt; 4000
+<div class="highlight"><pre><span></span><code><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a>2000 -&gt; 4000
 </code></pre></div>
 <p>Resuming and extending continue from a snapshot, which needs an approach with the step interface
 (as ProGED has; see <a href="../../concepts/approaches/">Approaches</a>). What a resume must match, and why, is
