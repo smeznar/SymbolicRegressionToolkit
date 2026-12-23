@@ -721,6 +721,8 @@ class EvalResult:
             constants, was not deterministic (e.g. it runs on a GPU). ``True`` for results saved
             before the field existed. See
             [RankingFunction.deterministic][SRToolkit.evaluation.ranking.RankingFunction.deterministic].
+        ranking: Name of the ranking that scored the run, e.g. ``"rmse"``. ``None`` if it was not
+            recorded (e.g. results saved by SRToolkit 2.0).
 
     See Also:
         - [Results][SRToolkit.evaluation.results.Results]: the results of several runs.
@@ -754,6 +756,7 @@ class EvalResult:
     limits: list[dict[str, Any]] = field(default_factory=list)
     symbol_library: "SymbolLibrary | None" = field(default=None, compare=False)
     deterministic: bool = True
+    ranking: str | None = None
 
     def _ranking(self) -> list[int]:
         # Indices into all_models from best to worst. The sort is stable, so models that tie on
@@ -1297,6 +1300,7 @@ class EvalResult:
             "limits": to_json_safe(self.limits, "limits"),
             "symbol_library": None if self.symbol_library is None else self.symbol_library.to_dict(),
             "deterministic": bool(self.deterministic),
+            "ranking": self.ranking,
         }
 
     @classmethod
@@ -1341,8 +1345,8 @@ class EvalResult:
 
         if fmt != 6:
             data = _upgrade_result(data)
-        # Format 5 saved before 2.1.0 has no deterministic; every estimator then was.
-        data = {"deterministic": True, **data}
+        # Results saved before 2.1.0 have neither; every estimator then was deterministic.
+        data = {"deterministic": True, "ranking": None, **data}
 
         _check_fields(data, cls, "EvalResult.from_dict")
         default = data["default_constant"]
@@ -1371,4 +1375,5 @@ class EvalResult:
             limits=from_json_safe(data["limits"]),
             symbol_library=None if data["symbol_library"] is None else SymbolLibrary.from_dict(data["symbol_library"]),
             deterministic=bool(data["deterministic"]),
+            ranking=data["ranking"],
         )

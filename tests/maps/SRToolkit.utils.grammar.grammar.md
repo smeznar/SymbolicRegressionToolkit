@@ -146,6 +146,7 @@ mutation survivors of the review (69 after the bug fixes).
 - Every token is a terminal, no non-terminal is named like one. → `library_grammar_uses_all_symbols`
 - Rules are named by the documented scheme, lhs and rhs exactly. → `library_grammar_rule_names`
 - Recursion shares 30 % at E, 40 % at F and custom levels, 5 % at B. → `library_grammar_recursion_weights`
+- C is four times as likely as each named constant, however many there are. → `library_grammar_named_constant_weights`
 - symbol_library=None uses the active library. → `library_grammar_uses_active_library`
 
 **Guarantees**

@@ -493,6 +493,16 @@ class TestSampleSource:
             assert np.isfinite(data["y"]).all()
             np.testing.assert_array_equal(data["y"], np.sqrt(data["X"][:, 0]))
 
+    def test_materialize_redraws_targets_above_float32(self, tmp_path):
+        """Rows with |y| above the float32 range are redrawn, also negative ones; y matches X. (clause)"""
+        path = tmp_path / "d.npz"
+        cfg = _config(samplers=[UniformSampling(0, 200)] * 2, ground_truth=["u-", "exp", "(", "X_0", ")"])
+        SampleSource(n_samples=200, seed=0).materialize(path, cfg)
+        with np.load(path) as data:
+            assert data["X"].shape == (200, 2)
+            assert 1e30 < np.abs(data["y"]).max() <= np.finfo(np.float32).max
+            np.testing.assert_allclose(data["y"], -np.exp(data["X"][:, 0]))
+
     def test_materialize_seed_determines_data(self, tmp_path):
         """Same seed gives the same data, another seed other data. (clause)"""
         SampleSource(n_samples=20, seed=3).materialize(tmp_path / "a.npz", _config())

@@ -19,7 +19,7 @@ from SRToolkit.utils.grammar import (
     ParseTreeNode,
     Rule,
 )
-from SRToolkit.utils.symbol_library import SymbolLibrary
+from SRToolkit.utils.symbol_library import LEAF, SymbolLibrary
 
 
 def _leaf(symbol: str) -> ParseTreeNode:
@@ -691,6 +691,17 @@ class TestFromSymbolLibrarySpec:
         assert _recursive_share(g, "B") == pytest.approx(0.05, abs=0.01)
         custom = Grammar.from_symbol_library(_lib_with_custom_op())
         assert _recursive_share(custom, "L_150") == pytest.approx(0.40, abs=0.01)
+
+    @pytest.mark.parametrize("n_named", [1, 6])
+    def test_library_grammar_named_constant_weights(self, n_named):
+        """C is four times as likely as each named constant, however many there are. (clause)"""
+        lib = SymbolLibrary.from_symbol_list(["+", "pi"], 1)
+        for i in range(n_named - 1):
+            lib.add_symbol(f"k_{i}", "lit", LEAF, "2.0")
+        weights = {rule.rhs[0]: rule.weight for rule in Grammar.from_symbol_library(lib).rules_for("K")}
+        assert len(weights) == n_named + 1
+        c = weights.pop("C")
+        assert all(weight == pytest.approx(c / 4) for weight in weights.values())
 
     def test_library_grammar_uses_active_library(self):
         """symbol_library=None uses the active library. (clause)"""

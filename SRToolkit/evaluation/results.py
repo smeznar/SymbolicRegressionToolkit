@@ -699,6 +699,7 @@ class Results:
                 )
                 results.results[-1].wall_time = store.get_header("wall_time")
                 results.results[-1].deterministic = saved.get("deterministic", True)
+                results.results[-1].ranking = saved.get("ranking")
                 results.results[-1].checkpoint = _checkpoint_reference(store, path)
         finally:
             store.close()

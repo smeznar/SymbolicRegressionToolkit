@@ -387,6 +387,26 @@ class TestAddDataset:
             bm.create_dataset("plain").create_evaluator()
         assert isinstance(bm.create_dataset("with_gt").create_evaluator(), Evaluator)
 
+    def test_add_dataset_test_source_gives_test_split(self):
+        """test_source builds the test split, for (X, y) data too, and survives to_dict / from_dict. (clause)"""
+        bm = Benchmark("BM_test_source")
+        source = SampleSource(n_samples=7, seed=5)
+        bm.add_dataset(_lib(), _X3, "t", ground_truth=_GT, samplers=_u01(), test_source=source)
+        bm.add_dataset(_lib(), _X3, "none", ground_truth=_GT, samplers=_u01())
+        ds = bm.create_dataset("t")
+        X, y = ds.resample(7, seed=5)
+        np.testing.assert_array_equal(ds.X, _X3)
+        for built in (ds, Benchmark.from_dict(bm.to_dict()).create_dataset("t")):
+            np.testing.assert_array_equal(built.test_X, X)
+            np.testing.assert_array_equal(built.test_y, y)
+        assert bm.create_dataset("none").test is None
+
+    def test_test_source_needs_ground_truth(self):
+        """A SampleSource for the test split needs a ground truth when the ranking needs targets. (detail)"""
+        data = (_X3, np.zeros(len(_X3)))
+        with pytest.raises(ValueError, match="ground_truth"):
+            Benchmark("BM").add_dataset(_lib(), data, "t", samplers=_u01(), test_source=SampleSource(7, 5))
+
     def test_fallback_sample_source_needs_ground_truth(self):
         """A SampleSource inside a FallbackSource needs a gt at add. (detail)"""
         # Decided: y must be computed then, so a missing ground_truth raises before any download.

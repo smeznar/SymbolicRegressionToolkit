@@ -770,6 +770,16 @@ class TestJobRun:
             other(tmp_path).run()
         assert _bytes(tmp_path, "r.sqlite") == before
 
+    def test_finished_checkpoint_of_other_ranking_raises(self, tmp_path):
+        """A finished checkpoint scored by another ranking is not saved as this job's result. (regression)"""
+        # Regression: a BED copy of the dataset, which keeps its name, got the RMSE run's result.
+        _finished_unsaved(tmp_path)
+        before = _bytes(tmp_path, "r.sqlite")
+        with pytest.raises(ValueError, match="another ranking"):
+            _job(tmp_path, ScriptedApproach(), make_dataset().replace(ranking_function="bed")).run()
+        assert _bytes(tmp_path, "r.sqlite") == before
+        assert not (tmp_path / "r.json").exists()
+
     @pytest.mark.parametrize("keep_all_models", [True, False], ids=["full", "compact"])
     def test_finished_checkpoint_gives_result_without_running(self, tmp_path, keep_all_models):
         """A finished checkpoint is refitted into the result, not rerun. (detail)"""
@@ -1599,6 +1609,35 @@ class TestGridCommands:
             grid.build_job("ds1", "scripted", seed).run()
         expected = [result_dict(Results.load(grid.build_job("ds1", "scripted", s).result_path)[0]) for s in done]
         assert [result_dict(r) for r in grid.load_results("ds1", "scripted")] == expected
+
+    def test_load_results_of_other_ranking_raises(self, tmp_path):
+        """Results of the same dataset name scored by another ranking are refused; without a record, not. (regression)"""
+        # Regression: a grid of a BED copy, which keeps the name, loaded the RMSE grid's results as its own.
+        rmse = make_dataset()
+        for job in ExperimentGrid(rmse, ScriptedApproach(), 1, str(tmp_path)).jobs():
+            job.run()
+        grid = ExperimentGrid(rmse.replace(ranking_function="bed"), ScriptedApproach(), 1, str(tmp_path))
+        (job,) = grid.jobs()
+        path = job.result_path
+        for read in (lambda: grid.load_results("ds1", "scripted"), job.run):  # a done job is not skipped silently
+            with pytest.raises(ValueError, match="'rmse'.*'bed'"):
+                read()
+        results = Results.load(path)
+        assert results[0].ranking == "rmse"
+        results[0].ranking = None  # as in results of 2.0
+        results.save(path)
+        assert len(grid.load_results("ds1", "scripted")) == 1
+        job.run()
+        job.run(rerun=True)
+        assert Results.load(path)[0].ranking == "bed"
+
+    def test_load_results_without_the_ranking_class(self, tmp_path):
+        """Results of a custom ranking load where its class cannot be imported. (regression)"""
+        # Regression: comparing the rankings' names imported the class.
+        grid = ExperimentGrid(make_dataset(), ScriptedApproach(), 1, str(tmp_path))
+        grid.jobs()[0].run()
+        grid.datasets["ds1"]["ranking_function"] = "not_installed.Ranking"
+        assert len(grid.load_results("ds1", "scripted")) == 1
 
     @pytest.mark.parametrize("dataset, approach", [("zz", "scripted"), ("ds1", "zz")], ids=["dataset", "approach"])
     def test_load_results_unknown_name_raises(self, tmp_path, dataset, approach):

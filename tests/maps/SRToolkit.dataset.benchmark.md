@@ -40,6 +40,7 @@ reads a missing one as None). The private entry dict is not tested.
 - Re-adding under the same keys: same data ok, other data refused. → `add_dataset_keeps_other_cached_data`
 - (low, high) sampler pairs act as UniformSampling. → `add_accepts_sampler_pairs[add-dataset]`
 - data_source wins over dataset and is used at first build only. → `add_dataset_data_source_is_lazy`
+- test_source builds the test split and is saved; without it there is none. → `add_dataset_test_source_gives_test_split`
 - A given original_equation is kept; None derives it. → `add_dataset_original_equation`
 - dataset_metadata is benchmark metadata merged under it. → `dataset_metadata_merged_over_benchmark`
 - Every Dataset argument reaches the built Dataset. → `add_dataset_forwards_dataset_arguments`
@@ -52,6 +53,7 @@ reads a missing one as None). The private entry dict is not tested.
 - A ground truth failing on bare X raises ValueError chained. → `add_dataset_chains_ground_truth_eval_error`
 - bed on a bare X needs no ground truth. → `add_dataset_bed_without_ground_truth`
 - A SampleSource inside a FallbackSource needs a ground truth. → `fallback_sample_source_needs_ground_truth`
+- So does a SampleSource for the test split. → `test_source_needs_ground_truth`
 - Auto names skip taken ones; a failed add uses no index. → `add_dataset_auto_name_skips_used_and_failed`
 
 **Regressions**

@@ -41,8 +41,9 @@ per operator precedence level: ``E`` (additive), ``F`` (multiplicative), ``B`` (
 ``L_p`` for a custom precedence ``p``; only levels with operators are created. The lowest level is
 the start symbol. The chain ends in ``T`` (a term), which expands to ``V`` (variables), ``K``
 (constants) or ``R`` (prefix functions, postfix functions and brackets around the start symbol).
-Weights are heuristics (recursion about 30 % at ``E``, 40 % at ``F`` and custom levels, 5 % at
-``B``). The grammar is unambiguous with respect to
+Weights are heuristics: recursion about 30 % at ``E``, 40 % at ``F`` and custom levels, 5 % at
+``B``, and the free constant four times as likely as each named constant (``pi`` and ``1``
+included). The grammar is unambiguous with respect to
 [tokens_to_tree][SRToolkit.utils.expression_tree.tokens_to_tree]: every operator level recurses on
 the left, matching the parser's left grouping (``a ^ b ^ c`` is ``(a ^ b) ^ c``), and postfix
 functions bracket their argument (``( E ) ^2``).
@@ -627,7 +628,7 @@ class Grammar:
 
         The grammar has one non-terminal per operator precedence level, then terms built from
         functions, brackets, constants and variables, with heuristic weights (see the
-        [module docs][SRToolkit.utils.grammar.grammar] for the structure). Its start symbol is
+        [module docs][SRToolkit.utils.grammar.grammar] for both). Its start symbol is
         the lowest level (``E`` for standard libraries), and every expression it generates
         parses back unambiguously with [tokens_to_tree][SRToolkit.utils.expression_tree.tokens_to_tree].
 
@@ -636,7 +637,7 @@ class Grammar:
                 ([SymbolLibrary.get_active][SRToolkit.utils.symbol_library.SymbolLibrary.get_active]).
 
         Returns:
-            A [Grammar][SRToolkit.utils.grammar.Grammar] with heuristic PCFG weights.
+            The grammar.
 
         Raises:
             ValueError: If the library has no variables or constants, so no expression can end.
@@ -729,10 +730,11 @@ class Grammar:
 
         # K level — free constants and named constants
         if lits and consts:
+            # Each named constant has a quarter of the free constant's weight, however many there are.
             for sym in lits:
-                g.add_rule(Rule(k_nt, [sym], weight=0.2 / len(lits), name=f"{k_nt}_{sym}"))
+                g.add_rule(Rule(k_nt, [sym], weight=1.0 / (len(lits) + 4), name=f"{k_nt}_{sym}"))
             for sym in consts:
-                g.add_rule(Rule(k_nt, [sym], weight=0.8 / len(consts), name=f"{k_nt}_{sym}"))
+                g.add_rule(Rule(k_nt, [sym], weight=4.0 / (len(lits) + 4), name=f"{k_nt}_{sym}"))
         elif lits:
             for sym in lits:
                 g.add_rule(Rule(k_nt, [sym], weight=1.0 / len(lits), name=f"{k_nt}_{sym}"))

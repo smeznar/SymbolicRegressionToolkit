@@ -37,6 +37,10 @@ dataset.budget = 2000
 results = dataset.evaluate_approach(ProGED(), num_experiments=3, initial_seed=0, top_k=20)
 results.print_results()
 
+# The same task ranked by BED: a copy, whose success threshold is BED's default instead of the benchmark's RMSE.
+bed_dataset = dataset.replace(ranking_function="bed", budget=500)
+bed_dataset.evaluate_approach(ProGED(), num_experiments=1, initial_seed=0).print_results()
+
 # -------------------------------------------------- Watching and stopping a run ---------------------------------
 results = dataset.evaluate_approach(
     ProGED(),

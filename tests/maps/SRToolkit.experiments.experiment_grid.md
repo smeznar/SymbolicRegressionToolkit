@@ -85,6 +85,7 @@ the `stacklevel` of warnings; the indentation of `grid.json`;
 - RuntimeError: another process runs the job. → `failed_rerun_changes_no_file[locked]`
 - ValueError: compact results with top_k below 1, before anything changes. → `failed_rerun_changes_no_file[compact-top_k-0]`
 - ValueError: the checkpoint is of other limits, seed or data; it is kept. → `run_checkpoint_of_other_settings_raises`
+- ValueError: a finished checkpoint of another ranking; it is kept (regression). → `finished_checkpoint_of_other_ranking_raises`
 
 **Edge cases**
 - A search that raises does not call on_experiment_end; its lock file stays. (decided)
@@ -297,6 +298,8 @@ the `stacklevel` of warnings; the indentation of `grid.json`;
 - ValueError: a noise condition the grid does not have. → `noise_outside_grid_raises`
 
 **Regressions**
+- Results of another ranking under the same name were loaded as the grid's, and its jobs skipped as done; without a record (2.0) they still are. → `load_results_of_other_ranking_raises`
+- Results of a custom ranking could not be loaded without its class. → `load_results_without_the_ranking_class`
 - An unknown name returned empty Results. → `load_results_unknown_name_raises`
 
 ## ExperimentGrid.to_dict

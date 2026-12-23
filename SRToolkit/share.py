@@ -190,8 +190,8 @@ def save(
             for cfg, instance in pairs:
                 benchmark, version = cfg["benchmark"], cfg["version"]
                 in_memory = dict(instance._splits()) if instance is not None else {}
-                for key, split_source in _split_sources(cfg):
-                    split_cfg = {**cfg, "data_source": split_source}
+                for key, split_source, split_arrays in _split_sources(cfg):
+                    split_cfg = {**cfg, "data_source": split_source, "arrays": split_arrays}
                     arrays = None
                     if data == "all" or (data == "auto" and not _reproducible(split_source)):
                         if key in in_memory:
@@ -518,7 +518,7 @@ def load(
         # Data: copy into the cache with a fresh drift sidecar, so the cache matches the config.
         split_configs = {}
         for cfg in [config] if kind == "dataset" else config["datasets"].values():
-            for key, split_source in _split_sources(cfg):
+            for key, split_source, _ in _split_sources(cfg):
                 split_configs[cfg["benchmark"], cfg["version"], key] = {**cfg, "data_source": split_source}
         replaced = []
         for member, (entry, target) in data_targets.items():
@@ -566,14 +566,14 @@ def load(
         return grid
 
 
-def _split_sources(cfg: dict) -> list[tuple[str, dict | None]]:
-    """Return ``(cache key, data_source dict or None)`` of each split of a dataset config: train, test, aux."""
+def _split_sources(cfg: dict) -> list[tuple[str, dict | None, list[str] | None]]:
+    """Return ``(cache key, data_source dict or None, array names or None)`` of each split of a dataset config: train, test, aux."""
     name = cfg["dataset_name"]
-    splits = [(name, cfg.get("data_source"))]
+    splits = [(name, cfg.get("data_source"), cfg.get("arrays"))]
     if cfg.get("test"):
-        splits.append((f"{name}/test", cfg["test"].get("data_source")))
+        splits.append((f"{name}/test", cfg["test"].get("data_source"), cfg["test"].get("arrays")))
     for key, entry in (cfg.get("aux") or {}).items():
-        splits.append((f"{name}/aux/{key}", entry.get("data_source")))
+        splits.append((f"{name}/aux/{key}", entry.get("data_source"), entry.get("arrays")))
     return splits
 
 

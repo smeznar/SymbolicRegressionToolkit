@@ -95,29 +95,30 @@ def _sample_inputs(samplers, n: int, rng: np.random.Generator | None = None) -> 
     return np.column_stack([s(n, rng) for s in samplers])
 
 
-_MAX_BATCH = 100_000  # most rows drawn at once when redrawing rows with a non-finite target
-_MAX_DRAWN = 1000  # give up after drawing this many times n rows (finite share below 0.1 %)
+_MAX_BATCH = 100_000  # most rows drawn at once when redrawing rows with an unusable target
+_MAX_TARGET = float(np.finfo(np.float32).max)  # as in the SRSD generator; the squares of larger targets can overflow
+_MAX_DRAWN = 1000  # give up after drawing this many times n rows (usable share below 0.1 %)
 
 
 def _sample_finite(
     samplers, n: int, target, context: str, rng: np.random.Generator | None = None
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Draw ``n`` rows whose ``target(X)`` is finite from ``rng``, redrawing the others.
+    """Draw ``n`` rows with ``|target(X)| <= _MAX_TARGET`` from ``rng``, redrawing the others.
 
-    Each redraw draws enough rows for the finite share seen so far, plus 10 %, at most ``_MAX_BATCH``
+    Each redraw draws enough rows for the share of usable rows seen so far, plus 10 %, at most ``_MAX_BATCH``
     and what is left of the ``_MAX_DRAWN * n`` budget.
 
     Returns:
-        ``(X, y)``: ``n`` input rows and their finite targets.
+        ``(X, y)``: ``n`` input rows and their targets.
 
     Raises:
-        ValueError: If fewer than ``n`` finite rows are found among ``_MAX_DRAWN * n`` drawn rows.
+        ValueError: If fewer than ``n`` usable rows are found among ``_MAX_DRAWN * n`` drawn rows.
     """
     X = _sample_inputs(samplers, n, rng)
     drawn = n
     with np.errstate(all="ignore"):
         y = target(X)
-    finite = np.isfinite(y)
+    finite = np.abs(y) <= _MAX_TARGET  # False for nan
     X, y = X[finite], y[finite]
     while len(y) < n and drawn < _MAX_DRAWN * n:
         want = 1.1 * (n - len(y)) * drawn / len(y) if len(y) else _MAX_BATCH
@@ -126,12 +127,12 @@ def _sample_finite(
         drawn += size
         with np.errstate(all="ignore"):
             y_new = target(X_new)
-        finite = np.isfinite(y_new)
+        finite = np.abs(y_new) <= _MAX_TARGET
         X, y = np.vstack([X, X_new[finite]]), np.concatenate([y, y_new[finite]])
     if len(y) < n:
         raise ValueError(
-            f"{context} Only {len(y)} of {n} rows have a finite target after drawing {drawn} rows (a finite "
-            f"share below 1 in {_MAX_DRAWN}); narrow the samplers to where the ground truth is defined."
+            f"{context} Only {len(y)} of {n} rows have a finite target of at most {_MAX_TARGET:.1e} after drawing "
+            f"{drawn} rows (a share below 1 in {_MAX_DRAWN}); narrow the samplers to where the ground truth is defined."
         )
     return X[:n], y[:n]
 

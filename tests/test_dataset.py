@@ -28,6 +28,7 @@ from strategies import (
     result_dict,
 )
 
+from SRToolkit import share
 from SRToolkit.approaches.approach import Approach, Candidate
 from SRToolkit.dataset import data_cache
 from SRToolkit.dataset.background_knowledge import BackgroundKnowledge, VariableInfo
@@ -38,6 +39,7 @@ from SRToolkit.dataset.sampling import UniformSampling
 from SRToolkit.evaluation import model_store
 from SRToolkit.evaluation.callbacks import Callback, CallbackDispatcher, EarlyStoppingCallback
 from SRToolkit.evaluation.model_store import ModelStore
+from SRToolkit.evaluation.ranking import RMSERanking
 from SRToolkit.evaluation.results import Results
 from SRToolkit.utils.expression import Expression
 from SRToolkit.utils.expression_constraints import (
@@ -208,6 +210,12 @@ class _Counter(Callback):
 class _Unsaveable(Callback):
     def to_dict(self):
         return {**super().to_dict(), "limit": {1}}
+
+
+class _NeedsTruth(RMSERanking):
+    """A custom ranking that requires a ground truth."""
+
+    needs_ground_truth = True
 
 
 class _FailingStepped(SteppedApproach):
@@ -582,11 +590,12 @@ class TestDatasetInit:
         assert all(c is not given for c in ds.required_constraints)
 
     def test_test_x_without_test_y(self):
-        """test_X alone gives a test split with X only. (boundary)"""
+        """test_X alone gives a split saved with X only; test_y is computed like y, None without a truth. (boundary)"""
         ds = _ds(test_X=_X2[:2] + 1, benchmark="b", version="1")
         np.testing.assert_array_equal(ds.test_X, _X2[:2] + 1)
-        assert ds.test_y is None
+        np.testing.assert_allclose(ds.test_y, ds.test_X[:, 0] + ds.test_X[:, 1])
         assert ds.to_dict()["test"]["arrays"] == ["X"]
+        assert _ds(test_X=_X2, ground_truth=None).test_y is None
 
     @pytest.mark.parametrize(
         "kwargs, match",
@@ -1078,7 +1087,7 @@ class TestEvaluateApproach:
     @pytest.mark.parametrize(
         "make, kwargs",
         [
-            (lambda: _ds(test_X=_TX2, dataset_name="ds"), {}),
+            (lambda: _ds(test_X=_TX2, dataset_name="ds", ground_truth=None), {}),
             (
                 lambda: _ds(test_X=_TX2, test_y=_TY2, dataset_name="ds", settings=Settings(holdout={"scope": "all"})),
                 {"keep_all_models": False},
@@ -1278,6 +1287,15 @@ class TestEvaluateApproach:
             result = _run_once(_t1(settings=refit_with(FitsAt2, num_starts=5)), _CX, resume=True, **run)
         assert (_constants(result), result.all_models[0].search_error) == ({"C*X_0": [1.0]}, None)
         assert result.augmentations["test_rmse"]["best_value"] == pytest.approx(np.sqrt(26))
+
+    def test_finished_run_of_other_ranking_raises(self, tmp_path):
+        """A finished checkpoint of another ranking is not read as this dataset's. (regression)"""
+        # Regression: a BED copy got the RMSE run's results, since a copy keeps the name.
+        run = dict(checkpoint_dir=tmp_path, keep_checkpoint=True)
+        ds = _sampled()
+        _run_once(ds, _GT, **run)
+        with pytest.raises(ValueError, match="another ranking"):
+            _run_once(ds.replace(ranking_function="bed"), _GT, resume=True, **run)
 
 
 # --------------------------------------------------------------------------------------------- #
@@ -1899,6 +1917,11 @@ class TestText:
         found = [x for x in lines if x.startswith("Non-default settings")]
         assert found == ([] if line is None else [line])
 
+    def test_str_mentions_default_threshold(self):
+        """str says when the ranking's default threshold is used. (clause)"""
+        assert "default threshold" in str(_ds())
+        assert "default threshold" not in str(_ds(success_threshold=0.1))
+
     def test_str_omits_equation_when_none(self):
         """Without an answer the equation line is left out. (detail)"""
         with_eq = str(_ds(ground_truth=None, original_equation="z = x + y")).splitlines()
@@ -1934,12 +1957,13 @@ class TestResample:
         assert ds.data_source is None
 
     def test_resample_redraws_non_finite_rows(self):
-        """Rows with a non-finite y are redrawn; y matches X. (clause)"""
+        """Rows with a non-finite y are redrawn, following the seed; y matches X. (clause)"""
         ds = Dataset(_X1, SymbolLibrary.default_symbols(1), ground_truth=["ln", "(", "X_0", ")"],
                      samplers=[UniformSampling(-1, 1)])  # fmt: skip
         X, y = ds.resample(50, seed=0)
         assert X.shape == (50, 1) and (X[:, 0] > 0).all()
         np.testing.assert_allclose(y, np.log(X[:, 0]))  # redrawn rows keep their own X
+        np.testing.assert_array_equal(ds.resample(50, seed=0)[0], X)  # redraws follow the seed too
 
     @pytest.mark.parametrize(
         "kwargs, match",
@@ -2586,7 +2610,7 @@ class TestSerialization:
         assert set(_ds(benchmark="b", version="1").to_dict()) == {
             "format_version", "dataset_name", "benchmark", "version", "ranking_function", "budget",
             "success_threshold", "original_equation", "seed", "dataset_metadata", "settings",
-            "ranking_resample", "ground_truth", "ground_truth_constants", "data_source", "test", "aux",
+            "ranking_resample", "ground_truth", "ground_truth_constants", "arrays", "data_source", "test", "aux",
             "background_knowledge", "required_constraints",
         }  # fmt: skip
 
@@ -2772,3 +2796,149 @@ class TestRefresh:
         """refresh needs a train data_source, benchmark and version. (clause)"""
         with pytest.raises(ValueError, match=match):
             make().refresh()
+
+
+# --------------------------------------------------------------------------------------------- #
+# replace
+# --------------------------------------------------------------------------------------------- #
+class TestReplace:
+    def test_replace_changes_only_given_values(self):
+        """Given arguments change, None included; everything else and the original are kept. (clause)"""
+        ds = _sampled(success_threshold=0.5, budget=10, seed=3, test_X=_X2 + 1, test_y=_Y2 + 2, max_constants=2,
+                      ranking_resample=True, description="Toy", dataset_metadata={"a": 1}, aux_data={"extra": {"X": _X2}},
+                      settings=Settings(minimize={"tol": 0.001}), benchmark="replace_kept", version="1.0.0")  # fmt: skip
+        before = ds.to_dict()
+        settings = Settings(estimation={"num_starts": 2})
+        new = ds.replace(budget=7, settings=settings)
+        changes = {"budget": Budget(proposed=7).to_dict(), "settings": settings.to_dict()}
+        assert new.to_dict() == {**before, **changes}
+        for split in ("X", "y", "test_X", "test_y"):
+            np.testing.assert_array_equal(getattr(new, split), getattr(ds, split))
+        assert ds.to_dict() == before
+        unlimited = ds.replace(budget=None, success_threshold=None)
+        assert (unlimited.budget, unlimited.success_threshold) == (Budget(), None)
+
+    @pytest.mark.parametrize(
+        "kwargs, expected",
+        [
+            ({"ranking_function": "bed"}, None),
+            ({"ranking_function": "bed", "success_threshold": 2}, 2.0),
+            ({"ranking_function": "rmse"}, 0.5),
+            ({"ranking_function": "SRToolkit.evaluation.ranking.RMSERanking"}, 0.5),
+        ],
+        ids=["other", "other-given", "same", "same-by-path"],
+    )
+    def test_replace_threshold_follows_the_ranking(self, kwargs, expected):
+        """Another ranking resets the threshold unless one is given. (clause)"""
+        new = _ds(success_threshold=0.5).replace(**kwargs)
+        assert (new.ranking_function, new.success_threshold) == (kwargs["ranking_function"], expected)
+
+    def test_replace_copy_is_independent(self):
+        """New data, aux entries and metadata of the copy do not reach the original. (clause)"""
+        ds = Dataset.from_samplers(_GT, _samplers(), n_samples=5, seed=0, dataset_metadata={"a": 1})
+        X, source = ds.X.copy(), ds.data_source
+        new = ds.replace(budget=5)
+        assert new.data_source is source is not None
+        new.X = new.X + 1
+        new.aux_data["extra"] = DataSplit({"X": X})
+        new.dataset_metadata["b"] = 2
+        np.testing.assert_array_equal(ds.X, X)
+        assert (ds.data_source, ds.aux_data, ds.dataset_metadata) == (source, {}, {"a": 1})
+
+    def test_replace_copy_refresh_keeps_the_original(self):
+        """Refreshing a BED copy keeps y in the shared cache and in the original's splits. (regression)"""
+        # Regression: the copy regenerated the shared files without y, and shared the test split object.
+        kwargs = dict(n_samples=5, n_test=4, seed=0, benchmark="replace_refresh", version="1.0.0")
+        ds = Dataset.from_samplers(_GT, _samplers(), **kwargs)
+        config, test_y = ds.to_dict(), ds.test_y.copy()
+        new = ds.replace(ranking_function="bed")
+        new.refresh()
+        for dataset in (ds, Dataset.from_dict(config)):
+            np.testing.assert_array_equal(dataset.test_y, test_y)
+            np.testing.assert_array_equal(dataset.y, new.y)
+        data_cache.remove("replace_refresh")  # the copy's config is the first to be loaded
+        Dataset.from_dict(new.to_dict())
+        np.testing.assert_array_equal(Dataset.from_dict(config).test_y, test_y)
+
+    @pytest.mark.parametrize("old, new", [("rmse", "bed"), ("bed", "rmse")])
+    def test_replace_copy_works_as_any_dataset(self, tmp_path, old, new):
+        """A copy can be shared, extended to a straight run's result and switched back; the original is kept. (implied)"""
+        kwargs = dict(
+            n_samples=12, n_test=4, seed=0, budget=6, success_threshold=-1.0, benchmark="replace_use", version="1"
+        )
+        ds = Dataset.from_samplers(["X_0", "*", "X_1"], _samplers(), ranking_function=old, **kwargs)
+        config = ds.to_dict()
+        copied = ds.replace(ranking_function=new, success_threshold=-1.0)
+        share.save(copied, str(tmp_path / "d.zip"))
+        data_cache.remove("replace_use")
+        loaded = share.load(str(tmp_path / "d.zip"))
+        assert loaded.to_dict() == copied.to_dict()
+        for split in ("X", "y", "test_X", "test_y"):
+            np.testing.assert_array_equal(getattr(loaded, split), getattr(copied, split))
+            np.testing.assert_array_equal(getattr(copied.replace(ranking_function=old), split), getattr(ds, split))
+        first = copied.evaluate_approach(
+            SteppedApproach(), 1, initial_seed=0, verbose=False, checkpoint_dir=tmp_path, keep_checkpoint=True
+        )[0]
+        extended = copied.extend_run(SteppedApproach(), first.checkpoint["path"], budget=12)[0]
+        straight = copied.replace(budget=12).evaluate_approach(SteppedApproach(), 1, initial_seed=0, verbose=False)[0]
+        assert (extended.ranking, extended.evaluation_calls) == (new, straight.evaluation_calls)
+        assert extended.min_error == straight.min_error
+        assert ds.to_dict() == config
+
+    def test_replace_with_bed_runs_and_round_trips(self):
+        """A copy ranked by BED scores the truth as a success, also after saving and loading. (clause)"""
+        ds = _sampled(success_threshold=1e-30, benchmark="replace", version="1.0.0")
+        ds.to_dict()  # caches the data of the original under the same name
+        new = ds.replace(ranking_function="bed")
+        for dataset in (new, Dataset.from_dict(new.to_dict())):
+            evaluator = dataset.create_evaluator()
+            assert evaluator.evaluate_expr(ds.ground_truth).error < evaluator.success_threshold
+
+    def test_replace_computes_missing_targets(self):
+        """A ranking that needs targets gets them from the ground truth, or keeps the given y. (clause)"""
+        ds = _sampled(ranking_function="bed", y=None)
+        assert ds.y is None
+        np.testing.assert_allclose(ds.replace(ranking_function="rmse").y, _X2[:, 0] + _X2[:, 1])
+        # Regression: the test split got none, so runs were not scored on it.
+        drawn = Dataset.from_samplers(_GT, _samplers(), n_samples=5, n_test=4, seed=0, ranking_function="bed")
+        rmse = drawn.replace(ranking_function="rmse")
+        assert drawn.test_y is None
+        np.testing.assert_allclose(rmse.test_y, rmse.test_X[:, 0] + rmse.test_X[:, 1])
+        assert _run_once(rmse, _GT).augmentations["test_rmse"]["best_value"] == pytest.approx(0, abs=1e-12)
+        no_truth = _ds(ranking_function="bed", ground_truth=None)
+        np.testing.assert_array_equal(no_truth.replace(ranking_function="rmse").y, _Y2)
+
+    @pytest.mark.parametrize(
+        "ds_kwargs, kwargs, error, match",
+        [
+            ({}, {"ranking_function": "nope"}, ValueError, "nope"),
+            ({}, {"ranking_function": "no_such_module.Ranking"}, ImportError, "no_such_module.Ranking"),
+            (
+                {"ranking_function": "bed", "y": None, "ground_truth": None},
+                {"ranking_function": "rmse"},
+                ValueError,
+                "targets",
+            ),
+            ({"ground_truth": None}, {"ranking_function": f"{__name__}._NeedsTruth"}, ValueError, "ground truth"),
+            ({}, {"success_threshold": True}, TypeError, "success_threshold"),
+            ({}, {"budget": "many"}, TypeError, "int or None"),
+            ({}, {"settings": {"estimation": {}}}, TypeError, "settings"),
+            ({}, {"settings": None}, TypeError, "settings"),
+            ({}, {"settings": Settings(evaluator={"max_constants": 2})}, ValueError, "max_constants"),
+        ],
+        ids=[
+            "unknown",
+            "import",
+            "no-targets",
+            "no-truth",
+            "threshold",
+            "budget",
+            "settings-dict",
+            "settings-none",
+            "limits",
+        ],
+    )
+    def test_replace_invalid_raises(self, ds_kwargs, kwargs, error, match):
+        """Unknown ranking, missing targets, bad threshold, budget or settings. (clause)"""
+        with pytest.raises(error, match=match):
+            _ds(**ds_kwargs).replace(**kwargs)

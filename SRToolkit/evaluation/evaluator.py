@@ -924,6 +924,7 @@ class Evaluator:
             "default_constant": self.default_constant.to_dict(),
             "symbol_library": self.symbol_library.to_dict(),
             "deterministic": self._deterministic,
+            "ranking": self.ranking.name,
         }
 
     @property
@@ -2107,6 +2108,7 @@ class Evaluator:
         )
         results.results[-1].wall_time = wall_time
         results.results[-1].deterministic = self._deterministic
+        results.results[-1].ranking = self.ranking.name
         if self._reevaluated:
             # In the order of evaluation, which breaks ties.
             changed = [copy.deepcopy(model) for _, model in sorted(self._reevaluated.items(), key=lambda item: item[0])]

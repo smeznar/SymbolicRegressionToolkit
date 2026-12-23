@@ -839,6 +839,7 @@ def full_result():
             step_times=[0.5, NAN],
         ),
         approach_name="MyApproach",
+        ranking="bed",
         success_threshold=0.3,
         top_k=5,
         dataset_name="ds",
@@ -882,6 +883,7 @@ class TestSpecEvalResultSerialization:
             "checkpoint",
             "limits",
             "deterministic",
+            "ranking",
         ):
             assert getattr(back, name) == getattr(result, name), name
         np.testing.assert_equal(back.history.step_times, result.history.step_times)  # not compared by ==

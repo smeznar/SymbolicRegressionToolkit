@@ -429,7 +429,8 @@ class ExperimentJob:
     def run(self, rerun: bool = False) -> None:
         """Run the experiment and save its result to ``result_path``.
 
-        A done job does nothing unless ``rerun``. With ``info.noise_level`` above ``0``, the run
+        A done job does nothing unless ``rerun``, except check that its result is of the dataset's
+        ranking. With ``info.noise_level`` above ``0``, the run
         uses the dataset with that noise added, seeded by ``info.seed`` and keeping the dataset's
         name (see [Dataset.with_noise][SRToolkit.dataset.dataset.Dataset.with_noise]). The approach
         adapts as its
@@ -460,7 +461,8 @@ class ExperimentJob:
             ValueError: If ``info.keep_all_models`` is ``False`` and ``info.top_k < 1``; if the dataset's
                 budget limits ``steps`` and the approach lacks the step interface; or if the job
                 resumes a checkpoint whose run had other data, seed, limits or evaluator settings
-                (see [checkpoints][SRToolkit.evaluation.evaluator]).
+                (see [checkpoints][SRToolkit.evaluation.evaluator]), or if its result or
+                finished checkpoint was scored by another ranking.
 
         See Also:
             - [extend][SRToolkit.experiments.experiment_grid.ExperimentJob.extend]: continue a
@@ -470,6 +472,8 @@ class ExperimentJob:
         if not info.keep_all_models and info.top_k <= 0:
             raise ValueError(f"[ExperimentJob] keep_all_models=False needs top_k >= 1, got {info.top_k}.")
         if self._is_done() and not rerun:
+            with open(self.result_path) as f:
+                self._check_ranking([r.get("ranking") for r in json.load(f).get("results", [])])
             return
         os.makedirs(os.path.dirname(os.path.abspath(self.result_path)), exist_ok=True)
         with self._locked() as valid:
@@ -483,10 +487,12 @@ class ExperimentJob:
                 return
 
             if not rerun and os.path.exists(self.checkpoint_path) and _run_finished(self.checkpoint_path):
+                dataset = self._dataset_and_approach()[0]
+                dataset._check_ranking_of(self.checkpoint_path, info.seed)
                 results = Results.from_checkpoint(
                     self.checkpoint_path, self.approach_name, info.top_k, info.keep_all_models
                 )
-                self._dataset_and_approach()[0]._refit_and_score(results, info.seed, None, self.checkpoint_path)
+                dataset._refit_and_score(results, info.seed, None, self.checkpoint_path)
                 self._save_result(results)
                 return
 
@@ -637,6 +643,25 @@ class ExperimentJob:
                 yield True
             finally:
                 _held_locks.discard(lock_path)
+
+    def _check_ranking(self, saved: list[str | None]) -> None:
+        # Raise if the job's result, of the saved rankings (None: not recorded), was scored by another
+        # ranking than the dataset's, e.g. by an earlier grid with the same results_dir.
+        if self._dataset_instance is not None:
+            spec = self._dataset_instance.ranking_function
+        else:
+            assert self._dataset_dict is not None
+            spec = self._dataset_dict["ranking_function"]
+        try:
+            ranking = build_ranking(spec).name
+        except ImportError:  # saved results stay readable where a custom ranking is not installed
+            return
+        other = next((name for name in saved if name not in (None, ranking)), None)
+        if other is not None:
+            raise ValueError(
+                f"[ExperimentJob] The result {self.result_path!r} was scored by the ranking {other!r}, but dataset "
+                f"{self.dataset_name!r} uses {ranking!r}; use another folder for the results."
+            )
 
     def _condition_name(self) -> str:
         return _condition_name(self.dataset_name, self.info.noise_level, self.info.noise_kind)
@@ -1424,7 +1449,9 @@ class ExperimentGrid:
 
         Raises:
             KeyError: If ``dataset_name`` or ``approach_name`` is not in the grid.
-            ValueError: If the noise condition is not one of the grid's.
+            ValueError: If the noise condition is not one of the grid's, or a result was scored by
+                another ranking than the dataset's, e.g. by an earlier grid with the same
+                ``results_dir``.
 
         See Also:
             - [Results][SRToolkit.evaluation.results.Results]: compare and summarise the runs.
@@ -1433,7 +1460,9 @@ class ExperimentGrid:
         for seed in range(self.initial_seed, self.initial_seed + self.num_experiments):
             job = self.build_job(dataset_name, approach_name, seed, noise_level, noise_kind)
             if job._is_done():
-                merged += Results.load(job.result_path)
+                loaded = Results.load(job.result_path)
+                job._check_ranking([r.ranking for r in loaded])
+                merged += loaded
         return merged
 
     def to_dict(self) -> dict:

@@ -14,14 +14,16 @@ class Nguyen(Benchmark):
     variable and the last 2 use two.
 
     Each dataset's data (10,000 rows) is downloaded from the SRToolkit repository the first time it
-    is built; if the download fails, it is sampled from the dataset's samplers.
+    is built; if the download fails, it is sampled from the dataset's samplers. The same holds for
+    its test split of 2,000 other rows from the same input ranges, which every finished run is scored
+    on (``test_rmse``).
     Data is built once per dataset and cached; to apply changed arguments to it, call
     [Dataset.refresh][SRToolkit.dataset.dataset.Dataset.refresh], or pass ``n_samples`` and ``seed``
     to [create_dataset][SRToolkit.dataset.benchmark.Benchmark.create_dataset] for a fresh, uncached
     draw.
 
     Args:
-        n_samples: Rows to sample per dataset when the data is sampled rather than downloaded.
+        n_samples: Training rows to sample per dataset when the data is sampled rather than downloaded.
             Defaults to ``10000``, the size of the downloaded data.
         seed: Seed of the sampled data and default seed of each dataset's evaluators and
             experiments. Defaults to ``42``.
@@ -43,7 +45,7 @@ class Nguyen(Benchmark):
         [Uy et al. (2011)][cite-nguyen]
     """
 
-    __data_version__ = "1.0.0"
+    __data_version__ = "1.0.1"
 
     def __init__(
         self,
@@ -60,7 +62,8 @@ class Nguyen(Benchmark):
     def _populate(self):
         # fmt: off
         seed = self._seed
-        url = "https://raw.githubusercontent.com/smeznar/SymbolicRegressionToolkit/master/data/nguyen.zip"
+        # SRToolkit 2.0 downloads nguyen.zip, where NG-7 uses log10.
+        url = "https://raw.githubusercontent.com/smeznar/SymbolicRegressionToolkit/master/data/nguyen-1.0.1.zip"
         # Download the canonical archive so every machine uses identical data; sample from the
         # samplers if it is unavailable. force_generate: sample only.
         if self._force_generate:
@@ -69,7 +72,12 @@ class Nguyen(Benchmark):
             data_source = FallbackSource(
                 [UrlSource(url), SampleSource(n_samples=self._n_samples, seed=seed)]
             )
-        symbols = ["+", "-", "*", "/", "sin", "cos", "exp", "log", "sqrt", "^2", "^3"]
+        # The held-out test split, from the same samplers. Its seed is far from the training seed, so that
+        # create_dataset(n_samples=..., seed=...) with a nearby seed does not draw the test rows for training.
+        test_url = "https://raw.githubusercontent.com/smeznar/SymbolicRegressionToolkit/master/data/nguyen-test.zip"
+        test_sample = SampleSource(n_samples=2000, seed=None if seed is None else seed + 1_000_000)
+        test_source = test_sample if self._force_generate else FallbackSource([UrlSource(test_url), test_sample])
+        symbols = ["+", "-", "*", "/", "sin", "cos", "exp", "ln", "sqrt", "^2", "^3"]
         sl_1v = SymbolLibrary.from_symbol_list(symbols, 1, const_symbol=None)
         sl_2v = SymbolLibrary.from_symbol_list(symbols, 2, const_symbol=None)
 
@@ -96,12 +104,12 @@ class Nguyen(Benchmark):
         self.add_dataset(sl_1v, None, dataset_name="NG-1", ranking_function="rmse", budget=100000,
                          ground_truth=["X_0", "+", "X_0", "^2", "+", "X_0", "^3"], original_equation="y = x+x^2+x^3",
                          success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata,
-                         samplers=[UniformSampling(0, 20, mirror=True)], data_source=data_source)
+                         samplers=[UniformSampling(0, 20, mirror=True)], data_source=data_source, test_source=test_source)
 
         self.add_dataset(sl_1v, None, dataset_name="NG-2", ranking_function="rmse", budget=100000,
                          ground_truth=["X_0", "+", "X_0", "^2", "+", "X_0", "^3", "+", "X_0", "*", "X_0", "^3"],
                          original_equation="y = x+x^2+x^3+x^4", success_threshold=1e-7, seed=seed,
-                         dataset_metadata=self.metadata, samplers=[UniformSampling(0, 20, mirror=True)], data_source=data_source)
+                         dataset_metadata=self.metadata, samplers=[UniformSampling(0, 20, mirror=True)], data_source=data_source, test_source=test_source)
 
         self.add_dataset(sl_1v, None, dataset_name="NG-3", ranking_function="rmse", budget=100000,
                          ground_truth=[
@@ -124,7 +132,7 @@ class Nguyen(Benchmark):
                              "X_0",
                              "^3",
                          ], original_equation="y = x+x^2+x^3+x^4+x^5", success_threshold=1e-7, seed=seed,
-                         dataset_metadata=self.metadata, samplers=[UniformSampling(0, 20, mirror=True)], data_source=data_source)
+                         dataset_metadata=self.metadata, samplers=[UniformSampling(0, 20, mirror=True)], data_source=data_source, test_source=test_source)
 
         self.add_dataset(sl_1v, None, dataset_name="NG-4", ranking_function="rmse", budget=100000,
                          ground_truth=[
@@ -153,39 +161,39 @@ class Nguyen(Benchmark):
                              "X_0",
                              "^3",
                          ], original_equation="y = x+x^2+x^3+x^4+x^5+x^6", success_threshold=1e-7, seed=seed,
-                         dataset_metadata=self.metadata, samplers=[UniformSampling(0, 20, mirror=True)], data_source=data_source)
+                         dataset_metadata=self.metadata, samplers=[UniformSampling(0, 20, mirror=True)], data_source=data_source, test_source=test_source)
 
         self.add_dataset(sl_1v, None, dataset_name="NG-5", ranking_function="rmse", budget=100000,
                          ground_truth=["sin", "(", "X_0", "^2", ")", "*", "cos", "(", "X_0", ")", "-", "1"],
                          original_equation="y = sin(x^2)*cos(x)-1", success_threshold=1e-7, seed=seed,
-                         dataset_metadata=self.metadata, samplers=[UniformSampling(0, 20, mirror=True)], data_source=data_source)
+                         dataset_metadata=self.metadata, samplers=[UniformSampling(0, 20, mirror=True)], data_source=data_source, test_source=test_source)
 
         self.add_dataset(sl_1v, None, dataset_name="NG-6", ranking_function="rmse", budget=100000,
                          ground_truth=["sin", "(", "X_0", ")", "+", "sin", "(", "X_0", "+", "X_0", "^2", ")"],
                          original_equation="y = sin(x)+sin(x+x^2)", success_threshold=1e-7, seed=seed,
-                         dataset_metadata=self.metadata, samplers=[UniformSampling(0, 20, mirror=True)], data_source=data_source)
+                         dataset_metadata=self.metadata, samplers=[UniformSampling(0, 20, mirror=True)], data_source=data_source, test_source=test_source)
 
         self.add_dataset(sl_1v, None, dataset_name="NG-7", ranking_function="rmse", budget=100000,
-                         ground_truth=["log", "(", "1", "+", "X_0", ")", "+", "log", "(", "1", "+", "X_0", "^2", ")"],
-                         original_equation="y = log(1+x)+log(1+x^2)", success_threshold=1e-7, seed=seed,
+                         ground_truth=["ln", "(", "1", "+", "X_0", ")", "+", "ln", "(", "1", "+", "X_0", "^2", ")"],
+                         original_equation="y = ln(1+x)+ln(1+x^2)", success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[UniformSampling(1, 100)],
-                         data_source=data_source)
+                         data_source=data_source, test_source=test_source)
 
         self.add_dataset(sl_1v, None, dataset_name="NG-8", ranking_function="rmse", budget=100000,
                          ground_truth=["sqrt", "(", "X_0", ")"], original_equation="y = sqrt(x)",
                          success_threshold=1e-7, seed=seed, dataset_metadata=self.metadata,
-                         samplers=[UniformSampling(0, 100)], data_source=data_source)
+                         samplers=[UniformSampling(0, 100)], data_source=data_source, test_source=test_source)
 
         self.add_dataset(sl_2v, None, dataset_name="NG-9", ranking_function="rmse", budget=100000,
                          ground_truth=["sin", "(", "X_0", ")", "+", "sin", "(", "X_1", "^2", ")"],
                          original_equation="z = sin(x)+sin(y^2)", success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[UniformSampling(0, 20, mirror=True), UniformSampling(0, 20, mirror=True)],
-                         data_source=data_source)
+                         data_source=data_source, test_source=test_source)
 
         self.add_dataset(sl_2v, None, dataset_name="NG-10", ranking_function="rmse", budget=100000,
                          ground_truth=["2", "*", "sin", "(", "X_0", ")", "*", "cos", "(", "X_1", ")"],
                          original_equation="z = 2*sin(x)*cos(y)", success_threshold=1e-7, seed=seed,
                          dataset_metadata=self.metadata, samplers=[UniformSampling(0, 20, mirror=True), UniformSampling(0, 20, mirror=True)],
-                         data_source=data_source)
+                         data_source=data_source, test_source=test_source)
 
     # fmt: on

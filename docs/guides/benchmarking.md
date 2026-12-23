@@ -38,7 +38,7 @@ print(dataset.describe())
 ```text
 ['NG-9', 'NG-10']
 (10000, 1) (10000,) y = sin(x^2)*cos(x)-1
-Symbols: +, -, *, /, sqrt, sin, cos, exp, log, ^2, ^3, X_0
+Symbols: +, -, *, /, sqrt, sin, cos, exp, ln, ^2, ^3, X_0
 Input distribution:
   X_0: uniform on [-20, 20]
 Enforced constraints (expressions that break them are rejected):
@@ -59,6 +59,20 @@ print(small.X.shape)
 
 ```text
 (500, 1)
+```
+
+Each dataset also has a test set, 2000 other rows from the same input ranges, in `dataset.test_X`
+and `dataset.test_y`. The search never sees it; finished runs are scored on it, as `test_rmse`
+(see [Analysing Results](analysing-results.md)). To see how expressions behave outside the training
+range, replace it with rows from another range:
+
+```python
+wider = dataset.resample_test(2000, samplers=[(20, 40)], seed=1)  # trained on [-20, 20]
+print(wider.test_X.shape, wider.test_X.min() >= 20)
+```
+
+```text
+(2000, 1) True
 ```
 
 ## Running an approach
@@ -92,6 +106,18 @@ dataset.budget = Budget(scored=2000, time=3600)
 This stops a run after 2000 distinct expressions were scored, or after an hour. Compare approaches
 under the same budget, and prefer a count to a time limit, which makes runs impossible to reproduce
 exactly. The counts are explained in [What is counted][SRToolkit.utils.types].
+
+To change how expressions are scored, make a copy with
+[replace][SRToolkit.dataset.dataset.Dataset.replace]. This one is ranked by
+[BED](../concepts/measures.md), which compares the behavior of expressions instead of fitting them:
+
+```python
+bed_dataset = dataset.replace(ranking_function="bed", budget=500)
+bed_results = bed_dataset.evaluate_approach(ProGED(), num_experiments=1, initial_seed=0)
+```
+
+A new ranking also resets the success threshold to its own default, because the benchmark's threshold
+is an RMSE. `replace` takes a `success_threshold` and `settings` as well.
 
 ## Watching and stopping a run
 

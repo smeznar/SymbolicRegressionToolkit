@@ -203,6 +203,7 @@ class Benchmark:
         advisory_constraints: Iterable[ExpressionConstraint] | None = None,
         settings: Settings | None = None,
         ranking_resample: bool = False,
+        test_source: DataSource | None = None,
     ):
         """Add a dataset to the benchmark without building it.
 
@@ -254,6 +255,9 @@ class Benchmark:
             settings: Settings of the evaluator, ranking and parameter estimation, as for
                 ``Dataset``.
             ranking_resample: Resample the ranking's randomness each run, as for ``Dataset``.
+            test_source: Where the held-out test split comes from, e.g. a ``SampleSource`` with
+                another seed than the training data's. Used when the dataset is first built, as
+                ``data_source``; ``None``: no test split.
 
         Raises:
             ValueError: If ``dataset_name`` already exists; neither ``dataset`` nor
@@ -326,7 +330,7 @@ class Benchmark:
         # its free constants need fixed values, checked here before anything is written.
         parameters = None
         # A SampleSource generates y, also as one of a FallbackSource's sources.
-        sources = [data_source, *getattr(data_source, "sources", [])]
+        sources = [s for top in (data_source, test_source) for s in (top, *getattr(top, "sources", []))]
         generates_y = any(isinstance(s, SampleSource) for s in sources) or (
             data_source is None and isinstance(dataset, np.ndarray)
         )
@@ -367,6 +371,8 @@ class Benchmark:
             # Samplers and array data are validated to match the library's variables.
             "num_variables": _count_variables(symbol_library),
         }
+        if test_source is not None:
+            entry["test"] = {"data_source": test_source.to_dict()}
 
         if gt is None:
             if ranking.needs_ground_truth:

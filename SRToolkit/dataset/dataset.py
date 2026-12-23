@@ -36,6 +36,8 @@ limit by default) arguments are added to ``required_constraints`` as
 [MaxConstants][SRToolkit.utils.expression_constraints.MaxConstants] and
 [MaxTokens][SRToolkit.utils.expression_constraints.MaxTokens]. The other settings of the evaluator,
 the ranking and parameter estimation are one [Settings][SRToolkit.utils.settings.Settings].
+[replace][SRToolkit.dataset.dataset.Dataset.replace] gives a copy with another ranking, threshold,
+budget or settings, e.g. of a benchmark dataset.
 
 ## Running approaches
 
@@ -136,6 +138,22 @@ _OLD_SETTING_SECTIONS = {
 }
 
 
+_KEEP: Any = object()  # the default of Dataset.replace's arguments, where None has a meaning
+
+
+def _check_settings(settings: Settings) -> None:
+    """Raise if ``settings`` is not a ``Settings``, or sets the limits a dataset takes as arguments."""
+    if not isinstance(settings, Settings):
+        raise TypeError(f"settings must be a Settings, got {type(settings).__name__}.")
+    # A dataset's limits are its max_constants / max_expr_length arguments (saved as required constraints).
+    in_settings = sorted({"max_constants", "max_expr_length"} & set(settings.evaluator.changed()))
+    if in_settings:
+        raise ValueError(
+            f"Set the limits with the {', '.join(k + '=' for k in in_settings)} argument(s), not with "
+            f"{', '.join('evaluator.' + k for k in in_settings)} in settings."
+        )
+
+
 def _resolve_task(
     flat: dict[str, Any],
     max_constants: int | None,
@@ -149,15 +167,7 @@ def _resolve_task(
         raise TypeError(f"ranking_resample must be a bool, got {type(ranking_resample).__name__}.")
     if settings is None:
         settings = Settings()
-    elif not isinstance(settings, Settings):
-        raise TypeError(f"settings must be a Settings, got {type(settings).__name__}.")
-    # A dataset's limits are its max_constants / max_expr_length arguments (saved as required constraints).
-    in_settings = sorted({"max_constants", "max_expr_length"} & set(settings.evaluator.changed()))
-    if in_settings:
-        raise ValueError(
-            f"Set the limits with the {', '.join(k + '=' for k in in_settings)} argument(s), not with "
-            f"{', '.join('evaluator.' + k for k in in_settings)} in settings."
-        )
+    _check_settings(settings)
     # Background knowledge from its parts; None means not given (the field's default).
     bk = BackgroundKnowledge(**{k: v for k, v in flat.items() if v is not None})
     limits = {
@@ -263,7 +273,7 @@ class Dataset:
         test_X: Held-out inputs the search never sees. Every finished run is scored on them, with
             its refitted constants, as ``settings.holdout`` says (see
             [holdout_metric][SRToolkit.dataset.dataset.Dataset.holdout_metric]).
-        test_y: Held-out targets for ``test_X``.
+        test_y: Held-out targets for ``test_X``; ``None``: computed as ``y``.
         aux_data: Extra data for your own measures, as ``{key: {array_name: array}}`` or
             ``{key: DataSplit}``. Saved with the dataset; nothing in the toolkit reads it.
         variables: Information per variable, keyed by token (e.g. ``"X_0"``).
@@ -570,11 +580,7 @@ class Dataset:
 
         Assigning it sets ``data_source`` to ``None``; it must be 1-D, but is not checked against ``X``.
         """
-        y = self._train.arrays.get("y")
-        if y is None and self.ground_truth is not None and build_ranking(self.ranking_function).needs_targets:
-            context = f"[Dataset] '{self.dataset_name}':"
-            y = compile_expr(self.ground_truth)(self.X, _ground_truth_parameters(self.ground_truth, context))
-        return y
+        return self._targets(self._train)
 
     @y.setter
     def y(self, value: np.ndarray | None) -> None:
@@ -585,6 +591,14 @@ class Dataset:
             self._train.arrays["y"] = value
         self._train.data_source = None
 
+    def _targets(self, split: DataSplit) -> np.ndarray | None:
+        """Return the split's ``y``, computed from the ground truth if it has none and the ranking needs it."""
+        y = split.y
+        if y is None and self.ground_truth is not None and build_ranking(self.ranking_function).needs_targets:
+            context = f"[Dataset] '{self.dataset_name}':"
+            y = compile_expr(self.ground_truth)(split.X, _ground_truth_parameters(self.ground_truth, context))
+        return y
+
     @property
     def test_X(self) -> np.ndarray | None:
         """Inputs of the held-out test split, or ``None`` if there is none."""
@@ -592,8 +606,11 @@ class Dataset:
 
     @property
     def test_y(self) -> np.ndarray | None:
-        """Targets of the held-out test split, or ``None`` if there are none."""
-        return self.test.y if self.test is not None else None
+        """Targets of the held-out test split, or ``None``.
+
+        If the split has none, they are computed from ``ground_truth`` as for ``y``.
+        """
+        return self._targets(self.test) if self.test is not None else None
 
     @property
     def data_source(self) -> DataSource | None:
@@ -673,7 +690,8 @@ class Dataset:
                 ``None`` (default) writes nothing to disk.
             resume: Continue where an earlier call stopped: finished experiments are read from
                 their checkpoints (not run again, but refitted and scored again; only scored, with
-                a ``UserWarning``, if settings other than the limits differ), an interrupted one
+                a ``UserWarning``, if settings other than the limits differ; a run scored by another
+                ranking raises ``ValueError``), an interrupted one
                 continues from its last snapshot (or starts anew with a ``UserWarning`` if the
                 approach lacks the
                 [step interface][SRToolkit.approaches.approach.Approach.supports_steps]), and the
@@ -740,6 +758,7 @@ class Dataset:
                 checkpoints.append(checkpoint)
                 if resume and os.path.exists(checkpoint):
                     if _run_finished(checkpoint):  # from an earlier call: read it, run nothing
+                        self._check_ranking_of(checkpoint, seed)
                         if verbose:
                             print(f"Experiment {experiment + 1}/{num_experiments}: read from its checkpoint")
                         results += Results.from_checkpoint(checkpoint, approach.name, top_k, keep_all_models)
@@ -1246,8 +1265,9 @@ class Dataset:
             scorer, label = ranking, ranking.name
             background_knowledge = dataclasses.replace(background_knowledge, samplers=None)
             settings = settings.replace(bed={"bed_gt": None})
+        test_y = self.test_y
         return HoldoutMetric(
-            self.test,
+            self.test if test_y is None else DataSplit({**self.test.arrays, "y": test_y}),
             metric=scorer,
             scope=options.scope,
             ground_truth=self.ground_truth,
@@ -1257,6 +1277,23 @@ class Dataset:
             refit_constants=refit_constants,
             name=name if name is not None else f"test_{label}" + ("_refit" if refit_constants else ""),
         )
+
+    def _check_ranking_of(self, checkpoint: str, seed: int | None) -> None:
+        # Raise if the finished run was scored by another ranking (a copy from replace keeps the name, and
+        # so the checkpoint path): its errors would pass for this dataset's.
+        store = ModelStore(checkpoint, "read")
+        try:
+            saved = store.get_header("fingerprint", {})
+        finally:
+            store.close()
+        evaluator = self.create_evaluator(seed=seed)
+        current = evaluator._fingerprint()
+        evaluator.close()
+        if saved.get("ranking_function") != current["ranking_function"]:
+            raise ValueError(
+                f"[Dataset] {checkpoint!r} is of a run scored by another ranking, or with other ranking settings, than "
+                f"this dataset's ({self.ranking_function!r}); use another folder for the checkpoints and results."
+            )
 
     def _refit_and_score(
         self, results: Results, seed: int | None, evaluator: Evaluator | None, checkpoint: str | None = None
@@ -1356,7 +1393,8 @@ class Dataset:
         """Return a description of the dataset, including the answer.
 
         It gives [original_equation][SRToolkit.dataset.dataset.Dataset.original_equation], the
-        ranking with its success rule, the non-default settings, then
+        ranking, the success threshold (or that the ranking's default is used), the non-default
+        settings, then
         [describe][SRToolkit.dataset.dataset.Dataset.describe], and points to ``dataset_metadata``
         if the dataset has any. Use ``describe`` for prompts.
 
@@ -1369,6 +1407,8 @@ class Dataset:
         text += build_ranking(self.ranking_function).describe(self.success_threshold)
         if not text.endswith("\n"):
             text += "\n"
+        if self.success_threshold is None:
+            text += "Success is judged by the default threshold of the ranking.\n"
         changed = [
             f"{section}.{key}={value}"
             for section, fields in self.settings.to_dict()["sections"].items()
@@ -1407,7 +1447,7 @@ class Dataset:
         """Draw new data from the samplers without changing the dataset.
 
         ``y`` is computed from ``ground_truth`` if the ranking needs targets (``"rmse"``, not ``"bed"``);
-        rows where it is not finite are redrawn.
+        rows where it is not finite or ``|y|`` is above 3.4e38 (the ``float32`` maximum) are redrawn.
 
         Args:
             n: Number of rows, at least 1.
@@ -1423,7 +1463,7 @@ class Dataset:
         Raises:
             ValueError: If ``n < 1``, there are no samplers, ``samplers`` is invalid, or ``y`` is
                 needed and cannot be computed (no ground truth, a free constant without a fixed
-                value, or almost no finite ``y``).
+                value, or almost every row would be redrawn).
             TypeError: If ``samplers`` holds something other than samplers or pairs, or as for
                 [create_evaluator][SRToolkit.dataset.dataset.Dataset.create_evaluator] with an
                 import-path ``ranking_function``.
@@ -1559,6 +1599,84 @@ class Dataset:
         dataset.dataset_name = (
             f"{self.dataset_name}_test_{_data_hash(dataset)}" if dataset_name is None else dataset_name
         )
+        return dataset
+
+    def replace(
+        self,
+        *,
+        ranking_function: str = _KEEP,
+        success_threshold: float | None = _KEEP,
+        budget: Budget | int | None = _KEEP,
+        settings: Settings = _KEEP,
+    ) -> "Dataset":
+        """Return a copy with another ranking, success threshold, budget or settings.
+
+        Use it e.g. to rank a benchmark dataset by BED. Arguments left out keep this dataset's
+        values, and the copy has the same data and name. This dataset is not changed.
+
+        Args:
+            ranking_function: As for ``Dataset``. A different ranking resets ``success_threshold``
+                to its default unless you give one, since the errors of two rankings are not
+                comparable.
+            success_threshold: As for ``Dataset``; ``None`` for the ranking's default.
+            budget: As for ``Dataset``; ``None`` for no limit.
+            settings: Replaces all settings; to change only some, pass
+                ``dataset.settings.replace(...)``.
+
+        Returns:
+            The copy.
+
+        Raises:
+            ValueError: If ``ranking_function`` is unknown or needs targets or a ground truth this
+                dataset does not have, or ``budget`` or ``settings`` is invalid for a ``Dataset``.
+            TypeError: If an argument has the wrong type.
+            ImportError: If an import-path ``ranking_function`` cannot be imported.
+
+        See Also:
+            - [Settings.replace][SRToolkit.utils.settings.Settings.replace]: change some settings.
+            - [with_noise][SRToolkit.dataset.dataset.Dataset.with_noise]: a copy with noisy targets.
+            - [resample_test][SRToolkit.dataset.dataset.Dataset.resample_test]: a copy with a new
+              test split.
+
+        Examples:
+            >>> ds = Dataset.from_samplers(["X_0", "+", "X_1"], [(0, 5), (0, 5)], n_samples=100, seed=0,
+            ...     success_threshold=1e-9)
+            >>> bed = ds.replace(ranking_function="bed", budget=1000)
+            >>> bed.ranking_function, bed.success_threshold, ds.success_threshold
+            ('bed', None, 1e-09)
+        """
+        dataset = copy.copy(self)
+        # Changes of the copy's splits (setters, refresh) and dicts must not reach this dataset.
+        dataset._train = dataclasses.replace(self._train, arrays=dict(self._train.arrays))
+        if self.test is not None:
+            dataset.test = dataclasses.replace(self.test, arrays=dict(self.test.arrays))
+        dataset.aux_data = {
+            key: dataclasses.replace(split, arrays=dict(split.arrays)) for key, split in self.aux_data.items()
+        }
+        dataset.dataset_metadata = copy.copy(self.dataset_metadata)
+        try:
+            if ranking_function is not _KEEP:
+                ranking = build_ranking(ranking_function)
+                if ranking.needs_ground_truth and self.ground_truth is None:
+                    raise ValueError(f"ranking '{ranking_function}' needs a ground truth.")
+                if ranking.needs_targets and self.ground_truth is None and "y" not in self._train.arrays:
+                    raise ValueError(f"ranking '{ranking_function}' needs targets y or a ground truth.")
+                if type(ranking) is not type(build_ranking(self.ranking_function)):
+                    dataset.success_threshold = None
+                dataset.ranking_function = ranking_function
+            if success_threshold is not _KEEP:
+                if isinstance(success_threshold, bool) or not isinstance(success_threshold, (numbers.Real, type(None))):
+                    raise TypeError(
+                        f"success_threshold must be a real number or None, got {type(success_threshold).__name__}."
+                    )
+                dataset.success_threshold = None if success_threshold is None else float(success_threshold)
+            if budget is not _KEEP:
+                dataset.budget = budget
+            if settings is not _KEEP:
+                _check_settings(settings)
+                dataset.settings = settings
+        except (TypeError, ValueError) as e:
+            raise type(e)(f"[Dataset.replace] {e}") from None
         return dataset
 
     def with_noise(
@@ -1722,8 +1840,9 @@ class Dataset:
     def _config(self) -> dict:
         """Return the configuration ``to_dict`` returns, without writing to the data cache."""
 
-        # The test and aux splits: which arrays each holds and where it comes from (the train
-        # split's source is carried top-level as `data_source`).
+        # The test and aux splits: which arrays each holds and where it comes from (the train split's
+        # are carried top-level). A SampleSource regenerates y only if arrays lists it, so that a copy
+        # with another ranking writes the same files.
         def split_entry(split: DataSplit) -> dict:
             return {
                 "arrays": list(split.arrays.keys()),
@@ -1747,6 +1866,7 @@ class Dataset:
             "ground_truth_constants": (
                 None if self.ground_truth_constants is None else [c.to_dict() for c in self.ground_truth_constants]
             ),
+            "arrays": list(self._train.arrays.keys()),
             "data_source": self.data_source.to_dict() if self.data_source is not None else None,
             "test": split_entry(self.test) if self.test is not None else None,
             "aux": {key: split_entry(split) for key, split in self.aux_data.items()},
@@ -1862,10 +1982,12 @@ class Dataset:
         version = dd["version"]
         dataset_name = dd["dataset_name"]
 
-        def load_split(key: str, source_dict: dict | None) -> DataSplit:
+        def load_split(key: str, split: dict) -> DataSplit:
             # Resolve from the cache, materialising from the split's own source if needed. The
             # config slice keeps the dataset's samplers / ground truth, which a SampleSource needs.
-            path = data_cache.resolve(benchmark, version, key, {**dd, "data_source": source_dict})
+            source_dict = split.get("data_source")
+            split_config = {**dd, "data_source": source_dict, "arrays": split.get("arrays")}
+            path = data_cache.resolve(benchmark, version, key, split_config)
             with np.load(str(path)) as data:
                 arrays = {k: data[k] for k in data.files}
             return DataSplit(arrays, data_source=DataSource.from_dict(source_dict))
@@ -1881,13 +2003,13 @@ class Dataset:
         elif specs:
             raise ValueError("[Dataset.from_dict] 'ground_truth_constants' are given without a 'ground_truth'.")
 
-        train = load_split(dataset_name, dd.get("data_source"))
+        train = load_split(dataset_name, dd)
         test_entry = dd.get("test")
-        test = load_split(f"{dataset_name}/test", test_entry.get("data_source")) if test_entry else None
+        test = load_split(f"{dataset_name}/test", test_entry) if test_entry else None
         aux = {}
         for key, entry in (dd.get("aux") or {}).items():
             cls._validate_aux_key(key)
-            aux[key] = load_split(f"{dataset_name}/aux/{key}", entry.get("data_source"))
+            aux[key] = load_split(f"{dataset_name}/aux/{key}", entry)
 
         dataset = cls(
             train.X,
@@ -2106,7 +2228,7 @@ class Dataset:
                 self.benchmark,
                 self.version,
                 key,
-                {**config, "data_source": split.data_source.to_dict()},
+                {**config, "data_source": split.data_source.to_dict(), "arrays": list(split.arrays)},
                 force=True,
             )
             with np.load(str(cache_path)) as data:

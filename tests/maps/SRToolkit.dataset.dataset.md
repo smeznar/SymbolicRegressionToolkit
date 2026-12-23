@@ -30,7 +30,7 @@ tests in test_ranking.py and test_parameter_estimator.py), BED point selection (
 
 **Edge cases**
 - max_constants=0 is the smallest limit and is kept. → `limits_in_required_constraints[mc-zero]`
-- test_X alone gives a test split with X only. → `test_x_without_test_y`
+- test_X alone gives a split saved with X only; test_y is computed like y. → `test_x_without_test_y`
 - An Expression in another library is rebuilt in the dataset's. → `ground_truth_rebuilt_in_dataset_library`
 - Empty names keep tokens, u- is "-", names are replaced as whole tokens. → `original_equation_fallbacks`
 - The left side of a derived equation avoids variable names. → `original_equation_fallbacks[y-taken]`, `original_equation_fallbacks[y-and-y1-taken]`
@@ -106,6 +106,7 @@ tests in test_ranking.py and test_parameter_estimator.py), BED point selection (
 - Ctrl-C during adaptation, or without checkpoint_dir, propagates. → `uncaught_signals_propagate`
 - A finished run of other limits is refitted as usual (regression). → `finished_run_of_other_limits_is_refitted`
 - A finished run of other settings is scored but not refitted, with a warning. (decided) → `finished_run_of_other_settings_not_refitted`
+- A finished run scored by another ranking raises (regression). → `finished_run_of_other_ranking_raises`
 - Finished checkpoints are read: no adapt, run, callbacks or settings check. → `resume_reads_finished_without_running`
 
 **Raises**
@@ -193,6 +194,7 @@ tests in test_ranking.py and test_parameter_estimator.py), BED point selection (
 - describe is the background-knowledge text with required constraints, no answer. → `describe_is_bk_text_without_answer`
 - priors: required summaries, then the background-knowledge priors. → `priors_records`
 - str has the answer, ranking, describe, and a metadata pointer if there is metadata. → `str_contains_answer_ranking_and_describe`
+- str says when the ranking's default threshold is used. → `str_mentions_default_threshold`
 
 **Edge cases**
 - The "Non-default settings" line lists fields in section and field order. → `str_non_default_settings_line`
@@ -203,7 +205,8 @@ tests in test_ranking.py and test_parameter_estimator.py), BED point selection (
 **Behaviour**
 - rmse gives (X, y) with y from the ground truth (fixed constants valued); bed gives X. → `resample_returns_data`
 - Same seed gives the same data; the dataset and the global RNG stay untouched. → `resample_seeded_without_side_effects`
-- Rows with a non-finite y are redrawn and y matches X. → `resample_redraws_non_finite_rows`
+- Rows with a non-finite y are redrawn, following the seed, and y matches X. → `resample_redraws_non_finite_rows`
+- Rows with |y| above the float32 range are redrawn too (covered: same helper as SampleSource, see `materialize_redraws_targets_above_float32` in the data_source map).
 - resample_inplace stores resample(n, seed) and returns self. → `resample_inplace_replaces_data`
 - resample_inplace sets data_source to SampleSource(n, seed), None unseeded (regression). → `resample_inplace_sets_data_source`
 - resample_inplace on a dataset with noise raises; the dataset is unchanged. → `resample_inplace_noisy_dataset_raises`
@@ -236,6 +239,20 @@ tests in test_ranking.py and test_parameter_estimator.py), BED point selection (
 
 **Not tested, on purpose**
 - The copy shares dataset_metadata, settings and constraints with the dataset. (decided: shallow copy, as extend_run)
+
+## Dataset.replace
+
+**Behaviour**
+- Given arguments change; everything else to_dict saves, the data and the original are kept. → `replace_changes_only_given_values`
+- Another ranking resets the threshold to None unless one is given; the same ranking keeps it. → `replace_threshold_follows_the_ranking`
+- New data and aux entries of the copy do not reach the original. → `replace_copy_is_independent`
+- Refreshing or loading a BED copy keeps y in the shared cache and the original (regression). → `replace_copy_refresh_keeps_the_original`
+- A copy with another ranking survives to_dict / from_dict and scores the truth as a success. → `replace_with_bed_runs_and_round_trips`
+- A copy can be shared, extended and switched back; the original is kept. → `replace_copy_works_as_any_dataset`
+- A ranking that needs targets gets them from the ground truth, for the test split too, or keeps the given y. → `replace_computes_missing_targets`
+
+**Raises**
+- Unknown or unimportable ranking, missing targets or ground truth, bad threshold, budget or settings. → `replace_invalid_raises`
 
 ## Dataset.with_noise
 

@@ -70,6 +70,7 @@ dataset name and key words), the stacklevel of the FallbackSource warning, and t
 - y is the ground truth, with its constants, evaluated on X. → `materialize_y_is_ground_truth_on_x`
 - A ranking without targets (BED) gets X only; a free C is allowed. → `materialize_without_targets_writes_only_x`
 - Rows with a non-finite target are redrawn; y still matches X. → `materialize_redraws_non_finite_rows`
+- Rows with |y| above the float32 range are redrawn. → `materialize_redraws_targets_above_float32`
 - Same seed gives the same data, another seed other data. → `materialize_seed_determines_data`
 - seed=None gives different data on each call. → `materialize_unseeded_differs_between_calls`
 - The source's own samplers replace the config's. → `materialize_uses_own_samplers`
