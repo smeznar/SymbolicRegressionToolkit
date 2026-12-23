@@ -76,8 +76,9 @@ own; their tests are listed under CheckResult.
 ## EvalResult
 
 **Behaviour**
-- Defaults: top_k 100, optional fields None, empty limits/skips/augmentations. → `eval_result_defaults_and_independent_containers`
+- Defaults: top_k 100, optional fields None, empty limits/augmentations. → `eval_result_defaults_and_independent_containers`
 - A compact result answers every measure from its summary, not all_models. → `compact_result_reads_the_summary`
+- ValueError: the trace of a compact result, pointing to open_checkpoint. → `compact_trace_raises`
 
 **Guarantees**
 - Default containers are not shared between results. → `eval_result_defaults_and_independent_containers`
@@ -90,7 +91,7 @@ own; their tests are listed under CheckResult.
 
 **Behaviour**
 - extended is True only with more than one limits segment. → `extended_means_more_than_one_segment`
-- num_evaluated is len(all_models), evaluation_calls is len(trace). → `num_evaluated_and_evaluation_calls`
+- num_evaluated is len(all_models), evaluation_calls the number of calls. → `num_evaluated_and_evaluation_calls`
 
 **Edge cases**
 - A model the trace never references still counts. → `num_evaluated_and_evaluation_calls`
@@ -158,10 +159,53 @@ own; their tests are listed under CheckResult.
 ## EvalResult.status_counts
 
 **Behaviour**
-- Counts each model once ("unique") or each call ("call"), keys in STATUSES order with zeros. → `status_counts`
+- Counts models once ("unique", "scored") or per call ("proposed"), keys in STATUSES order with zeros. → `status_counts`, `counts_and_skips`
 
 **Raises**
-- ValueError: per is not "unique" or "call" (wrong case, "", None). → `status_counts_rejects_bad_per`
+- ValueError: an unknown count; "generated", pointing to skips. → `unknown_count_raises`, `count_not_available_raises`
+
+## EvalResult.trace, EvalResult.counts, EvalResult.skips
+
+**Behaviour**
+- trace(count): model indices in order, None for a skip without a model. → `trace_per_count`
+- counts and skips, hand-computed on one run. → `counts_and_skips`
+- best_so_far, calls_to_threshold and best_error_within count positions in the count. → `measures_per_count`
+
+**Guarantees**
+- Each count is part of the one before it; counts are the lengths of the traces. → `counts_are_nested`
+
+**Edge cases**
+- "steps": a row outside a step counts the steps started before it. → `measures_per_count[outside-step]`
+
+**Raises**
+- ValueError: an unknown count, in every method that takes one. → `unknown_count_raises`
+- ValueError: "steps" without steps, "generated" with unplaced skips, "scored" with an unknown model. → `count_not_available_raises`
+
+## Budget, Budget.reached
+
+**Behaviour**
+- A budget= argument: an int is proposed, None no limits, a Budget itself; a timedelta becomes seconds. → `as_budget`
+- reached: the first limit reached, in the order of the arguments. → `budget_reached`
+
+**Raises**
+- TypeError, ValueError: a limit of a wrong type or not positive, naming the field. → `budget_rejects_bad_limits`
+
+## Budget.to_dict, Budget.from_dict
+
+**Behaviour**
+- A budget survives JSON. → `budget_round_trip`
+
+## RunHistory, RunHistory.from_calls, RunHistory.skips, RunHistory.__eq__
+
+**Behaviour**
+- from_calls: calls only, no steps; histories compare by value, without step_times. → `history_from_calls`
+- skips counts the reasons. → `counts_and_skips`
+
+## RunHistory.to_dict, RunHistory.from_dict
+
+**Behaviour**
+- A nan step time is saved as null and loads as nan. → `history_saves_a_cut_short_step_as_null`
+- Survives a JSON round trip inside an EvalResult, nan step_times included. → `eval_result_json_round_trip_restores_every_field[full]`
 
 ## EvalResult.pareto_front
 
@@ -184,9 +228,9 @@ own; their tests are listed under CheckResult.
 
 **Behaviour**
 - A JSON round trip restores every field, full or compact. → `eval_result_json_round_trip_restores_every_field`
-- to_dict holds format_version 5 and the derived summaries; nan is written as NaN. → `to_dict_holds_version_and_summaries`
-- A format-4 file (SRToolkit 2.0) loads with symbol_library None. → `from_dict_reads_format_4_without_library`
-- A result saved without deterministic (format 4 or 5) loads as True. → `from_dict_without_deterministic_loads_true`
+- to_dict holds format_version 6 and the derived summaries; nan is written as NaN. → `to_dict_holds_version_and_summaries`
+- Formats 4 (SRToolkit 2.0) and 5 load: calls kept, skips unplaced, scored from the status. → `from_dict_reads_old_formats`
+- An old compact result knows its calls and unique models, and without skips what was generated. → `from_dict_reads_old_compact_result`
 - == ignores symbol_library, so a reloaded result equals the original. → `reloaded_result_with_library_equals_original`
 - from_dict derives the summaries again, ignoring the saved ones. → `from_dict_recomputes_summaries`
 - numpy scalars load back as Python scalars. → `numpy_scalars_come_back_as_python_scalars[ER-wall_time]`, `numpy_scalars_come_back_as_python_scalars`
@@ -203,7 +247,7 @@ own; their tests are listed under CheckResult.
 **Raises**
 - TypeError (to_dict): an unsaveable value; the message gives its whole path. → `to_dict_type_error_names_full_path`
 - ValueError: a missing field, named in the message. → `from_dict_rejects_missing_field`
-- ValueError: format_version missing ("older SRToolkit version") or not 4 or 5. → `eval_result_from_dict_rejects[missing-version]`, `eval_result_from_dict_rejects[version-6]`, `from_dict_rejects_missing_field[ER-format-3]`
+- ValueError: format_version missing ("older SRToolkit version") or not 4, 5 or 6. → `eval_result_from_dict_rejects[missing-version]`, `eval_result_from_dict_rejects[version-7]`, `from_dict_rejects_missing_field[ER-format-3]`
 - ValueError: a model that cannot be loaded. → `eval_result_from_dict_rejects[bad-model]`
 - ImportError: the prior of a saved spec cannot be imported. → `from_dict_raises_import_error_for_unknown_prior[EvalResult]`
 

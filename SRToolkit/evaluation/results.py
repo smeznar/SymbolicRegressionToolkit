@@ -28,7 +28,7 @@ from SRToolkit.bundle._relocate import _import_class
 from SRToolkit.utils.free_constants import Constant
 from SRToolkit.utils.serialization import from_json_safe
 from SRToolkit.utils.symbol_library import SymbolLibrary
-from SRToolkit.utils.types import EvalResult, ModelResult, RunSummary
+from SRToolkit.utils.types import EvalResult, ModelResult, RunHistory, RunSummary
 
 # Above this many models, _add_results warns that the results may not fit in memory or a loadable file.
 _LARGE_RUN_MODELS = 1_000_000
@@ -190,7 +190,7 @@ class Results:
     def _add_results(
         self,
         models: Sequence[ModelResult],
-        trace: Sequence[int],
+        history: RunHistory,
         top_k: int,
         success_threshold: float | None,
         approach_name: str,
@@ -199,7 +199,6 @@ class Results:
         stop_reason: str | None,
         summary: RunSummary | None,
         limits: list[dict[str, Any]],
-        skips: dict[str, int],
         symbol_library: SymbolLibrary | None,
     ) -> None:
         """Append one run's results as a new [EvalResult][SRToolkit.utils.types.EvalResult].
@@ -208,7 +207,7 @@ class Results:
         Arguments are stored in the matching ``EvalResult`` fields, except that
         ``metadata["dataset_name"]`` moves to ``EvalResult.dataset_name`` and
         ``success_threshold=None`` means no result counts as successful. With a ``summary``,
-        ``models`` are the top models and ``trace`` is ignored; without one, warns
+        ``models`` are the top models and ``history`` is empty; without one, warns
         (``UserWarning``) above 1,000,000 models.
         """
         dataset_name = None
@@ -231,7 +230,7 @@ class Results:
             )
         results_obj = EvalResult(
             all_models=list(models),
-            trace=list(trace) if summary is None else [],
+            history=history,
             approach_name=approach_name,
             success_threshold=success_threshold,
             top_k=top_k,
@@ -241,7 +240,6 @@ class Results:
             stop_reason=stop_reason,
             summary=summary,
             limits=copy.deepcopy(limits),
-            skips=dict(skips),
             symbol_library=symbol_library,
         )
 
@@ -688,7 +686,7 @@ class Results:
                 results = Results()
                 results._add_results(
                     models,
-                    store.trace,
+                    store.history if summary is None else RunHistory(),
                     top_k,
                     saved.get("success_threshold"),
                     approach_name,
@@ -697,7 +695,6 @@ class Results:
                     store.get_header("stop_reason", "interrupted"),
                     summary,
                     from_json_safe(store.get_header("limits", [])),
-                    store.get_header("skips", {}),
                     None if saved.get("symbol_library") is None else SymbolLibrary.from_dict(saved["symbol_library"]),
                 )
                 results.results[-1].wall_time = store.get_header("wall_time")

@@ -507,7 +507,7 @@ def _evaluate(se, calls):
 
 
 def _snapshot(se):
-    return [m.to_dict() for m in se.models], list(se.trace)
+    return [m.to_dict() for m in se.models], se.trace()
 
 
 def _saved_run(path, calls=_CALLS, **kwargs):
@@ -528,9 +528,9 @@ def _stepped(path=None, resume=False, signal_after=None, approach=None, **kwargs
 
 
 def _committed(path) -> tuple[int, int]:
-    # (models, trace rows) visible to a separate connection, i.e. what survives a crash now.
+    # (models, history rows) visible to a separate connection, i.e. what survives a crash now.
     with sqlite3.connect(path) as con:
-        return tuple(con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("models", "trace"))
+        return tuple(con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("models", "history"))
 
 
 def _raise_boom():
@@ -1182,7 +1182,7 @@ class TestEvaluateExpr:
         se.evaluate_expr(["X_0"])
         se.evaluate_expr(["X_1"])
         repeat = se.evaluate_expr(["X_0"])
-        assert (se.ranking.calls, list(se.trace), se.total_evaluations) == (2, [0, 1, 0], 3)
+        assert (se.ranking.calls, se.trace(), se.total_evaluations) == (2, [0, 1, 0], 3)
         assert [m.expr for m in se.models] == [["X_0"], ["X_1"]]
         assert repeat.expr == ["X_0"]  # the entry it hits, not the latest model
         for model in (repeat, se.models[0], se.evaluate_expr(["X_0"])):
@@ -1291,7 +1291,7 @@ class TestEvaluateExpr:
             warnings.simplefilter("error")
             with pytest.raises(exc, match=match):
                 call(se)
-        assert (se.models, list(se.trace), se.total_evaluations) == ([], [], 0)
+        assert (se.models, se.trace(), se.total_evaluations) == ([], [], 0)
 
     @pytest.mark.parametrize(
         "evaluator, tokens, specs, stored, kept, repeat, models",
@@ -1435,7 +1435,7 @@ class TestStopping:
         assert se.stop_reason is None
         returned = se.evaluate_expr(calls[-1])
         assert se.stop_reason == reason
-        assert returned == se.models[se.trace[-1]]
+        assert returned == se.models[se.trace()[-1]]
 
     @pytest.mark.parametrize(
         "make_cb, warm, act, reason, skips",
@@ -1494,7 +1494,7 @@ class TestStopping:
         se.register_callbacks(recorder)
         with pytest.warns(UserWarning, match="exhausted"):
             assert se.evaluate_expr(expr) is None
-        assert (se.stop_reason, se.total_evaluations, list(se.trace), len(se.models)) == ("exhausted", 1, [0], 1)
+        assert (se.stop_reason, se.total_evaluations, se.trace(), len(se.models)) == ("exhausted", 1, [0], 1)
         assert recorder.events == []
 
     @pytest.mark.parametrize("method", ["stop", "count_skip"])
@@ -1505,6 +1505,29 @@ class TestStopping:
         with pytest.raises(ValueError, match="reason"):
             getattr(se, method)(reason)
         assert se.skips == {}
+
+    @pytest.mark.parametrize(
+        "constraints, score, expr, status, scored",
+        [
+            ([], 1.0, ["X_0"], "ok", True),
+            ([], np.nan, ["X_0"], "undefined", True),
+            ([], RuntimeError("boom"), ["X_0"], "error", True),
+            ([], 1.0, ["X_0", "+"], "invalid", False),
+            ([MaxTokens(1)], 1.0, ["X_0", "+", "X_0"], "rejected", False),
+            ([_LogCheck("c", post_ok=False)], 1.0, ["X_0"], "rejected", True),
+            ([_Boom()], 1.0, ["X_0"], "error", False),
+            ([_BoomPost()], 1.0, ["X_0"], "error", True),
+        ],
+        ids=["ok", "undefined", "ranking-raises", "invalid", "pre-check", "post-check", "pre-raises", "post-raises"],
+    )
+    def test_scored_tells_whether_the_ranking_was_called(self, constraints, score, expr, status, scored):
+        """scored is True exactly if the ranking function was called. (clause)"""
+        outcome = score if isinstance(score, Exception) else RankingResult(score=score)
+        se = _ev(ranking_function=_FixedRanking(outcome), required_constraints=constraints)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            model = se.evaluate_expr(expr)
+        assert (model.status, model.scored, se.trace("scored")) == (status, scored, [0] if scored else [])
 
 
 # ── Constraints ────────────────────────────────────────────────────────────────
@@ -1918,7 +1941,7 @@ class TestFreeConstants:
         se.evaluate_expr(Expression(two, lib, [c0, c1]))
         se.evaluate_expr(Expression(two, lib, [_fix("C_1", 1.0), _fix("C_0", 2.0)]))  # equal by value
         se.evaluate_expr(Expression(expr, lib, []))  # an empty list means no specs
-        assert list(se.trace) == [0, 1, 2, 3, 3, 3, 0]
+        assert se.trace() == [0, 1, 2, 3, 3, 3, 0]
         assert [m.free_constants for m in se.models] == [None, (wide,), (narrow,), (c0, c1)]
         assert [c.label for c in given] == ["C_1", "C_0"]  # the caller's list is not reordered
         # Fixed C_0 = 2, C_1 = 1 reproduce y = 2*X_1 - X_0 exactly.
@@ -2079,7 +2102,7 @@ class TestStoredForm:
         se.evaluate_expr(first)
         se.evaluate_expr(second)
         assert first == given
-        assert (se.models[0].expr, list(se.trace), _rounded(se.models[0].parameters)) == (stored, trace, parameters)
+        assert (se.models[0].expr, se.trace(), _rounded(se.models[0].parameters)) == (stored, trace, parameters)
         assert len(se.models) == trace[-1] + 1
 
     @settings(max_examples=10, deadline=None)
@@ -2232,7 +2255,7 @@ class TestStoredForm:
             se.evaluate_expr(expr)
             stored = [se.stored_tokens(expr), se.check_constraints(expr), se.get_model(expr) is not None]
             se.evaluate_expr(expr)
-        assert (spy.call_count, stored, se.trace) == (1, [["X_1"], ([], []), True], [0, 0])
+        assert (spy.call_count, stored, se.trace()) == (1, [["X_1"], ([], []), True], [0, 0])
 
     @pytest.mark.parametrize(
         "make_se, expr, stored, lookups",
@@ -2447,20 +2470,17 @@ class TestSkips:
         assert (stopped.skips, len(log.skips), stopped.stop_reason) == ({"rejected": 1}, 1, "done")
 
     # Reason: clause (a resume continues from the counts of its snapshot, or from zero without one; a
-    # finished run keeps its counts) + implied (checkpoints saved before skips were recorded have
-    # neither header; the format version did not change, so they still resume, with no counts).
+    # finished run keeps its counts).
     @pytest.mark.parametrize(
-        "snapshot, finished, drop_headers, expected, after",
+        "snapshot, finished, expected, after",
         [
-            (True, False, False, {"rejected": 1}, {"rejected": 1, "evaluated": 1}),
-            (False, False, False, {}, {"evaluated": 1}),
-            (True, True, False, {"rejected": 2}, {"rejected": 2, "evaluated": 1}),
-            (True, True, True, {}, {"evaluated": 1}),
-            (True, False, True, {}, {"evaluated": 1}),
+            (True, False, {"rejected": 1}, {"rejected": 1, "evaluated": 1}),
+            (False, False, {}, {"evaluated": 1}),
+            (True, True, {"rejected": 2}, {"rejected": 2, "evaluated": 1}),
         ],
-        ids=["snapshot", "no-snapshot", "finished", "old-checkpoint-finished", "old-checkpoint-snapshot"],
+        ids=["snapshot", "no-snapshot", "finished"],
     )
-    def test_resume_restores_the_skips(self, tmp_path, snapshot, finished, drop_headers, expected, after):
+    def test_resume_restores_the_skips(self, tmp_path, snapshot, finished, expected, after):
         """A resume continues from the skip counts of its snapshot. (clause)"""
         path = tmp_path / "run.sqlite"
         se = _ckpt_se(path)
@@ -2472,11 +2492,6 @@ class TestSkips:
         se.count_skip("rejected")  # after the snapshot: a resume redoes it
         se.stop("done" if finished else "interrupted")
         se.close()
-        if drop_headers:
-            store = ModelStore(path, "resume")
-            store.set_header("skips", None)
-            store.set_header("snapshot_skips", None)
-            store.close()
         resumed = _ckpt_se(path, resume=True)
         assert resumed.skips == expected
         assert Results.from_checkpoint(path)[0].skips == expected  # the file agrees before any new commit
@@ -2805,7 +2820,7 @@ class TestGetResults:
         assert run.symbol_library is se.symbol_library
         assert 0 < run.wall_time <= se.wall_time
         se.evaluate_expr(["X_0", "+", "X_1"])  # the run goes on; the result is a snapshot
-        assert (run.trace, run.num_evaluated) == ([0, 1, 0], 2)
+        assert (run.trace(), run.num_evaluated) == ([0, 1, 0], 2)
 
     @pytest.mark.parametrize(
         "top_k, kept", [(1, 1), (0, 0), (-1, 3), (10, 3)], ids=["one", "zero-none", "negative-all", "larger-all"]
@@ -2830,7 +2845,7 @@ class TestGetResults:
         full = se.get_results("A", top_k)[0]
         compact = se.get_results("A", top_k, keep_all_models=False)[0]
         assert compact.summary is not None
-        assert (compact.all_models, compact.trace) == (full.top_models(top_k), [])
+        assert compact.all_models == full.top_models(top_k)
         assert (compact.stop_reason, compact.success_threshold, compact.checkpoint) == (full.stop_reason, 1e-3, None)
         assert compact.symbol_library is se.symbol_library
         # Errors: X_1 2.35 < C 4.09 < X_0 4.69 (length 1), X_0*X_1 31.7 (length 3), the last 6e-9.
@@ -3195,11 +3210,11 @@ class TestCheckpoints:
             if os.path.exists(f"{path}{suffix}"):
                 shutil.copy(f"{path}{suffix}", crash / f"run.sqlite{suffix}")
         se.close()
-        assert Results.from_checkpoint(crash / "run.sqlite")[0].trace == [0, 1, 0]
+        assert Results.from_checkpoint(crash / "run.sqlite")[0].trace() == [0, 1, 0]
         resumed = _ckpt_se(crash / "run.sqlite", resume=True)
         assert (resumed.resumed_from.state, resumed.resumed_from.num_calls) == (b"state", 2)
-        assert (list(resumed.trace), resumed.total_evaluations, resumed.stop_reason) == ([0, 1], 2, None)
-        assert Results.from_checkpoint(crash / "run.sqlite")[0].trace == [0, 1]  # rewound and committed
+        assert (resumed.trace(), resumed.total_evaluations, resumed.stop_reason) == ([0, 1], 2, None)
+        assert Results.from_checkpoint(crash / "run.sqlite")[0].trace() == [0, 1]  # rewound and committed
 
     def test_resume_restores_best_error(self, tmp_path):
         """A resumed run remembers its best error: a worse model is no best. (clause)"""
@@ -3540,7 +3555,7 @@ class TestCheckpoints:
         se.close()
         # Code review: the snapshot's skip counts were saved although the snapshot was not.
         store = ModelStore(path, "read")
-        assert (store.snapshot, store.get_header("snapshot_skips")) == (None, None)
+        assert (store.snapshot, store.get_header("snapshot_skips_in_a_row")) == (None, None)
 
     def test_wall_time_ends_at_the_stop_and_adds_up_across_sessions(self, tmp_path, monkeypatch):
         """wall_time stops at the stop and adds up across sessions. (clause)"""
@@ -3601,7 +3616,7 @@ class TestCheckpoints:
         "use",
         [
             lambda se: len(se.models),
-            lambda se: list(se.trace),
+            lambda se: se.trace(),
             lambda se: se.evaluate_expr(["X_0"]),
             lambda se: se.get_model(["X_0"]),
             lambda se: se.get_metric(["X_0"]),
@@ -3642,7 +3657,7 @@ class TestStorage:
         se.register_callbacks(None if callback is None else callback())
         last_call(se)
         assert se.stop_reason == reason
-        assert _committed(path) == (len(se.models), len(se.trace))
+        assert _committed(path) == (len(se.models), len(se.trace()))
 
     @pytest.mark.parametrize(
         "commit, trace",
@@ -3665,7 +3680,19 @@ class TestStorage:
         now[0] = 30.0  # a commit is due at the next new model
         commit(se)
         saved = Results.from_checkpoint(path)[0]  # what a crash right after the commit would keep
-        assert (saved.trace, saved.skips, saved.wall_time) == (trace, {"rejected": 1}, 30.0)
+        assert (saved.trace(), saved.skips, saved.wall_time) == (trace, {"rejected": 1}, 30.0)
+        se.close()
+
+    def test_skips_alone_are_committed(self, tmp_path, monkeypatch):
+        """A long row of skips, without a new model, is committed when a commit is due. (implied)"""
+        now = [0.0]
+        monkeypatch.setattr(model_store.time, "monotonic", lambda: now[0])
+        path = tmp_path / "run.sqlite"
+        se = _ckpt_se(path)
+        se.count_skip("rejected")
+        now[0] = 30.0
+        se.count_skip("rejected")
+        assert Results.from_checkpoint(path)[0].skips == {"rejected": 2}
         se.close()
 
     # Reason: implied (the store does not tie the evaluator to the thread that created it, as the
@@ -3686,7 +3713,7 @@ class TestStorage:
         worker = threading.Thread(target=work)
         worker.start()
         worker.join()
-        assert (len(se.models), list(se.trace), se.models[0].expr) == (1, [0], ["X_0"])
+        assert (len(se.models), se.trace(), se.models[0].expr) == (1, [0], ["X_0"])
         assert signal.getsignal(signal.SIGINT) is before
 
     # Reason: implied (a dropped evaluator frees its database at once, without waiting for the garbage
@@ -3776,7 +3803,7 @@ class TestStopOnSignals:
                 safe_point(se)
         assert (se.stop_reason, se.total_evaluations) == ("interrupted", 1)
         saved = Results.from_checkpoint(path)[0]  # the writer is still open: the stop committed
-        assert (saved.trace, saved.stop_reason) == ([0], "interrupted")
+        assert (saved.trace(), saved.stop_reason) == ([0], "interrupted")
 
     @pytest.mark.parametrize(
         "wrap, body, reason",

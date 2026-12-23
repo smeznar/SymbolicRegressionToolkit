@@ -24,7 +24,7 @@ cleanup after a failing constructor, freeing a dropped evaluator's store) is tes
 - A checkpoint without write access still opens in read mode. → `read_mode_reads_a_read_only_file`
 
 **Raises**
-- ValueError: None path with resume/read, empty path, unknown mode, not a checkpoint, other version. → `open_errors`
+- ValueError: None path with resume/read, empty path, unknown mode, not a checkpoint, other version (3 is SRToolkit 2.0). → `open_errors`
 - FileExistsError: create on an existing file, which is left unchanged. → `open_errors[create-existing]`
 - FileNotFoundError: resume or read of a missing file. → `open_errors`
 - sqlite3.OperationalError: the directory does not exist. → `open_errors[missing-dir]`
@@ -34,20 +34,41 @@ cleanup after a failing constructor, freeing a dropped evaluator's store) is tes
 - Reading a closed checkpoint left -wal / -shm files behind (read-only WAL connection).
   → `read_mode_leaves_no_sidecar_files`
 
-## ModelStore.models, ModelStore.trace, ModelsView, ModelsView.__len__, ModelsView.__iter__, TraceView, TraceView.__len__, TraceView.__iter__
+## ModelStore.models, ModelsView, ModelsView.__len__, ModelsView.__iter__, ModelsView.__getitem__, ModelsView.__eq__
 
 **Behaviour**
-- len, negative index, slice to a list, iteration, numpy integer index. → `views_read_like_lists`
-- Views are live: models and calls added later appear. → `views_see_later_additions`
-- Equal to a list or tuple of equal items in order; not to an int or str. → `views_equal_sequences`
+- len, negative index, slice to a list, iteration, numpy integer index. → `models_read_like_a_list`
+- The view is live: models added later appear. → `models_see_later_additions`
+- Equal to a list or tuple of equal items in order; not to an int or str. → `models_equal_sequences`
 - A model reads back as its to_dict JSON, numpy scalars as Python. → `model_reads_back_as_saved`
 - Each read is a new object; changing one saves nothing. → `changing_a_read_model_saves_nothing`
 
 **Raises**
-- IndexError: an index out of range. → `views_read_like_lists`
+- IndexError: an index out of range. → `models_read_like_a_list`
 
 **Not tested, on purpose**
-- Views cannot be assigned to. (decided: no plausible bug)
+- The view cannot be assigned to. (decided: no plausible bug)
+
+## ModelStore.history, ModelStore.add_skip, ModelStore.begin_step, ModelStore.end_step
+
+**Behaviour**
+- add, add_call and add_skip add rows in order, with index and reason. → `rows_are_recorded_in_order`
+- Rows get the step in progress, counted from 1; end_step saves the time, None if cut short. → `steps_number_their_rows`
+
+**Raises**
+- RuntimeError: begin_step inside a step. → `nested_step_raises`
+- RuntimeError: end_step without a step. → `end_step_without_step_raises`
+
+## ModelStore.trace, ModelStore.counts, ModelStore.skips
+
+**Behaviour**
+- counts and skips are right after reopening with resume and read. → `counts_after_reopening`
+
+**Guarantees**
+- trace(count), counts and skips equal those of the EvalResult built from the store. → `store_traces_match_result`
+
+**Raises**
+- ValueError: an unknown count. → `unknown_count_raises`
 
 ## ModelStore.lookup, ModelStore.add, ModelStore.add_call
 
@@ -70,7 +91,7 @@ cleanup after a failing constructor, freeing a dropped evaluator's store) is tes
 
 **Behaviour**
 - commit_due: 1000 models since opening or the last commit; calls don't count. → `commit_due_after_1000_new_models`
-- commit_due: 30 s since the last commit with a new model or call. → `commit_due_after_30_seconds_with_something_new`
+- commit_due: 30 s since the last commit with a new model, call or skip. → `commit_due_after_30_seconds_with_something_new`
 - snapshot_due: at least interval s passed and something new. → `snapshot_due`
 - snapshot_due counts the interval from the last snapshot. → `snapshot_due_counts_from_last_snapshot`
 
@@ -113,7 +134,7 @@ cleanup after a failing constructor, freeing a dropped evaluator's store) is tes
 ## ModelStore.rewind
 
 **Behaviour**
-- A resumed store shows the whole run; rewind cuts back to the snapshot, or to nothing. → `rewind_cuts_back_to_snapshot`
+- A resumed store shows the whole run; rewind cuts models, rows, skips and steps back to the snapshot, or to nothing. → `rewind_cuts_back_to_snapshot`
 
 **Edge cases**
 - A second rewind right after the first changes nothing. → `rewind_twice_changes_nothing`

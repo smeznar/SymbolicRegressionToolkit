@@ -130,7 +130,7 @@ the file (about 8 s: simplify and the Hypothesis tests dominate).
 **Raises**
 - ValueError: an empty or non-str reason (stop and count_skip). → `bad_reason_raises`
 
-## Evaluator.count_skip
+## Evaluator.count_skip, Evaluator.skips
 
 **Behaviour**
 - Skips are counted by reason, cost no budget and reach on_skip. → `count_skip_counts_by_reason`
@@ -139,11 +139,18 @@ the file (about 8 s: simplify and the Hypothesis tests dominate).
 
 **Edge cases**
 - Default 10000; negative means no limit; 1 is the smallest; numpy integers work. → `skip_limit_boundaries`
-- Checkpoints saved before skips were recorded still resume, with no counts. → `resume_restores_the_skips[old-checkpoint-finished]`, `resume_restores_the_skips[old-checkpoint-snapshot]`
 - The skip limit beats a callback's stop; skips after a stop are counted silently. → `skip_limit_precedes_callback_stop`
 
 **Regressions**
 - max_consecutive_skips=None raised ValueError. → `skip_limit_boundaries`
+
+## Evaluator.trace, Evaluator.history
+
+**Behaviour**
+- A model's scored flag, and so the "scored" count, tells whether the ranking was called. → `scored_tells_whether_the_ranking_was_called`
+
+**Not tested, on purpose**
+- The other counts and the history itself. (covered) by tests/evaluation/test_model_store.py
 
 ## Evaluator.check_constraints
 
@@ -256,6 +263,7 @@ the file (about 8 s: simplify and the Hypothesis tests dominate).
 - close leaves one complete checkpoint; closing again does nothing. → `close_leaves_a_complete_checkpoint`
 - The run is committed at every stop. → `evaluator_commits_when_it_stops`
 - Each commit writes the trace, skips and wall time so far. → `commit_saves_skips_and_wall_time`
+- A long row of skips is committed too, without a new model. → `skips_alone_are_committed`
 
 **Edge cases**
 - A session closed at once adds 0 s of wall time. → `session_without_time_adds_no_wall_time`

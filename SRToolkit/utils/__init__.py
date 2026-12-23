@@ -112,6 +112,7 @@ from .settings import (
 from .symbol_library import Symbol, SymbolLibrary
 from .types import (
     CONST,
+    COUNTS,
     FN,
     FN_POSTFIX,
     FN_PREFIX,
@@ -124,9 +125,12 @@ from .types import (
     STATUSES,
     VALID_SYMBOL_TYPES,
     VAR,
+    Budget,
     CheckResult,
+    Count,
     EvalResult,
     ModelResult,
+    RunHistory,
     RunSummary,
     Status,
 )
@@ -215,9 +219,13 @@ __all__ = [
     "VALID_SYMBOL_TYPES",
     "EvalResult",
     "ModelResult",
+    "Budget",
+    "RunHistory",
     "RunSummary",
     "Status",
     "STATUSES",
+    "Count",
+    "COUNTS",
     "to_json_safe",
     "from_json_safe",
 ]

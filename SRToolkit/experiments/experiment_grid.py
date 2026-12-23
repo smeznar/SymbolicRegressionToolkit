@@ -1365,7 +1365,7 @@ class ExperimentGrid:
             try:
                 store = ModelStore(job.checkpoint_path, "read")
                 try:
-                    calls = len(store.trace)
+                    calls = store.counts["proposed"]
                     budget = from_json_safe(store.get_header("limits"))[-1]["max_evaluations"]
                     best = store.min_error
                     minutes, secs = divmod(int(store.get_header("wall_time") or 0), 60)

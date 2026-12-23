@@ -11,17 +11,40 @@
   [serialization][SRToolkit.utils.serialization].
   [CheckResult][SRToolkit.utils.types.CheckResult] is the outcome of one check of an
   [ExpressionConstraint][SRToolkit.utils.expression_constraints.ExpressionConstraint]; a
-  ``ModelResult`` saves the failed advisory ones. The trace-based metrics of ``EvalResult``, compact
-  results ([RunSummary][SRToolkit.utils.types.RunSummary]) and checkpoints are explained in
+  ``ModelResult`` saves the failed advisory ones. Compact results
+  ([RunSummary][SRToolkit.utils.types.RunSummary]) and checkpoints are explained in
   [evaluator][SRToolkit.evaluation.evaluator].
+- [RunHistory][SRToolkit.utils.types.RunHistory] records what an approach did in a run, and
+  [Budget][SRToolkit.utils.types.Budget] says when a run ends.
+
+## What is counted
+
+The length of a run can be measured by four counts, each a part of the one before it:
+
+- ``"generated"``: every expression the approach put forward, including skips (expressions it
+  discarded without evaluating them);
+- ``"proposed"``: the calls to ``evaluate_expr``, including repeats, which return the saved model;
+- ``"unique"``: the distinct models;
+- ``"scored"``: the distinct models that reached the ranking function, so not those that are
+  malformed or were stopped by a pre-check.
+
+``"proposed"`` is the default. ``"scored"`` compares approaches by the expensive part of the work,
+and ``"generated"`` also charges them for what they discard.
+
+[Budget][SRToolkit.utils.types.Budget] limits a run by any of these. The ``EvalResult`` methods that
+measure progress take them as ``count``, and also ``"steps"``: the number of the
+[step][SRToolkit.approaches.approach] in which something was found. A call outside a step belongs to
+the last step before it, or to step ``0``.
 """
 
 import bisect
 import dataclasses
 import math
+import numbers
 import os
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import timedelta
 from typing import TYPE_CHECKING, Any, Literal, get_args
 
 import numpy as np
@@ -89,6 +112,182 @@ Every status except ``"ok"`` gets the error ``+inf``.
 STATUSES: tuple[str, ...] = get_args(Status)
 """The values of [Status][SRToolkit.utils.types.Status], in the same order. This is also the key order
 of [status_counts][SRToolkit.utils.types.EvalResult.status_counts]."""
+
+Count = Literal["generated", "proposed", "unique", "scored"]
+"""The ways to measure the length of a run (see [What is counted][SRToolkit.utils.types])."""
+
+COUNTS: tuple[Count, ...] = get_args(Count)
+"""The values of [Count][SRToolkit.utils.types.Count], from the widest to the narrowest."""
+
+
+@dataclass(frozen=True)
+class Budget:
+    """When a run must end: at the first limit it reaches.
+
+    ``None`` means no limit, so ``Budget()`` never ends a run. The counts are explained in
+    [What is counted][SRToolkit.utils.types].
+
+    Args:
+        generated: Most expressions put forward, skips included.
+        proposed: Most calls to ``evaluate_expr``, repeats included.
+        unique: Most distinct models.
+        scored: Most distinct models that reach the ranking function.
+        steps: Most steps.
+        time: Most wall time, in seconds or as a ``datetime.timedelta`` (kept as seconds).
+
+    Raises:
+        TypeError: If a limit has the wrong type, e.g. a float for a count.
+        ValueError: If a limit is not positive.
+
+    Examples:
+        >>> budget = Budget(proposed=1000, scored=200)
+        >>> budget.reached({"proposed": 350, "scored": 200})
+        'scored'
+    """
+
+    generated: int | None = None
+    proposed: int | None = None
+    unique: int | None = None
+    scored: int | None = None
+    steps: int | None = None
+    time: float | timedelta | None = None
+
+    def __post_init__(self) -> None:
+        """Check the limits and bring them to Python numbers."""
+        for name, value in vars(self).copy().items():
+            if value is None:
+                continue
+            if name == "time" and isinstance(value, timedelta):
+                value = value.total_seconds()
+            kind = numbers.Real if name == "time" else numbers.Integral
+            if isinstance(value, bool) or not isinstance(value, kind):
+                expected = "a number of seconds or a timedelta" if name == "time" else "an int"
+                raise TypeError(f"[Budget] {name} must be {expected} or None, got {type(value).__name__}.")
+            if not value > 0:
+                raise ValueError(f"[Budget] {name} must be positive, or None for no limit; got {value}.")
+            object.__setattr__(self, name, float(value) if name == "time" else int(value))
+
+    def reached(self, counts: Mapping[str, int], time: float = 0.0) -> str | None:
+        """Return the name of a limit the run has reached, or ``None`` if it may go on.
+
+        Args:
+            counts: The counts so far, keyed like
+                [EvalResult.counts][SRToolkit.utils.types.EvalResult.counts]; a missing one is ``0``.
+            time: The wall time so far, in seconds.
+
+        Returns:
+            The name of the limit, e.g. ``"scored"``. If several are reached, the first in the order
+            of the arguments.
+        """
+        for name, limit in vars(self).items():
+            if limit is not None and (time if name == "time" else counts.get(name, 0)) >= limit:
+                return name
+        return None
+
+    def to_dict(self) -> dict[str, int | float | None]:
+        """Return the limits as a JSON-safe dictionary."""
+        return dict(vars(self))
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "Budget":
+        """Return the budget saved by [to_dict][SRToolkit.utils.types.Budget.to_dict]."""
+        return cls(**data)
+
+
+def _as_budget(value: Budget | int | None) -> Budget:
+    # A budget= argument as a Budget: a plain int limits the proposed calls, None is no limit.
+    return value if isinstance(value, Budget) else Budget(proposed=value)
+
+
+@dataclass(eq=False)
+class RunHistory:
+    """What an approach did in a run, in order: one row per call to ``evaluate_expr`` or skip.
+
+    Use it for analysis by step or by skip; the methods of
+    [EvalResult][SRToolkit.utils.types.EvalResult] cover the usual measures. The columns are integer
+    arrays of the same length, e.g. ``history.idx[history.step == 3]`` are the models of step 3.
+    ``==`` ignores ``step_times``.
+
+    Attributes:
+        step: The step of each row, counted from 1; ``-1`` outside a step.
+        idx: The index of each row's model in the run's models; ``-1`` for a skipped expression that
+            was never evaluated.
+        skip: ``-1`` for a call; for a skip, the index of its reason in ``reasons``.
+        reasons: The reasons for skips, in the order they first appeared.
+        step_times: The run's wall time in seconds at the end of each step; ``nan`` for a last step
+            that was cut short, which ended with the run (see
+            [EvalResult.wall_time][SRToolkit.utils.types.EvalResult]).
+        unplaced_skips: Skips by reason whose place in the order is not known (results saved by
+            SRToolkit 2.0).
+
+    Examples:
+        >>> history = RunHistory(step=[1, 1, 2], idx=[0, -1, 0], skip=[-1, 0, -1], reasons=["rejected"])
+        >>> history.skips, history.idx[history.step == 2].tolist()
+        ({'rejected': 1}, [0])
+    """
+
+    step: np.ndarray = field(default_factory=lambda: np.empty(0))
+    idx: np.ndarray = field(default_factory=lambda: np.empty(0))
+    skip: np.ndarray = field(default_factory=lambda: np.empty(0))
+    reasons: list[str] = field(default_factory=list)
+    step_times: np.ndarray = field(default_factory=lambda: np.empty(0))
+    unplaced_skips: dict[str, int] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        """Bring the columns to arrays."""
+        for name in ("step", "idx", "skip"):
+            setattr(self, name, np.array(getattr(self, name), dtype=np.int32))
+        self.step_times = np.array(self.step_times, dtype=float)
+
+    @classmethod
+    def from_calls(cls, calls: Sequence[int]) -> "RunHistory":
+        """Return the history of a run given only its calls.
+
+        Use it to build an [EvalResult][SRToolkit.utils.types.EvalResult] from the results of another
+        tool.
+
+        Args:
+            calls: The index of the model each call evaluated, in order; a repeated index is a
+                repeated call.
+
+        Returns:
+            A history without skips and steps.
+        """
+        return cls(step=np.full(len(calls), -1), idx=np.array(calls), skip=np.full(len(calls), -1))
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, RunHistory):
+            return NotImplemented
+        return {**self.to_dict(), "step_times": None} == {**other.to_dict(), "step_times": None}
+
+    @property
+    def skips(self) -> dict[str, int]:
+        """The number of skips by reason, in the order of ``reasons``."""
+        counts = np.bincount(self.skip[self.skip >= 0], minlength=len(self.reasons)).tolist()
+        return {**self.unplaced_skips, **dict(zip(self.reasons, counts))}
+
+    def _first_calls(self) -> np.ndarray:
+        # Mask of the rows that are the first call of their model.
+        first = np.zeros(len(self.idx), dtype=bool)
+        calls = np.flatnonzero(self.skip < 0)
+        first[calls[np.unique(self.idx[calls], return_index=True)[1]]] = True
+        return first
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return the history as a JSON-safe dictionary."""
+        return {
+            "step": self.step.tolist(),
+            "idx": self.idx.tolist(),
+            "skip": self.skip.tolist(),
+            "reasons": list(self.reasons),
+            "step_times": [None if math.isnan(t) else t for t in self.step_times.tolist()],
+            "unplaced_skips": to_json_safe(self.unplaced_skips, "history.unplaced_skips"),
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "RunHistory":
+        """Return the history saved by [to_dict][SRToolkit.utils.types.RunHistory.to_dict]."""
+        return cls(**{**data, "unplaced_skips": dict(data["unplaced_skips"])})
 
 
 def _add_augmentation(augmentations: dict[str, dict[str, Any]], name: str, data: dict[str, Any], aug_type: str) -> None:
@@ -177,6 +376,8 @@ class ModelResult:
             ``error`` for a ranking without targets (BED), which does not score constants.
         search_parameters: The ``parameters`` the search found, if ``search_error`` is set;
             ``None`` if it fitted none.
+        scored: Whether the model reached the ranking function, even if that then failed. ``None`` if
+            not known, e.g. for a rejected model saved by SRToolkit 2.0.
 
     Examples:
         >>> result = ModelResult(expr=["C", "*", "X_0"], error=0.42)
@@ -195,6 +396,7 @@ class ModelResult:
     free_constants: tuple["Constant", ...] | None = None
     search_error: float | None = None
     search_parameters: "np.ndarray | None" = None
+    scored: bool | None = None
 
     def __eq__(self, other: object) -> bool:
         """Return whether both models have the same [to_dict][SRToolkit.utils.types.ModelResult.to_dict]."""
@@ -267,6 +469,7 @@ class ModelResult:
             ),
             "search_error": None if self.search_error is None else float(self.search_error),
             "search_parameters": to_json_safe(self.search_parameters, f"{prefix}search_parameters"),
+            "scored": None if self.scored is None else bool(self.scored),
         }
 
     @classmethod
@@ -293,8 +496,10 @@ class ModelResult:
             >>> ModelResult.from_dict(result.to_dict()).expr
             ['X_0', '+', 'C']
         """
-        # Models saved before 2.1.0 have no search_error and search_parameters.
-        data = {"search_error": None, "search_parameters": None, **data}
+        # Models saved before 2.1.0 have no search_error, search_parameters and scored. A rejected
+        # model or one with status "error" may have failed before the ranking or after it.
+        scored = {"ok": True, "undefined": True, "invalid": False}.get(data.get("status", ""))
+        data = {"search_error": None, "search_parameters": None, "scored": scored, **data}
         _check_fields(data, cls, "ModelResult.from_dict")
         if data["status"] not in STATUSES:
             raise ValueError(f"[ModelResult.from_dict] Unknown status {data['status']!r}; expected one of {STATUSES}.")
@@ -314,6 +519,7 @@ class ModelResult:
             free_constants=None if specs is None else tuple(Constant.from_dict(c) for c in from_json_safe(specs)),
             search_error=data["search_error"],
             search_parameters=from_json_safe(data["search_parameters"]),
+            scored=data["scored"],
         )
 
 
@@ -327,24 +533,20 @@ class RunSummary:
     result would give, so the methods of ``EvalResult`` answer the same with either.
 
     Attributes:
-        num_evaluated: The number of distinct models evaluated.
-        evaluation_calls: The number of counted calls (the length of the trace).
-        incumbents: One ``(call_number, model_index, model)`` per call where the best finite error
-            strictly improved, in call order: as
-            [best_so_far][SRToolkit.utils.types.EvalResult.best_so_far], with each model as the
-            search found it. ``model_index`` is the model's position in the full run (and in its
-            checkpoint).
-        status_counts: The number of distinct models with each status, as ``status_counts()``.
-        call_status_counts: The number of counted calls with each status, as
-            ``status_counts(per="call")``.
+        counts: How long the run was, as [counts][SRToolkit.utils.types.EvalResult.counts].
+        skips: The number of skips by reason, as [skips][SRToolkit.utils.types.EvalResult.skips].
+        incumbents: One ``(positions, model_index, model)`` for each time the search's best error
+            improved, in order, with the model as the search found it. ``positions`` maps each count and
+            ``"steps"`` to its value at that point; ``model_index`` is the model's index in the full run
+            (and in its checkpoint).
+        status_counts: ``status_counts(count)`` for each count it accepts.
         pareto_front: The models of [pareto_front][SRToolkit.utils.types.EvalResult.pareto_front].
     """
 
-    num_evaluated: int
-    evaluation_calls: int
-    incumbents: list[tuple[int, int, ModelResult]]
-    status_counts: dict[str, int]
-    call_status_counts: dict[str, int]
+    counts: dict[str, int | None]
+    skips: dict[str, int]
+    incumbents: list[tuple[dict[str, int], int, ModelResult]]
+    status_counts: dict[str, dict[str, int]]
     pareto_front: list[ModelResult]
 
 
@@ -356,6 +558,39 @@ def _check_fields(data: dict, cls: type, where: str) -> None:
             f"[{where}] The saved data lacks the field(s) {', '.join(missing)}: it was saved by another "
             "SRToolkit version and cannot be loaded. Rerun the experiment."
         )
+
+
+def _upgrade_result(data: dict) -> dict:
+    # The saved form of a result of format 4 (SRToolkit 2.0) or 5, brought to format 6.
+    missing = [name for name in ("trace", "skips", "summary") if name not in data]
+    if missing:
+        raise ValueError(f"[EvalResult.from_dict] The saved data lacks the field(s) {', '.join(missing)}.")
+    history = RunHistory.from_calls(data["trace"])
+    summary = data["summary"]
+    if summary is None:
+        history.unplaced_skips = data["skips"]
+    else:
+        # Only the first call of a model can improve the best error, and models are numbered by it.
+        positions = [{"proposed": call, "unique": index + 1} for call, index, _ in summary["incumbents"]]
+        if not data["skips"]:
+            positions = [{**p, "generated": p["proposed"]} for p in positions]
+        summary = {
+            "counts": {
+                "generated": None if data["skips"] else summary["evaluation_calls"],
+                "proposed": summary["evaluation_calls"],
+                "unique": summary["num_evaluated"],
+                "scored": None,
+                "steps": 0,
+            },
+            "skips": data["skips"],
+            "incumbents": [[p, index, model] for p, (_, index, model) in zip(positions, summary["incumbents"])],
+            "status_counts": {"proposed": summary["call_status_counts"], "unique": summary["status_counts"]},
+            "pareto_front": summary["pareto_front"],
+        }
+    data = {**data, "history": history.to_dict(), "summary": summary}
+    if data["format_version"] == 4:
+        data["symbol_library"] = None
+    return data
 
 
 def _search_error(model: ModelResult) -> float:
@@ -397,7 +632,7 @@ def _front(models: Iterable[ModelResult]) -> list[ModelResult]:
 class EvalResult:
     """Result of a single SR experiment, as returned by ``Results[i]``.
 
-    The stored data is the list of evaluated models and the evaluation trace; summary values
+    The stored data is the list of evaluated models and the history of the run; summary values
     such as ``min_error``, ``best_expr``, ``best_expression``, ``success`` and ``top_models()`` are
     derived from them.
 
@@ -418,9 +653,8 @@ class EvalResult:
     Attributes:
         all_models: All evaluated models, in the order they were first evaluated. With a
             ``summary``, only the ``top_k`` best models, best first.
-        trace: For each counted call to ``evaluate_expr``, in order, the index into ``all_models``
-            of the requested model; cache hits repeat an index (see
-            [Evaluation trace][SRToolkit.evaluation.evaluator]). Empty with a ``summary``.
+        history: Everything the approach put forward, in order (see
+            [RunHistory][SRToolkit.utils.types.RunHistory]). Empty with a ``summary``.
         approach_name: Name of the SR approach, or empty string if not provided.
         success_threshold: The experiment succeeds if an error strictly below this is found.
             ``None`` if not set.
@@ -443,7 +677,7 @@ class EvalResult:
         stop_reason: Why the run ended, e.g. ``"max_evaluations"``, ``"success_threshold"`` or
             ``"returned"`` (see [Stopping][SRToolkit.evaluation.evaluator]).
         summary: What is kept of the run instead of all its models, or ``None`` if
-            ``all_models`` and ``trace`` are complete.
+            ``all_models`` and ``history`` are complete.
         checkpoint: The run's checkpoint, ``{"path": ..., "fingerprint": ...}``, used by
             [open_checkpoint][SRToolkit.utils.types.EvalResult.open_checkpoint]. ``None`` if the
             checkpoint file was not kept, and in results from ``get_results``.
@@ -452,9 +686,6 @@ class EvalResult:
             [Extending runs][SRToolkit.evaluation.evaluator]). Check
             [extended][SRToolkit.utils.types.EvalResult.extended] beside ``stop_reason`` before
             comparing runs.
-        skips: How many expressions the approach skipped without evaluating them, by reason (see
-            [count_skip][SRToolkit.evaluation.evaluator.Evaluator.count_skip]), e.g.
-            ``{"evaluated": 12}``.
         symbol_library: The library the run's expressions are written in. ``None`` if not known
             (e.g. results saved by SRToolkit 2.0); the library active when it is needed (e.g. when
             ``best_expression`` is read) is then used (see [symbol_library][SRToolkit.utils.symbol_library]).
@@ -473,7 +704,7 @@ class EvalResult:
         >>> models = [ModelResult(expr=["X_0"], error=0.5), ModelResult(expr=["C", "*", "X_0"], error=0.05)]
         >>> result = EvalResult(
         ...     all_models=models,
-        ...     trace=[0, 1, 0],
+        ...     history=RunHistory.from_calls([0, 1, 0]),
         ...     approach_name="MyApproach",
         ...     success_threshold=0.1,
         ... )
@@ -482,7 +713,7 @@ class EvalResult:
     """
 
     all_models: list[ModelResult]
-    trace: list[int]
+    history: RunHistory
     approach_name: str
     success_threshold: float | None = None
     top_k: int = 100
@@ -495,7 +726,6 @@ class EvalResult:
     summary: RunSummary | None = None
     checkpoint: dict[str, Any] | None = None
     limits: list[dict[str, Any]] = field(default_factory=list)
-    skips: dict[str, int] = field(default_factory=dict)
     symbol_library: "SymbolLibrary | None" = field(default=None, compare=False)
     deterministic: bool = True
 
@@ -504,16 +734,40 @@ class EvalResult:
         # error and length keep their first-seen order.
         return sorted(range(len(self.all_models)), key=lambda i: _ranking_key(self.all_models[i]))
 
-    def _incumbents(self) -> list[tuple[int, int, float]]:
-        # (call_number, model_index, error) where the best finite error of the search strictly improved.
+    def _check_count(self, count: str, caller: str, allowed: Sequence[str] = (*COUNTS, "steps")) -> None:
+        # Raise ValueError if count is unknown or this run does not know it.
+        if count not in allowed:
+            raise ValueError(f"[EvalResult.{caller}] count must be one of {', '.join(allowed)}; got {count!r}.")
+        if count in COUNTS and self.counts[count] is None:
+            why = "the position of its skips" if count == "generated" else "which rejected or failed models were scored"
+            raise ValueError(
+                f"[EvalResult.{caller}] count {count!r} is not available: this result was saved or built without {why}."
+            )
+        if count == "steps" and not self.counts["steps"]:
+            raise ValueError(f"[EvalResult.{caller}] count 'steps' is not available: the run recorded no steps.")
+
+    def _incumbents(self) -> list[tuple[dict[str, int], int, float]]:
+        # (positions, model_index, error) where the best finite error of the search strictly
+        # improved; positions as in RunSummary.incumbents.
         if self.summary is not None:
-            return [(call, index, model.error) for call, index, model in self.summary.incumbents]
-        history: list[tuple[int, int, float]] = []
-        for call, index in enumerate(self.trace, start=1):
+            return [(positions, index, model.error) for positions, index, model in self.summary.incumbents]
+        history = self.history
+        first = history._first_calls()
+        scored = np.array([bool(m.scored) for m in self.all_models], dtype=bool)
+        columns = {
+            "generated": np.arange(1, len(first) + 1),
+            "proposed": np.cumsum(history.skip < 0),
+            "unique": np.cumsum(first),
+            "scored": np.cumsum([f and scored[i] for f, i in zip(first, history.idx)]),
+            "steps": np.maximum.accumulate(np.maximum(history.step, 0)),
+        }
+        incumbents: list[tuple[dict[str, int], int, float]] = []
+        for row in np.flatnonzero(first):
+            index = int(history.idx[row])
             error = _search_error(self.all_models[index])
-            if math.isfinite(error) and (not history or error < history[-1][2]):
-                history.append((call, index, error))
-        return history
+            if math.isfinite(error) and (not incumbents or error < incumbents[-1][2]):
+                incumbents.append(({name: int(column[row]) for name, column in columns.items()}, index, error))
+        return incumbents
 
     def _replace_models(self, models: Sequence[ModelResult]) -> None:
         # Put models, which are new versions of the run's models with errors no higher, in place of
@@ -539,19 +793,84 @@ class EvalResult:
 
     @property
     def num_evaluated(self) -> int:
-        """Number of distinct models evaluated (an expression with its specs).
-
-        ``len(all_models)``, or ``summary.num_evaluated`` for a compact result.
-        """
-        return len(self.all_models) if self.summary is None else self.summary.num_evaluated
+        """Number of distinct models evaluated (an expression with its specs), ``counts["unique"]``."""
+        return len(self.all_models) if self.summary is None else self.summary.counts["unique"] or 0
 
     @property
     def evaluation_calls(self) -> int:
-        """Number of counted calls to ``evaluate_expr``, cache hits included.
+        """Number of calls to ``evaluate_expr``, repeats included, ``counts["proposed"]``."""
+        return self.counts["proposed"] or 0
 
-        ``len(trace)``, or ``summary.evaluation_calls`` for a compact result.
+    @property
+    def counts(self) -> dict[str, int | None]:
+        """The length of the run in each count and its number of ``"steps"``.
+
+        The counts are explained in [What is counted][SRToolkit.utils.types]. ``None`` for a count that is not known, which happens only for results built by hand or saved by
+        SRToolkit 2.0: ``"generated"`` if the run had skips, ``"scored"`` if it is not known which models
+        were scored.
         """
-        return len(self.trace) if self.summary is None else self.summary.evaluation_calls
+        if self.summary is not None:
+            return dict(self.summary.counts)
+        history = self.history
+        first = history._first_calls()
+        scored = [self.all_models[i].scored for i in history.idx[first]]
+        return {
+            "generated": None if history.unplaced_skips else len(history.idx),
+            "proposed": int(np.sum(history.skip < 0)),
+            "unique": int(np.sum(first)),
+            "scored": None if None in scored else sum(map(bool, scored)),
+            "steps": max(len(history.step_times), int(history.step.max(initial=0))),
+        }
+
+    @property
+    def skips(self) -> dict[str, int]:
+        """Number of expressions the approach discarded without evaluating them, by reason.
+
+        For example ``{"evaluated": 12}`` for 12 expressions that had been evaluated before; see
+        [count_skip][SRToolkit.evaluation.evaluator.Evaluator.count_skip].
+        """
+        return dict(self.summary.skips) if self.summary is not None else self.history.skips
+
+    def trace(self, count: Count = "proposed") -> list[int | None]:
+        """Return which model each call was for, in order.
+
+        Use it to follow the search, e.g. to plot the error of every call. ``count`` chooses what is
+        listed instead of the calls.
+
+        Args:
+            count: What to list: one of [COUNTS][SRToolkit.utils.types.COUNTS].
+
+        Returns:
+            Indices into ``all_models``. A repeated call repeats its index. With ``"generated"``, a skip
+            gives the index of the model it repeats, or ``None`` if the expression was never evaluated.
+
+        Raises:
+            ValueError: If ``count`` is unknown or not known for this result (see
+                [counts][SRToolkit.utils.types.EvalResult.counts]), or the result has a ``summary``,
+                which keeps no history (use
+                [open_checkpoint][SRToolkit.utils.types.EvalResult.open_checkpoint]).
+
+        See Also:
+            - [best_so_far][SRToolkit.utils.types.EvalResult.best_so_far]: only the calls that improved the best error.
+
+        Examples:
+            >>> models = [ModelResult(["X_0"], 0.5), ModelResult(["C"], 0.1)]
+            >>> result = EvalResult(all_models=models, history=RunHistory.from_calls([0, 1, 0]), approach_name="")
+            >>> result.trace(), result.trace("unique")
+            ([0, 1, 0], [0, 1])
+        """
+        self._check_count(count, "trace", COUNTS)
+        if self.summary is not None:
+            raise ValueError(
+                "[EvalResult.trace] a compact result keeps no history; read the trace of its checkpoint with "
+                "open_checkpoint()."
+            )
+        history = self.history
+        if count == "generated":
+            return [None if i < 0 else i for i in history.idx.tolist()]
+        rows = history.skip < 0 if count == "proposed" else history._first_calls()
+        indices = history.idx[rows].tolist()
+        return [i for i in indices if self.all_models[i].scored] if count == "scored" else indices
 
     def top_models(self, k: int | None = None) -> list[ModelResult]:
         """Return the ``k`` best models, best first.
@@ -573,7 +892,7 @@ class EvalResult:
 
         Examples:
             >>> models = [ModelResult(expr=["X_0"], error=0.5), ModelResult(expr=["X_1"], error=0.1)]
-            >>> result = EvalResult(all_models=models, trace=[0, 1], approach_name="", top_k=1)
+            >>> result = EvalResult(all_models=models, history=RunHistory.from_calls([0, 1]), approach_name="", top_k=1)
             >>> [m.expr for m in result.top_models()]
             [['X_1']]
         """
@@ -628,17 +947,27 @@ class EvalResult:
         """Whether ``min_error < success_threshold``; ``False`` if no threshold is set."""
         return self.success_threshold is not None and bool(self.min_error < self.success_threshold)
 
-    def best_so_far(self) -> list[tuple[int, int]]:
-        """Return the counted calls at which the search's best error strictly improved (the incumbent history).
+    def best_so_far(self, count: Count | Literal["steps"] = "proposed") -> list[tuple[int, int]]:
+        """Return the points at which the search's best error strictly improved (the incumbent history).
 
         Failed models (non-finite error) never become the incumbent. Only a strictly lower error
         counts, so after a tie broken by length, or a refit, the last entry need not be
         ``top_models(1)[0]``.
 
+        Args:
+            count: What to measure the run in: one of [COUNTS][SRToolkit.utils.types.COUNTS] or
+                ``"steps"``.
+
         Returns:
-            A list of ``(call_number, model_index)`` pairs, where ``call_number`` is 1-based and
-            ``model_index`` indexes into ``all_models``; with a ``summary``, it indexes the full
-            run's models, as in its checkpoint. Empty if no model was scored successfully.
+            A list of ``(position, model_index)`` pairs. ``position`` is the value of ``count`` at that
+            point, by default the number of the call (from 1). ``model_index`` indexes into
+            ``all_models``; with a ``summary``, it indexes the full run's models, as in its checkpoint. Empty if no model was
+            scored successfully.
+
+        Raises:
+            ValueError: If ``count`` is unknown, not known for this result (see
+                [counts][SRToolkit.utils.types.EvalResult.counts]), or ``"steps"`` for a run without
+                steps.
 
         See Also:
             - [calls_to_threshold][SRToolkit.utils.types.EvalResult.calls_to_threshold]: calls to reach a threshold.
@@ -646,28 +975,37 @@ class EvalResult:
 
         Examples:
             >>> models = [ModelResult(["X_0"], 0.5), ModelResult(["X_1"], 0.7), ModelResult(["C"], 0.1)]
-            >>> result = EvalResult(all_models=models, trace=[0, 1, 0, 2], approach_name="")
+            >>> result = EvalResult(all_models=models, history=RunHistory.from_calls([0, 1, 0, 2]), approach_name="")
             >>> result.best_so_far()
             [(1, 0), (4, 2)]
         """
-        return [(call, index) for call, index, _ in self._incumbents()]
+        self._check_count(count, "best_so_far")
+        return [(positions[count], index) for positions, index, _ in self._incumbents()]
 
-    def calls_to_threshold(self, threshold: float | None = None) -> int | None:
-        """Return the number of calls the search needed to first reach an error below ``threshold``.
+    def calls_to_threshold(
+        self, threshold: float | None = None, count: Count | Literal["steps"] = "proposed"
+    ) -> int | None:
+        """Return how much the search needed to first reach an error below ``threshold``, by default in calls.
 
         Uses the errors the search found, so it can be ``None`` for a run whose ``success`` is
         ``True`` only because of a refit.
 
         Args:
             threshold: Error threshold. Defaults to ``success_threshold``.
+            count: What to measure the run in: one of [COUNTS][SRToolkit.utils.types.COUNTS] or
+                ``"steps"``.
 
         Returns:
-            The 1-based call number at which a model with an error strictly below ``threshold`` was
-            first requested, or ``None`` if that never happened. When aggregating over runs, treat
-            ``None`` as censored, not missing (see [Evaluation trace][SRToolkit.evaluation.evaluator]).
+            The value of ``count``, by default the number of the call (from 1), when a model with an error
+            strictly below ``threshold`` was first found; ``None`` if none was. When aggregating over
+            runs, treat ``None`` as censored, not missing (see
+            [Evaluation trace][SRToolkit.evaluation.evaluator]).
 
         Raises:
-            ValueError: If ``threshold`` is not given and ``success_threshold`` is ``None``.
+            ValueError: If ``threshold`` is not given and ``success_threshold`` is ``None``, or
+                ``count`` is unknown, not known for this result (see
+                [counts][SRToolkit.utils.types.EvalResult.counts]), or ``"steps"`` for a run without
+                steps.
 
         See Also:
             - [best_so_far][SRToolkit.utils.types.EvalResult.best_so_far]: calls where the best error improved.
@@ -675,28 +1013,37 @@ class EvalResult:
 
         Examples:
             >>> models = [ModelResult(["X_0"], 0.5), ModelResult(["C"], 0.01)]
-            >>> result = EvalResult(all_models=models, trace=[0, 0, 1], approach_name="", success_threshold=0.1)
+            >>> result = EvalResult(all_models=models, history=RunHistory.from_calls([0, 0, 1]), approach_name="", success_threshold=0.1)
             >>> result.calls_to_threshold()
             3
         """
+        self._check_count(count, "calls_to_threshold")
         if threshold is None:
             threshold = self.success_threshold
         if threshold is None:
             raise ValueError("[EvalResult.calls_to_threshold] No threshold given and success_threshold is None.")
         # Errors strictly decrease along the incumbents, so the first one below the threshold is the first call.
-        return next((call for call, _, error in self._incumbents() if error < threshold), None)
+        return next((positions[count] for positions, _, error in self._incumbents() if error < threshold), None)
 
-    def best_error_within(self, budgets: Sequence[int]) -> np.ndarray:
-        """Return the best error the search found within each of the given numbers of counted calls.
+    def best_error_within(self, budgets: Sequence[int], count: Count | Literal["steps"] = "proposed") -> np.ndarray:
+        """Return the best error the search found within each of the given budgets, by default in calls.
 
         Args:
-            budgets: Numbers of calls.
+            budgets: Lengths of the search to look at, in calls or in what ``count`` names.
+            count: What to measure the run in: one of [COUNTS][SRToolkit.utils.types.COUNTS] or
+                ``"steps"``.
 
         Returns:
             Array of shape ``(len(budgets),)`` with the best finite error within each budget, in the
             order of ``budgets``; ``nan`` where no model had been scored successfully yet. A budget
-            beyond ``evaluation_calls`` gets the search's best error, which is only an upper bound for
-            a run that stopped early (see [Evaluation trace][SRToolkit.evaluation.evaluator]).
+            beyond the end of the run (its ``counts[count]``) gets the search's best error, which is only
+            an upper bound for a run that stopped early (see
+            [Evaluation trace][SRToolkit.evaluation.evaluator]).
+
+        Raises:
+            ValueError: If ``count`` is unknown, not known for this result (see
+                [counts][SRToolkit.utils.types.EvalResult.counts]), or ``"steps"`` for a run without
+                steps.
 
         See Also:
             - [best_so_far][SRToolkit.utils.types.EvalResult.best_so_far]: calls where the best error improved.
@@ -704,49 +1051,60 @@ class EvalResult:
 
         Examples:
             >>> models = [ModelResult(["X_1"], 0.5), ModelResult(["C"], 0.1)]
-            >>> result = EvalResult(all_models=models, trace=[0, 0, 1], approach_name="")
+            >>> result = EvalResult(all_models=models, history=RunHistory.from_calls([0, 0, 1]), approach_name="")
             >>> result.best_error_within([1, 3])
             array([0.5, 0.1])
         """
+        self._check_count(count, "best_error_within")
         incumbents = self._incumbents()
-        calls = [call for call, _, _ in incumbents]
+        found_at = [positions[count] for positions, _, _ in incumbents]
         curve = np.full(len(budgets), np.nan)
         for j, budget in enumerate(budgets):
-            position = bisect.bisect_right(calls, budget)  # incumbents found within the budget
+            position = bisect.bisect_right(found_at, budget)  # incumbents found within the budget
             if position > 0:
                 curve[j] = incumbents[position - 1][2]
         return curve
 
-    def status_counts(self, per: Literal["unique", "call"] = "unique") -> dict[str, int]:
+    def status_counts(self, count: Literal["proposed", "unique", "scored"] = "unique") -> dict[str, int]:
         """Return the number of models with each [Status][SRToolkit.utils.types.Status].
 
         Args:
-            per: ``"unique"`` counts each model (an expression with its specs) once; ``"call"``
-                counts every counted call in the trace, cache hits included.
+            count: ``"unique"`` counts each model once, ``"scored"`` only the models that reached the
+                ranking function, and ``"proposed"`` every call, repeats included. ``"generated"`` is not
+                allowed, since a skip has no status (see
+                [skips][SRToolkit.utils.types.EvalResult.skips]).
 
         Returns:
             A dictionary with one entry per status in the order of
             [STATUSES][SRToolkit.utils.types.STATUSES], zeros included.
 
         Raises:
-            ValueError: If ``per`` is not ``"unique"`` or ``"call"``.
+            ValueError: If ``count`` is not one of the three, or not known for this result (see
+                [counts][SRToolkit.utils.types.EvalResult.counts]).
 
         See Also:
             - [Status][SRToolkit.utils.types.Status]: what each status means.
 
         Examples:
             >>> models = [ModelResult(["X_0"], 0.5), ModelResult(["X_0", "X_1"], float("inf"), status="invalid")]
-            >>> result = EvalResult(all_models=models, trace=[0, 1, 1], approach_name="")
+            >>> result = EvalResult(all_models=models, history=RunHistory.from_calls([0, 1, 1]), approach_name="")
             >>> result.status_counts()
             {'ok': 1, 'invalid': 1, 'rejected': 0, 'undefined': 0, 'error': 0}
-            >>> result.status_counts(per="call")["invalid"]
+            >>> result.status_counts("proposed")["invalid"]
             2
         """
-        if per not in ("unique", "call"):
-            raise ValueError(f"[EvalResult.status_counts] per must be 'unique' or 'call', got {per!r}.")
+        if count == "generated":
+            raise ValueError(
+                "[EvalResult.status_counts] skips have no status, so count cannot be 'generated'; see skips."
+            )
+        self._check_count(count, "status_counts", COUNTS[1:])
         if self.summary is not None:
-            return dict(self.summary.status_counts if per == "unique" else self.summary.call_status_counts)
-        models = self.all_models if per == "unique" else [self.all_models[i] for i in self.trace]
+            return dict(self.summary.status_counts[count])
+        history = self.history
+        if count == "proposed":
+            models = [self.all_models[i] for i in history.idx[history.skip < 0]]
+        else:
+            models = [m for m in self.all_models if count == "unique" or m.scored]
         counts = {status: 0 for status in STATUSES}
         for model in models:
             counts[model.status] += 1
@@ -768,7 +1126,7 @@ class EvalResult:
 
         Examples:
             >>> models = [ModelResult(["X_0"], 0.5), ModelResult(["X_1"], 0.7), ModelResult(["C", "*", "X_0"], 0.1)]
-            >>> result = EvalResult(all_models=models, trace=[0, 1, 2], approach_name="")
+            >>> result = EvalResult(all_models=models, history=RunHistory.from_calls([0, 1, 2]), approach_name="")
             >>> ["".join(m.expr) for m in result.pareto_front()]
             ['X_0', 'C*X_0']
         """
@@ -779,8 +1137,8 @@ class EvalResult:
     def open_checkpoint(self, path: "str | os.PathLike | None" = None) -> "ModelStore":
         """Open the run's checkpoint read-only, to reach all its models.
 
-        Its ``models`` and ``trace`` read from the file on demand, so a run of any length can be
-        gone through without loading it. Close it when done.
+        Its ``models`` read from the file on demand, so a run of any length can be gone through without
+        loading them all. Close it when done.
 
         Args:
             path: Where the checkpoint is now, if it was moved. Defaults to the path in
@@ -838,7 +1196,7 @@ class EvalResult:
             aug_type: Augmenter class name, stored under ``"_type"``.
 
         Examples:
-            >>> result = EvalResult(all_models=[ModelResult(["X_0"], 0.05)], trace=[0], approach_name="MyApproach")
+            >>> result = EvalResult(all_models=[ModelResult(["X_0"], 0.05)], history=RunHistory.from_calls([0]), approach_name="MyApproach")
             >>> result.add_augmentation("complexity", {"value": 3}, "ComplexityAugmenter")
             >>> result.augmentations["complexity"]
             {'value': 3, '_type': 'ComplexityAugmenter'}
@@ -849,10 +1207,10 @@ class EvalResult:
         """Return a JSON-safe dictionary of this evaluation result.
 
         Returns:
-            A dictionary that ``json.dump`` can write, with ``"format_version": 5`` and one entry
+            A dictionary that ``json.dump`` can write, with ``"format_version": 6`` and one entry
             per field; [from_dict][SRToolkit.utils.types.EvalResult.from_dict] restores the result
             from it. It also holds the derived summaries ``min_error``, ``best_expr``,
-            ``success``, ``num_evaluated``, ``evaluation_calls`` and ``status_counts``, for reading
+            ``success``, ``num_evaluated``, ``counts``, ``skips`` and ``status_counts``, for reading
             the file directly. ``min_error`` is ``nan`` for a result without models, which
             ``json`` writes as the non-standard token ``NaN``.
 
@@ -865,33 +1223,33 @@ class EvalResult:
             - [EvalResult.from_dict][SRToolkit.utils.types.EvalResult.from_dict]: load the result again.
 
         Examples:
-            >>> result = EvalResult(all_models=[ModelResult(["X_0"], 0.05)], trace=[0, 0], approach_name="MyApproach")
+            >>> result = EvalResult(all_models=[ModelResult(["X_0"], 0.05)], history=RunHistory.from_calls([0, 0]), approach_name="MyApproach")
             >>> d = result.to_dict()
-            >>> d["trace"], d["min_error"]
+            >>> d["history"]["idx"], d["min_error"]
             ([0, 0], 0.05)
         """
         summary = None
         if self.summary is not None:
             summary = {
-                "num_evaluated": self.summary.num_evaluated,
-                "evaluation_calls": self.summary.evaluation_calls,
+                "counts": dict(self.summary.counts),
+                "skips": to_json_safe(self.summary.skips, "summary.skips"),
                 "incumbents": [
-                    [call, index, model._to_dict(f"summary.incumbents[{i}].")]
-                    for i, (call, index, model) in enumerate(self.summary.incumbents)
+                    [dict(positions), index, model._to_dict(f"summary.incumbents[{i}].")]
+                    for i, (positions, index, model) in enumerate(self.summary.incumbents)
                 ],
-                "status_counts": dict(self.summary.status_counts),
-                "call_status_counts": dict(self.summary.call_status_counts),
+                "status_counts": {name: dict(counts) for name, counts in self.summary.status_counts.items()},
                 "pareto_front": [
                     m._to_dict(f"summary.pareto_front[{i}].") for i, m in enumerate(self.summary.pareto_front)
                 ],
             }
         return {
-            "format_version": 5,
+            "format_version": 6,
             "min_error": float(self.min_error),
             "best_expr": self.best_expr,
             "success": self.success,
             "num_evaluated": self.num_evaluated,
-            "evaluation_calls": self.evaluation_calls,
+            "counts": self.counts,
+            "skips": to_json_safe(self.skips, "skips"),
             "status_counts": self.status_counts(),
             "approach_name": self.approach_name,
             "dataset_name": self.dataset_name,
@@ -901,7 +1259,7 @@ class EvalResult:
             "wall_time": None if self.wall_time is None else float(self.wall_time),
             "stop_reason": self.stop_reason,
             "augmentations": to_json_safe(self.augmentations, "augmentations"),
-            "trace": [int(i) for i in self.trace],
+            "history": self.history.to_dict(),
             "all_models": [m._to_dict(f"all_models[{i}].") for i, m in enumerate(self.all_models)],
             "default_constant": (
                 None
@@ -911,7 +1269,6 @@ class EvalResult:
             "summary": summary,
             "checkpoint": to_json_safe(self.checkpoint, "checkpoint"),
             "limits": to_json_safe(self.limits, "limits"),
-            "skips": to_json_safe(self.skips, "skips"),
             "symbol_library": None if self.symbol_library is None else self.symbol_library.to_dict(),
             "deterministic": bool(self.deterministic),
         }
@@ -921,15 +1278,15 @@ class EvalResult:
         """Rebuild an evaluation result from the output of [to_dict][SRToolkit.utils.types.EvalResult.to_dict].
 
         Args:
-            data: Dictionary produced by ``to_dict``, possibly after a JSON round trip. Format 4
-                (SRToolkit 2.0) is also read; it has no ``symbol_library``, which is then ``None``.
+            data: Dictionary produced by ``to_dict``, possibly after a JSON round trip. Results
+                saved by SRToolkit 2.0 also load, without steps and ``symbol_library``, and may not know
+                every count (see [counts][SRToolkit.utils.types.EvalResult.counts]).
 
         Returns:
             The reconstructed result.
 
         Raises:
-            ValueError: If ``format_version`` is not ``4`` or ``5`` (saved by another SRToolkit version),
-                ``data`` lacks a required field (the message names it), or a model cannot be loaded (see
+            ValueError: If ``data`` was saved by an unsupported SRToolkit version, it lacks a required field (the message names it), or a model cannot be loaded (see
                 [ModelResult.from_dict][SRToolkit.utils.types.ModelResult.from_dict]).
             ImportError: If the prior of a saved spec cannot be imported.
 
@@ -937,25 +1294,25 @@ class EvalResult:
             - [EvalResult.to_dict][SRToolkit.utils.types.EvalResult.to_dict]: save the result.
 
         Examples:
-            >>> result = EvalResult(all_models=[ModelResult(["X_0"], 0.05)], trace=[0], approach_name="MyApproach")
+            >>> result = EvalResult(all_models=[ModelResult(["X_0"], 0.05)], history=RunHistory.from_calls([0]), approach_name="MyApproach")
             >>> EvalResult.from_dict(result.to_dict()).best_expr
             'X_0'
         """
         fmt = data.get("format_version")
-        if fmt not in (4, 5):
+        if fmt not in (4, 5, 6):
             if fmt is None:
                 raise ValueError(
                     "[EvalResult.from_dict] These results were saved by an older SRToolkit version, without "
                     "an evaluation trace, and cannot be loaded. Rerun the experiment; with ExperimentGrid, "
                     "delete the old result files first, since existing files count as completed jobs."
                 )
-            raise ValueError(f"[EvalResult.from_dict] Unsupported format_version: {fmt!r}. Expected 4 or 5.")
+            raise ValueError(f"[EvalResult.from_dict] Unsupported format_version: {fmt!r}. Expected 4, 5 or 6.")
         # Imported here: free_constants imports symbol_library, which imports this module.
         from .free_constants import Constant
         from .symbol_library import SymbolLibrary
 
-        if fmt == 4:
-            data = {**data, "symbol_library": None}
+        if fmt != 6:
+            data = _upgrade_result(data)
         # Format 5 saved before 2.1.0 has no deterministic; every estimator then was.
         data = {"deterministic": True, **data}
 
@@ -965,12 +1322,13 @@ class EvalResult:
         if summary is not None:
             _check_fields(summary, RunSummary, "EvalResult.from_dict")
             values = {f.name: summary[f.name] for f in dataclasses.fields(RunSummary)}
-            values["incumbents"] = [(call, index, ModelResult.from_dict(m)) for call, index, m in values["incumbents"]]
+            values["skips"] = from_json_safe(values["skips"])
+            values["incumbents"] = [(p, index, ModelResult.from_dict(m)) for p, index, m in values["incumbents"]]
             values["pareto_front"] = [ModelResult.from_dict(m) for m in values["pareto_front"]]
             summary = RunSummary(**values)
         return cls(
             all_models=[ModelResult.from_dict(m) for m in data["all_models"]],
-            trace=list(data["trace"]),
+            history=RunHistory.from_dict(data["history"]),
             approach_name=data["approach_name"],
             success_threshold=data["success_threshold"],
             top_k=data["top_k"],
@@ -983,7 +1341,6 @@ class EvalResult:
             summary=summary,
             checkpoint=from_json_safe(data["checkpoint"]),
             limits=from_json_safe(data["limits"]),
-            skips=from_json_safe(data["skips"]),
             symbol_library=None if data["symbol_library"] is None else SymbolLibrary.from_dict(data["symbol_library"]),
             deterministic=bool(data["deterministic"]),
         )

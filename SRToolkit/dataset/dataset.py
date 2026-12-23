@@ -622,7 +622,7 @@ class Dataset:
         callbacks' ``on_experiment_end``. If the refit or the scoring fails, the result is kept,
         with a ``UserWarning``.
 
-        With ``checkpoint_dir``, each experiment writes its models and trace to
+        With ``checkpoint_dir``, each experiment writes its models and history to
         ``checkpoint_dir/{dataset_name}/{approach_name}/exp_{seed}.sqlite`` (the layout of an
         [ExperimentGrid][SRToolkit.experiments.experiment_grid.ExperimentGrid]; see
         [Checkpoints][SRToolkit.evaluation.evaluator]). When every experiment has finished, the
@@ -911,7 +911,7 @@ class Dataset:
             seed = store.get_header("seed")
             last = from_json_safe(store.get_header("limits"))[-1]
             saved = store.get_header("fingerprint", {})
-            calls = len(store.trace)
+            calls = store.counts["proposed"]
         finally:
             store.close()
         if max_evaluations is not None and 0 <= max_evaluations < calls:

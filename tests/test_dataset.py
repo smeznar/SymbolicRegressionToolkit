@@ -910,7 +910,7 @@ class TestEvaluateApproach:
         assert _files(tmp_path) == ["exp_0.sqlite", "exp_1.sqlite"]  # no -wal: closed
         # three calls before the raise: X_0, X_0 + C, X_0 again (a cache hit of model 0)
         saved = Results.from_checkpoint(tmp_path / "ds" / "scripted" / "exp_1.sqlite")[0]
-        assert list(saved.trace) == [0, 1, 0]
+        assert saved.trace() == [0, 1, 0]
 
     @pytest.mark.parametrize("from_checkpoints", [False, True], ids=["fresh", "from-checkpoints"])
     def test_keep_all_models_false(self, tmp_path, from_checkpoints):

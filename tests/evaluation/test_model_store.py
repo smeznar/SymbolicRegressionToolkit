@@ -9,14 +9,14 @@ import numpy as np
 import pytest
 from hypothesis import example, given
 from hypothesis import strategies as st
-from strategies import STORE_POOL, result_answers, store_calls
+from strategies import STORE_POOL, result_answers, store_rows
 
 from SRToolkit.dataset.sampling import UniformSampling
 from SRToolkit.evaluation import model_store
 from SRToolkit.evaluation.evaluator import Evaluator
 from SRToolkit.evaluation.model_store import ModelStore, Snapshot
 from SRToolkit.utils.free_constants import Constant
-from SRToolkit.utils.types import EvalResult, ModelResult, RunSummary
+from SRToolkit.utils.types import COUNTS, EvalResult, ModelResult, RunHistory, RunSummary
 
 
 def _model(expr: str, error: float = 1.0, **kwargs) -> ModelResult:
@@ -86,20 +86,28 @@ class _InterruptAfterCommit:
         return getattr(self._con, name)
 
 
-def _fill(store, calls):
-    # One counted call per (pool_index, error); a repeated expression is a cache hit.
-    for pool_index, error in calls:
+def _fill(store, rows):
+    # One row per (pool_index, error): a call, or a skip if error is None; a repeated expression is a
+    # cache hit. Every 4th row starts a step of 3 rows, so some rows are outside a step.
+    for k, (pool_index, error) in enumerate(rows):
+        if k % 4 == 1:
+            store.begin_step()
         tokens = STORE_POOL[pool_index]
         found = store.lookup(tokens, "")
-        if found is None:
-            store.add(tokens, "", ModelResult(list(tokens), error, status="ok" if error < np.inf else "invalid"))
-        else:
+        if error is None:
+            store.add_skip("odd" if pool_index % 2 else "even", None if found is None else found[0])
+        elif found is not None:
             store.add_call(found[0])
+        else:
+            ok = error < np.inf
+            store.add(tokens, "", ModelResult(list(tokens), error, status="ok" if ok else "invalid", scored=ok))
+        if k % 4 == 3:
+            store.end_step(float(k))
     return store
 
 
-def _m(tokens, error=1.0, **kwargs) -> ModelResult:
-    return ModelResult(expr=list(tokens), error=error, **kwargs)
+def _m(tokens, error=1.0, scored=True, **kwargs) -> ModelResult:
+    return ModelResult(expr=list(tokens), error=error, scored=scored, **kwargs)
 
 
 _A, _B, _C = _m(["X_0"], 0.5), _m(["X_1"], 0.7), _m(["C", "*", "X_0"], 0.2)
@@ -123,22 +131,31 @@ def _clock(monkeypatch, start=0.0) -> list[float]:
 
 
 def _snapshot_file(path, with_snapshot=True) -> None:
-    # A closed checkpoint: A, B, [snapshot at 2 calls, 2 models], hit A, C; trace [0, 1, 0, 2].
+    # A closed checkpoint: step 1 (A, skip x, B), [snapshot], step 2 (hit A, skip y, C); trace [0, 1, 0, 2].
     store = ModelStore(path)
+    store.begin_step()
     store.add(_A.expr, "", _A)
+    store.add_skip("x")
     store.add(_B.expr, "", _B)
+    store.end_step(1.0)
     if with_snapshot:
         store.save_snapshot(b"s", b"r", [])
+    store.begin_step()
     store.add_call(0)
+    store.add_skip("y")
     store.add(_C.expr, "", _C)
+    store.end_step(2.0)
     store.close()
 
 
-def _other_version(path):
-    # The format version lives in the header (no public way to write another one).
-    store = ModelStore(path)
-    store.set_header("format_version", 999)
-    store.close()
+def _version(version):
+    def write(path):
+        # The format version lives in the header (no public way to write another one).
+        store = ModelStore(path)
+        store.set_header("format_version", version)
+        store.close()
+
+    return write
 
 
 class _FailFirstInsert:
@@ -169,7 +186,7 @@ class TestStoreOpen:
         worker = threading.Thread(target=se.evaluate_expr, args=(["X_0"],))
         worker.start()
         worker.join()
-        assert (len(se.models), list(se.trace), se.models[0].expr) == (1, [0], ["X_0"])
+        assert (len(se.models), se.trace(), se.models[0].expr) == (1, [0], ["X_0"])
 
     def test_memory_store_touches_no_disk(self, tmp_path, monkeypatch):
         """In memory: no file appears; commit keeps the models. (clause)"""
@@ -190,7 +207,8 @@ class TestStoreOpen:
             (None, False, "read", ValueError, "path"),
             (_write_text, True, "resume", ValueError, "checkpoint"),
             (_write_other_sqlite, True, "read", ValueError, "checkpoint"),
-            (_other_version, True, "resume", ValueError, "version 999"),
+            (_version(999), True, "resume", ValueError, "version 999"),
+            (_version(3), True, "resume", ValueError, r"version 4 \(format version 3\)"),  # SRToolkit 2.0
             (_write_text, True, "create", FileExistsError, "run.sqlite"),
             (None, True, "resume", FileNotFoundError, "run.sqlite"),
             (None, True, "read", FileNotFoundError, "run.sqlite"),
@@ -204,6 +222,7 @@ class TestStoreOpen:
             "text-file",
             "other-sqlite",
             "other-version",
+            "version-3",
             "create-existing",
             "resume-missing",
             "read-missing",
@@ -232,9 +251,9 @@ class TestStoreOpen:
         writer.commit()
         writer.add(_C.expr, "", _C)
         reader = ModelStore(path, "read")
-        assert (len(reader.models), len(reader.trace)) == (2, 2)
+        assert (len(reader.models), len(reader.trace())) == (2, 2)
         writer.commit()
-        assert (reader.models, reader.trace) == ([_A, _B, _C], [0, 1, 2])
+        assert (reader.models, reader.trace()) == ([_A, _B, _C], [0, 1, 2])
         reader.close()
         writer.close()
 
@@ -245,7 +264,7 @@ class TestStoreOpen:
         writer = ModelStore(path)
         writer.add(_A.expr, "", _A)
         reader = ModelStore(path, "read")
-        assert (reader.models, reader.trace, reader.snapshot) == ([], [], None)
+        assert (reader.models, reader.trace(), reader.snapshot) == ([], [], None)
         writer.commit()
         assert reader.models == [_A]
         reader.close()
@@ -256,11 +275,14 @@ class TestStoreOpen:
         [
             lambda s: s.add(["X_9"], "", _m(["X_9"])),
             lambda s: s.add_call(0),
+            lambda s: s.add_skip("x"),
+            lambda s: s.begin_step(),
+            lambda s: s.end_step(1.0),
             lambda s: s.set_header("k", 1),
             lambda s: s.save_snapshot(b"s", b"r", []),
             lambda s: s.rewind(),
         ],
-        ids=["add", "add_call", "set_header", "save_snapshot", "rewind"],
+        ids=["add", "add_call", "add_skip", "begin_step", "end_step", "set_header", "save_snapshot", "rewind"],
     )
     def test_read_mode_write_methods_raise(self, tmp_path, write):
         """In read mode the writing methods raise OperationalError. (detail)"""
@@ -281,7 +303,7 @@ class TestStoreOpen:
         reader.close()
         assert path.read_bytes() == before
         again = ModelStore(path, "read")
-        assert (again.models, again.trace) == ([_A, _B, _C], [0, 1, 0, 2])
+        assert (again.models, again.trace()) == ([_A, _B, _C], [0, 1, 0, 2])
         again.close()
 
     def test_read_mode_leaves_no_sidecar_files(self, tmp_path):
@@ -314,64 +336,41 @@ class TestStoreOpen:
 
 
 class TestStoreViews:
-    @pytest.mark.parametrize(
-        "attr, expected", [("models", [_A, _B, _C]), ("trace", [0, 1, 0, 2])], ids=["models", "trace"]
-    )
-    def test_views_read_like_lists(self, attr, expected):
-        """Views support len, indexing, slicing to a list, iteration. (clause)"""
-        view = getattr(_abc(), attr)
-        assert (len(view), view[0], view[-1], list(view)) == (
-            4 if attr == "trace" else 3,
-            expected[0],
-            expected[-1],
-            expected,
-        )
+    def test_models_read_like_a_list(self):
+        """models supports len, indexing, slicing to a list, iteration. (clause)"""
+        view, expected = _abc().models, [_A, _B, _C]
+        assert (len(view), view[0], view[-1], list(view)) == (3, _A, _C, expected)
         assert type(view[1:]) is list and view[1:] == expected[1:]
-        assert view[np.int64(1)] == expected[1]  # numpy integers, e.g. from np.argmin
+        assert view[np.int64(1)] == _B  # numpy integers, e.g. from np.argmin
         assert view[::-1] == expected[::-1]
         with pytest.raises(IndexError):
-            view[len(expected)]
+            view[3]
 
-    def test_views_see_later_additions(self):
-        """Views are live: models and calls added later appear. (clause)"""
+    def test_models_see_later_additions(self):
+        """models is live: models added later appear. (clause)"""
         store = ModelStore()
-        models, trace = store.models, store.trace
+        models = store.models
         store.add(_A.expr, "", _A)
-        store.add_call(0)
-        assert (len(models), len(trace), models[0]) == (1, 2, _A)
+        assert (len(models), models[0]) == (1, _A)
 
     @pytest.mark.parametrize(
-        "attr, other, expected",
+        "other, expected",
         [
-            ("trace", [0, 1, 0], True),
-            ("trace", (0, 1, 0), True),
-            ("trace", [0, 0, 1], False),
-            ("trace", [0, 1], False),
-            ("trace", 5, False),
-            ("trace", "ab", False),
-            ("models", [_m(["X_0"], 0.5, parameters=np.array([1.0, 2.0])), _B], True),
-            ("models", (_m(["X_0"], 0.5, parameters=np.array([1.0, 2.0])), _B), True),
-            ("models", [_m(["X_0"], 0.6, parameters=np.array([1.0, 2.0])), _B], False),
+            ([_m(["X_0"], 0.5, parameters=np.array([1.0, 2.0])), _B], True),
+            ((_m(["X_0"], 0.5, parameters=np.array([1.0, 2.0])), _B), True),
+            ([_m(["X_0"], 0.6, parameters=np.array([1.0, 2.0])), _B], False),
+            ([_m(["X_0"], 0.5, parameters=np.array([1.0, 2.0]))], False),
+            (5, False),
+            ("ab", False),
         ],
-        ids=[
-            "trace-list",
-            "trace-tuple",
-            "trace-reordered",
-            "trace-shorter",
-            "trace-int",
-            "trace-str",
-            "models-list",
-            "models-tuple",
-            "models-other-error",
-        ],
+        ids=["list", "tuple", "other-error", "shorter", "int", "str"],
     )
-    def test_views_equal_sequences(self, attr, other, expected):
-        """Views equal a list or tuple of equal items in order. (clause)"""
+    def test_models_equal_sequences(self, other, expected):
+        """models equals a list or tuple of equal items in order. (clause)"""
         store = ModelStore()
         store.add(["X_0"], "", _m(["X_0"], 0.5, parameters=np.array([1.0, 2.0])))
         store.add(_B.expr, "", _B)
-        store.add_call(0)
-        assert (getattr(store, attr) == other) is expected
+        assert (store.models == other) is expected
 
     def test_model_reads_back_as_saved(self):
         """A model reads back as its to_dict JSON; numpy scalars as Python. (clause)"""
@@ -401,6 +400,75 @@ class TestStoreViews:
         assert store.models[0] == _A
 
 
+class TestStoreHistory:
+    def test_rows_are_recorded_in_order(self):
+        """add, add_call and add_skip add rows in order, with index and reason. (clause)"""
+        store = ModelStore()
+        store.add(_A.expr, "", _A)
+        store.add_skip("rejected")
+        store.add_skip("evaluated", 0)
+        store.add_call(0)
+        store.add_skip("rejected")
+        history = store.history
+        assert history.idx.tolist() == [0, -1, 0, 0, -1]
+        assert history.skip.tolist() == [-1, 0, 1, -1, 0]
+        assert history.reasons == ["rejected", "evaluated"]
+        assert store.skips == history.skips == {"rejected": 2, "evaluated": 1}
+
+    def test_steps_number_their_rows(self):
+        """Rows get the step in progress, counted from 1; end_step saves the time, None if cut short. (clause)"""
+        store = ModelStore()
+        store.add_skip("x")
+        store.begin_step()
+        store.add_skip("x")
+        store.add_skip("x")
+        store.end_step(1.5)
+        store.add_skip("x")
+        store.begin_step()
+        store.end_step(None)
+        store.begin_step()
+        store.add_skip("x")
+        history = store.history
+        assert history.step.tolist() == [-1, 1, 1, -1, 3]
+        np.testing.assert_equal(history.step_times, [1.5, np.nan, np.nan])  # step 2 cut short, 3 not ended
+
+    def test_nested_step_raises(self):
+        """begin_step inside a step raises RuntimeError. (clause)"""
+        store = ModelStore()
+        store.begin_step()
+        with pytest.raises(RuntimeError, match="nested"):
+            store.begin_step()
+        assert store.counts["steps"] == 1
+
+    def test_end_step_without_step_raises(self):
+        """end_step without a step in progress raises RuntimeError. (clause)"""
+        with pytest.raises(RuntimeError, match="no step is in progress"):
+            ModelStore().end_step(1.0)
+
+    @given(store_rows())
+    def test_store_traces_match_result(self, rows):
+        """trace, counts and skips are those of the result built from the store. (implied)"""
+        store = _fill(ModelStore(), rows)
+        result = EvalResult(list(store.models), store.history, "")
+        assert [store.trace(count) for count in COUNTS] == [result.trace(count) for count in COUNTS]
+        assert (store.counts, store.skips) == (result.counts, result.skips)
+
+    def test_counts_after_reopening(self, tmp_path):
+        """counts and skips are right after reopening with resume and read. (implied)"""
+        path = tmp_path / "run.sqlite"
+        _snapshot_file(path)
+        for mode in ("resume", "read"):
+            store = ModelStore(path, mode)
+            assert store.counts == {"generated": 6, "proposed": 4, "unique": 3, "scored": 3, "steps": 2}
+            assert store.skips == {"x": 1, "y": 1}
+            store.close()
+
+    def test_unknown_count_raises(self):
+        """trace raises ValueError for an unknown count. (clause)"""
+        with pytest.raises(ValueError, match="count"):
+            ModelStore().trace("steps")
+
+
 class TestStoreLookupAdd:
     def test_add_and_add_call_fill_the_trace(self):
         """add returns the model index; add and add_call record calls. (clause)"""
@@ -408,7 +476,7 @@ class TestStoreLookupAdd:
         assert (store.add(_A.expr, "", _A), store.add(_B.expr, "", _B)) == (0, 1)
         store.add_call(0)
         assert store.add(_C.expr, "", _C) == 2
-        assert (store.models, store.trace) == ([_A, _B, _C], [0, 1, 0, 2])
+        assert (store.models, store.trace()) == ([_A, _B, _C], [0, 1, 0, 2])
 
     def test_lookup_finds_stored_models(self):
         """lookup gives (index, error, status), or None if not stored. (clause)"""
@@ -432,7 +500,7 @@ class TestStoreLookupAdd:
         store = ModelStore()
         with pytest.raises(TypeError, match=r"ranking_data\['o'\]"):
             store.add(["X_0"], "", _m(["X_0"], ranking_data={"o": object()}))
-        assert (store.models, store.trace, store.lookup(["X_0"], "")) == ([], [], None)
+        assert (store.models, store.trace(), store.lookup(["X_0"], "")) == ([], [], None)
         assert store.add(_A.expr, "", _A) == 0
 
     def test_add_existing_model_raises_integrity_error(self):
@@ -442,7 +510,7 @@ class TestStoreLookupAdd:
         store.add(_A.expr, "", _A)
         with pytest.raises(sqlite3.IntegrityError):
             store.add(_A.expr, "", _m(["X_0"], 0.1))
-        assert (store.models, store.trace) == ([_A], [0])
+        assert (store.models, store.trace()) == ([_A], [0])
 
     def test_lookup_of_nan_model_gives_nan(self):
         """lookup of a model with error NaN gives error NaN, not None. (detail)"""
@@ -480,10 +548,11 @@ class TestStoreDue:
         [
             (_add_new, 31.0, True),
             (lambda s: s.add_call(0), 31.0, True),
+            (lambda s: s.add_skip("x"), 31.0, True),
             (lambda s: None, 31.0, False),
             (_add_new, 29.0, False),
         ],
-        ids=["new-model", "new-call", "nothing-new", "too-early"],
+        ids=["new-model", "new-call", "new-skip", "nothing-new", "too-early"],
     )
     def test_commit_due_after_30_seconds_with_something_new(self, tmp_path, monkeypatch, change, seconds, expected):
         """commit_due is true 30 s after a commit with something new. (clause)"""
@@ -498,7 +567,7 @@ class TestStoreDue:
 
     def test_header_and_snapshot_do_not_make_commit_due(self, tmp_path, monkeypatch):
         """Header values and snapshots do not make a commit due. (detail)"""
-        # Decided: only new models and calls count toward a commit.
+        # Decided: only new models, calls and skips count toward a commit.
         now = _clock(monkeypatch)
         store = ModelStore(tmp_path / "run.sqlite")
         now[0] = 31.0
@@ -516,9 +585,10 @@ class TestStoreDue:
             (lambda s: None, 301.0, False),
             (_add_new, 301.0, True),
             (_add_new, 300.0, True),
+            (lambda s: s.add_skip("x"), 301.0, True),
             (lambda s: (_add_new(s), s.save_snapshot(b"s", b"r", [])), 301.0, False),
         ],
-        ids=["too-early", "nothing-new", "due", "exactly-interval", "nothing-since-snapshot"],
+        ids=["too-early", "nothing-new", "due", "exactly-interval", "new-skip", "nothing-since-snapshot"],
     )
     def test_snapshot_due(self, tmp_path, monkeypatch, change, seconds, expected):
         """snapshot_due: at least interval s passed and something new. (clause)"""
@@ -553,14 +623,17 @@ class TestStoreSnapshot:
         store.add(_A.expr, "", _A)
         store.add(_B.expr, "", _B)
         store.add_call(0)
+        store.begin_step()
+        store.add_skip("x")
+        store.end_step(1.0)
         store.save_snapshot(b"s1", b"r1", [{"a": 1}], {"k": 1})
-        assert store.snapshot == Snapshot(b"s1", b"r1", [{"a": 1}], 3, 2)
+        assert store.snapshot == Snapshot(b"s1", b"r1", [{"a": 1}], 3, 2, 4, 1)
         store.add(_C.expr, "", _C)
         store.save_snapshot(b"s2", b"r2", [])
-        expected = Snapshot(b"s2", b"r2", [], 4, 3)
+        expected = Snapshot(b"s2", b"r2", [], 4, 3, 5, 1)
         reader = ModelStore(path, "read")
         assert (store.snapshot, reader.snapshot) == (expected, expected)
-        assert (len(reader.models), len(reader.trace), reader.get_header("k")) == (3, 4, 1)
+        assert (len(reader.models), len(reader.trace()), reader.get_header("k")) == (3, 4, 1)
         reader.close()
         store.close()
 
@@ -579,7 +652,7 @@ class TestStoreSnapshot:
             store.save_snapshot(b"b", b"r", callbacks, headers)
         store.commit()
         reader = ModelStore(path, "read")
-        expected = (Snapshot(b"a", b"r", [], 1, 1), 1, None)
+        expected = (Snapshot(b"a", b"r", [], 1, 1, 1, 0), 1, None)
         assert (store.snapshot, store.get_header("k"), store.get_header("j")) == expected
         assert (reader.snapshot, reader.get_header("k"), reader.get_header("j")) == expected
         reader.close()
@@ -613,46 +686,60 @@ class TestStoreMinError:
 class TestStoreSummary:
     # Reason: clause (the summary equals what the full result derives, so a compact result answers
     # like the full one: ties, failed models, fewer finite models than top_k, empty run).
-    @given(store_calls(), st.integers(1, 8))
+    @given(store_rows(), st.integers(1, 8))
     @example([], 3)
-    def test_summary_result_answers_like_full_result(self, calls, top_k):
+    def test_summary_result_answers_like_full_result(self, rows, top_k):
         """A compact result answers like the full result. (clause)"""
-        store = _fill(ModelStore(), calls)
+        store = _fill(ModelStore(), rows)
         top, summary = store.summary(top_k)
-        full = EvalResult(list(store.models), list(store.trace), "", top_k=top_k, success_threshold=0.3)
-        compact = EvalResult(top, [], "", top_k=top_k, success_threshold=0.3, summary=summary)
+        full = EvalResult(list(store.models), store.history, "", top_k=top_k, success_threshold=0.3)
+        compact = EvalResult(top, RunHistory(), "", top_k=top_k, success_threshold=0.3, summary=summary)
         assert top == full.top_models(top_k)
         assert compact.top_models(-1) == full.top_models(top_k)
-        budgets = range(-1, len(calls) + 3)
-        np.testing.assert_equal(result_answers(compact, top_k, budgets), result_answers(full, top_k, budgets))
+        budgets = range(-1, len(rows) + 3)
+        counted = (*COUNTS, "steps") if full.counts["steps"] else COUNTS
+        np.testing.assert_equal(
+            result_answers(compact, top_k, budgets, counted=counted),
+            result_answers(full, top_k, budgets, counted=counted),
+        )
 
     def test_summary_fields_hand_computed(self):
         """summary ranks top_k and fills every RunSummary field. (clause)"""
-        # Calls: X_0 .4 (i0) | X_0+ inf invalid (i1) | C*X_0 .1 (i2) | hit i0 | C .1 (i3) |
-        # X_0*X_0 .05 (i4).
+        # Calls: X_0 .4 (i0) | X_0+ inf invalid (i1) | step 1: skip, C*X_0 .1 (i2) | hit i0 | C .1 (i3) |
+        # step 2: X_0*X_0 .05 (i4).
         m = [
             _m(["X_0"], 0.4),
-            _m(["X_0", "+"], np.inf, status="invalid"),
+            _m(["X_0", "+"], np.inf, status="invalid", scored=False),
             _m(["C", "*", "X_0"], 0.1),
             _m(["C"], 0.1),
             _m(["X_0", "*", "X_0"], 0.05),
         ]
         store = ModelStore()
-        for model in m[:3]:
+        for model in m[:2]:
             store.add(model.expr, "", model)
+        store.begin_step()
+        store.add_skip("evaluated", 0)
+        store.add(m[2].expr, "", m[2])
+        store.end_step(1.0)
         store.add_call(0)
         store.add(m[3].expr, "", m[3])
+        store.begin_step()
         store.add(m[4].expr, "", m[4])
+        store.end_step(2.0)
         top, summary = store.summary(3)
         # By error; the 0.1 tie goes to the shorter C.
         assert top == [m[4], m[3], m[2]]
+
+        def at(*positions):  # generated, proposed, unique, scored, steps
+            return dict(zip((*COUNTS, "steps"), positions))
+
+        ok = {"ok": 4, "invalid": 0, "rejected": 0, "undefined": 0, "error": 0}
         assert summary == RunSummary(
-            num_evaluated=5,
-            evaluation_calls=6,
+            counts=at(7, 6, 5, 4, 2),
+            skips={"evaluated": 1},
             # Strict improvements only: .4 at call 1, .1 at call 3 (C's .1 at call 5 ties), .05 at 6.
-            incumbents=[(1, 0, m[0]), (3, 2, m[2]), (6, 4, m[4])],
-            status_counts={"ok": 4, "invalid": 1, "rejected": 0, "undefined": 0, "error": 0},
-            call_status_counts={"ok": 5, "invalid": 1, "rejected": 0, "undefined": 0, "error": 0},
+            incumbents=[(at(1, 1, 1, 1, 0), 0, m[0]), (at(4, 3, 3, 2, 1), 2, m[2]), (at(7, 6, 5, 4, 2), 4, m[4])],
+            status_counts={"proposed": {**ok, "ok": 5, "invalid": 1}, "unique": {**ok, "invalid": 1}, "scored": ok},
             # Length 1: C (.1) beats X_0; length 2: only inf; length 3: X_0*X_0 (.05 < .1).
             pareto_front=[m[3], m[4]],
         )
@@ -666,23 +753,30 @@ class TestStoreSummary:
 
 class TestStoreRewind:
     @pytest.mark.parametrize(
-        "with_snapshot, models, trace, next_index",
-        [(True, [_A, _B], [0, 1], 2), (False, [], [], 0)],
+        "with_snapshot, models, trace, next_index, skips, steps",
+        [(True, [_A, _B], [0, 1], 2, {"x": 1}, 1), (False, [], [], 0, {}, 0)],
         ids=["with-snapshot", "no-snapshot"],
     )
-    def test_rewind_cuts_back_to_snapshot(self, tmp_path, with_snapshot, models, trace, next_index):
-        """Resume shows the whole run; rewind cuts back to the snapshot. (clause)"""
+    def test_rewind_cuts_back_to_snapshot(self, tmp_path, with_snapshot, models, trace, next_index, skips, steps):
+        """Resume shows the whole run; rewind cuts models and history back to the snapshot. (clause)"""
         path = tmp_path / "run.sqlite"
         _snapshot_file(path, with_snapshot)
         resumed = ModelStore(path, "resume")
-        assert (resumed.models, resumed.trace) == ([_A, _B, _C], [0, 1, 0, 2])
+        assert (resumed.models, resumed.trace()) == ([_A, _B, _C], [0, 1, 0, 2])
         resumed.rewind()
-        assert (resumed.models, resumed.trace, resumed.lookup(_C.expr, "")) == (models, trace, None)
+        assert (resumed.models, resumed.trace(), resumed.lookup(_C.expr, "")) == (models, trace, None)
+        n = len(trace)
+        counts = {"generated": n + len(skips), "proposed": n, "unique": n, "scored": n, "steps": steps}
         reader = ModelStore(path, "read")
-        assert (reader.models, reader.trace) == (models, trace)
+        for store in (resumed, reader):
+            assert (store.counts, store.skips, len(store.history.step_times)) == (counts, skips, steps)
+        assert (reader.models, reader.trace()) == (models, trace)
         assert resumed.add(["X_9"], "", _m(["X_9"])) == next_index
         resumed.add_call(next_index)
-        assert resumed.trace == trace + [next_index, next_index]
+        assert resumed.trace() == trace + [next_index, next_index]
+        resumed.begin_step()
+        resumed.add_skip("z")
+        assert (resumed.history.step[-1], resumed.skips) == (steps + 1, {**skips, "z": 1})
         reader.close()
         resumed.close()
 
@@ -694,7 +788,7 @@ class TestStoreRewind:
         resumed = ModelStore(path, "resume")
         resumed.rewind()
         resumed.rewind()
-        assert (resumed.models, resumed.trace, resumed.snapshot.num_calls) == ([_A, _B], [0, 1], 2)
+        assert (resumed.models, resumed.trace(), resumed.snapshot.num_calls) == ([_A, _B], [0, 1], 2)
         resumed.close()
 
 
@@ -709,13 +803,13 @@ class TestStoreConsistentRead:
         reader = ModelStore(path, "read")
         with reader.consistent_read():
             assert len(reader.models) == 2
-            assert reader.summary(1)[1].num_evaluated == 2
+            assert reader.summary(1)[1].counts["unique"] == 2
             writer.add(_C.expr, "", _C)
             writer.add_call(0)
             writer.commit()
-            assert (reader.models, reader.trace) == ([_A, _B], [0, 1])
-            assert reader.summary(1)[1].num_evaluated == 2
-        assert (reader.models, reader.trace) == ([_A, _B, _C], [0, 1, 2, 0])
+            assert (reader.models, reader.trace()) == ([_A, _B], [0, 1])
+            assert reader.summary(1)[1].counts["unique"] == 2
+        assert (reader.models, reader.trace()) == ([_A, _B, _C], [0, 1, 2, 0])
         reader.close()
         writer.close()
 
@@ -809,7 +903,7 @@ class TestStoreCommitClose:
         with pytest.raises(RuntimeError, match="commit failed"):
             store.commit()
         reader = ModelStore(path, "read")
-        assert (reader.models, reader.trace, reader.snapshot) == ([_A], [0], None)
+        assert (reader.models, reader.trace(), reader.snapshot) == ([_A], [0], None)
         reader.close()
         resumed = ModelStore(path, "resume")  # the checkpoint stays resumable
         assert resumed.models == [_A]
@@ -828,7 +922,7 @@ class TestStoreCommitClose:
         (tmp_path / "copy").mkdir()
         shutil.copy(path, tmp_path / "copy" / "run.sqlite")
         reader = ModelStore(tmp_path / "copy" / "run.sqlite", "read")
-        assert (reader.models, reader.trace, reader.get_header("k")) == ([_A, _B, _C], [0, 1, 0, 2], 1)
+        assert (reader.models, reader.trace(), reader.get_header("k")) == ([_A, _B, _C], [0, 1, 0, 2], 1)
         reader.close()
 
     @pytest.mark.parametrize(
@@ -838,7 +932,7 @@ class TestStoreCommitClose:
             lambda s, v: s.add(["X_9"], "", _m(["X_9"])),
             lambda s, v: s.add_call(0),
             lambda s, v: len(s.models),
-            lambda s, v: list(s.trace),
+            lambda s, v: s.trace(),
             lambda s, v: len(v),
             lambda s, v: s.get_header("k"),
             lambda s, v: s.summary(1),

@@ -43,7 +43,7 @@ expression as valid, including rejected and undefined ones, and leave ``"error"`
 because those failures belong to the evaluation, not to the approach:
 
 ```python
-counts = result.status_counts()  # per unique expression; per="call" counts every call
+counts = result.status_counts()  # per unique expression; count="proposed" counts every call
 validity_rate = 1 - counts["invalid"] / (sum(counts.values()) - counts["error"])
 ```
 
@@ -78,7 +78,7 @@ A dataset with targets does this after every finished run, unless its refit is d
 (``needs_targets`` is ``False``, e.g. BED) does not score fitted constants: they are stored, but
 the errors stay the same.
 
-Reevaluating is not a part of the search: it is not counted, recorded in ``trace`` or reported to
+Reevaluating is not a part of the search: it is not counted, recorded in the history or reported to
 the callbacks, and ``models``, ``stop_reason`` and a checkpoint stay as the search left them. So a
 run can succeed although its ``stop_reason`` is ``"max_evaluations"``. Only the results
 ([get_results][SRToolkit.evaluation.evaluator.Evaluator.get_results]) get the new ``error`` and
@@ -183,12 +183,14 @@ read.
 
 ## Evaluation trace
 
-The evaluator records every counted call to
-[evaluate_expr][SRToolkit.evaluation.evaluator.Evaluator.evaluate_expr] in order, and each
-[EvalResult][SRToolkit.utils.types.EvalResult] carries this record as ``trace``: ``trace[k]`` is the
-index into ``all_models`` of the expression requested by call ``k + 1``. Cache hits appear as
-repeated indices, since they count toward ``max_evaluations``; calls made after evaluation stopped
-are not recorded. Three methods derive the usual fixed-target and fixed-budget quantities from it:
+The evaluator records everything the approach puts forward in order: every counted call to
+[evaluate_expr][SRToolkit.evaluation.evaluator.Evaluator.evaluate_expr] and every skip. Each
+[EvalResult][SRToolkit.utils.types.EvalResult] carries this record as its
+[history][SRToolkit.utils.types.RunHistory]. ``result.trace()[k]`` is the index into ``all_models`` of
+the expression requested by call ``k + 1``. Cache hits appear as repeated indices, since they count
+toward ``max_evaluations``; calls made after evaluation stopped are not recorded. Three methods derive
+the usual fixed-target and fixed-budget quantities from it. They count calls by default; ``count`` chooses
+something else (see [What is counted][SRToolkit.utils.types]), e.g. the unique models:
 
 - [best_so_far][SRToolkit.utils.types.EvalResult.best_so_far]: the calls at which the best error
   strictly improved;
@@ -209,8 +211,8 @@ below), before comparing approaches.
 
 ## Storage
 
-``models`` and ``trace`` are read-only views of a SQLite database, in memory by default or in the
-``checkpoint`` file, which keeps memory constant during long runs (see
+``models`` is a read-only view of a SQLite database, which also holds the history. It is in memory by
+default or in the ``checkpoint`` file, which keeps memory constant during long runs (see
 [model_store][SRToolkit.evaluation.model_store]). ``se.models[i]`` returns a new
 [ModelResult][SRToolkit.utils.types.ModelResult] each time, so changing it saves nothing. An
 evaluator holds an open database connection, so it cannot be pickled or deep-copied; release it
@@ -220,7 +222,7 @@ With a ``checkpoint``, any call that commits can raise ``sqlite3.Error`` if the 
 
 ## Checkpoints
 
-With ``checkpoint=path`` the evaluator writes the models and trace to that file as it goes, so a
+With ``checkpoint=path`` the evaluator writes the models and history to that file as it goes, so a
 run that crashes, is killed or is stopped keeps what it evaluated: convert it to results with
 [Results.from_checkpoint][SRToolkit.evaluation.results.Results.from_checkpoint], or continue
 it with ``resume=True``. A resume must match the saved run in:
@@ -333,7 +335,7 @@ from SRToolkit.utils.measures import REGRESSION_METRICS
 from SRToolkit.utils.serialization import from_json_safe, to_json_safe
 from SRToolkit.utils.settings import EvaluatorSettings, Settings
 from SRToolkit.utils.symbol_library import SymbolLibrary
-from SRToolkit.utils.types import CheckResult, ModelResult, Status
+from SRToolkit.utils.types import CheckResult, Count, ModelResult, RunHistory, Status
 
 if TYPE_CHECKING:
     # Imported for annotations only: SRToolkit.dataset imports this module.
@@ -585,7 +587,7 @@ class Evaluator:
             [BackgroundKnowledge][SRToolkit.dataset.background_knowledge.BackgroundKnowledge]; BED
             can draw its points from them.
         settings: The run's [Settings][SRToolkit.utils.settings.Settings]. ``None``: the defaults.
-        checkpoint: A file to store the models and trace in (see
+        checkpoint: A file to store the models and history in (see
             [Checkpoints][SRToolkit.evaluation.evaluator]). ``None`` (default): in memory.
         resume: Continue the run saved in ``checkpoint``, with the same data and settings (see
             [Checkpoints][SRToolkit.evaluation.evaluator]). If it already meets a limit, the
@@ -622,16 +624,12 @@ class Evaluator:
         models: Read-only [view][SRToolkit.evaluation.model_store.ModelsView] of the
             [ModelResult][SRToolkit.utils.types.ModelResult] of every evaluated model, in the
             order they were first evaluated.
-        trace: Read-only [view][SRToolkit.evaluation.model_store.TraceView]: for each counted call
-            of ``evaluate_expr``, the index into ``models`` of the requested expression.
         stop_reason: Why evaluation stopped, or ``None`` while it runs.
         checkpoint: The ``checkpoint`` passed.
         snapshot_interval: The ``snapshot_interval`` passed.
         resumed_from: The [Snapshot][SRToolkit.evaluation.model_store.Snapshot] a resumed run
             continues from, or ``None``.
         limits: The run's limit segments (see [Extending runs][SRToolkit.evaluation.evaluator]).
-        skips: How many expressions the approach skipped, by reason (see
-            [count_skip][SRToolkit.evaluation.evaluator.Evaluator.count_skip]).
         default_constant: The complete default spec of free constants.
 
     Examples:
@@ -792,7 +790,6 @@ class Evaluator:
             }
         ]
         self._callbacks_ready = False  # whether the callbacks' states are restored and recorded in limits
-        self.skips: dict[str, int] = {}
         self._skips_in_a_row = 0  # skips since the last counted evaluate_expr call
         # With simplify_expr: (input tokens, spec key) -> (stored tokens, specs, simplify warning or
         # None). In memory only, so a resumed run starts empty.
@@ -810,7 +807,6 @@ class Evaluator:
         self._reevaluated: dict[int, ModelResult] = {}  # by index into models; kept in memory only
         self._store = ModelStore(checkpoint, "resume" if resume else "create")
         self.models = self._store.models
-        self.trace = self._store.trace
         self._started = time.monotonic()
         self._stopped_at: float | None = None  # when evaluation stopped, which ends wall_time
         self._earlier_time = 0.0  # wall_time of the run's earlier sessions
@@ -843,15 +839,11 @@ class Evaluator:
             if saved_reason not in (None, "interrupted"):  # finished: kept whole, and stays stopped
                 self.stop_reason = saved_reason
                 self._stopped_at = self._started
-                self.skips = self._store.get_header("skips", {})
             else:
                 self._store.rewind()
                 self._store.set_header("stop_reason", None)
                 if self.resumed_from is not None:
-                    saved_skips = self._store.get_header("snapshot_skips", {})
-                    self.skips = saved_skips.get("counts", {})
-                    self._skips_in_a_row = saved_skips.get("in_a_row", 0)
-                self._store.set_header("skips", self.skips)
+                    self._skips_in_a_row = self._store.get_header("snapshot_skips_in_a_row", 0)
             self._current_best_error = self._store.min_error
         else:
             self._store.set_header("fingerprint", fingerprint)
@@ -909,7 +901,7 @@ class Evaluator:
         return {name: _fingerprint_hash(value, name) for name, value in parts.items()}
 
     def _results_header(self) -> dict[str, Any]:
-        # What Results.from_checkpoint needs besides the models and trace.
+        # What Results.from_checkpoint needs besides the models and history.
         return {
             "success_threshold": self.success_threshold,
             "metadata": to_json_safe(self.metadata, "metadata"),
@@ -960,8 +952,8 @@ class Evaluator:
         """Whether a snapshot is due.
 
         ``True`` once ``snapshot_interval`` seconds or more have passed since the last snapshot
-        (or the start) and a call was counted since. Always ``False`` without a ``checkpoint`` or with
-        ``snapshot_interval=None``.
+        (or the start) and a call or skip was counted since. Always ``False`` without a ``checkpoint``
+        or with ``snapshot_interval=None``.
 
         See Also:
             - [save_snapshot][SRToolkit.evaluation.evaluator.Evaluator.save_snapshot]: save one.
@@ -996,8 +988,7 @@ class Evaluator:
         callbacks = self._callback_states if self._callback_states is not None else self._callbacks.get_state()
         headers = {
             "wall_time": self.wall_time,
-            "skips": self.skips,
-            "snapshot_skips": {"counts": self.skips, "in_a_row": self._skips_in_a_row},  # what a resume restores
+            "snapshot_skips_in_a_row": self._skips_in_a_row,  # what a resume restores
         }
         self._store.save_snapshot(state, _capture_rngs(), callbacks, headers)
 
@@ -1151,7 +1142,7 @@ class Evaluator:
         if not isinstance(reason, str) or not reason:
             raise ValueError(f"[Evaluator.count_skip] reason must be a non-empty str, got {reason!r}.")
         self._setup_callbacks()
-        self.skips[reason] = self.skips.get(reason, 0) + 1
+        self._store.add_skip(reason)
         self._skips_in_a_row += 1
         if 0 <= self.settings.evaluator.max_consecutive_skips <= self._skips_in_a_row:
             self.stop("max_consecutive_skips")
@@ -1164,13 +1155,15 @@ class Evaluator:
         callback_reason = self._callbacks.on_skip(event)
         if callback_reason is not None:
             self.stop(callback_reason)
+        if self._store.commit_due:
+            self._commit()
 
     def close(self) -> None:
-        """Commit and close the database of ``models`` and ``trace``.
+        """Commit and close the database of ``models`` and the history.
 
         Call it when done with the evaluator: a ``checkpoint`` file is then complete on its own.
-        Collect the results first: afterwards every method that reads or writes ``models`` or
-        ``trace`` raises ``sqlite3.ProgrammingError``. Closing again does nothing.
+        Collect the results first: afterwards every method that reads or writes ``models`` or the
+        history raises ``sqlite3.ProgrammingError``. Closing again does nothing.
 
         Raises:
             sqlite3.Error: If the final commit fails; the database is closed anyway, and the
@@ -1181,11 +1174,10 @@ class Evaluator:
         self._store.close()
 
     def _commit(self, wall_time: float | None = None) -> None:
-        # Commit with the wall time (now, unless given) and skips so far, so a checkpoint keeps
-        # them also after a crash.
+        # Commit with the wall time (now, unless given) so far, so a checkpoint keeps it also after
+        # a crash.
         if self.checkpoint is not None:
             self._store.set_header("wall_time", self.wall_time if wall_time is None else wall_time)
-            self._store.set_header("skips", self.skips)
         self._store.commit()
 
     @property
@@ -1199,11 +1191,36 @@ class Evaluator:
 
     @property
     def total_evaluations(self) -> int:
-        """Number of counted calls to ``evaluate_expr``, cache hits included (``len(trace)``).
+        """Number of counted calls to ``evaluate_expr``, cache hits included.
 
         Calls made after evaluation stopped are not counted.
         """
-        return len(self.trace)
+        return self._store.counts["proposed"]
+
+    @property
+    def skips(self) -> dict[str, int]:
+        """How many expressions the approach skipped, by reason.
+
+        See Also:
+            - [count_skip][SRToolkit.evaluation.evaluator.Evaluator.count_skip]: count one.
+        """
+        return self._store.skips
+
+    @property
+    def history(self) -> RunHistory:
+        """Everything the approach put forward so far, in order, loaded into memory."""
+        return self._store.history
+
+    def trace(self, count: Count = "proposed") -> list[int | None]:
+        """Return which model each call was for, in order.
+
+        Args:
+            count: What to list instead of the calls: one of [COUNTS][SRToolkit.utils.types.COUNTS].
+
+        Returns:
+            Indices into ``models``, as [EvalResult.trace][SRToolkit.utils.types.EvalResult.trace].
+        """
+        return self._store.trace(count)
 
     @property
     def required_constraints(self) -> tuple[ExpressionConstraint, ...]:
@@ -1521,7 +1538,7 @@ class Evaluator:
         function and stored in ``models`` (statuses and the order of checks are in the
         [module docs][SRToolkit.evaluation.evaluator]). An expression whose stored form and
         remaining specs match a stored model is not scored again; that model is returned. Either
-        way the call is appended to ``trace``, counts toward ``max_evaluations``, resets the count
+        way the call is added to the history, counts toward ``max_evaluations``, resets the count
         of skips in a row (see [count_skip][SRToolkit.evaluation.evaluator.Evaluator.count_skip])
         and is reported to the callbacks: ``on_expr_evaluated`` for every call, plus
         ``on_best_expression`` when the error improves on the best so far. Evaluation then stops
@@ -1674,7 +1691,9 @@ class Evaluator:
         # and the compiler can assume a tree.
         expr_list = list(expr.tokens)
         if not expr.parses:
-            return ModelResult(expr=expr_list, error=np.inf, status="invalid", status_detail=str(expr.parse_error))
+            return ModelResult(
+                expr=expr_list, error=np.inf, status="invalid", status_detail=str(expr.parse_error), scored=False
+            )
 
         advisory = _failed_checks(self._advisory_constraints, "pre", expr)
 
@@ -1688,6 +1707,7 @@ class Evaluator:
                 status="rejected",
                 status_detail=f"{failed[0].constraint}: {failed[0].message}",
                 advisory_violations=advisory,
+                scored=False,
             )
 
         model = self._score(expr, expr_list, expr_str, verbose)
@@ -1723,7 +1743,7 @@ class Evaluator:
             # usually points at a bug rather than at the expression.
             message = f"{type(e).__name__}: {e}"
             warnings.warn(f"[Evaluator] Error scoring expression {expr_str}: {message}")
-            return ModelResult(expr=expr_list, error=np.inf, status="error", status_detail=message)
+            return ModelResult(expr=expr_list, error=np.inf, status="error", status_detail=message, scored=True)
 
         score = float(result.score)
         detail = result.status_detail
@@ -1731,7 +1751,7 @@ class Evaluator:
             # Only "rejected" and "undefined" may come from a ranking; see RankingResult.status.
             message = f"the {self.ranking.name} ranking returned a status it may not set: {result.status!r}"
             warnings.warn(f"[Evaluator] Error scoring expression {expr_str}: {message}")
-            return ModelResult(expr=expr_list, error=np.inf, status="error", status_detail=message)
+            return ModelResult(expr=expr_list, error=np.inf, status="error", status_detail=message, scored=True)
         status: Status
         if result.status == "rejected":
             status = "rejected"
@@ -1752,6 +1772,7 @@ class Evaluator:
             ranking_data=result.extra,
             status=status,
             status_detail=detail,
+            scored=True,
         )
 
     @staticmethod
@@ -1771,6 +1792,7 @@ class Evaluator:
             status="error",
             status_detail=f"{result.constraint}.{result.stage}_check raised {result.error}",
             advisory_violations=advisory,
+            scored=result.stage == "post",
         )
 
     def reevaluate(self, expr: list[str] | Expression, parameters: Sequence[float] | np.ndarray) -> ModelResult:
@@ -1953,7 +1975,7 @@ class Evaluator:
                 the number evaluated, none if ``0``.
             results: A [Results][SRToolkit.evaluation.results.Results] to append this run to, in
                 place. ``None``: a new one.
-            keep_all_models: If ``True`` (default), the result holds every model and the trace
+            keep_all_models: If ``True`` (default), the result holds every model and the history
                 (with a ``UserWarning`` above 1,000,000 models). If ``False``, only the ``top_k``
                 best models and a [RunSummary][SRToolkit.utils.types.RunSummary], so memory and
                 file size do not grow with the run.
@@ -1992,7 +2014,7 @@ class Evaluator:
             models, summary = self._store.summary(top_k)
         results._add_results(
             models,
-            self.trace,
+            self.history if summary is None else RunHistory(),
             top_k,
             self.success_threshold,
             approach_name,
@@ -2000,8 +2022,7 @@ class Evaluator:
             self.default_constant,
             self.stop_reason or "returned",
             summary,
-            self.limits,  # _add_results copies limits and skips
-            self.skips,
+            self.limits,  # _add_results copies limits
             self.symbol_library,
         )
         results.results[-1].wall_time = wall_time

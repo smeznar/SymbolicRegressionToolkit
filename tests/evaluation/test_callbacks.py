@@ -25,12 +25,12 @@ from SRToolkit.evaluation.callbacks import (
 )
 from SRToolkit.evaluation.evaluator import Evaluator
 from SRToolkit.utils import SymbolLibrary
-from SRToolkit.utils.types import EvalResult, ModelResult
+from SRToolkit.utils.types import EvalResult, ModelResult, RunHistory
 
 
 def _make_eval_result():
     model = ModelResult(expr=["X_0"], error=0.05)
-    return EvalResult(all_models=[model], trace=[0], approach_name="ap", success_threshold=0.1)
+    return EvalResult(all_models=[model], history=RunHistory.from_calls([0]), approach_name="ap", success_threshold=0.1)
 
 
 _CONTINUE = (True, None)

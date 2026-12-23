@@ -22,7 +22,7 @@ from SRToolkit.evaluation.parameter_estimator import estimator_class
 from SRToolkit.utils import simplify
 from SRToolkit.utils.expression import Expression
 from SRToolkit.utils.expression_generator import generate_n_expressions
-from SRToolkit.utils.types import EvalResult, ModelResult
+from SRToolkit.utils.types import EvalResult, ModelResult, RunHistory
 
 BINARY = ["+", "-", "*", "/"]
 FUNCTIONS = ["sin", "cos", "exp", "sqrt", "tanh", "arctan", "ln"]
@@ -80,7 +80,7 @@ def one(job):
     for seed in range(SEEDS):
         error = fit("levenberg_marquardt", expression(p), seed)[0]
         right = ModelResult(expr=list(p["tokens"]), error=error)
-        result = EvalResult(all_models=[*models, right], trace=[], approach_name="", top_k=20)
+        result = EvalResult(all_models=[*models, right], history=RunHistory(), approach_name="", top_k=20)
         rank = next(i for i, m in enumerate(result.top_models(-1)) if m is right)
         front = result.pareto_front()
         out["seeds"].append((error, rank, any(m is right for m in front), len(front)))

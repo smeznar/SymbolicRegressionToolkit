@@ -210,7 +210,13 @@ def result_dict(result):
     return {**result.to_dict(), "wall_time": None, "limits": None}
 
 
-def result_answers(result, k, budgets=range(-1, 12), thresholds=(0.05, 0.1, 0.3, 0.5, 1.0, 2.0, float("nan"))):
+def result_answers(
+    result,
+    k,
+    budgets=range(-1, 12),
+    thresholds=(0.05, 0.1, 0.3, 0.5, 1.0, 2.0, float("nan")),
+    counted=("generated", "proposed", "unique", "scored"),
+):
     """Every public answer of an ``EvalResult`` that a compact result (one with a ``summary``
     keeping the top ``k`` models) must give like the full one. Compare with
     ``np.testing.assert_equal``, which treats NaN as equal."""
@@ -225,10 +231,12 @@ def result_answers(result, k, budgets=range(-1, 12), thresholds=(0.05, 0.1, 0.3,
         else (list(result.best_expression.tokens), result.best_expression.free_constants),
         "success": result.success,
         "status_counts": result.status_counts(),
-        "call_status_counts": result.status_counts(per="call"),
-        "best_so_far": result.best_so_far(),
-        "best_error_within": result.best_error_within(list(budgets)),
-        "calls_to_threshold": [result.calls_to_threshold(t) for t in thresholds],
+        "other_status_counts": [result.status_counts(count) for count in ("proposed", "scored")],
+        "counts": result.counts,
+        "skips": result.skips,
+        "best_so_far": [result.best_so_far(count) for count in counted],
+        "best_error_within": [result.best_error_within(list(budgets), count) for count in counted],
+        "calls_to_threshold": [result.calls_to_threshold(t, count) for t in thresholds for count in counted],
         "pareto_front": result.pareto_front(),
     }
 
@@ -247,12 +255,12 @@ STORE_POOL = [
 ]
 
 
-def store_calls(max_calls: int = 25):
-    """Lists of ``(pool_index, error)``: one counted call each, of ``STORE_POOL[pool_index]``. A
-    repeated expression is a cache hit (its error is ignored). Errors come from a small set so
-    ties are frequent; ``inf`` is a failed model."""
-    entry = st.tuples(st.integers(0, len(STORE_POOL) - 1), st.sampled_from([0.1, 0.5, 1.0, float("inf")]))
-    return st.lists(entry, max_size=max_calls)
+def store_rows(max_rows: int = 25):
+    """Lists of ``(pool_index, error)``: a counted call of ``STORE_POOL[pool_index]`` each, or a skip of
+    it if ``error`` is ``None``. A repeated expression is a cache hit (its error is ignored). Errors
+    come from a small set so ties are frequent; ``inf`` is a failed model."""
+    entry = st.tuples(st.integers(0, len(STORE_POOL) - 1), st.sampled_from([0.1, 0.5, 1.0, float("inf"), None]))
+    return st.lists(entry, max_size=max_rows)
 
 
 def send_signal(sig: int) -> None:

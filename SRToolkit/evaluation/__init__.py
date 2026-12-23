@@ -13,7 +13,7 @@ Modules:
         [RMSERanking][SRToolkit.evaluation.ranking.RMSERanking] and
         [BEDRanking][SRToolkit.evaluation.ranking.BEDRanking], which score expressions.
     model_store: [ModelStore][SRToolkit.evaluation.model_store.ModelStore] — the SQLite storage
-        behind an evaluator's ``models`` and ``trace``, optionally a checkpoint file.
+        behind an evaluator's ``models`` and ``history``, optionally a checkpoint file.
     results: [Results][SRToolkit.evaluation.results.Results] — experiment results.
     result_augmentation: [ResultAugmenter][SRToolkit.evaluation.results.ResultAugmenter] implementations
         that post-process results with LaTeX, simplified forms, refitted constants, and held-out metrics.

@@ -400,8 +400,8 @@ class TestRun:
             straight = _resume_session(None, among_skips)
         resumed = Results.from_checkpoint(path)[0]
         assert [m.to_dict() for m in resumed.all_models] == [m.to_dict() for m in straight.models]
-        assert (resumed.trace, resumed.skips, resumed.stop_reason) == (
-            list(straight.trace),
+        assert (resumed.trace(), resumed.skips, resumed.stop_reason) == (
+            straight.trace(),
             straight.skips,
             straight.stop_reason,
         )

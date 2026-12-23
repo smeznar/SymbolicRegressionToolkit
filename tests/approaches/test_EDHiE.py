@@ -906,12 +906,12 @@ def test_resume_equals_straight_run(tmp_path, trained_model):
     script = tmp_path / "session.py"
     script.write_text(_SESSION)
     _run_session(script, weights, path, "new", _N)
-    assert len(Results.from_checkpoint(path)[0].trace) > _N  # the generation holding call N was completed
+    assert len(Results.from_checkpoint(path)[0].trace()) > _N  # the generation holding call N was completed
     _run_session(script, weights, path, "resume", 0)
     straight = _session(str(weights))
     resumed = Results.from_checkpoint(path)[0]
     assert [m.to_dict() for m in resumed.all_models] == [m.to_dict() for m in straight.models]
-    assert resumed.trace == list(straight.trace)
+    assert resumed.trace() == straight.trace()
     assert resumed.skips == straight.skips
 
 

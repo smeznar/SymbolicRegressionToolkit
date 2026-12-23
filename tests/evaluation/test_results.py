@@ -22,7 +22,7 @@ from SRToolkit.evaluation.parameter_estimator import ScipyMinimize
 from SRToolkit.evaluation.results import ResultAugmenter, Results
 from SRToolkit.utils.settings import Settings
 from SRToolkit.utils.symbol_library import SymbolLibrary
-from SRToolkit.utils.types import EvalResult, ModelResult
+from SRToolkit.utils.types import EvalResult, ModelResult, RunHistory
 
 # ── Shared data ────────────────────────────────────────────────────────────────
 
@@ -72,7 +72,9 @@ def _three_model_evaluator(**kwargs):
 
 
 def _plain_result(expr, error=0.5, approach_name="", **fields):
-    return EvalResult(all_models=[ModelResult(expr, error)], trace=[0], approach_name=approach_name, **fields)
+    return EvalResult(
+        all_models=[ModelResult(expr, error)], history=RunHistory.from_calls([0]), approach_name=approach_name, **fields
+    )
 
 
 def _results_of(*results):
@@ -311,13 +313,13 @@ class TestResultsAssembly:
         assert settings == ("A", 3, 0.5, se.default_constant)
         assert result.limits == se.limits
 
-    def test_compact_result_keeps_top_models_and_no_trace(self):
-        """With a summary, the models are the top ones and no trace. (clause)"""
+    def test_compact_result_keeps_top_models_and_no_history(self):
+        """With a summary, the models are the top ones and the history is empty. (clause)"""
         se = _three_model_evaluator()
         full = se.get_results(top_k=2)[0]
         compact = se.get_results(top_k=2, keep_all_models=False)[0]
         assert _exprs(compact.all_models) == _exprs(full.top_models(2))
-        assert compact.trace == []
+        assert compact.history == RunHistory()
 
     def test_result_is_unchanged_by_later_evaluations(self):
         """A result is a snapshot: later evaluations don't change it. (detail)"""
@@ -326,7 +328,7 @@ class TestResultsAssembly:
         result = se.get_results()[0]
         se.evaluate_expr(["X_1"])
         se.count_skip("x")
-        assert (result.trace, len(result.all_models), result.skips) == ([0], 1, {})
+        assert (result.trace(), len(result.all_models), result.skips) == ([0], 1, {})
 
     @pytest.mark.parametrize(
         "constants, top, front, errors",
@@ -542,7 +544,9 @@ class TestResultsPrintResults:
     def test_detailed_model_line_shows_expression_error_params(self, capsys):
         """A model line shows its expression, error and parameters. (clause)"""
         model = ModelResult(["C", "*", "X_0"], 0.125, parameters=np.array([1.5]))
-        _results_of(EvalResult(all_models=[model], trace=[0], approach_name="")).print_results(detailed=True)
+        _results_of(EvalResult(all_models=[model], history=RunHistory.from_calls([0]), approach_name="")).print_results(
+            detailed=True
+        )
         lines = capsys.readouterr().out.splitlines()
         assert ("Models:" in lines, "  C*X_0  (error=0.125, params=[1.5])" in lines) == (True, True)
 
@@ -553,7 +557,7 @@ class TestResultsPrintResults:
             ModelResult(["X_0"], 0.75),
             ModelResult(["C", "*", "X_1"], 0.25, search_error=0.25),  # BED: only the constants changed
         ]
-        result = EvalResult(all_models=models, trace=[0, 1, 2], approach_name="")
+        result = EvalResult(all_models=models, history=RunHistory.from_calls([0, 1, 2]), approach_name="")
         _results_of(result).print_results(detailed=True, model_scope="all")
         lines = _model_lines(capsys.readouterr().out)
         assert ["(search: 0.5)" in line for line in lines] == [True, False, False]
@@ -701,7 +705,7 @@ class TestResultsSaveLoad:
         finally:
             locked.chmod(0o700)
         assert sorted(os.listdir(out)) == ["results.json"]
-        assert Results.load(str(out / "results.json"))[0].trace == [0]
+        assert Results.load(str(out / "results.json"))[0].trace() == [0]
 
     def test_empty_results_round_trip(self, tmp_path):
         """Empty Results saves and loads back as empty. (boundary)"""
@@ -878,10 +882,10 @@ class TestFromCheckpoint:
         se.evaluate_expr(["X_0"])  # both pending
         se.count_skip("x")
         committed = Results.from_checkpoint(path)[0]
-        assert (committed.trace, committed.skips) == ([0, 1, 0], {"evaluated": 1})
+        assert (committed.trace(), committed.skips) == ([0, 1, 0], {"evaluated": 1})
         se.get_results()  # the writer still commits
         committed = Results.from_checkpoint(path)[0]
-        assert (committed.trace, committed.skips) == ([0, 1, 0, 2, 0], {"evaluated": 1, "x": 1})
+        assert (committed.trace(), committed.skips) == ([0, 1, 0, 2, 0], {"evaluated": 1, "x": 1})
 
     def test_from_checkpoint_sets_absolute_reference(self, tmp_path, monkeypatch):
         """The checkpoint reference is the file's absolute path. (clause)"""
@@ -896,7 +900,7 @@ class TestFromCheckpoint:
         path = tmp_path / "run.sqlite"
         _run(path, -1, [])  # counts one skip, not committed
         result = Results.from_checkpoint(path)[0]
-        assert (result.skips, result.wall_time, result.trace) == ({}, None, [])
+        assert (result.skips, result.wall_time, result.trace()) == ({}, None, [])
 
     def test_from_checkpoint_restores_symbol_library(self, tmp_path):
         """The run's symbol library is restored from the checkpoint. (clause)"""
@@ -990,7 +994,7 @@ class TestOpenCheckpoint:
         full = _run(None, 3, _CALLS).get_results()[0]
         store = result.open_checkpoint()
         try:
-            assert (list(store.models), list(store.trace)) == (full.all_models, full.trace)
+            assert (list(store.models), store.trace()) == (full.all_models, full.trace())
             incumbents = result.summary.incumbents
             assert [store.models[i] for _, i, _ in incumbents] == [m for _, _, m in incumbents]
             with pytest.raises(sqlite3.OperationalError):
@@ -1004,7 +1008,7 @@ class TestOpenCheckpoint:
         os.replace(tmp_path / "run.sqlite", tmp_path / "moved.sqlite")
         store = result.open_checkpoint(tmp_path / "moved.sqlite")
         try:
-            assert list(store.trace) == _run(None, 3, _CALLS).get_results()[0].trace
+            assert store.trace() == _run(None, 3, _CALLS).get_results()[0].trace()
         finally:
             store.close()
         assert result.checkpoint["path"] == str(tmp_path / "run.sqlite")

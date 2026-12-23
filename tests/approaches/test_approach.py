@@ -573,7 +573,7 @@ class TestRun:
         _interrupted_run(path, 4, max_evaluations=8)  # at the end of step 2
         resumed = _se(path, resume=True, max_evaluations=8)
         _DisturbingLoad().run(resumed, seed=0)
-        assert [resumed.models[i].expr for i in resumed.trace] == [straight.models[i].expr for i in straight.trace]
+        assert [resumed.models[i].expr for i in resumed.trace()] == [straight.models[i].expr for i in straight.trace()]
 
     def test_run_with_snapshot_needs_the_step_interface(self, tmp_path):
         """A snapshot with no step interface: ValueError naming the class. (clause)"""

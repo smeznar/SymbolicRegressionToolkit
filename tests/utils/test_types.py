@@ -6,6 +6,7 @@ import json
 import math
 import re
 import typing
+from datetime import timedelta
 
 import numpy as np
 import pytest
@@ -18,6 +19,7 @@ from SRToolkit.utils.free_constants import Constant, uniform_default
 from SRToolkit.utils.symbol_library import SymbolLibrary
 from SRToolkit.utils.types import (
     CONST,
+    COUNTS,
     FN,
     FN_POSTFIX,
     FN_PREFIX,
@@ -30,11 +32,14 @@ from SRToolkit.utils.types import (
     STATUSES,
     VALID_SYMBOL_TYPES,
     VAR,
+    Budget,
     CheckResult,
     EvalResult,
     ModelResult,
+    RunHistory,
     RunSummary,
     Status,
+    _as_budget,
 )
 
 INF = float("inf")
@@ -51,8 +56,15 @@ def F(expr=("X_0", "X_1")):
     return ModelResult(expr=list(expr), error=INF, status="invalid")
 
 
-def R(models, trace, **kwargs):
-    return EvalResult(all_models=models, trace=trace, approach_name=kwargs.pop("approach_name", ""), **kwargs)
+def R(models, history, **kwargs):
+    """An EvalResult; ``history`` is a RunHistory or the model index of each call."""
+    history = history if isinstance(history, RunHistory) else RunHistory.from_calls(history)
+    return EvalResult(all_models=models, history=history, approach_name=kwargs.pop("approach_name", ""), **kwargs)
+
+
+def at(generated, proposed, unique, scored, steps):
+    """The positions of a row, as an incumbent of a RunSummary holds them."""
+    return dict(zip((*COUNTS, "steps"), (generated, proposed, unique, scored, steps)))
 
 
 SPECS = (
@@ -94,11 +106,10 @@ def _compact(**kwargs):
     """A compact result whose summary deliberately disagrees with its two kept models, so an
     answer read from ``all_models`` instead of the summary is caught."""
     summary = RunSummary(
-        num_evaluated=1000,
-        evaluation_calls=5000,
-        incumbents=[(1, 7, _A), (40, 900, _B)],
-        status_counts={"ok": 990, "invalid": 10, "rejected": 0, "undefined": 0, "error": 0},
-        call_status_counts={"ok": 4000, "invalid": 1000, "rejected": 0, "undefined": 0, "error": 0},
+        counts=at(6000, 5000, 1000, 990, 50),
+        skips={"evaluated": 1000},
+        incumbents=[(at(1, 1, 1, 1, 1), 7, _A), (at(50, 40, 30, 20, 2), 900, _B)],
+        status_counts={"unique": {"ok": 990}, "proposed": {"ok": 4000}, "scored": {"ok": 990}},
         pareto_front=[_A, _B],
     )
     defaults = {"top_k": 2, "success_threshold": 0.2, "summary": summary}
@@ -269,7 +280,7 @@ class TestSpecModelResult:
             (full_model, lambda model: [model]),
             (lambda: R([full_model()], [0]), lambda result: result.all_models),
             (
-                lambda: _compact_with(incumbents=[(1, 7, full_model())], pareto_front=[full_model()]),
+                lambda: _compact_with(incumbents=[(at(1, 1, 1, 1, 0), 7, full_model())], pareto_front=[full_model()]),
                 lambda result: [result.summary.incumbents[0][2], result.summary.pareto_front[0]],
             ),
         ],
@@ -331,8 +342,11 @@ class TestSpecSharedBehaviour:
             (lambda: _er(metadata={"m": {1}}), "metadata['m']"),
             (_er_bad_model, "all_models[3].ranking_data['z']"),
             (lambda: _er(limits=[{**_SEGMENT, "calls": {1}}]), "limits[0]['calls']"),
-            (lambda: _er(skips={"a": {1}}), "skips['a']"),
-            (lambda: _compact_with(incumbents=[(1, 7, _A), (9, 8, _bad())]), "summary.incumbents[1].ranking_data['z']"),
+            (lambda: _compact_with(skips={"a": {1}}), "summary.skips['a']"),
+            (
+                lambda: _compact_with(incumbents=[(at(1, 1, 1, 1, 0), 7, _A), (at(9, 9, 9, 9, 0), 8, _bad())]),
+                "summary.incumbents[1].ranking_data['z']",
+            ),
             (lambda: _compact_with(pareto_front=[_A, _bad()]), "summary.pareto_front[1].ranking_data['z']"),
             (
                 lambda: _compact(checkpoint={"path": "/r.sqlite", "fingerprint": {"s": {1}}}),
@@ -364,7 +378,7 @@ class TestSpecSharedBehaviour:
         default = Constant(prior=UniformSampling(np.int64(-1), np.int64(1)), bounds=(-1.0, 1.0))
         result = EvalResult(
             all_models=[ModelResult(["C_0"], 0.1, free_constants=(spec,))],
-            trace=[0],
+            history=RunHistory.from_calls([0]),
             approach_name="A",
             default_constant=default,
         )
@@ -392,10 +406,10 @@ class TestSpecSharedBehaviour:
             (M(["X_0"], np.float64(0.5)), lambda r: r.error, float, 0.5),
             (M(["X_0"], 0.1, ranking_data={"n": np.int64(3)}), lambda r: r.ranking_data["n"], int, 3),
             (R([], [], wall_time=np.float64(1.5)), lambda r: r.wall_time, float, 1.5),
-            (R([M(["X_0"], 0.1)], [np.int64(0)]), lambda r: r.trace[0], int, 0),
+            (R([M(["X_0"], 0.1)], [np.int64(0)]), lambda r: r.trace()[0], int, 0),
             (R([], [], top_k=np.int64(5)), lambda r: r.top_k, int, 5),
             (R([], [], success_threshold=np.float64(0.1)), lambda r: r.success_threshold, float, 0.1),
-            (R([], [], skips={"evaluated": np.int64(2)}), lambda r: r.skips["evaluated"], int, 2),
+            (_compact_with(skips={"evaluated": np.int64(2)}), lambda r: r.skips["evaluated"], int, 2),
         ],
         ids=["MR-error", "MR-ranking_data", "ER-wall_time", "ER-trace", "ER-top_k", "ER-success_threshold", "ER-skips"],
     )
@@ -422,7 +436,8 @@ class TestSpecSharedBehaviour:
             (lambda: R([], []), lambda d: d.pop("stop_reason"), "stop_reason"),
             (lambda: R([], []), lambda d: d.pop("checkpoint"), "checkpoint"),
             (lambda: R([], []), lambda d: d.pop("limits"), "limits"),
-            (lambda: R([], []), lambda d: d.pop("skips"), "skips"),
+            (lambda: R([], []), lambda d: d.pop("history"), "history"),
+            (lambda: R([], []), lambda d: (d.update(format_version=5, trace=[]), d.pop("skips")), "skips"),
             (lambda: R([], []), lambda d: d.pop("summary"), "summary"),
             (lambda: R([], []), lambda d: d.pop("default_constant"), "default_constant"),
             (lambda: R([], []), lambda d: d.pop("symbol_library"), "symbol_library"),
@@ -436,7 +451,8 @@ class TestSpecSharedBehaviour:
             "ER-stop_reason",
             "ER-checkpoint",
             "ER-limits",
-            "ER-skips",
+            "ER-history",
+            "ER-format-5-skips",
             "ER-summary",
             "ER-default_constant",
             "ER-symbol_library",
@@ -460,18 +476,17 @@ class TestSpecEvalResultRanking:
         b = R([], [])
         assert (a.success_threshold, a.top_k, a.dataset_name, a.metadata, a.wall_time) == (None, 100, None, None, None)
         assert (a.default_constant, a.stop_reason, a.summary, a.checkpoint) == (None, None, None, None)
-        assert (a.limits, a.skips, a.augmentations) == ([], {}, {})
+        assert (a.limits, a.augmentations) == ([], {})
         a.limits.append({})
-        a.skips["evaluated"] = 1
         a.augmentations["k"] = {}
-        assert (b.limits, b.skips, b.augmentations) == ([], {}, {})
+        assert (b.limits, b.augmentations) == ([], {})
 
     # Reason: clause (extended: "limits has more than one segment").
     @pytest.mark.parametrize("limits, extended", [([], False), ([{}], False), ([{}, {}], True)], ids=["0", "1", "2"])
     def test_extended_means_more_than_one_segment(self, limits, extended):
         assert R([], [], limits=limits).extended is extended
 
-    # Reason: clause (num_evaluated = len(all_models), evaluation_calls = len(trace)) + detail
+    # Reason: clause (num_evaluated = len(all_models), evaluation_calls = the calls) + detail
     # (a model the trace never references still counts).
     def test_num_evaluated_and_evaluation_calls(self):
         result = R([M(["X_0"], 0.1), M(["X_1"], 0.2), M(["C"], 0.3)], [0, 0, 0, 1])
@@ -675,16 +690,17 @@ class TestSpecEvalResultTrace:
     @given(trace_runs())
     def test_trace_measures_agree(self, run):
         errors, trace = run
-        models = [M([f"X_{i}"], e, "ok" if e < INF else "invalid") for i, e in enumerate(errors)]
+        models = [M([f"X_{i}"], e, "ok" if e < INF else "invalid", scored=e < INF) for i, e in enumerate(errors)]
         result = R(models, trace)
-        history = result.best_so_far()
-        for call, index in history:
-            assert result.best_error_within([call])[0] == errors[index]
-            before = result.best_error_within([call - 1])[0]
-            assert np.isnan(before) or before > errors[index]
-        for t in (0.3, 0.7, 2.0):
-            first = next((call for call, index in history if errors[index] < t), None)
-            assert result.calls_to_threshold(t) == first
+        for count in COUNTS:
+            history = result.best_so_far(count)
+            for position, index in history:
+                assert result.best_error_within([position], count)[0] == errors[index]
+                before = result.best_error_within([position - 1], count)[0]
+                assert np.isnan(before) or before > errors[index]
+            for t in (0.3, 0.7, 2.0):
+                first = next((position for position, index in history if errors[index] < t), None)
+                assert result.calls_to_threshold(t, count) == first
 
     # Reason: clause (counts per status, each model once or each call; STATUSES key order; zeros).
     def test_status_counts(self):
@@ -693,15 +709,9 @@ class TestSpecEvalResultTrace:
         unique = result.status_counts()
         assert unique == {"ok": 1, "invalid": 2, "rejected": 1, "undefined": 0, "error": 0}
         assert list(unique) == list(STATUSES)
-        call = result.status_counts(per="call")
+        call = result.status_counts("proposed")
         assert call == {"ok": 1, "invalid": 3, "rejected": 3, "undefined": 0, "error": 0}
         assert list(call) == list(STATUSES)
-
-    # Reason: clause (Raises ValueError if per is not "unique" or "call").
-    @pytest.mark.parametrize("per", ["Unique", "", None], ids=["wrong-case", "empty", "None"])
-    def test_status_counts_rejects_bad_per(self, per):
-        with pytest.raises(ValueError, match="per"):
-            R(H_MODELS, H_TRACE).status_counts(per=per)
 
     # Reason: clause (shortest first, failed excluded, best of each length with the first
     # evaluated on ties, strictly lower than every shorter one; empty without a finite error).
@@ -753,11 +763,14 @@ def compact_result(**kwargs):
     """A compact result whose summary disagrees with its kept models on purpose, so an answer
     read from all_models instead of the summary is caught."""
     summary = RunSummary(
-        num_evaluated=7,
-        evaluation_calls=12,
-        incumbents=[(1, 0, _CA), (5, 4, _CB)],
-        status_counts={"ok": 5, "invalid": 2, "rejected": 0, "undefined": 0, "error": 0},
-        call_status_counts={"ok": 9, "invalid": 3, "rejected": 0, "undefined": 0, "error": 0},
+        counts=at(14, 12, 7, 5, 3),
+        skips={"dup": 2},
+        incumbents=[(at(2, 1, 1, 1, 1), 0, _CA), (at(7, 5, 4, 3, 2), 4, _CB)],
+        status_counts={
+            "proposed": {"ok": 9, "invalid": 3, "rejected": 0, "undefined": 0, "error": 0},
+            "unique": {"ok": 5, "invalid": 2, "rejected": 0, "undefined": 0, "error": 0},
+            "scored": {"ok": 5, "invalid": 0, "rejected": 0, "undefined": 0, "error": 0},
+        },
         pareto_front=[_CB],
     )
     return R([_CB], [], **{"top_k": 1, "summary": summary, **kwargs})
@@ -770,12 +783,19 @@ class TestSpecCompactResult:
         result = compact_result()
         assert (result.num_evaluated, result.evaluation_calls) == (7, 12)
         assert result.status_counts() == {"ok": 5, "invalid": 2, "rejected": 0, "undefined": 0, "error": 0}
-        assert result.status_counts(per="call") == {"ok": 9, "invalid": 3, "rejected": 0, "undefined": 0, "error": 0}
+        assert result.status_counts("proposed") == {"ok": 9, "invalid": 3, "rejected": 0, "undefined": 0, "error": 0}
+        assert (result.counts, result.skips) == (at(14, 12, 7, 5, 3), {"dup": 2})
         assert result.best_so_far() == [(1, 0), (5, 4)]
+        assert result.best_so_far("steps") == [(1, 0), (2, 4)]
         assert [id(m) for m in result.pareto_front()] == [id(_CB)]
         assert result.min_error == 0.1
         assert result.calls_to_threshold(0.3) == 5
         np.testing.assert_equal(result.best_error_within([0, 1, 4, 5, 20]), [NAN, 0.5, 0.5, 0.1, 0.1])
+
+    def test_compact_trace_raises(self):
+        """A compact result has no trace; the error points to open_checkpoint. (clause)"""
+        with pytest.raises(ValueError, match="open_checkpoint"):
+            compact_result().trace()
 
     # Reason: clause (top_models: k beyond the kept ones, or negative, gives the kept ones).
     def test_compact_top_models_are_the_kept_ones(self):
@@ -792,10 +812,26 @@ def compact_result_with_refitted_front():
     return result
 
 
+def old_format(result, version, skips):
+    """The saved form of ``result`` as SRToolkit wrote it in format 4 (2.0) or 5."""
+    data = {**saved(result), "format_version": version, "trace": result.trace(), "skips": skips}
+    for name in ("history", "counts", "deterministic", *(["symbol_library"] if version == 4 else [])):
+        del data[name]
+    for model in data["all_models"]:
+        del model["scored"]
+    return data
+
+
 def full_result():
     return R(
-        [M(["X_0"], 0.5), full_model(), F()],
-        [0, 1, 2, 1],
+        [M(["X_0"], 0.5, scored=True), full_model(), F()],
+        RunHistory(
+            step=[1, 1, -1, 2, 2, 2],
+            idx=[0, 1, 2, 0, 1, -1],
+            skip=[-1, -1, -1, 0, -1, 1],
+            reasons=["evaluated", "rejected"],
+            step_times=[0.5, NAN],
+        ),
         approach_name="MyApproach",
         success_threshold=0.3,
         top_k=5,
@@ -807,7 +843,6 @@ def full_result():
         stop_reason="max_evaluations",
         checkpoint={"path": "/runs/r.sqlite", "fingerprint": {"seed": 0}},
         limits=[_SEGMENT, {**_SEGMENT, "calls": 4}],
-        skips={"evaluated": 2},
         symbol_library=SymbolLibrary.from_symbol_list(["+", "*", "C"], 1),
         deterministic=False,
     )
@@ -829,7 +864,7 @@ class TestSpecEvalResultSerialization:
         assert data == before
         for name in (
             "all_models",
-            "trace",
+            "history",
             "approach_name",
             "success_threshold",
             "top_k",
@@ -840,10 +875,10 @@ class TestSpecEvalResultSerialization:
             "summary",
             "checkpoint",
             "limits",
-            "skips",
             "deterministic",
         ):
             assert getattr(back, name) == getattr(result, name), name
+        np.testing.assert_equal(back.history.step_times, result.history.step_times)  # not compared by ==
         assert (back.symbol_library is None) == (result.symbol_library is None)
         if result.symbol_library is not None:
             assert back.symbol_library.to_dict() == result.symbol_library.to_dict()
@@ -857,33 +892,54 @@ class TestSpecEvalResultSerialization:
             np.testing.assert_array_equal(back.metadata["arr"], [1, 2])
             assert (type(back.metadata["t"]), back.metadata[3]) == (tuple, "int key")
 
-    # Reason: clause (to_dict holds "format_version": 5 and the derived summaries; min_error nan is
+    # Reason: clause (to_dict holds "format_version": 6 and the derived summaries; min_error nan is
     # written as NaN).
     def test_to_dict_holds_version_and_summaries(self):
         result = full_result()
         d = result.to_dict()
-        assert d["format_version"] == 5
+        assert d["format_version"] == 6
         assert (d["min_error"], d["best_expr"], d["success"]) == (0.25, "C*X_0+C", True)
-        assert (d["num_evaluated"], d["evaluation_calls"]) == (3, 4)
+        assert (d["num_evaluated"], d["counts"]["proposed"], d["skips"]) == (3, 4, {"evaluated": 1, "rejected": 1})
         assert d["status_counts"] == {"ok": 2, "invalid": 1, "rejected": 0, "undefined": 0, "error": 0}
         assert "NaN" in json.dumps(R([], []).to_dict())
 
-    # Reason: clause (format 4, from SRToolkit 2.0, is read; its symbol_library is None).
-    def test_from_dict_reads_format_4_without_library(self):
-        data = saved(full_result())
-        data["format_version"] = 4
-        del data["symbol_library"]
-        back = EvalResult.from_dict(data)
-        assert back.symbol_library is None
-        assert back.best_expr == "C*X_0+C"
-
     @pytest.mark.parametrize("version", [4, 5], ids=["format-4", "format-5"])
-    def test_from_dict_without_deterministic_loads_true(self, version):
-        """A result saved before the field existed loads as deterministic. (clause)"""
-        data = saved(full_result())  # saved with deterministic=False
-        data["format_version"] = version
-        del data["deterministic"]
-        assert EvalResult.from_dict(data).deterministic is True
+    def test_from_dict_reads_old_formats(self, version):
+        """Formats 4 and 5 load: calls kept, skips unplaced, no steps, scored from the status. (clause)"""
+        statuses = ["ok", "undefined", "invalid", "rejected", "error"]
+        models = [M([f"X_{i}"], 0.5 if s == "ok" else INF, s) for i, s in enumerate(statuses)]
+        data = old_format(R(models, [0, 1, 0, 2, 3, 4]), version, skips={"evaluated": 2})
+        back = EvalResult.from_dict(data)
+        assert [m.scored for m in back.all_models] == [True, True, False, None, None]
+        assert (back.trace(), back.skips) == ([0, 1, 0, 2, 3, 4], {"evaluated": 2})
+        assert back.counts == {"generated": None, "proposed": 6, "unique": 5, "scored": None, "steps": 0}
+        assert (back.symbol_library is None, back.deterministic) == (True, True)
+
+    @pytest.mark.parametrize(
+        "skips, unknown", [({"evaluated": 2}, ["generated", "scored", "steps"]), ({}, ["scored", "steps"])]
+    )
+    def test_from_dict_reads_old_compact_result(self, skips, unknown):
+        """An old compact result knows its calls and unique models, and without skips what was generated. (clause)"""
+        counts = {"ok": 5, "invalid": 2, "rejected": 0, "undefined": 0, "error": 0}
+        data = old_format(R([_CB], []), 5, skips=skips)
+        data["summary"] = {
+            "num_evaluated": 7,
+            "evaluation_calls": 12,
+            "incumbents": [[1, 0, _CA.to_dict()], [5, 3, _CB.to_dict()]],
+            "status_counts": counts,
+            "call_status_counts": {**counts, "ok": 10},
+            "pareto_front": [_CB.to_dict()],
+        }
+        back = EvalResult.from_dict(data)
+        assert (back.num_evaluated, back.evaluation_calls, back.skips) == (7, 12, skips)
+        assert (back.status_counts(), back.status_counts("proposed")["ok"]) == (counts, 10)
+        # The model with index 3 is the 4th unique one.
+        assert (back.best_so_far(), back.best_so_far("unique")) == ([(1, 0), (5, 3)], [(1, 0), (4, 3)])
+        for count in unknown:
+            with pytest.raises(ValueError, match=count):
+                back.best_so_far(count)
+        if not skips:
+            assert (back.counts["generated"], back.best_so_far("generated")) == (12, [(1, 0), (5, 3)])
 
     # Reason: clause (symbol_library is not compared by ==, so a reloaded result equals the original).
     def test_reloaded_result_with_library_equals_original(self):
@@ -904,19 +960,197 @@ class TestSpecEvalResultSerialization:
         back = EvalResult.from_dict(data)
         assert (back.min_error, back.best_expr) == (0.25, "C*X_0+C")
 
-    # Reason: clause (Raises ValueError if format_version is not 4 or 5, or a model cannot be loaded).
+    # Reason: clause (Raises ValueError if format_version is not 4, 5 or 6, or a model cannot be loaded).
     @pytest.mark.parametrize(
         "mutate, match",
         [
             # Missing: the message says the file is from an older SRToolkit version.
             (lambda d: d.pop("format_version"), "older SRToolkit version"),
-            (lambda d: d.update(format_version=6), "format_version"),
+            (lambda d: d.update(format_version=7), "format_version"),
             (lambda d: d["all_models"][0].update(status="bogus"), "status"),
         ],
-        ids=["missing-version", "version-6", "bad-model"],
+        ids=["missing-version", "version-7", "bad-model"],
     )
     def test_eval_result_from_dict_rejects(self, mutate, match):
         data = saved(full_result())
         mutate(data)
         with pytest.raises(ValueError, match=match):
             EvalResult.from_dict(data)
+
+
+# =============================================================================================
+# Budget, RunHistory and counts.
+# =============================================================================================
+
+
+class TestBudget:
+    def test_as_budget(self):
+        """An int is proposed, None no limits, a Budget itself; a timedelta is seconds. (clause)"""
+        budget = Budget(steps=3, time=timedelta(minutes=2))
+        assert _as_budget(budget) is budget
+        assert _as_budget(7) == Budget(None, 7, None, None, None, None)
+        assert _as_budget(None) == Budget()
+        assert budget.time == 120.0
+
+    @pytest.mark.parametrize(
+        "budget, counts, time, expected",
+        [
+            (Budget(proposed=5), {"proposed": 4}, 0.0, None),
+            (Budget(proposed=5), {"proposed": 5}, 0.0, "proposed"),
+            (Budget(proposed=5), {"proposed": 6}, 0.0, "proposed"),
+            (Budget(scored=2, unique=3), {"scored": 2, "unique": 3}, 0.0, "unique"),
+            (Budget(steps=2, time=9.5), {"steps": 1}, 9.5, "time"),
+            (Budget(steps=1), {}, 9.5, None),
+            (Budget(), {"proposed": 10**9}, 1e9, None),
+        ],
+        ids=["below", "at", "above", "first-in-order", "time", "missing-count", "no-limits"],
+    )
+    def test_budget_reached(self, budget, counts, time, expected):
+        """reached names the first limit reached, in the order of the arguments. (clause)"""
+        assert budget.reached(counts, time) == expected
+
+    @pytest.mark.parametrize(
+        "limits, error",
+        [
+            ({"proposed": True}, TypeError),
+            ({"steps": 1.5}, TypeError),
+            ({"scored": "3"}, TypeError),
+            ({"time": "3"}, TypeError),
+            ({"unique": 0}, ValueError),
+            ({"generated": -1}, ValueError),
+            ({"time": 0}, ValueError),
+            ({"time": NAN}, ValueError),
+        ],
+        ids=["bool", "float", "str", "time-str", "zero", "negative", "time-zero", "time-nan"],
+    )
+    def test_budget_rejects_bad_limits(self, limits, error):
+        """A limit of a wrong type or not positive raises, naming the field. (clause)"""
+        with pytest.raises(error, match=next(iter(limits))):
+            Budget(**limits)
+
+    def test_budget_round_trip(self):
+        """A budget survives JSON, numpy integers included. (clause)"""
+        budget = Budget(proposed=np.int64(5), time=1.5)
+        assert Budget.from_dict(json.loads(json.dumps(budget.to_dict()))) == budget
+        assert budget.time == 1.5
+
+
+# Step 1: X_0 .5 | skip of X_0 | C*X_0+C rejected before scoring. No step: X_0 again | X_1 .3.
+# Step 2: skip without a model | C .1.
+COUNT_MODELS = [
+    M(["X_0"], 0.5, scored=True),
+    M(["C", "*", "X_0", "+", "C"], INF, "rejected", scored=False),
+    M(["X_1"], 0.3, scored=True),
+    M(["C"], 0.1, scored=True),
+]
+
+
+def count_run():
+    history = RunHistory(
+        step=[1, 1, 1, -1, -1, 2, 2],
+        idx=[0, 0, 1, 0, 2, -1, 3],
+        skip=[-1, 0, -1, -1, -1, 1, -1],
+        reasons=["evaluated", "not_expression"],
+    )
+    return R(COUNT_MODELS, history, success_threshold=0.2)
+
+
+def random_histories():
+    """(number of models, history): calls and skips of up to 5 models, each called in order first."""
+    row = st.tuples(st.integers(0, 4), st.sampled_from([-1, -1, 0, 1]))
+    return st.lists(row, max_size=20).map(
+        lambda rows: RunHistory([-1] * len(rows), [i for i, _ in rows], [s for _, s in rows], ["a", "b"])
+    )
+
+
+class TestCounts:
+    def test_history_from_calls(self):
+        """from_calls: calls only, no steps; histories compare by value, without the times. (clause)"""
+        history = RunHistory.from_calls([0, 1, 0])
+        assert (history.idx.tolist(), history.skips) == ([0, 1, 0], {})
+        assert (set(history.step), set(history.skip), len(history.step_times)) == ({-1}, {-1}, 0)
+        assert history == RunHistory.from_calls([0, 1, 0]) != RunHistory.from_calls([0, 1, 1])
+        assert RunHistory(step_times=[1.0]) == RunHistory(step_times=[2.0])
+
+    def test_history_saves_a_cut_short_step_as_null(self):
+        """A nan step time is saved as None, so the JSON is valid, and loads as nan. (clause)"""
+        data = RunHistory(step_times=[1.0, NAN]).to_dict()
+        assert data["step_times"] == [1.0, None]
+        np.testing.assert_equal(RunHistory.from_dict(data).step_times, [1.0, NAN])
+
+    @pytest.mark.parametrize(
+        "count, expected",
+        [
+            ("generated", [0, 0, 1, 0, 2, None, 3]),
+            ("proposed", [0, 1, 0, 2, 3]),
+            ("unique", [0, 1, 2, 3]),
+            ("scored", [0, 2, 3]),
+        ],
+    )
+    def test_trace_per_count(self, count, expected):
+        """trace gives the model indices of a count, None for a skip without a model. (clause)"""
+        assert count_run().trace(count) == expected
+
+    def test_counts_and_skips(self):
+        """counts, skips and status_counts of the example run. (clause)"""
+        result = count_run()
+        assert result.counts == {"generated": 7, "proposed": 5, "unique": 4, "scored": 3, "steps": 2}
+        assert result.skips == {"evaluated": 1, "not_expression": 1}
+        rejected = [result.status_counts(count)["rejected"] for count in ("proposed", "unique", "scored")]
+        assert rejected == [1, 1, 0]
+
+    @given(random_histories())
+    def test_counts_are_nested(self, history):
+        """Each count is part of the one before it. (implied)"""
+        result = R([M(["X_0"] * (i + 1), 0.1, scored=i != 2) for i in range(5)], history)
+        sizes = [result.counts[count] for count in COUNTS]
+        assert sizes == sorted(sizes, reverse=True)
+        assert sizes == [len(result.trace(count)) for count in COUNTS]
+
+    @pytest.mark.parametrize(
+        "count, positions",
+        [
+            ("generated", [1, 5, 7]),
+            ("proposed", [1, 4, 5]),
+            ("unique", [1, 3, 4]),
+            ("scored", [1, 2, 3]),
+            # The row of X_1 is outside a step, after step 1.
+            ("steps", [1, 1, 2]),
+        ],
+        ids=["generated", "proposed", "unique", "scored", "outside-step"],
+    )
+    def test_measures_per_count(self, count, positions):
+        """The measures count positions in the count. (clause)"""
+        result = count_run()
+        assert result.best_so_far(count) == list(zip(positions, [0, 2, 3]))
+        assert result.calls_to_threshold(count=count) == positions[2]
+        within = result.best_error_within([0, positions[1], positions[2]], count)
+        np.testing.assert_equal(within, [NAN, 0.3, 0.1])
+
+    @pytest.mark.parametrize(
+        "call",
+        [
+            lambda r, s: r.trace(s),
+            lambda r, s: r.best_so_far(s),
+            lambda r, s: r.calls_to_threshold(1.0, s),
+            lambda r, s: r.best_error_within([1], s),
+            lambda r, s: r.status_counts(s),
+        ],
+        ids=["trace", "best_so_far", "calls_to_threshold", "best_error_within", "status_counts"],
+    )
+    @pytest.mark.parametrize("count", ["Unique", "call", None])
+    def test_unknown_count_raises(self, call, count):
+        """An unknown count raises ValueError in every method that takes one. (clause)"""
+        with pytest.raises(ValueError, match="count"):
+            call(count_run(), count)
+
+    def test_count_not_available_raises(self):
+        """A count the run does not know raises; so do skips and steps where they make no sense. (clause)"""
+        no_steps = R([M(["X_0"], 0.5)], RunHistory([-1], [0], [-1], unplaced_skips={"evaluated": 1}))
+        for count in ("steps", "generated", "scored"):  # scored: the model's flag is None
+            with pytest.raises(ValueError, match=count):
+                no_steps.best_so_far(count)
+        with pytest.raises(ValueError, match="skips"):
+            count_run().status_counts("generated")
+        with pytest.raises(ValueError, match="steps"):
+            count_run().trace("steps")

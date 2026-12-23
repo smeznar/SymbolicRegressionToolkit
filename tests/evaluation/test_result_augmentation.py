@@ -31,7 +31,7 @@ from SRToolkit.utils.expression_simplifier import DefaultRules, simplify
 from SRToolkit.utils.free_constants import Constant, uniform_default
 from SRToolkit.utils.settings import Settings
 from SRToolkit.utils.symbol_library import SymbolLibrary
-from SRToolkit.utils.types import EvalResult, ModelResult, RunSummary
+from SRToolkit.utils.types import EvalResult, ModelResult, RunHistory, RunSummary
 
 # ── Shared data ────────────────────────────────────────────────────────────────
 
@@ -65,14 +65,13 @@ def _compact_result():
     full = _two_model_result()
     top = full.top_models(1)
     summary = RunSummary(
-        num_evaluated=2,
-        evaluation_calls=2,
-        incumbents=[(1, 0, top[0])],
-        status_counts=full.status_counts(),
-        call_status_counts=full.status_counts(per="call"),
+        counts=full.counts,
+        skips={},
+        incumbents=[(dict.fromkeys(full.counts, 1), 0, top[0])],
+        status_counts={count: full.status_counts(count) for count in ("proposed", "unique")},
         pareto_front=top,
     )
-    return dataclasses.replace(full, all_models=top, trace=[], summary=summary)
+    return dataclasses.replace(full, all_models=top, history=RunHistory(), summary=summary)
 
 
 def _fix(label, value):
@@ -80,7 +79,9 @@ def _fix(label, value):
 
 
 def _result_of(*models):
-    return EvalResult(all_models=list(models), trace=list(range(len(models))), approach_name="")
+    return EvalResult(
+        all_models=list(models), history=RunHistory.from_calls(list(range(len(models)))), approach_name=""
+    )
 
 
 def _values(result, name="HoldoutMetric"):
@@ -118,7 +119,7 @@ def _three_models():
     """Errors 0.1/0.2/0.3 with top_k=2: the top models are the first two."""
     return EvalResult(
         all_models=[_best_fit(), ModelResult(["X_0", "*", "X_0"], 0.2), ModelResult(["X_1", "+", "X_0"], 0.3)],
-        trace=[0, 1, 2],
+        history=RunHistory.from_calls([0, 1, 2]),
         approach_name="",
         top_k=2,
     )
@@ -128,7 +129,7 @@ def _scoped_models():
     """Top models: the first two. Front, shortest first: C (0.5), then the best (0.1)."""
     return EvalResult(
         all_models=[_best_fit(), ModelResult(["C", "*", "X_0", "+", "X_1"], 0.2), ModelResult(["C"], 0.5)],
-        trace=[0, 1, 2],
+        history=RunHistory.from_calls([0, 1, 2]),
         approach_name="",
         top_k=2,
     )
@@ -275,15 +276,14 @@ class TestAllAugmenters:
         full = _scoped_models()
         top = full.top_models()
         summary = RunSummary(
-            num_evaluated=3,
-            evaluation_calls=3,
-            incumbents=[(1, 0, top[0])],
-            status_counts=full.status_counts(),
-            call_status_counts=full.status_counts(per="call"),
+            counts=full.counts,
+            skips={},
+            incumbents=[(dict.fromkeys(full.counts, 1), 0, top[0])],
+            status_counts={count: full.status_counts(count) for count in ("proposed", "unique")},
             # As after saving and loading: the front holds its own copies.
             pareto_front=copy.deepcopy(full.pareto_front()),
         )
-        result = dataclasses.replace(full, all_models=top, trace=[], summary=summary)
+        result = dataclasses.replace(full, all_models=top, history=RunHistory(), summary=summary)
         augmenter = _AUGMENTERS[aug](scope=scope)
         augmenter.write_results(result)
         kept, front = result.top_models(), result.pareto_front()
@@ -396,7 +396,7 @@ class TestAllAugmenters:
     def test_result_without_models_gets_entry_without_best_key(self, aug, kwargs):
         """A result without models gets an entry without the best key. (clause)"""
         # Even with verbose=True there is nothing to warn about: no conversion failed.
-        result = EvalResult(all_models=[], trace=[], approach_name="")
+        result = EvalResult(all_models=[], history=RunHistory(), approach_name="")
         augmenter = _AUGMENTERS[aug](**kwargs)
         with warnings.catch_warnings():
             warnings.simplefilter("error")
@@ -870,7 +870,7 @@ class TestRefit:
                 ModelResult(["C", "*", "X_0", "*", "X_0"], 0.1, parameters=np.array([1.0])),
                 ModelResult(["C", "*", "X_0"], 0.2, parameters=np.array([3.0])),
             ],
-            trace=[0, 1],
+            history=RunHistory.from_calls([0, 1]),
             approach_name="",
             success_threshold=0.05,
         )
@@ -1262,7 +1262,7 @@ class TestHoldoutMetric:
         """Fits use the bk default_constant, not the result's. (clause)"""
         result = EvalResult(
             all_models=[ModelResult(["C", "*", "X_1", "-", "X_0"], 0.1)],
-            trace=[0],
+            history=RunHistory.from_calls([0]),
             approach_name="",
             default_constant=uniform_default((-100.0, 100.0)),
         )

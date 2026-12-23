@@ -1,13 +1,13 @@
-"""Storage of an evaluator's models and trace in SQLite.
+"""Storage of an evaluator's models and history in SQLite.
 
-[Evaluator][SRToolkit.evaluation.evaluator.Evaluator] keeps every evaluated model and its
-evaluation trace in a [ModelStore][SRToolkit.evaluation.model_store.ModelStore] and exposes them
-as the read-only views [ModelsView][SRToolkit.evaluation.model_store.ModelsView] (``se.models``)
-and [TraceView][SRToolkit.evaluation.model_store.TraceView] (``se.trace``).
+[Evaluator][SRToolkit.evaluation.evaluator.Evaluator] keeps every evaluated model and the run's
+[history][SRToolkit.utils.types.RunHistory] (calls, skips and steps) in a
+[ModelStore][SRToolkit.evaluation.model_store.ModelStore]. It exposes the models as the read-only
+view [ModelsView][SRToolkit.evaluation.model_store.ModelsView] (``se.models``).
 
 Without a checkpoint the database is in memory, so nothing touches the disk and memory grows with
-the number of models (about 1 KB each). With a checkpoint path it is a file, and memory stays
-constant during the run: only the best error so far and a small page cache stay in RAM.
+the number of models (about 1 KB each). With a checkpoint path it is a file, and memory stays constant
+during the run: only the best error so far and a small page cache stay in RAM.
 Collecting the results copies every model into RAM, unless only a summary is collected
 ([summary][SRToolkit.evaluation.model_store.ModelStore.summary], used by
 ``get_results(keep_all_models=False)``).
@@ -16,14 +16,15 @@ A model is saved as the JSON of [ModelResult.to_dict][SRToolkit.utils.types.Mode
 Models come back as new objects (numpy scalars in ``ranking_data`` as Python scalars), so changing
 one saves nothing.
 
-Only the evaluator writes to the store. Do not change the database or the file yourself: a cache hit returns the stored model and
-the trace refers to models by position, so a changed or removed row makes later results wrong.
+Only the evaluator writes to the store. Do not change the database or the file yourself: a cache hit
+returns the stored model and the history refers to models by position, so a changed or removed row
+makes later results wrong.
 
 ## Checkpoint file
 
 The file layout is internal; read a checkpoint with ``mode="read"`` or
 [Results.from_checkpoint][SRToolkit.evaluation.results.Results.from_checkpoint]. Besides the
-models and trace it holds a header of JSON values the evaluator uses to check a resume (see
+models and history it holds a header of JSON values the evaluator uses to check a resume (see
 [Checkpoints][SRToolkit.evaluation.evaluator]) and at most one
 [Snapshot][SRToolkit.evaluation.model_store.Snapshot]. Resuming unpickles the snapshot, so resume
 only checkpoints you trust; reading one is safe.
@@ -39,8 +40,8 @@ it during the run; keep the ``-wal`` and ``-shm`` files with it until the store 
 ## Snapshots
 
 [save_snapshot][SRToolkit.evaluation.model_store.ModelStore.save_snapshot] records the approach's
-state between two steps with the number of calls and models at that point, replacing the previous
-snapshot. A resumed store shows the whole saved run until
+state between two steps and how far the run had come, replacing the previous snapshot. A resumed
+store shows the whole saved run until
 [rewind][SRToolkit.evaluation.model_store.ModelStore.rewind] deletes what came after the snapshot,
 so the file never mixes two runs.
 """
@@ -58,14 +59,15 @@ import time
 from collections.abc import Generator, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
+from itertools import chain
 from typing import Any, Literal, cast, overload
 
 import numpy as np
 
-from SRToolkit.utils.types import STATUSES, ModelResult, RunSummary, Status
+from SRToolkit.utils.types import COUNTS, STATUSES, Count, ModelResult, RunHistory, RunSummary, Status
 
 # Version of the file layout, written to the header table.
-_FORMAT_VERSION = 3
+_FORMAT_VERSION = 4
 # A checkpoint is committed after this many new models or seconds, whichever comes first.
 _COMMIT_MODELS = 1000
 _COMMIT_SECONDS = 30.0
@@ -73,10 +75,12 @@ _COMMIT_SECONDS = 30.0
 _SCHEMA = """
 CREATE TABLE header (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE models (idx INTEGER PRIMARY KEY, key BLOB UNIQUE NOT NULL, error REAL, status TEXT, length INTEGER,
-                     record TEXT);
-CREATE TABLE trace (k INTEGER PRIMARY KEY, idx INTEGER NOT NULL);
+                     scored INTEGER, record TEXT);
+CREATE TABLE history (k INTEGER PRIMARY KEY, step INTEGER, idx INTEGER, skip INTEGER);
+CREATE TABLE skip_reasons (code INTEGER PRIMARY KEY, reason TEXT UNIQUE NOT NULL);
+CREATE TABLE steps (step INTEGER PRIMARY KEY, time REAL);
 CREATE TABLE snapshot (id INTEGER PRIMARY KEY CHECK (id = 0), num_calls INTEGER, num_models INTEGER,
-                       state BLOB, rngs BLOB, callbacks TEXT);
+                       num_rows INTEGER, num_steps INTEGER, state BLOB, rngs BLOB, callbacks TEXT);
 """
 
 
@@ -91,8 +95,10 @@ class Snapshot:
         callbacks: The callbacks' states (see
             [CallbackDispatcher.get_state][SRToolkit.evaluation.callbacks.CallbackDispatcher.get_state]),
             as ``json.loads`` gives them back (tuples as lists, dict keys as strings).
-        num_calls: The number of calls recorded at the snapshot.
-        num_models: The number of models stored at the snapshot.
+        num_calls: The number of calls (``"proposed"``) at the snapshot.
+        num_models: The number of models (``"unique"``).
+        num_rows: The number of calls and skips (``"generated"``).
+        num_steps: The number of steps.
     """
 
     state: bytes
@@ -100,6 +106,8 @@ class Snapshot:
     callbacks: list[dict]
     num_calls: int
     num_models: int
+    num_rows: int
+    num_steps: int
 
 
 def _run_finished(path: str | os.PathLike) -> bool:
@@ -175,15 +183,18 @@ def _model_key(tokens: Sequence[str], spec_key: str) -> bytes:
 
 
 class ModelStore:
-    """SQLite database of the models, trace, header and snapshot of one evaluator.
+    """SQLite database of one run: its models, history, header and snapshot.
 
-    To inspect a run, read with [models][SRToolkit.evaluation.model_store.ModelStore.models],
+    To inspect a run, use [models][SRToolkit.evaluation.model_store.ModelStore.models],
+    [history][SRToolkit.evaluation.model_store.ModelStore.history],
     [trace][SRToolkit.evaluation.model_store.ModelStore.trace],
+    [counts][SRToolkit.evaluation.model_store.ModelStore.counts],
+    [skips][SRToolkit.evaluation.model_store.ModelStore.skips],
     [summary][SRToolkit.evaluation.model_store.ModelStore.summary],
     [get_header][SRToolkit.evaluation.model_store.ModelStore.get_header] and
     [snapshot][SRToolkit.evaluation.model_store.ModelStore.snapshot], then
     [close][SRToolkit.evaluation.model_store.ModelStore.close] the store. The other methods are
-    called by the evaluator while it runs.
+    for the evaluator.
 
     Args:
         path: The checkpoint file, or ``None`` (default) for a database in memory, which only
@@ -261,50 +272,109 @@ class ModelStore:
                 )
             if not self._read:
                 self._con.execute("PRAGMA synchronous=NORMAL")
-        self._num_models = 0 if mode == "create" else self._row_count("models", "idx")
-        self._num_calls = 0 if mode == "create" else self._row_count("trace", "k")
+        self._step: int | None = None  # the step in progress
+        self._load_counts()
         self._pending = 0
         self._dirty = False
         self._last_commit = time.monotonic()
-        self._snapshot_dirty = False  # a new model or call since the last snapshot
+        self._snapshot_dirty = False  # a new model, call or skip since the last snapshot
         self._last_snapshot = self._last_commit
         if not self._read:
             self._con.execute("BEGIN")
 
-    def _row_count(self, table: str, column: str) -> int:
-        # Rows of a table numbered 0, 1, ... in column (an index lookup, unlike COUNT(*)).
-        return self._con.execute(f"SELECT COALESCE(MAX({column}) + 1, 0) FROM {table}").fetchone()[0]
+    def _load_counts(self) -> None:
+        # Kept in memory while writing; in mode="read", counts and skips query the file.
+        self._counts = self._query_counts()
+        self._skips = self._query_skips()
+
+    def _query_counts(self) -> dict[str, int]:
+        # unique equals the number of models, since a model is stored at its first call.
+        row = self._con.execute(
+            "SELECT (SELECT COUNT(*) FROM history), (SELECT COUNT(*) FROM history WHERE skip IS NULL), "
+            "(SELECT COUNT(*) FROM models), (SELECT COUNT(*) FROM models WHERE scored), (SELECT COUNT(*) FROM steps)"
+        ).fetchone()
+        return dict(zip((*COUNTS, "steps"), row))
+
+    def _query_skips(self) -> dict[str, int]:
+        rows = self._con.execute(
+            "SELECT reason, COUNT(*) FROM history JOIN skip_reasons ON skip = code GROUP BY code ORDER BY code"
+        )
+        return dict(rows.fetchall())
+
+    @property
+    def counts(self) -> dict[str, int]:
+        """The length of the run so far, as [EvalResult.counts][SRToolkit.utils.types.EvalResult.counts]."""
+        return self._query_counts() if self._read else dict(self._counts)
+
+    @property
+    def skips(self) -> dict[str, int]:
+        """How many expressions the approach skipped, by reason, in the order the reasons first appeared."""
+        return self._query_skips() if self._read else dict(self._skips)
 
     @property
     def _model_count(self) -> int:
         # Number of models; read from the file in mode="read", where another process may add some.
         if self._closed:
             self._con.execute("SELECT 1")  # raises: ProgrammingError if closed, RuntimeError if a commit failed
-        return self._row_count("models", "idx") if self._read else self._num_models
-
-    @property
-    def _call_count(self) -> int:
-        # Number of calls; read from the file in mode="read", like _model_count.
-        if self._closed:
-            self._con.execute("SELECT 1")
-        return self._row_count("trace", "k") if self._read else self._num_calls
+        if self._read:
+            # An index lookup, unlike COUNT(*).
+            return self._con.execute("SELECT COALESCE(MAX(idx) + 1, 0) FROM models").fetchone()[0]
+        return self._counts["unique"]
 
     def _check_writable(self) -> None:
         # Raise if the store was opened with mode="read".
         if self._read:
             raise sqlite3.OperationalError("[ModelStore] the store was opened read-only (mode='read').")
 
-    # The views are created on access, not stored: a stored view would form a reference cycle with
-    # the store and keep a dropped evaluator's database open until the garbage collector runs.
+    # Created on access, not stored: a stored view would form a reference cycle with the store and
+    # keep a dropped evaluator's database open until the garbage collector runs.
     @property
     def models(self) -> "ModelsView":
         """[View][SRToolkit.evaluation.model_store.ModelsView] of the models, in the order added."""
         return ModelsView(self)
 
     @property
-    def trace(self) -> "TraceView":
-        """[View][SRToolkit.evaluation.model_store.TraceView] of the model index of each call, in order."""
-        return TraceView(self)
+    def history(self) -> RunHistory:
+        """The [history][SRToolkit.utils.types.RunHistory] of the run so far: every call, skip and step.
+
+        Loads all rows; ``counts`` and ``skips`` are cheaper for totals.
+        """
+        rows = self._con.execute(
+            "SELECT COALESCE(step, -1), COALESCE(idx, -1), COALESCE(skip, -1) FROM history ORDER BY k"
+        )
+        # Read row by row: a list of all rows would take many times the memory of the array.
+        step, idx, skip = np.fromiter(chain.from_iterable(rows), dtype=np.int32).reshape(-1, 3).T
+        times = self._con.execute("SELECT time FROM steps ORDER BY step").fetchall()
+        return RunHistory(
+            step=step,
+            idx=idx,
+            skip=skip,
+            reasons=[reason for (reason,) in self._con.execute("SELECT reason FROM skip_reasons ORDER BY code")],
+            step_times=np.array([math.nan if t is None else t for (t,) in times]),
+        )
+
+    def trace(self, count: Count = "proposed") -> list[int | None]:
+        """Return which model each call was for, in order.
+
+        Args:
+            count: What to list instead of the calls: one of [COUNTS][SRToolkit.utils.types.COUNTS].
+
+        Returns:
+            Indices into ``models``. A repeated call repeats its index. With ``"generated"``, a skip gives
+            the index of the model it repeats, or ``None`` if the expression was never evaluated.
+
+        Raises:
+            ValueError: If ``count`` is unknown.
+        """
+        queries = {
+            "generated": "SELECT idx FROM history ORDER BY k",
+            "proposed": "SELECT idx FROM history WHERE skip IS NULL ORDER BY k",
+            "unique": "SELECT idx FROM models ORDER BY idx",
+            "scored": "SELECT idx FROM models WHERE scored ORDER BY idx",
+        }
+        if count not in queries:
+            raise ValueError(f"[ModelStore.trace] count must be one of {', '.join(COUNTS)}; got {count!r}.")
+        return [index for (index,) in self._con.execute(queries[count])]
 
     def lookup(self, tokens: Sequence[str], spec_key: str) -> tuple[int, float, Status] | None:
         """Find a stored model.
@@ -323,7 +393,7 @@ class ModelStore:
         return None if row is None else (row[0], math.nan if row[1] is None else row[1], cast(Status, row[2]))
 
     def add(self, tokens: Sequence[str], spec_key: str, model: ModelResult) -> int:
-        """Store a new model and record a call to it, atomically, without committing.
+        """Store a new model and record the call that evaluated it, without committing.
 
         Args:
             tokens: The model's expression tokens.
@@ -340,71 +410,132 @@ class ModelStore:
         """
         self._check_writable()
         record = json.dumps(model.to_dict())
-        index = self._num_models
+        index = self._counts["unique"]
         self._con.execute("SAVEPOINT add_model")
         try:
             self._con.execute(
-                "INSERT INTO models VALUES (?, ?, ?, ?, ?, ?)",
-                (index, _model_key(tokens, spec_key), float(model.error), model.status, len(model.expr), record),
+                "INSERT INTO models VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (
+                    index,
+                    _model_key(tokens, spec_key),
+                    float(model.error),
+                    model.status,
+                    len(model.expr),
+                    model.scored,
+                    record,
+                ),
             )
-            self._con.execute("INSERT INTO trace VALUES (?, ?)", (self._num_calls, index))
+            self._add_row(index, None)
         except BaseException:
             self._con.execute("ROLLBACK TO add_model")
             raise
         finally:
             self._con.execute("RELEASE add_model")
-        self._num_models += 1
-        self._num_calls += 1
+        self._counts["proposed"] += 1
+        self._counts["unique"] += 1
+        self._counts["scored"] += bool(model.scored)
         self._pending += 1
-        self._dirty = self._snapshot_dirty = True
         return index
 
+    def _add_row(self, index: int | None, skip: int | None) -> None:
+        # Append a history row to the step in progress.
+        self._con.execute(
+            "INSERT INTO history VALUES (?, ?, ?, ?)", (self._counts["generated"], self._step, index, skip)
+        )
+        self._counts["generated"] += 1
+        self._dirty = self._snapshot_dirty = True
+
     def add_call(self, index: int) -> None:
-        """Record a call to the already stored model at ``index`` (a cache hit), without committing.
+        """Record a repeated call to a stored model (a cache hit), without committing.
 
         Args:
             index: The model's index, as returned by
                 [lookup][SRToolkit.evaluation.model_store.ModelStore.lookup].
         """
         self._check_writable()
-        self._con.execute("INSERT INTO trace VALUES (?, ?)", (self._num_calls, index))
-        self._num_calls += 1
-        self._dirty = self._snapshot_dirty = True
+        self._add_row(index, None)
+        self._counts["proposed"] += 1
+
+    def add_skip(self, reason: str, index: int | None = None) -> None:
+        """Record a skip, without committing: an expression the approach discarded without evaluating it.
+
+        Args:
+            reason: Why it was skipped, e.g. ``"evaluated"``.
+            index: The index of its model, if it was evaluated before.
+        """
+        self._check_writable()
+        if reason not in self._skips:
+            self._con.execute("INSERT INTO skip_reasons VALUES (?, ?)", (len(self._skips), reason))
+            self._skips[reason] = 0
+        self._add_row(index, list(self._skips).index(reason))
+        self._skips[reason] += 1
+
+    def begin_step(self) -> None:
+        """Start the next step of the approach.
+
+        The calls and skips recorded until ``end_step`` belong to it. Steps are counted from 1.
+
+        Raises:
+            RuntimeError: If a step is in progress.
+        """
+        self._check_writable()
+        if self._step is not None:
+            raise RuntimeError(f"[ModelStore.begin_step] step {self._step} has not ended; steps cannot be nested.")
+        step = self._counts["steps"] + 1
+        self._con.execute("INSERT INTO steps VALUES (?, NULL)", (step,))
+        self._step = self._counts["steps"] = step
+
+    def end_step(self, time: float | None) -> None:
+        """End the step in progress.
+
+        Args:
+            time: The run's wall time so far, in seconds; ``None`` if the step was cut short (``nan`` in
+                [step_times][SRToolkit.utils.types.RunHistory]).
+
+        Raises:
+            RuntimeError: If no step is in progress.
+        """
+        self._check_writable()
+        if self._step is None:
+            raise RuntimeError("[ModelStore.end_step] no step is in progress; call begin_step first.")
+        self._con.execute("UPDATE steps SET time = ? WHERE step = ?", (time, self._step))
+        self._step = None
 
     @property
     def commit_due(self) -> bool:
-        """Whether a commit is due.
+        """Whether it is time to commit.
 
-        It is due once 1000 models were added since the last commit (or since opening the store), or
-        once 30 s passed since then and a model or call was added.
+        ``True`` once 1000 models were added since the last commit, or 30 s passed and anything was
+        added.
         """
         return self._pending >= _COMMIT_MODELS or (
             self._dirty and time.monotonic() - self._last_commit >= _COMMIT_SECONDS
         )
 
     def snapshot_due(self, interval: float) -> bool:
-        """Return whether a snapshot is due.
+        """Return whether it is time for a snapshot.
 
         Args:
             interval: The minimum number of seconds between two snapshots.
 
         Returns:
-            ``True`` if at least ``interval`` seconds have passed since this store's last snapshot
-            (or since it was opened) and a model or call was added since.
+            ``True`` if a model, call or skip was added since the last snapshot (or since opening the
+            store) and at least ``interval`` seconds have passed.
         """
         return self._snapshot_dirty and time.monotonic() - self._last_snapshot >= interval
 
     def save_snapshot(
         self, state: bytes, rngs: bytes, callbacks: list[dict], headers: dict[str, Any] | None = None
     ) -> None:
-        """Replace the snapshot with one at the current number of calls and models, and commit.
+        """Save the point the run has reached as its snapshot, and commit.
+
+        Replaces the previous snapshot. Call it between two steps.
 
         Args:
             state: The approach's state, as returned by
                 [dump_search_state][SRToolkit.approaches.approach.Approach.dump_search_state].
             rngs: The pickled global random states, as captured by the evaluator.
-            callbacks: The callbacks' states; must be accepted by ``json.dumps``, and come back as
-                ``json.loads`` gives them (tuples as lists, dict keys as strings).
+            callbacks: The callbacks' states; must be accepted by ``json.dumps``.
             headers: Header values saved in the same commit as the snapshot (both are saved or
                 neither); a ``None`` value deletes its key, as in
                 [set_header][SRToolkit.evaluation.model_store.ModelStore.set_header].
@@ -428,8 +559,16 @@ class ModelStore:
         )
         self._con.executemany("INSERT OR REPLACE INTO header VALUES (?, ?)", saved_headers)
         self._con.execute(
-            "INSERT OR REPLACE INTO snapshot VALUES (0, ?, ?, ?, ?, ?)",
-            (self._num_calls, self._num_models, state, rngs, saved_callbacks),
+            "INSERT OR REPLACE INTO snapshot VALUES (0, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                self._counts["proposed"],
+                self._counts["unique"],
+                self._counts["generated"],
+                self._counts["steps"],
+                state,
+                rngs,
+                saved_callbacks,
+            ),
         )
         self.commit()
         self._snapshot_dirty = False
@@ -439,12 +578,12 @@ class ModelStore:
     def snapshot(self) -> Snapshot | None:
         """The last [Snapshot][SRToolkit.evaluation.model_store.Snapshot] saved, or ``None``."""
         row = self._con.execute(
-            "SELECT state, rngs, callbacks, num_calls, num_models FROM snapshot WHERE id = 0"
+            "SELECT state, rngs, callbacks, num_calls, num_models, num_rows, num_steps FROM snapshot WHERE id = 0"
         ).fetchone()
         if row is None:
             return None
-        state, rngs, callbacks, num_calls, num_models = row
-        return Snapshot(bytes(state), bytes(rngs), json.loads(callbacks), num_calls, num_models)
+        state, rngs, callbacks, *numbers = row
+        return Snapshot(bytes(state), bytes(rngs), json.loads(callbacks), *numbers)
 
     @property
     def min_error(self) -> float:
@@ -455,13 +594,10 @@ class ModelStore:
     def summary(self, top_k: int) -> tuple[list[ModelResult], RunSummary]:
         """Return the best models and a summary of the run, without loading every model.
 
-        Gives what [EvalResult][SRToolkit.utils.types.EvalResult] would derive from all models and
-        the trace: the best ``top_k`` models ranked as by
+        The result is what [EvalResult][SRToolkit.utils.types.EvalResult] would give from all models and
+        the history: the ``top_k`` best models, ranked as by
         [top_models][SRToolkit.utils.types.EvalResult.top_models], and a
-        [RunSummary][SRToolkit.utils.types.RunSummary] with the counts, best-so-far history, status
-        counts and Pareto front of the full result. Models with a non-finite error rank after all
-        others and never enter the history or the front, as in ``EvalResult``. Memory grows with
-        ``top_k``, not with the run.
+        [RunSummary][SRToolkit.utils.types.RunSummary]. Memory grows with ``top_k``, not with the run.
 
         Args:
             top_k: The number of best models to return, at least 1.
@@ -494,15 +630,27 @@ class ModelStore:
         )
         top_models = [ModelResult.from_dict(json.loads(record)) for (record,) in top]
 
-        incumbents: list[tuple[int, int, ModelResult]] = []
+        incumbents: list[tuple[dict[str, int], int, ModelResult]] = []
         best = None
-        calls = self._con.execute("SELECT trace.idx, error FROM trace JOIN models USING (idx) ORDER BY k")
-        for call, (index, error) in enumerate(calls, start=1):
+        positions = dict.fromkeys((*COUNTS, "steps"), 0)
+        rows = self._con.execute(
+            "SELECT step, history.idx, skip, error, scored FROM history LEFT JOIN models USING (idx) ORDER BY k"
+        )
+        for step, index, skip, error, scored in rows:
+            positions["generated"] += 1
+            positions["steps"] = step or positions["steps"]
+            if skip is not None:
+                continue
+            positions["proposed"] += 1
+            if index < positions["unique"]:
+                continue  # a cache hit: models are numbered by their first call
+            positions["unique"] += 1
+            positions["scored"] += bool(scored)
             if error is not None and math.isfinite(error) and (best is None or error < best):
                 best = error
-                incumbents.append((call, index, model(index)))
+                incumbents.append((dict(positions), index, model(index)))
 
-        def counts(query: str) -> dict[str, int]:
+        def by_status(query: str) -> dict[str, int]:
             found = dict(self._con.execute(query).fetchall())
             return {status: found.get(status, 0) for status in STATUSES}
 
@@ -518,19 +666,24 @@ class ModelStore:
                 front.append(model(index))
 
         return top_models, RunSummary(
-            num_evaluated=self._model_count,
-            evaluation_calls=self._call_count,
+            counts=dict(self.counts),
+            skips=self.skips,
             incumbents=incumbents,
-            status_counts=counts("SELECT status, COUNT(*) FROM models GROUP BY status"),
-            call_status_counts=counts("SELECT status, COUNT(*) FROM trace JOIN models USING (idx) GROUP BY status"),
+            status_counts={
+                "proposed": by_status(
+                    "SELECT status, COUNT(*) FROM history JOIN models USING (idx) WHERE skip IS NULL GROUP BY status"
+                ),
+                "unique": by_status("SELECT status, COUNT(*) FROM models GROUP BY status"),
+                "scored": by_status("SELECT status, COUNT(*) FROM models WHERE scored GROUP BY status"),
+            },
             pareto_front=front,
         )
 
     def rewind(self) -> None:
-        """Delete the calls and models recorded after the last snapshot, and commit.
+        """Return to the last snapshot: delete every model, call, skip and step after it, and commit.
 
         The evaluator calls it right after opening the store with ``mode="resume"``, so the run
-        continues from the snapshot. Without a snapshot every call and model is deleted.
+        continues from the snapshot. Without a snapshot everything is deleted.
 
         See Also:
             - [save_snapshot][SRToolkit.evaluation.model_store.ModelStore.save_snapshot]: record
@@ -538,10 +691,16 @@ class ModelStore:
         """
         self._check_writable()
         snapshot = self.snapshot
-        num_calls, num_models = (0, 0) if snapshot is None else (snapshot.num_calls, snapshot.num_models)
-        self._con.execute("DELETE FROM trace WHERE k >= ?", (num_calls,))
+        num_models, num_rows, num_steps = (
+            (0, 0, 0) if snapshot is None else (snapshot.num_models, snapshot.num_rows, snapshot.num_steps)
+        )
+        self._con.execute("DELETE FROM history WHERE k >= ?", (num_rows,))
         self._con.execute("DELETE FROM models WHERE idx >= ?", (num_models,))
-        self._num_calls, self._num_models = num_calls, num_models
+        self._con.execute("DELETE FROM steps WHERE step > ?", (num_steps,))
+        self._con.execute(
+            "DELETE FROM skip_reasons WHERE code NOT IN (SELECT skip FROM history WHERE skip IS NOT NULL)"
+        )
+        self._load_counts()
         self.commit()
 
     @contextmanager
@@ -549,7 +708,7 @@ class ModelStore:
         """Make every read inside the ``with`` block see the file as it was at its first read.
 
         For a store opened with ``mode="read"`` while its run goes on; without it, the models and
-        the trace could come from different commits. In other modes it does nothing.
+        the history could come from different commits. In other modes it does nothing.
         """
         if not self._read:
             yield
@@ -593,7 +752,7 @@ class ModelStore:
             self._con.execute("INSERT OR REPLACE INTO header VALUES (?, ?)", (key, json.dumps(value)))
 
     def commit(self) -> None:
-        """Commit the pending models, calls and header values to the checkpoint file.
+        """Commit the pending models, history and header values to the checkpoint file.
 
         In memory or in ``mode="read"`` it does nothing.
 
@@ -641,7 +800,7 @@ class ModelStore:
         """Commit and close the database.
 
         A checkpoint file is then complete without its ``-wal`` and ``-shm`` files (unless a reader
-        still has it open); a database in memory is lost. Afterwards the store and its views can
+        still has it open); a database in memory is lost. Afterwards the store and its models can
         no longer be used. Closing again does nothing.
 
         Raises:
@@ -673,45 +832,11 @@ class _FailedConnection:
         self.execute()
 
 
-class _View[T](Sequence[T]):
-    # A read-only sequence over one table of a store; subclasses give the length, one item and
-    # an iterator in order.
-    def __init__(self, store: ModelStore):
-        self._store = store
+class ModelsView(Sequence[ModelResult]):
+    """Read-only sequence of the models in a [ModelStore][SRToolkit.evaluation.model_store.ModelStore].
 
-    def _get(self, position: int) -> T:
-        raise NotImplementedError
-
-    @overload
-    def __getitem__(self, index: int) -> T: ...
-
-    @overload
-    def __getitem__(self, index: slice) -> list[T]: ...
-
-    def __getitem__(self, index: int | slice) -> T | list[T]:
-        if isinstance(index, slice):
-            return [self._get(i) for i in range(*index.indices(len(self)))]
-        index = operator.index(index)  # numpy integers too
-        position = index + len(self) if index < 0 else index
-        if not 0 <= position < len(self):
-            raise IndexError(f"index {index} out of range")
-        return self._get(position)
-
-    def __eq__(self, other: object) -> bool:
-        if not isinstance(other, Sequence) or isinstance(other, str):
-            return NotImplemented
-        return len(self) == len(other) and all(a == b for a, b in zip(self, other))
-
-
-class ModelsView(_View[ModelResult]):
-    """Read-only sequence of the models in a store.
-
-    The view of a [ModelStore][SRToolkit.evaluation.model_store.ModelStore]'s models. It is live:
-    models added later appear in it. Supports ``len``, indexing (negative too), slicing (giving a
+    It is live: models added later appear in it. Supports ``len``, indexing (negative too), slicing (giving a
     list) and iteration. Equal to any list or tuple with equal models in the same order.
-
-    See Also:
-        - [TraceView][SRToolkit.evaluation.model_store.TraceView]: which model each call returned.
 
     Examples:
         >>> import numpy as np
@@ -722,10 +847,25 @@ class ModelsView(_View[ModelResult]):
         (1, ['X_0'])
     """
 
+    def __init__(self, store: ModelStore):
+        self._store = store
+
     def __len__(self) -> int:
         return self._store._model_count
 
-    def _get(self, position: int) -> ModelResult:
+    @overload
+    def __getitem__(self, index: int) -> ModelResult: ...
+
+    @overload
+    def __getitem__(self, index: slice) -> list[ModelResult]: ...
+
+    def __getitem__(self, index: int | slice) -> ModelResult | list[ModelResult]:
+        if isinstance(index, slice):
+            return [self[i] for i in range(*index.indices(len(self)))]
+        index = operator.index(index)  # numpy integers too
+        position = index + len(self) if index < 0 else index
+        if not 0 <= position < len(self):
+            raise IndexError(f"index {index} out of range")
         (record,) = self._store._con.execute("SELECT record FROM models WHERE idx = ?", (position,)).fetchone()
         return ModelResult.from_dict(json.loads(record))
 
@@ -733,26 +873,7 @@ class ModelsView(_View[ModelResult]):
         for (record,) in self._store._con.execute("SELECT record FROM models ORDER BY idx"):
             yield ModelResult.from_dict(json.loads(record))
 
-
-class TraceView(_View[int]):
-    """Read-only sequence of the model indices in a store's trace.
-
-    The view of a [ModelStore][SRToolkit.evaluation.model_store.ModelStore]'s trace: entry ``k``
-    is the index in ``models`` of the model returned by call ``k``. It is live: calls recorded
-    later appear in it. Supports ``len``, indexing (negative too), slicing (giving a list) and
-    iteration. Equal to any list or tuple with the same indices in the same order, e.g.
-    ``se.trace == [0, 1, 0]``.
-
-    See Also:
-        - [ModelsView][SRToolkit.evaluation.model_store.ModelsView]: the models the indices refer to.
-    """
-
-    def __len__(self) -> int:
-        return self._store._call_count
-
-    def _get(self, position: int) -> int:
-        return self._store._con.execute("SELECT idx FROM trace WHERE k = ?", (position,)).fetchone()[0]
-
-    def __iter__(self) -> Iterator[int]:
-        for (index,) in self._store._con.execute("SELECT idx FROM trace ORDER BY k"):
-            yield index
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, Sequence) or isinstance(other, str):
+            return NotImplemented
+        return len(self) == len(other) and all(a == b for a, b in zip(self, other))

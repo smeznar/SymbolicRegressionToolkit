@@ -62,7 +62,7 @@ Tested through `Evaluator.get_results` and `Results.from_checkpoint`.
 **Behaviour**
 - `metadata["dataset_name"]` moves to `dataset_name`; the rest of the metadata stays. → `dataset_name_moves_out_of_metadata`
 - Approach name, top_k, threshold, default constant and limits are stored. → `result_stores_the_run_settings`
-- With a summary the result is compact: top models, no trace. → `compact_result_keeps_top_models_and_no_trace`
+- With a summary the result is compact: top models, an empty history. → `compact_result_keeps_top_models_and_no_history`
 - Reevaluated models rank by their new errors, alike in full and compact results. → `reevaluated_models_rank_alike_in_full_and_compact`
 - Trace measures describe the search, also after a reevaluation. → `search_measures_ignore_reevaluation`
 - Warns above the large-run model limit, not for a compact result. → `large_run_warns`
