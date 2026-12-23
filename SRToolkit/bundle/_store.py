@@ -1,7 +1,8 @@
 """Managed storage for installed bundles.
 
-Each bundle is installed in ``<user_data_dir>/SRToolkit/srtk_bundles/<name>_<version>``
-(``-`` and ``.`` replaced by ``_``), so the directory name is the last segment of
+Each bundle is installed in ``srtk_bundles/<name>_<version>`` (``-`` and ``.`` replaced by ``_``) in
+SRToolkit's data folder: a per-user folder, or ``$SRTOOLKIT_DATA_DIR`` if set. The directory name is
+the last segment of
 [BundleManifest.import_prefix][SRToolkit.bundle.BundleManifest.import_prefix].
 ``index.json`` in ``srtk_bundles`` records the installed bundles.
 """
@@ -13,17 +14,18 @@ import sys
 from pathlib import Path
 
 from packaging.version import Version
-from platformdirs import user_data_dir
+
+from SRToolkit._data_dir import data_dir
 
 from ._manifest import BundleManifest, _install_name
 
 
 def bundles_root() -> Path:
-    """Return ``<user_data_dir>/SRToolkit/srtk_bundles`` (it may not exist yet).
+    """Return ``srtk_bundles`` in SRToolkit's data folder (it may not exist yet).
 
     Its parent is the ``sys.path`` entry that makes ``srtk_bundles.*`` importable.
     """
-    return Path(user_data_dir("SRToolkit")) / "srtk_bundles"
+    return data_dir() / "srtk_bundles"
 
 
 def bundle_path(name: str, version: str) -> Path:
@@ -39,7 +41,10 @@ def _read_index() -> dict[str, dict]:
     p = _index_path()
     if not p.exists():
         return {}
-    return json.loads(p.read_text(encoding="utf-8"))
+    index = json.loads(p.read_text(encoding="utf-8"))
+    for entry in index.values():  # the saved path is outdated if the data folder was moved or copied
+        entry["path"] = str(bundle_path(entry["name"], entry["version"]))
+    return index
 
 
 def _write_index(index: dict[str, dict]) -> None:
@@ -54,7 +59,7 @@ def enable_bundle_imports() -> None:
     """Put the parent of ``bundles_root()`` on ``sys.path`` (once); called by ``import SRToolkit``."""
     bundles_parent = str(bundles_root().parent)
     if bundles_parent not in sys.path:
-        sys.path.insert(0, bundles_parent)
+        sys.path.append(bundles_parent)  # last, so other files in the folder shadow no module
 
 
 def register(manifest: BundleManifest, install_path: Path) -> None:

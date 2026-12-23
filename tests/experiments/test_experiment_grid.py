@@ -1610,6 +1610,28 @@ class TestGridCommands:
         expected = [result_dict(Results.load(grid.build_job("ds1", "scripted", s).result_path)[0]) for s in done]
         assert [result_dict(r) for r in grid.load_results("ds1", "scripted")] == expected
 
+    def test_load_results_warns_on_different_test_data(self, tmp_path, monkeypatch):
+        """Runs scored on different test splits load with a warning. (clause)"""
+        approaches = [ScriptedApproach(), ScriptedApproach(name="other")]
+        for seed, n_test in [(7, 8), (8, 9)]:  # the test split changes between the runs
+            isolate_cache(monkeypatch, tmp_path / str(seed))
+            dataset = Dataset.from_samplers(
+                ground_truth=["X_0", "*", "X_0"], samplers=[UniformSampling(0.5, 5.0)], n_samples=16, n_test=n_test,
+                seed=1, dataset_name="ds1", benchmark="unit_test", version="1.0.0",
+                settings=Settings(refit={"enabled": False}),
+            )  # fmt: skip
+            grid = make_grid(str(tmp_path / "run"), datasets=[dataset], approaches=approaches)
+            for approach in approaches:
+                grid.build_job("ds1", approach.name, seed).run()
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("default")  # shows a repeated warning of one line once
+            results = [grid.load_results("ds1", approach.name) for approach in approaches]
+        assert [len(r) for r in results] == [2, 2]
+        messages = [str(w.message) for w in caught if w.category is UserWarning]
+        assert len(messages) == 2  # one per approach
+        for message, name in zip(messages, ["'scripted'", "'other'"]):
+            assert name in message and "'test_rmse' of 'ds1'" in message
+
     def test_load_results_of_other_ranking_raises(self, tmp_path):
         """Results of the same dataset name scored by another ranking are refused; without a record, not. (regression)"""
         # Regression: a grid of a BED copy, which keeps the name, loaded the RMSE grid's results as its own.

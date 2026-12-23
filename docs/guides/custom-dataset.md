@@ -226,7 +226,8 @@ A source of your own (a simulator, a database) is a subclass of
 [DataSource][SRToolkit.dataset.data_source.DataSource] with `materialize`, `to_dict` and
 `from_dict`.
 
-The cache lives in a per-user data folder ([data_root][SRToolkit.dataset.data_cache.data_root]).
+The cache lives in a per-user data folder ([data_root][SRToolkit.dataset.data_cache.data_root]);
+set the environment variable `SRTOOLKIT_DATA_DIR` to move it.
 [data_cache][SRToolkit.dataset.data_cache] lists and cleans it:
 
 ```python

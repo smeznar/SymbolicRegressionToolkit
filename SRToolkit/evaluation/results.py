@@ -164,7 +164,9 @@ class Results:
     Usually obtained from
     [Evaluator.get_results][SRToolkit.evaluation.evaluator.Evaluator.get_results]. Behaves like a
     list of [EvalResult][SRToolkit.utils.types.EvalResult] (indexing, iteration, ``len``); ``+`` and
-    ``+=`` merge results, for example of several runs of a benchmark.
+    ``+=`` merge results, for example of several runs of a benchmark. Merging warns
+    (``UserWarning``) when results of one dataset were scored on different test data, e.g. because
+    its test split changed between the runs: their test scores are not comparable.
 
     Attributes:
         results: List of [EvalResult][SRToolkit.utils.types.EvalResult] instances, one per
@@ -452,6 +454,9 @@ class Results:
     def __add__(self, other: "Results") -> "Results":
         """Return a new Results holding the results of both, these first.
 
+        Warns if their test scores are not comparable, see
+        [Results][SRToolkit.evaluation.results.Results].
+
         Args:
             other: The results to append.
 
@@ -460,12 +465,17 @@ class Results:
         """
         if not isinstance(other, Results):
             return NotImplemented
+        if message := self._test_data_mismatch(other):
+            warnings.warn(f"[Results] {message}", UserWarning, stacklevel=2)
         new = Results()
         new.results = self.results + other.results
         return new
 
     def __iadd__(self, other: "Results") -> Self:
         """Append the results of ``other`` to these.
+
+        Warns if their test scores are not comparable, see
+        [Results][SRToolkit.evaluation.results.Results].
 
         Args:
             other: The results to append.
@@ -475,8 +485,33 @@ class Results:
         """
         if not isinstance(other, Results):
             return NotImplemented
+        if message := self._test_data_mismatch(other):
+            warnings.warn(f"[Results] {message}", UserWarning, stacklevel=2)
         self.results += other.results
         return self
+
+    def _test_data_mismatch(self, other: "Results") -> str | None:
+        """Return a warning if ``other`` has held-out scores on other data than the same scores of a dataset here."""
+
+        def scored_data(results: "Results") -> dict[tuple[str, str], set[str]]:
+            # (dataset, augmentation name) -> the hashes of the data HoldoutMetric scored.
+            hashes: dict[tuple[str, str], set[str]] = {}
+            for result in results:
+                for name, data in result.augmentations.items():
+                    if result.dataset_name is not None and "data_hash" in data:
+                        hashes.setdefault((result.dataset_name, name), set()).add(data["data_hash"])
+            return hashes
+
+        here = scored_data(self)
+        differing = [key for key, hashes in scored_data(other).items() if key in here and hashes - here[key]]
+        if not differing:
+            return None
+        scores = ", ".join(f"{name!r} of {dataset!r}" for dataset, name in differing)
+        return (
+            f"Merging results scored on different test data, so these scores are not comparable: {scores}. "
+            "To compare them, score all on the same data with results.augment(dataset.holdout_metric()), "
+            "which adds the new scores under another name."
+        )
 
     def __getitem__(self, item: int) -> EvalResult:
         """Return the result of the experiment at the given index.

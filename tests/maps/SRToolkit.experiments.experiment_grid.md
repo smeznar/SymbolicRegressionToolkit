@@ -291,6 +291,7 @@ the `stacklevel` of warnings; the indentation of `grid.json`;
 
 **Behaviour**
 - Merges the done results of a dataset and approach; empty if none is done. → `load_results_merges_done_experiments`
+- Warns for each approach whose runs were scored on different test splits. → `load_results_warns_on_different_test_data`
 - Loads one noise condition only, also for an int or numpy level. → `noisy_job_data_and_results`, `noise_level_type_does_not_change_folder`
 
 **Raises**

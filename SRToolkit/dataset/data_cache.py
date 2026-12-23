@@ -1,9 +1,9 @@
 """Persistent on-disk cache for benchmark datasets.
 
-Datasets live under [data_root][SRToolkit.dataset.data_cache.data_root] (a per-user data folder)
-as ``<benchmark>/<version_slug>/<key>.npz``, where the version slug replaces ``.`` and ``-`` with
-``_`` (``"1.0.0"`` becomes ``1_0_0``). A dataset's test and aux data sit in a folder named after
-it: ``<key>/test.npz`` and ``<key>/aux/<name>.npz``.
+Datasets live under [data_root][SRToolkit.dataset.data_cache.data_root] (a per-user data folder, or
+``$SRTOOLKIT_DATA_DIR/data``) as ``<benchmark>/<version_slug>/<key>.npz``, where the version slug
+replaces ``.`` and ``-`` with ``_`` (``"1.0.0"`` becomes ``1_0_0``). A dataset's test and aux data
+sit in a folder named after it: ``<key>/test.npz`` and ``<key>/aux/<name>.npz``.
 
 Drift detection: next to each file, a ``.meta.json`` sidecar records a hash of the parts of the
 dataset config that generate the data: its data source, its samplers (in its background
@@ -29,8 +29,8 @@ from typing import Any
 
 import numpy as np
 from packaging.version import InvalidVersion, Version
-from platformdirs import user_data_dir
 
+from SRToolkit._data_dir import data_dir
 from SRToolkit.utils.serialization import _slug
 
 from .data_source import _config_samplers
@@ -39,11 +39,13 @@ from .data_source import _config_samplers
 def data_root() -> Path:
     """Return the folder holding the data cache.
 
-    The location is fixed: ``platformdirs.user_data_dir("SRToolkit") / "data"``, e.g.
-    ``~/.local/share/SRToolkit/data`` on Linux and ``~/Library/Application Support/SRToolkit/data``
-    on macOS. It cannot be changed.
+    By default a per-user folder, e.g. ``~/.local/share/SRToolkit/data`` on Linux or
+    ``~/Library/Application Support/SRToolkit/data`` on macOS. Set the environment variable
+    ``SRTOOLKIT_DATA_DIR`` (an absolute path) to use ``$SRTOOLKIT_DATA_DIR/data`` instead, e.g. on
+    a cluster with small home folders. This also moves where bundles are installed. Set it before
+    importing SRToolkit, and to the same folder in every job. Existing data is not moved.
     """
-    return Path(user_data_dir("SRToolkit")) / "data"
+    return data_dir() / "data"
 
 
 def dataset_path(benchmark: str, version: str, key: str) -> Path:

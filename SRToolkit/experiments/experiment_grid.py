@@ -1436,6 +1436,10 @@ class ExperimentGrid:
     ) -> Results:
         """Load and merge the done experiments of a (dataset, approach) pair under one noise condition.
 
+        Warns (``UserWarning``) if their test scores come from different test data, e.g. because the
+        test split changed between the runs. To check several approaches against each other too,
+        merge their results with ``+``.
+
         Args:
             dataset_name: Name of the dataset.
             approach_name: Name of the approach.
@@ -1457,12 +1461,18 @@ class ExperimentGrid:
             - [Results][SRToolkit.evaluation.results.Results]: compare and summarise the runs.
         """
         merged = Results()
+        mismatch = None
         for seed in range(self.initial_seed, self.initial_seed + self.num_experiments):
             job = self.build_job(dataset_name, approach_name, seed, noise_level, noise_kind)
             if job._is_done():
                 loaded = Results.load(job.result_path)
                 job._check_ranking([r.ranking for r in loaded])
-                merged += loaded
+                mismatch = mismatch or merged._test_data_mismatch(loaded)
+                merged.results += loaded.results
+        if mismatch:
+            # Warned here, not by +=, and naming the runs: Python hides a repeated warning of the same line.
+            runs = f"{approach_name!r}, noise {noise_level:g} ({noise_kind})" if noise_level else repr(approach_name)
+            warnings.warn(f"[ExperimentGrid.load_results] {runs}: {mismatch}", UserWarning, stacklevel=2)
         return merged
 
     def to_dict(self) -> dict:

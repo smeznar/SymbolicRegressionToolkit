@@ -22,6 +22,8 @@
 - **Selecting jobs.** `ExperimentGrid.jobs(state=, dataset=, approach=, seed=, noise=, noise_kind=)` returns the jobs that pass the filters; each takes one value or a list, and `state` also takes the groups `"unfinished"` (interrupted and crashed) and `"remaining"` (not started and unfinished). `save_commands(path, jobs=...)` writes commands for any such selection, and the `commands` subcommand takes the same filters (`--state`, `--dataset`, `--approach`, `--seed`, `--noise`, `--noise-kind`).
 - **Clearer progress.** `ExperimentGrid.progress()` (and the `progress` subcommand) prints a summary of the jobs by state, a table whose cells show running (`▸n`) and interrupted or crashed (`✗n`) jobs besides `done/total`, with a noise column and a total row, then the running and unfinished jobs with their evaluations, best error and wall time so far, and the limit of the budget they are closest to. It takes the filters of `jobs`, `state` for the jobs listed, and `by=` for the axis in the columns (`"approach"`, `"dataset"` or `"noise"`); with `by=None`, or when the table is wider than the terminal, it has one row per dataset, noise condition and approach instead.
 - `EvalResult.best_expression` gives the best model as an `Expression` with its constant specs, ready for `simplify(result.best_expression)`. Results carry their `symbol_library`, which `get_results` and `Results.from_checkpoint` set and which is saved with the result.
+- The environment variable `SRTOOLKIT_DATA_DIR` (an absolute path) moves the data cache and the installed bundles, e.g. off a small home folder on a cluster.
+- Merging results (`+`, `+=`, `ExperimentGrid.load_results`) warns when results of one dataset were scored on different test data.
 
 #### Changed
 - **`max_evaluations` is now `budget`** on `Dataset`, `Dataset.from_samplers`, `Benchmark.add_dataset`, `Benchmark.add_from_samplers`, `Evaluator`, `Dataset.extend_run`, `ExperimentJob.extend`, `EarlyStoppingCallback` and `ExperimentEvent`. No limit is `None`, not a negative number; in `extend_run` and `extend`, `None` keeps the last budget and `Budget()` removes all limits. Getting or setting `dataset.max_evaluations` raises an error that names `budget`.
@@ -49,11 +51,14 @@
 - `ExperimentGrid.add_dataset(benchmark)` adds nothing if one of its datasets fails.
 - `ExperimentGrid.create_jobs` is replaced by `ExperimentGrid.jobs`: `create_jobs()` is `jobs(state="remaining")` and `create_jobs(skip_completed=False)` is `jobs()`. `save_commands` takes `jobs=` and `rerun=` instead of `skip_completed`: lines of done jobs get `--rerun` only with `rerun=True`. The `commands` subcommand's `--all` is now `--state all`, with `--rerun` to rerun done jobs.
 - `ExpressionToLatex` and `ExpressionSimplifier` default to `symbol_library=None`, which uses each result's own library. Results saved by 2.0 load without a library.
+- `Settings(...)` takes its sections by keyword only, e.g. `Settings(minimize={"max_iter": 200})`.
 
 #### Fixed
 - `Dataset.evaluate_approach` on a BED dataset without `success_threshold` no longer raises `AttributeError`; the experiment events give callbacks the threshold the evaluator uses.
 - A dataset from `Benchmark.create_dataset(name, n_samples=..., seed=...)` reloaded with the stored data instead of the drawn data (e.g. in grid jobs) when the stored data was cached. Re-saving after `Dataset.resample_inplace(n, seed=...)` had the same problem; it now raises.
 - Simplifying (`simplify`, the `simplify_expr` setting, the `ExpressionSimplifier` augmenter) in a process forked after SRToolkit was imported, e.g. a `multiprocessing` pool with the `"fork"` start method, no longer hangs, and `simplify` no longer warns there.
+- Fitting constants with `minimize.method="Powell"` no longer ends the run when SciPy raises at a perfect fit; the best constants found are kept.
+- An `Evaluator` without a checkpoint that is not closed no longer gives a `ResourceWarning` (unclosed database) on Python 3.13 and newer.
 
 ### SymbolicRegressionToolkit-2.0.0 (2026-12-16)
 

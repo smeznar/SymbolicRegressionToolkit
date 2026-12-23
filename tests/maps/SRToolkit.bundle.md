@@ -88,6 +88,7 @@ itself, which runs at `import SRToolkit` before any test (its effect is checked)
 - KeyError: an unknown bundle or version. → `uninstall_unknown_raises`
 
 **Regressions**
+- After copying the data folder, uninstall deleted the original's files. → `copied_store_is_independent`
 - list_installed returned entries in install order. → `list_installed_sorted_by_name_then_version`
 
 ## bind_config
@@ -138,7 +139,8 @@ itself, which runs at `import SRToolkit` before any test (its effect is checked)
 
 **Behaviour**
 - `__all__` is the public API; read_manifest returns the exported class. → `public_api`
-- `import SRToolkit` puts the store's parent on sys.path. → `import_srtoolkit_puts_store_on_sys_path`
+- `import SRToolkit` puts the store's parent (`$SRTOOLKIT_DATA_DIR`) on sys.path. → `import_srtoolkit_puts_store_on_sys_path`
+- Other files in that folder shadow no module (it came first on sys.path). → `files_in_data_folder_shadow_no_module`
 
 **Regressions**
 - `enable_bundle_imports` was public but redundant; BundleManifest not exported. → `public_api`

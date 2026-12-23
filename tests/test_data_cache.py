@@ -140,9 +140,22 @@ def cache(tmp_path, monkeypatch):
 
 class TestDataRootAndPath:
     @pytest.mark.real_data_root
-    def test_data_root_is_srtoolkit_data_folder(self):
-        """data_root is platformdirs' SRToolkit data dir / "data". (clause)"""
-        assert data_cache.data_root() == Path(platformdirs.user_data_dir("SRToolkit")) / "data"
+    @pytest.mark.parametrize("value", [None, "", "~/srtk"], ids=["unset", "empty", "set-with-tilde"])
+    def test_data_root_follows_environment_variable(self, monkeypatch, value):
+        """data_root follows SRTOOLKIT_DATA_DIR, else platformdirs. (clause)"""
+        monkeypatch.delenv("SRTOOLKIT_DATA_DIR", raising=False)
+        if value is not None:
+            monkeypatch.setenv("SRTOOLKIT_DATA_DIR", value)
+        folder = Path.home() / "srtk" if value else Path(platformdirs.user_data_dir("SRToolkit"))
+        assert data_cache.data_root() == folder / "data"
+
+    @pytest.mark.real_data_root
+    def test_relative_data_dir_raises(self, monkeypatch):
+        """A relative SRTOOLKIT_DATA_DIR is refused. (regression)"""
+        # Regression: it named another folder after os.chdir, or in jobs started elsewhere.
+        monkeypatch.setenv("SRTOOLKIT_DATA_DIR", "rel")
+        with pytest.raises(ValueError, match="SRTOOLKIT_DATA_DIR.*'rel'"):
+            data_cache.data_root()
 
     @pytest.mark.parametrize(
         "version, key, rel",

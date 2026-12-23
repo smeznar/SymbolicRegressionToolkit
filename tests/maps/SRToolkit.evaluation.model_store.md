@@ -12,6 +12,8 @@ cleanup after a failing constructor, freeing a dropped evaluator's store) is tes
 
 **Behaviour**
 - Without a path the database is in memory: no file appears. → `memory_store_touches_no_disk`
+- It is closed once the store and its models are dropped (it gave ResourceWarnings on 3.13). → `dropped_memory_store_closes_its_database`
+- An atexit handler can still read it (it was closed first). → `memory_store_is_readable_at_exit`
 - A reader sees each commit, never the uncommitted part. → `read_mode_sees_each_commit`
 
 **Guarantees**

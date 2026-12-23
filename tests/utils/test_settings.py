@@ -929,6 +929,11 @@ class TestSettingsConstruction:
         with pytest.raises(exc, match=match):
             Settings(**kwargs)
 
+    def test_sections_are_keyword_only(self):
+        """A section given by position raises. (clause)"""
+        with pytest.raises(TypeError, match="positional"):
+            Settings(EvaluatorSettings())
+
 
 class TestSettingsGet:
     @pytest.mark.parametrize(

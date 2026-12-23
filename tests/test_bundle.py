@@ -10,20 +10,20 @@ import hashlib
 import importlib
 import importlib.util
 import json
+import os
 import re
 import shlex
 import shutil
+import subprocess
 import sys
 import zipfile
 from pathlib import Path
 
 import pytest
-from platformdirs import user_data_dir
 
 import SRToolkit.bundle
 from SRToolkit.bundle import (
     BundleManifest,
-    _store,
     bind_config,
     install,
     list_installed,
@@ -93,7 +93,7 @@ def rewrite_zip(path: Path, members: dict[str, str]) -> None:
 def store(tmp_path, monkeypatch):
     """Store under tmp_path; its sys.path entry exists before the directory does."""
     data = tmp_path / "data"
-    monkeypatch.setattr(_store, "user_data_dir", lambda app, *a, **k: str(data / app))
+    monkeypatch.setenv("SRTOOLKIT_DATA_DIR", str(data / "SRToolkit"))
     monkeypatch.syspath_prepend(str(data / "SRToolkit"))
     yield data / "SRToolkit" / "srtk_bundles"
     for mod in [m for m in sys.modules if m == "srtk_bundles" or m.startswith("srtk_bundles.")]:
@@ -544,6 +544,19 @@ class TestUninstallAndList:
             "import_prefix": "srtk_bundles.alice_gp_0_1_0",
         }
 
+    def test_copied_store_is_independent(self, installed, store, tmp_path, monkeypatch):
+        """In a copy of the data folder, paths follow and uninstall spares the original. (regression)"""
+        # Regression: the absolute path saved in the index was used, so the original's files were deleted.
+        installed()
+        copy = tmp_path / "copy"
+        shutil.copytree(store.parent, copy)
+        monkeypatch.setenv("SRTOOLKIT_DATA_DIR", str(copy))
+        installed_copy = copy / "srtk_bundles" / "alice_gp_0_1_0"
+        assert [entry["path"] for entry in list_installed()] == [str(installed_copy)]
+        uninstall("alice-gp")
+        assert not installed_copy.exists()
+        assert (store / "alice_gp_0_1_0").exists()
+
     def test_list_installed_sorted_by_name_then_version(self, installed):
         """Entries sorted by name, then PEP 440 version. (clause)"""
         installed(name="bob-gp", version="1.0.0")
@@ -811,10 +824,19 @@ class TestPackageSurface:
         }
         assert type(read_manifest(make_bundle())) is SRToolkit.bundle.BundleManifest
 
-    @pytest.mark.real_data_root
     def test_import_srtoolkit_puts_store_on_sys_path(self):
         """import SRToolkit puts the store's parent on sys.path. (clause)"""
-        assert user_data_dir("SRToolkit") in sys.path
+        code = "import sys, SRToolkit; print(*sys.path, sep=chr(10))"
+        out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout
+        assert os.environ["SRTOOLKIT_DATA_DIR"] in out.splitlines()
+
+    def test_files_in_data_folder_shadow_no_module(self, store):
+        """Modules lying next to the store do not replace others. (regression)"""
+        # Regression: the folder came first on sys.path, and SRTOOLKIT_DATA_DIR can be any folder.
+        store.parent.mkdir(parents=True)
+        (store.parent / "colorsys.py").write_text("")
+        code = "import SRToolkit, colorsys; colorsys.rgb_to_hsv"
+        subprocess.run([sys.executable, "-c", code], check=True)
 
 
 # ---------------------------------------------------------------------------

@@ -736,9 +736,9 @@ class TestFallbackSource:
         with pytest.warns(UserWarning) as record:
             source.materialize(path, _config())
 
-        assert len(record) == 1
-        assert "UrlSource" in str(record[0].message)
-        assert "404" in str(record[0].message)
+        (warning,) = [w for w in record if w.category is UserWarning]
+        assert "UrlSource" in str(warning.message)
+        assert "404" in str(warning.message)
         SampleSource(n_samples=5, seed=0).materialize(tmp_path / "ref.npz", _config())
         with np.load(path) as data, np.load(tmp_path / "ref.npz") as ref:
             np.testing.assert_array_equal(data["X"], ref["X"])

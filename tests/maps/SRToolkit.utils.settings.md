@@ -120,6 +120,7 @@ messages) is not pinned: six mutants that change only that text survive (decided
 **Raises**
 - ValueError: key is not the class's name, wrong class or subclass, dict for a custom section. → `constructor_rejects_invalid`
 - TypeError: not a section, unknown field, wrong type, unsaveable value. → `constructor_rejects_invalid`
+- TypeError: a section given by position. → `sections_are_keyword_only`
 
 ## Settings.get
 

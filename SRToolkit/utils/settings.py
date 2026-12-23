@@ -764,8 +764,8 @@ class Settings:
     forms are, so a value given at its default equals one left out. Custom section classes must
     be importable to copy, pickle or load the settings.
 
-    A built-in section is given as an instance of its class or as a dict of fields applied over
-    its defaults; a section given as ``None`` or not given holds its defaults.
+    Give a built-in section by keyword, as an instance of its class or a dict of fields applied
+    over its defaults; a section given as ``None`` or not given holds its defaults.
 
     Args:
         evaluator: [EvaluatorSettings][SRToolkit.utils.settings.EvaluatorSettings] or a dict.
@@ -797,6 +797,7 @@ class Settings:
 
     def __init__(
         self,
+        *,
         evaluator: EvaluatorSettings | Mapping[str, Any] | None = None,
         estimation: EstimationSettings | Mapping[str, Any] | None = None,
         minimize: MinimizeSettings | Mapping[str, Any] | None = None,

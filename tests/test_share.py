@@ -267,7 +267,7 @@ class _no_warning:
 
     def __exit__(self, *exc):
         self._cm.__exit__(*exc)
-        assert [str(w.message) for w in self._log] == []
+        assert [str(w.message) for w in self._log if w.category is not ResourceWarning] == []
 
 
 # --------------------------------------------------------------------------- #

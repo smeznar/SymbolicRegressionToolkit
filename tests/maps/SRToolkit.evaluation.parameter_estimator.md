@@ -226,6 +226,10 @@ fit is not pinned (a golden snapshot would be a change detector).
 - iterations is 0 for COBYLA, which reports no nit. → `cobyla_reports_zero_iterations`
 - Undefined on X everywhere: non-finite objective and the first start's final point. → `undefined_everywhere_returns_first_start`
 
+**Regressions**
+- SciPy's Powell raises ValueError at some perfect fits, which ended the run; the best point is kept (other methods still raise). → `powell_raising_keeps_best_point`
+- A ValueError of the metric was taken for SciPy's own with Powell. → `powell_passes_on_errors_of_the_metric`
+
 **Not tested, on purpose**
 - evaluations is SciPy's nfev, which can differ from objective calls. (decided: nfev)
 

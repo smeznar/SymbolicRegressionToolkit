@@ -61,6 +61,7 @@ def _isolated_data_cache(request, monkeypatch, _session_data_root):
     if request.node.get_closest_marker("real_data_root"):
         return
     # Subprocesses (CLI tests) do not see the monkeypatch; on Linux, platformdirs reads XDG_DATA_HOME.
+    monkeypatch.delenv("SRTOOLKIT_DATA_DIR", raising=False)
     monkeypatch.setenv("XDG_DATA_HOME", str(_session_data_root / "xdg"))
     monkeypatch.setattr("SRToolkit.dataset.data_cache.data_root", lambda: _session_data_root)
 

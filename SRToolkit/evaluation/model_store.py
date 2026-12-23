@@ -56,6 +56,7 @@ import random
 import sqlite3
 import sys
 import time
+import weakref
 from collections.abc import Generator, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -250,6 +251,11 @@ class ModelStore:
                     _remove_checkpoint(path)
                 raise
             self._con = con
+            if path is None:
+                # Nothing is lost with a database in memory, so it need not be closed by hand; without
+                # this, Python 3.13 and newer warn (ResourceWarning) when it is garbage-collected.
+                # Not at interpreter exit, where atexit handlers may still read the results.
+                weakref.finalize(self, con.close).atexit = False
         else:
             assert path is not None  # checked above: only mode "create" accepts None
             if not os.path.exists(path):

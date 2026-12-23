@@ -48,6 +48,7 @@ line (decided: display formatting).
 **Behaviour**
 - `a + b` is a new Results, a's results first; operands unchanged. → `add_returns_new_results_these_first`
 - `a += b` appends b's results to a itself; b unchanged. → `iadd_appends_in_place`
+- Both warn when the same score of one dataset comes from different test data; results without a dataset name are not checked (decided). → `merge_warns_on_different_test_data`
 
 **Raises**
 - TypeError: non-Results operand (via NotImplemented). → `non_results_operand_raises_type_error`

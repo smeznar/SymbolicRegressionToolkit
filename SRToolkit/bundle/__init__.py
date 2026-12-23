@@ -62,6 +62,9 @@ for entry in list_installed():
     print(entry["name"], entry["version"])
 uninstall("alice-gp", version="0.1.0")
 ```
+
+Bundles are installed in a per-user folder; set the environment variable ``SRTOOLKIT_DATA_DIR`` to
+move it (see [data_root][SRToolkit.dataset.data_cache.data_root]).
 """
 
 from ._install import install, list_installed, read_manifest, uninstall

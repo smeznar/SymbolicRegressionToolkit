@@ -880,7 +880,8 @@ class ScipyMinimize(ParameterEstimator):
     The ``info`` of a start holds ``converged`` (``scipy``'s ``success`` flag), ``evaluations``
     (objective computations, ``nfev``), ``iterations`` (``nit``; 0 for COBYLA, which has none) and,
     when not converged, ``message``. ``converged=False`` does not mean a bad fit: the RMSE has no
-    gradient at a perfect fit, so L-BFGS-B often ends with ``"ABNORMAL"`` right at the optimum.
+    gradient at a perfect fit, so L-BFGS-B often ends with ``"ABNORMAL"`` right at the optimum, and
+    SciPy's Powell can raise there (``iterations`` is then 0).
 
     See Also:
         - [ScipyLeastSquares][SRToolkit.evaluation.parameter_estimator.ScipyLeastSquares]: fits the
@@ -905,17 +906,30 @@ class ScipyMinimize(ParameterEstimator):
     def fit_one(self, problem: FitProblem, x0: np.ndarray, rng: np.random.Generator) -> StartResult:
         """Run ``minimize`` from ``x0`` and return the best point it evaluated."""
         best = BestPoint(problem)
+        evaluations = 0
+        in_objective = False
 
         def objective(c: np.ndarray) -> float:
+            nonlocal evaluations, in_objective
+            evaluations += 1
+            in_objective = True
             value = problem.objective(c)
+            in_objective = False
             best.offer(c, value)
             return value
 
         # Finite differences at an undefined point compute inf - inf: the warning says nothing.
         with np.errstate(all="ignore"):
-            res = minimize(
-                objective, x0, method=self._method, tol=self._tol, options=self._options, bounds=problem.bounds()
-            )
+            try:
+                res = minimize(
+                    objective, x0, method=self._method, tol=self._tol, options=self._options, bounds=problem.bounds()
+                )
+            except ValueError as error:
+                if self._method != "Powell" or in_objective:  # in_objective: raised by the metric or a symbol
+                    raise
+                # Powell with bounds raises when its search direction becomes zero, e.g. at a perfect fit.
+                stopped = {"converged": False, "evaluations": evaluations, "iterations": 0, "message": str(error)}
+                return StartResult(x0 if best.x is None else best.x, best.value, stopped)
         info: dict[str, Any] = {
             "converged": bool(res.success),
             "evaluations": int(res.nfev),

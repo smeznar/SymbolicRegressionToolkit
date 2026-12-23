@@ -1,8 +1,11 @@
+import gc
 import json
 import os
 import random
 import shutil
 import sqlite3
+import subprocess
+import sys
 import threading
 
 import numpy as np
@@ -187,6 +190,31 @@ class TestStoreOpen:
         worker.start()
         worker.join()
         assert (len(se.models), se.trace(), se.models[0].expr) == (1, [0], ["X_0"])
+
+    def test_dropped_memory_store_closes_its_database(self):
+        """A database in memory is closed with its store, not before its models are dropped. (regression)"""
+        # Regression: every evaluator not closed by hand gave a ResourceWarning on Python 3.13 and newer.
+        store = _filled(1)
+        connection, models = store._con, store.models
+        del store
+        gc.collect()
+        assert len(list(models)) == 1
+        del models
+        gc.collect()
+        with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+            connection.execute("SELECT 1")
+
+    def test_memory_store_is_readable_at_exit(self):
+        """An atexit handler can still read a store in memory. (regression)"""
+        # Regression: the finalizer that closes a dropped store also ran at exit, before older handlers.
+        code = (
+            "import atexit\n"
+            "atexit.register(lambda: print(list(store.models)))\n"
+            "from SRToolkit.evaluation.model_store import ModelStore\n"
+            "store = ModelStore()\n"
+        )
+        run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+        assert (run.stdout, run.stderr) == ("[]\n", "")
 
     def test_memory_store_touches_no_disk(self, tmp_path, monkeypatch):
         """In memory: no file appears; commit keeps the models. (clause)"""

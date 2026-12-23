@@ -9,7 +9,8 @@ every cache hit (decided).
 ## data_root, dataset_path
 
 **Behaviour**
-- data_root is the SRToolkit data folder from platformdirs, plus "data". → `data_root_is_srtoolkit_data_folder`
+- data_root is `$SRTOOLKIT_DATA_DIR`, or the SRToolkit data folder from platformdirs if unset or empty, plus "data". → `data_root_follows_environment_variable`
+- ValueError if the variable is a relative path, which named another folder after a chdir. → `relative_data_dir_raises`
 - Path is root/benchmark/<version slug>/<key>.npz; split keys nest; nothing is created. → `dataset_path_layout`
 
 ## resolve

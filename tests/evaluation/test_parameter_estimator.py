@@ -299,7 +299,8 @@ class TestConstructor:
         """Changing another built-in estimator's section warns, naming it. (clause)"""
         with pytest.warns(UserWarning) as caught:
             cls(_X, _y_linear, settings=Settings(**sections))
-        messages = [str(w.message) for w in caught]
+        # Only UserWarnings: garbage collection can add a ResourceWarning of another test here.
+        messages = [str(w.message) for w in caught if w.category is UserWarning]
         # One warning per ignored section. A message may also name the section that is read.
         assert len(messages) == len(ignored)
         assert all(any(name in m for m in messages) for name in ignored)
@@ -1109,6 +1110,44 @@ class TestScipyMinimize:
         assert not np.isfinite(rmse)
         np.testing.assert_array_equal(params, minimize_calls[0]["result"].x)
         assert pe.results[0].loss == np.inf
+
+    @pytest.mark.parametrize("method, caught", [("Powell", True), ("L-BFGS-B", False)], ids=["powell", "other"])
+    def test_powell_raising_keeps_best_point(self, method, caught):
+        """Where SciPy's Powell raises, the best point is returned, not converged. (regression)"""
+
+        # Regression: the ValueError (zero search direction at the optimum) ended the run. Whether
+        # SciPy raises depends on rounding, so it is stubbed.
+        def raises_after_optimum(fn, x0, **kwargs):
+            for c in (1.0, 2.0, 3.0):
+                fn(np.array([c]))
+            raise ValueError("zero-size array")
+
+        pe = ScipyMinimize(_X, _y_linear, seed=0, settings=_ONE_START.replace(minimize={"method": method}))
+        with patch("SRToolkit.evaluation.parameter_estimator.minimize", side_effect=raises_after_optimum):
+            if not caught:
+                with pytest.raises(ValueError, match="zero-size"):
+                    pe.estimate_parameters(["C", "*", "X_0"])
+                return
+            rmse, params, info = pe.estimate_parameters_with_info(["C", "*", "X_0"])
+        assert (rmse, params.tolist()) == (0.0, [2.0])
+        assert info == {"converged": False, "evaluations": 3, "iterations": 0, "message": "zero-size array"}
+
+    def test_powell_passes_on_errors_of_the_metric(self):
+        """A ValueError of the metric is raised, also with Powell. (regression)"""
+        # Regression: it was taken for SciPy's own, and a barely started fit was returned.
+        calls = []
+
+        def fails_once(predict, X, y):
+            calls.append(1)
+            if len(calls) == 2:
+                raise ValueError("metric failed")
+            return float(np.mean(np.abs(predict(X) - y)))
+
+        settings = _ONE_START.replace(minimize={"method": "Powell"})
+        with pytest.raises(ValueError, match="metric failed"):
+            ScipyMinimize(_X, _y_linear, seed=0, settings=settings, metric=fails_once).estimate_parameters(
+                ["C", "*", "X_0"]
+            )
 
     def test_cobyla_reports_zero_iterations(self):
         """iterations is 0 for COBYLA, which reports no nit. (detail)"""

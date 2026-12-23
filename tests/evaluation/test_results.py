@@ -1,6 +1,7 @@
 import contextlib
 import importlib
 import json
+import operator
 import os
 import pathlib
 import re
@@ -271,6 +272,36 @@ class TestResultsMerge:
         assert a is before
         assert [id(r) for r in a] == [id(first), id(b[0]), id(b[1])]
         assert len(b) == 2
+
+    @pytest.mark.parametrize("op", [operator.add, operator.iadd], ids=["add", "iadd"])
+    @pytest.mark.parametrize(
+        "datasets, name, data_hash, warns",
+        [
+            (("d", "d"), "test_rmse", "new", True),
+            (("d", "d"), "test_rmse", "old", False),
+            (("d", "other"), "test_rmse", "new", False),
+            (("d", "d"), "extrapolation", "new", False),
+            ((None, None), "test_rmse", "new", False),
+        ],
+        ids=["other-data", "same-data", "other-dataset", "other-score", "no-dataset-name"],
+    )
+    def test_merge_warns_on_different_test_data(self, op, datasets, name, data_hash, warns):
+        """Merging warns if one dataset's same score comes from different data. (clause)"""
+
+        def scored(dataset, name, data_hash):
+            result = _plain_result(["X_0"], dataset_name=dataset)
+            result.add_augmentation(name, {"data_hash": data_hash}, "HoldoutMetric")
+            return _results_of(result)
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            merged = op(scored(datasets[0], "test_rmse", "old"), scored(datasets[1], name, data_hash))
+        assert len(merged) == 2
+        caught = [w for w in caught if w.category is UserWarning]  # not a ResourceWarning of another test
+        assert len(caught) == warns
+        if warns:
+            assert "'test_rmse' of 'd'" in str(caught[0].message)
+            assert caught[0].filename == __file__
 
     @pytest.mark.parametrize("op", ["add", "iadd"])
     def test_non_results_operand_raises_type_error(self, op):
