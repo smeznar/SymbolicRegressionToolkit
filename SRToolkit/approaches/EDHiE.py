@@ -13,9 +13,10 @@ Training dominates the cost. Save a trained HVAE with
 ``weights_path`` to reuse it; it must have been trained on the symbol library of the tasks it is used
 for.
 
-Individuals whose expression was already evaluated, or breaks a required constraint, are skipped by
-default and cost no budget. A search that keeps decoding the same expressions can therefore end on
-the evaluator's ``max_consecutive_skips`` instead of on the budget.
+Individuals whose expression was already evaluated, or fails a pre-check of a required constraint, are
+skipped, and of a budget's counts only ``generated`` includes them. Unless the budget limits
+``generated`` or ``steps``, a search that keeps decoding the same expressions can therefore end on the
+evaluator's ``max_consecutive_skips`` instead of on the budget.
 
 ``training_seed`` makes training reproducible and the run's seed makes the search reproducible. A
 stopped run resumes only with the same HVAE, bit for bit: load it from a file, or train it again
@@ -102,10 +103,6 @@ class EDHiE(Approach):
         verbose: Show training progress and sample reconstructions (the search prints nothing).
         max_training_skips: Limit on consecutive rejected or repeated samples while sampling the
             training expressions; the search's limit is ``evaluator.max_consecutive_skips``.
-        skip_evaluated: Skip expressions evaluated before (see [ask][SRToolkit.approaches.EDHiE.EDHiE.ask]).
-            ``False`` evaluates them again, as cache hits that use the budget.
-        skip_rejected: Skip expressions that fail a pre-check of a required constraint. ``False``
-            evaluates them, so they use the budget and appear in the results as ``"rejected"``.
         training_seed: Seed for ``adapt``, or ``None`` for unseeded.
         name: Name of the approach (see [Approach][SRToolkit.approaches.approach.Approach]).
 
@@ -150,8 +147,7 @@ class EDHiE(Approach):
         weights_path: str | None = None,
         verbose: bool = True,
         max_training_skips: int = 10000,
-        skip_evaluated: bool = True,
-        skip_rejected: bool = True,
+        *,
         training_seed: int | None = None,
         name: str = "EDHiE",
     ) -> None:
@@ -183,8 +179,6 @@ class EDHiE(Approach):
         self.weights_path = weights_path
         self.verbose = verbose
         self.max_training_skips = max_training_skips
-        self.skip_evaluated = skip_evaluated
-        self.skip_rejected = skip_rejected
         self.training_seed = training_seed
 
         self.model: _HVAE | None = None
@@ -410,12 +404,12 @@ class EDHiE(Approach):
         these that applies:
 
         1. ``None`` if it decodes to no tree or to more than ``max_expression_length`` tokens;
-        2. a skip ``"evaluated"`` if ``skip_evaluated`` is set and its expression was evaluated before
-           or proposed for evaluation earlier in this generation (compared by
+        2. a skip ``"evaluated"`` if its expression was evaluated before or proposed for evaluation
+           earlier in this generation (compared by
            [stored_tokens][SRToolkit.evaluation.evaluator.Evaluator.stored_tokens]);
-        3. a skip ``"rejected"`` if ``skip_rejected`` is set and it fails a pre-check of a required
-           constraint;
-        4. its expression, to be evaluated.
+        3. a skip ``"rejected"`` if it fails a pre-check of a required constraint;
+        4. its expression, to be evaluated (also if it fails only a post-check, which needs a scored
+           model).
 
         Args:
             evaluator: The evaluator of the run.
@@ -438,9 +432,9 @@ class EDHiE(Approach):
             # One Expression per individual, so the lookups below and the evaluation parse it once.
             expr = Expression.from_tree(tree, evaluator.symbol_library)
             key = tuple(evaluator.stored_tokens(expr))
-            if self.skip_evaluated and (key in evaluated or evaluator.get_model(expr) is not None):
+            if key in evaluated or evaluator.get_model(expr) is not None:
                 candidates.append(Candidate(expr, skip="evaluated"))
-            elif self.skip_rejected and evaluator.check_constraints(expr)[0]:
+            elif evaluator.check_constraints(expr)[0]:
                 candidates.append(Candidate(expr, skip="rejected"))
             else:
                 candidates.append(expr)

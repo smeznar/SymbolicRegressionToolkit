@@ -94,6 +94,23 @@ print(result.calls_to_threshold(0.7))   # first call below an error of 0.7
 the run never got there: when averaging over runs, treat that as "more than the budget", not as
 missing.
 
+By default these methods count the calls to `evaluate_expr`. `counts` gives the length of the run
+in every count, and `count=` chooses another one:
+
+```python
+print(result.counts)
+print(result.calls_to_threshold(0.7, count="generated"))
+```
+
+```text
+{'generated': 4357, 'proposed': 2000, 'unique': 2000, 'scored': 2000, 'steps': 4357}
+50
+```
+
+ProGED generated 4357 samples for its 2000 evaluations and skipped the rest, nearly all because it had
+evaluated them before (`result.skips` counts them by reason). The error fell below 0.7 at the 29th evaluation, which was
+the 50th sample. The counts are explained in [What is counted][SRToolkit.utils.types].
+
 ## How many proposals were valid
 
 Each evaluated expression gets a status: `ok`, `invalid` (does not parse), `rejected` (breaks a

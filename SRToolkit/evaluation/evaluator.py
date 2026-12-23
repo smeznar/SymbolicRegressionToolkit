@@ -246,10 +246,6 @@ it with ``resume=True``. A resume must match the saved run in:
 Otherwise it raises ``ValueError`` naming what differs (a setting as ``<section>.<field>``).
 ``snapshot_interval`` and the approach are not checked, and other callbacks only warn.
 
-SRToolkit 2.0 fitted constants with another default estimator, so a run it saved resumes only with
-that one: ``Settings(estimation={"estimator_class": "minimize", "num_starts": 1})``, or the run's own
-``num_starts`` if it set one.
-
 Resuming continues from the run's last [snapshot][SRToolkit.evaluation.model_store.Snapshot], the
 approach's state saved between two steps. Approaches that support snapshots (see
 [Approach][SRToolkit.approaches.approach.Approach]) save one every ``snapshot_interval``
@@ -824,8 +820,8 @@ class Evaluator:
                 hint = " Change limits with Dataset.extend_run." if set(changed) <= _LIMIT_KEYS else ""
                 if "estimation.estimator_class" in set(changed) - saved.keys():  # so it was "minimize"
                     hint = (
-                        ' The saved run used estimation.estimator_class="minimize", the default of SRToolkit 2.0: '
-                        "choose it, with the run's own estimation.num_starts (1 by default in 2.0)."
+                        ' The saved run used estimation.estimator_class="minimize": choose it, with the '
+                        "run's own estimation.num_starts."
                     )
                 raise ValueError(
                     f"[Evaluator] Cannot resume {os.fspath(checkpoint)!r}: these parameters differ from the "
@@ -911,8 +907,8 @@ class Evaluator:
                 if section == "evaluator" and field in ("max_constants", "max_expr_length"):
                     continue
                 parts[f"{section}.{field}"] = value
-        # These two are recorded when they differ from the defaults of 2.0, so that a checkpoint from
-        # 2.0 is resumed only with the estimator it was run with.
+        # These two are recorded when they differ from the defaults of 2.0, not from today's. Recording
+        # them like the others would block resuming runs saved so far.
         for field, old_default in (("estimator_class", "minimize"), ("num_starts", 1)):
             value = getattr(self.settings.estimation, field)
             parts.pop(f"estimation.{field}", None)

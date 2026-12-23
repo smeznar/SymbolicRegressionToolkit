@@ -12,7 +12,8 @@ only through `EDHiE`; `_LICrossover` has its own section because its contract is
 
 **Behaviour**
 - weights_path loads the HVAE and makes the scope "never", else "once". → `scope_and_model_follow_weights_path`
-- to_dict/from_dict keep the skip settings, training seed and name. → `dict_round_trip_keeps_skip_settings`
+- to_dict/from_dict keep max_training_skips, training seed and name. → `dict_round_trip_keeps_settings`
+- The skip options of 2.0, given by position, raise. → `training_seed_is_keyword_only`
 - from_dict with weights_path loads the same HVAE. → `dict_round_trip_with_weights_path_loads_the_same_hvae`
 
 **Raises**
@@ -98,9 +99,8 @@ only through `EDHiE`; `_LICrossover` has its own section because its contract is
 **Behaviour**
 - Evaluated or repeated individuals are lookups, the rest evaluated. → `ask_proposes_evaluated_and_repeated_expressions_as_lookups`
 - Repeats within a generation compare in the stored form. → `repeats_within_a_generation_use_the_stored_form`
-- Constraint breakers are "rejected" skips only with skip_rejected. → `ask_marks_constraint_breakers_by_skip_rejected`
+- Constraint breakers are "rejected" skips. → `ask_marks_constraint_breakers`
 - An evaluated breaker is an "evaluated" skip. → `ask_prefers_evaluated_over_rejected`
-- skip_rejected=False evaluates breakers, results "rejected". → `rejected_individuals_are_evaluated_without_skip_rejected`
 
 **Edge cases**
 - A repeated breaker in one generation is "rejected" again (decided). → `repeated_constraint_breakers_are_all_rejected`

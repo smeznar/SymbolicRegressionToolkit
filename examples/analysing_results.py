@@ -37,6 +37,9 @@ for model in result.pareto_front():
 print("\nImprovements (call, model index):", result.best_so_far()[:4])
 print("Best error within 10, 100, 1000 calls:", result.best_error_within([10, 100, 1000]))
 print("First call below an error of 0.7:", result.calls_to_threshold(0.7))  # None if never reached
+# The same measured in other counts: "generated" also counts the samples ProGED skipped as repeats.
+print("Length of the run in each count:", result.counts)
+print("First sample below an error of 0.7:", result.calls_to_threshold(0.7, count="generated"))
 
 # -------------------------------------------- How many proposals were valid -------------------------------------
 counts = result.status_counts()

@@ -79,6 +79,20 @@ results = dataset.evaluate_approach(ProGED(), num_experiments=5, initial_seed=0,
 too (`keep_all_models=True`), which the analysis methods use; pass `keep_all_models=False` for
 long runs (several days) that would not fit in memory.
 
+An `int` budget limits the calls to `evaluate_expr`, repeats included. A
+[Budget][SRToolkit.utils.types.Budget] can limit other things too, and ends the run at the first
+limit it reaches:
+
+```python
+from SRToolkit.utils.types import Budget
+
+dataset.budget = Budget(scored=2000, time=3600)
+```
+
+This stops a run after 2000 distinct expressions were scored, or after an hour. Compare approaches
+under the same budget, and prefer a count to a time limit, which makes runs impossible to reproduce
+exactly. The counts are explained in [What is counted][SRToolkit.utils.types].
+
 ## Watching and stopping a run
 
 Callbacks receive an event for each evaluated expression and each new best one, and can stop the

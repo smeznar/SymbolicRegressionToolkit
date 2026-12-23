@@ -21,19 +21,20 @@ datasets = [nguyen.create_dataset(name) for name in ["NG-1", "NG-8"]]
 for dataset in datasets:
     dataset.budget = 2000
 
-proged, noskip = ProGED(), ProGED(skip_evaluated=False, name="ProGED-noskip")
+proged = ProGED()
 grid = ExperimentGrid(
     datasets=datasets,
-    approaches=[proged, noskip],
+    approaches=[proged],
     num_experiments=2,
     results_dir="runs/nguyen",
 )
 ```
 
 `datasets` also takes a whole benchmark (`datasets=Nguyen()`). The approaches of a grid need
-different names, so two variants of one approach are told apart by `name`. Seeds run from
-`initial_seed` (default 0). `callbacks`, `top_k`, `keep_all_models` and the checkpoint options of
-[evaluate_approach][SRToolkit.dataset.dataset.Dataset.evaluate_approach] apply to every job.
+different names, so give two variants of one approach, e.g. EDHiE with two population sizes, their
+own `name`. Seeds run from `initial_seed` (default 0). `callbacks`, `top_k`, `keep_all_models` and
+the checkpoint options of [evaluate_approach][SRToolkit.dataset.dataset.Dataset.evaluate_approach]
+apply to every job.
 
 ## Running jobs and tracking progress
 
@@ -45,22 +46,22 @@ grid.progress()
 ```
 
 ```text
-8 jobs: 2 datasets × 2 approaches × 2 seeds
-done 8 (100%)
+4 jobs: 2 datasets × 1 approach × 2 seeds
+done 4 (100%)
 
-Dataset  ProGED  ProGED-noskip
-------------------------------
-NG-1        2/2            2/2
-NG-8        2/2            2/2
-------------------------------
-Total       4/4            4/4
+Dataset  ProGED
+---------------
+NG-1        2/2
+NG-8        2/2
+---------------
+Total       4/4
 ```
 
 A cell counts its done jobs out of all, then `▸n` running and `✗n` interrupted or crashed ones. A table
 wider than the terminal, or `progress(by=None)`, gets one row per dataset, noise condition and
 approach instead.
 Below the table, `progress()` lists the running, interrupted and crashed jobs, with their
-evaluations, best error and wall time so far. [jobs][SRToolkit.experiments.experiment_grid.ExperimentGrid.jobs]
+evaluations, best error and wall time so far, and the limit of the budget they are closest to. [jobs][SRToolkit.experiments.experiment_grid.ExperimentGrid.jobs]
 and `progress` take the same filters, by state, dataset, approach, seed and noise:
 
 ```python
@@ -90,7 +91,7 @@ compares approaches across noise (see
 ```python
 grid = ExperimentGrid(
     datasets=datasets,
-    approaches=[proged, noskip],
+    approaches=[proged],
     num_experiments=2,
     results_dir="runs/nguyen-noise",
     noise_levels=[0, 0.001, 0.01, 0.1],

@@ -56,7 +56,7 @@ from SRToolkit.dataset import Nguyen
 from SRToolkit.utils import simplify
 
 dataset = Nguyen().create_dataset("NG-1")  # y = x + x^2 + x^3
-dataset.budget = 5000  # budget: expressions evaluated per run
+dataset.budget = 5000  # each run ends after 5000 evaluations at the latest
 
 results = dataset.evaluate_approach(ProGED(), num_experiments=3, initial_seed=0)
 
@@ -109,6 +109,7 @@ pip install git+https://github.com/smeznar/SymbolicRegressionToolkit
 - [x] Resample the test data with different samplers, e.g. wider ranges to test extrapolation.
 - [x] Noisy targets: noisy copies of a dataset, and noise levels as an axis of experiment grids.
 - [x] Pluggable constant fitting: swap the optimiser for your own.
+- [x] Whole run history, and flexible budgets: limit runs by evaluations, scored expressions, steps or time.
 - [ ] A simpler interface for approaches that propose all their candidates at once.
 - [ ] More built-in approaches.
 - [ ] Visualisations of results and of comparisons between approaches.

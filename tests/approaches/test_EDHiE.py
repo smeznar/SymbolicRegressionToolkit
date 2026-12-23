@@ -318,13 +318,17 @@ def _search(model, seed=0, max_consecutive_skips=10000, **kwargs):
     return se
 
 
-def test_dict_round_trip_keeps_skip_settings():
-    """from_dict(to_dict()) keeps the skip, seed and name settings. (clause)"""
-    approach = _tiny(max_training_skips=7, skip_evaluated=False, skip_rejected=False, training_seed=3, name="hvae-a")
+def test_training_seed_is_keyword_only():
+    """The skip options of 2.0, given by position, raise instead of seeding the training. (regression)"""
+    with pytest.raises(TypeError, match="positional"):
+        EDHiE(32, 20000, 30, True, 20, 32, 0.035, 40, None, True, 10000, False)
+
+
+def test_dict_round_trip_keeps_settings():
+    """from_dict(to_dict()) keeps max_training_skips, the seed and the name. (clause)"""
+    approach = _tiny(max_training_skips=7, training_seed=3, name="hvae-a")
     rebuilt = EDHiE.from_dict(json.loads(json.dumps(approach.to_dict())))
-    settings = (rebuilt.max_training_skips, rebuilt.skip_evaluated, rebuilt.skip_rejected, rebuilt.training_seed)
-    assert settings == (7, False, False, 3)
-    assert rebuilt.name == "hvae-a"
+    assert (rebuilt.max_training_skips, rebuilt.training_seed, rebuilt.name) == (7, 3, "hvae-a")
 
 
 def test_dict_round_trip_with_weights_path_loads_the_same_hvae(tiny_hvae_weights, trained_model):
@@ -441,12 +445,11 @@ def test_repeats_within_a_generation_use_the_stored_form(trained_model, monkeypa
     assert _skips(approach.ask(se, approach.start(se, seed=0))) == expected
 
 
-@pytest.mark.parametrize("skip_rejected, skip", [(True, "rejected"), (False, None)], ids=["on", "off"])
-def test_ask_marks_constraint_breakers_by_skip_rejected(trained_model, skip_rejected, skip):
-    """Breakers are "rejected" skips only with skip_rejected. (clause)"""
-    approach = _stepper(trained_model, skip_evaluated=False, skip_rejected=skip_rejected)
+def test_ask_marks_constraint_breakers(trained_model):
+    """Breakers are "rejected" skips. (clause)"""
+    approach = _stepper(trained_model)
     se = _rejecting_evaluator()
-    assert set(_skips(approach.ask(se, approach.start(se, seed=0)))) - {"not_expression"} == {skip}
+    assert set(_skips(approach.ask(se, approach.start(se, seed=0)))) - {"not_expression"} == {"rejected"}
 
 
 def test_ask_prefers_evaluated_over_rejected(trained_model):
@@ -456,22 +459,6 @@ def test_ask_prefers_evaluated_over_rejected(trained_model):
     se = _rejecting_evaluator()
     se.evaluate_expr(list(first))
     assert _skips(approach.ask(se, approach.start(se, seed=0)))[0] == "evaluated"
-
-
-def test_rejected_individuals_are_evaluated_without_skip_rejected(trained_model):
-    """skip_rejected=False: breakers use budget, results "rejected". (clause)"""
-    se = Evaluator(
-        _X,
-        _X[:, 0],
-        symbol_library=_lib(),
-        budget=10,
-        success_threshold=-1,
-        required_constraints=[MaxTokens(0)],
-        settings=Settings(evaluator={"max_consecutive_skips": 1000}),
-    )
-    _stepper(trained_model, skip_rejected=False).search(se, seed=0)
-    assert (se.stop_reason, se.total_evaluations) == ("budget:proposed", 10)
-    assert {m.status for m in se.models} == {"rejected"}
 
 
 def test_repeated_constraint_breakers_are_all_rejected(trained_model):

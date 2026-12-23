@@ -716,9 +716,9 @@ class Approach(ABC):
 
         Examples:
             >>> from SRToolkit.approaches import ProGED
-            >>> approach = Approach.from_dict(ProGED(skip_rejected=False).to_dict())
-            >>> type(approach).__name__, approach.skip_rejected
-            ('ProGED', False)
+            >>> approach = Approach.from_dict(ProGED(name="mine").to_dict())
+            >>> type(approach).__name__, approach.name
+            ('ProGED', 'mine')
         """
         if cls is Approach:
             d = from_json_safe(_auto_bind(d))

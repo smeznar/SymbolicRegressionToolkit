@@ -9,7 +9,8 @@ Tests: `tests/approaches/test_ProGED.py`
 
 **Behaviour**
 - The grammar argument (Grammar, string, SymbolLibrary or None) is stored as a Grammar, or None. → `constructor_converts_grammar_argument`
-- The skip flags and the name are stored as given; defaults True, True, "ProGED". → `constructor_stores_flags_and_name`
+- The name is "ProGED" unless given. → `constructor_stores_name`
+- The skip options of 2.0, given by position, raise. → `name_is_keyword_only`
 
 **Raises**
 - TypeError for another grammar type, naming the valid types and the one received. → `constructor_rejects_unsupported_grammar_type`
@@ -57,13 +58,13 @@ Tests: `tests/approaches/test_ProGED.py`
 
 **Behaviour**
 - One unskipped Candidate per call, no budget spent. → `ask_proposes_one_unskipped_sample`
-- A repeat is skip "evaluated" iff skip_evaluated; ask does not count skips. → `ask_marks_repeat_by_skip_evaluated`
-- A constraint breaker is skip "rejected" iff skip_rejected. → `ask_marks_constraint_breaker_by_skip_rejected`
+- A repeat is skip "evaluated"; ask does not count skips. → `ask_marks_repeat`
+- A constraint breaker is skip "rejected". → `ask_marks_constraint_breaker`
 - With canonicalise_constants, labels-only differences repeat. → `ask_repeat_up_to_constant_labels`
 - More than 1000 rule applications, or no allowed rule, proposes None. → `ask_failed_derivation_is_none`
 - Samples follow the rule weights. → `ask_samples_follow_rule_weights`
-- Repeating grammars end on the skip limit or the budget. → `repeating_grammar_run_stop_reason`
-- Without skip_rejected, breakers use budget and show as "rejected". → `rejected_samples_in_results_only_without_skip_rejected`
+- Limits on generated and steps count repeats; else a repeating grammar ends on the skip limit. → `repeating_grammar_run_stop_reason`
+- Constraint breakers are never evaluated. → `rejected_samples_are_never_evaluated`
 - A grammar that never yields ends on max_consecutive_skips. → `grammar_that_never_yields_stops_on_skip_limit`
 - A stopped run resumed equals a straight run, also among skips. → `resume_equals_straight_run`
 
@@ -73,10 +74,10 @@ Tests: `tests/approaches/test_ProGED.py`
 **Edge cases**
 - A repeat that breaks a constraint is "evaluated" (decided). → `ask_evaluated_repeat_that_breaks_constraint_is_evaluated_skip`
 - A failed derivation is one attempt, not redrawn (decided). → `ask_failed_derivation_is_not_redrawn`
-- An unparseable sample is evaluated as "invalid" (decided). → `unparseable_sample_is_evaluated_as_invalid`
+- An unparseable sample is evaluated once as "invalid", then a repeat (decided). → `unparseable_sample_is_evaluated_as_invalid`
 
 **Regressions**
-- With skip_rejected, an unparseable sample raised ExpressionParseError. → `unparseable_sample_is_evaluated_as_invalid[skip-rejected]`
+- An unparseable sample raised ExpressionParseError. → `unparseable_sample_is_evaluated_as_invalid`
 - Samples over 50 tokens were silently redrawn. → `ask_proposes_long_samples`
 - A run of failed derivations raised a bare Exception after 100 tries. → `grammar_that_never_yields_stops_on_skip_limit`, `ask_failed_derivation_is_not_redrawn`
 
@@ -88,7 +89,8 @@ Tests: `tests/approaches/test_ProGED.py`
 ## ProGED.from_dict
 
 **Behaviour**
-- to_dict then from_dict (also via Approach.from_dict on JSON) keeps grammar, flags, name; input not mutated. → `from_dict_round_trip_keeps_settings`
+- to_dict then from_dict (also via Approach.from_dict on JSON) keeps grammar and name; input not mutated. → `from_dict_round_trip_keeps_settings`
+- The skip options of 2.0 are ignored without a warning (decided). → `from_dict_ignores_the_skip_options_of_2_0`
 
 **Edge cases**
 - A grammar of None or a missing key gives the defaults (decided). → `from_dict_accepts_missing_or_none_grammar`

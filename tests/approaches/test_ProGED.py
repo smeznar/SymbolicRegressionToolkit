@@ -22,6 +22,7 @@ from SRToolkit.utils.grammar.constraints import MaxDepth
 from SRToolkit.utils.grammar.grammar import Grammar, Rule
 from SRToolkit.utils.settings import Settings
 from SRToolkit.utils.symbol_library import SymbolLibrary
+from SRToolkit.utils.types import Budget
 
 _X = np.random.default_rng(0).random((10, 2)) + 0.5
 _Y = _X[:, 0] + _X[:, 1]
@@ -143,18 +144,14 @@ class TestProGEDConstructor:
         approach = ProGED(grammar)
         assert (approach.grammar if expected is None else approach.grammar.to_dict()) == expected
 
-    @pytest.mark.parametrize(
-        "kwargs, expected",
-        [
-            ({}, (True, True, "ProGED")),
-            ({"skip_evaluated": False, "skip_rejected": False, "name": "x"}, (False, False, "x")),
-        ],
-        ids=["defaults", "custom"],
-    )
-    def test_constructor_stores_flags_and_name(self, kwargs, expected):
-        """The skip flags and the name are stored as given. (clause)"""
-        approach = ProGED(**kwargs)
-        assert (approach.skip_evaluated, approach.skip_rejected, approach.name) == expected
+    def test_constructor_stores_name(self):
+        """The name is "ProGED" unless given. (clause)"""
+        assert (ProGED().name, ProGED(name="x").name) == ("ProGED", "x")
+
+    def test_name_is_keyword_only(self):
+        """The skip options of 2.0, given by position, raise instead of becoming the name. (regression)"""
+        with pytest.raises(TypeError, match="positional"):
+            ProGED(None, False)
 
     @pytest.mark.parametrize(
         "grammar, got",
@@ -252,23 +249,21 @@ class TestAsk:
         assert (list(proposals[0].expr.tokens), proposals[0].skip) == (["X_0"], None)
         assert se.total_evaluations == 0
 
-    @pytest.mark.parametrize("flag, skip", [(True, "evaluated"), (False, None)], ids=["on", "off"])
-    def test_ask_marks_repeat_by_skip_evaluated(self, flag, skip):
-        """A repeat is the skip 'evaluated' exactly with skip_evaluated. (clause)"""
+    def test_ask_marks_repeat(self):
+        """A repeat is the skip 'evaluated', which ask itself does not count. (clause)"""
         se = _ev()
         se.evaluate_expr(["X_0"])
-        approach = ProGED(_g(_ONE_X0), skip_evaluated=flag)
+        approach = ProGED(_g(_ONE_X0))
         (candidate,) = approach.ask(se, approach.start(se, seed=0))
-        assert candidate.skip == skip
+        assert candidate.skip == "evaluated"
         assert se.skips == {}  # ask only proposes; the step loop counts skips
 
-    @pytest.mark.parametrize("flag, skip", [(True, "rejected"), (False, None)], ids=["on", "off"])
-    def test_ask_marks_constraint_breaker_by_skip_rejected(self, flag, skip):
-        """A pre-check breaker is the skip 'rejected' iff skip_rejected. (clause)"""
+    def test_ask_marks_constraint_breaker(self):
+        """A pre-check breaker is the skip 'rejected'. (clause)"""
         se = _ev(required_constraints=[MaxTokens(2)])
-        approach = ProGED(_g("E -> 'X_0' '+' 'X_0' [1.0]"), skip_rejected=flag)
+        approach = ProGED(_g("E -> 'X_0' '+' 'X_0' [1.0]"))
         (candidate,) = approach.ask(se, approach.start(se, seed=0))
-        assert (list(candidate.expr.tokens), candidate.skip) == (["X_0", "+", "X_0"], skip)
+        assert (list(candidate.expr.tokens), candidate.skip) == (["X_0", "+", "X_0"], "rejected")
 
     @pytest.mark.parametrize("canonicalise, skip", [(True, "evaluated"), (False, None)], ids=["canonicalise", "plain"])
     def test_ask_repeat_up_to_constant_labels(self, canonicalise, skip):
@@ -298,7 +293,7 @@ class TestAsk:
 
     def test_ask_samples_follow_rule_weights(self):
         """Rule weights 0.8/0.2 give about 80% X_0 in 500 samples. (clause)"""
-        approach = ProGED(_g("E -> 'X_0' [0.8] | 'X_1' [0.2]"), skip_evaluated=False)
+        approach = ProGED(_g("E -> 'X_0' [0.8] | 'X_1' [0.2]"))
         samples = _samples(approach, _ev(), 0, 500)
         # Binomial(500, 0.8): mean 400, sd 8.9; the bounds are about 4.5 sd.
         assert 360 <= samples.count(["X_0"]) <= 440
@@ -347,39 +342,33 @@ class TestAsk:
 
 class TestRun:
     @pytest.mark.parametrize(
-        "skip_evaluated, stop_reason, evaluations",
-        [(True, "max_consecutive_skips", 2), (False, "budget:proposed", 20)],
-        ids=["skip-evaluated", "evaluate-repeats"],
+        "budget, stop_reason",
+        [
+            (Budget(proposed=20), "max_consecutive_skips"),
+            (Budget(generated=20), "budget:generated"),
+            (Budget(steps=20), "budget:steps"),
+        ],
+        ids=["proposed", "generated", "steps"],
     )
-    def test_repeating_grammar_run_stop_reason(self, skip_evaluated, stop_reason, evaluations):
-        """Skipped repeats cost no budget; the run ends on the skip limit. (clause)"""
-        se = _ev(budget=20, skips=50)
-        ProGED(_g("E -> 'X_0' [0.5] | 'X_1' [0.5]"), skip_evaluated=skip_evaluated).search(se, seed=0)
-        assert (se.stop_reason, se.total_evaluations) == (stop_reason, evaluations)
+    def test_repeating_grammar_run_stop_reason(self, budget, stop_reason):
+        """Limits on generated and steps count repeats; else the run ends on the skip limit. (clause)"""
+        se = _ev(budget=budget, skips=50)
+        ProGED(_g("E -> 'X_0' [0.5] | 'X_1' [0.5]")).search(se, seed=0)
+        assert (se.stop_reason, se.total_evaluations) == (stop_reason, 2)
+        assert budget.proposed is not None or se.skips == {"evaluated": 18}
 
-    @pytest.mark.parametrize(
-        "skip_rejected, stop_reason, statuses",
-        [(True, "max_consecutive_skips", []), (False, "budget:proposed", ["rejected"] * 5)],
-        ids=["skip", "evaluate"],
-    )
-    def test_rejected_samples_in_results_only_without_skip_rejected(self, skip_rejected, stop_reason, statuses):
-        """Without skip_rejected, breakers use budget and show as 'rejected'. (clause)"""
+    def test_rejected_samples_are_never_evaluated(self):
+        """Constraint breakers are skipped, so none is among the models. (clause)"""
         se = _ev(budget=5, skips=50, required_constraints=[MaxTokens(2)])
         grammar = _g("E -> E '+' 'X_0' [0.5] | 'X_0' '+' 'X_0' [0.5]")
-        ProGED(grammar, skip_rejected=skip_rejected).search(se, seed=0)
-        assert (se.stop_reason, [m.status for m in se.models]) == (stop_reason, statuses)
+        ProGED(grammar).search(se, seed=0)
+        assert (se.stop_reason, se.skips, se.models) == ("max_consecutive_skips", {"rejected": 50}, [])
 
-    @pytest.mark.parametrize("skip_rejected", [True, False], ids=["skip-rejected", "evaluate-rejected"])
-    def test_unparseable_sample_is_evaluated_as_invalid(self, skip_rejected):
-        """An unparseable sample is evaluated as 'invalid'. (detail, regression)"""
+    def test_unparseable_sample_is_evaluated_as_invalid(self):
+        """An unparseable sample is evaluated once as 'invalid', then a repeat. (detail, regression)"""
         se = _ev(budget=3, skips=50)
-        approach = ProGED(_g("E -> 'X_0' '+' [1.0]"), skip_evaluated=False, skip_rejected=skip_rejected)
-        approach.search(se, seed=0)
-        assert (se.stop_reason, se.total_evaluations, [m.status for m in se.models]) == (
-            "budget:proposed",
-            3,
-            ["invalid"],
-        )
+        ProGED(_g("E -> 'X_0' '+' [1.0]")).search(se, seed=0)
+        assert ([m.status for m in se.models], se.skips) == (["invalid"], {"evaluated": 50})
 
     def test_grammar_that_never_yields_stops_on_skip_limit(self):
         """A grammar with no derivation ends on max_consecutive_skips. (regression)"""
@@ -415,18 +404,25 @@ class TestFromDict:
         ids=["ProGED.from_dict", "Approach.from_dict-json"],
     )
     def test_from_dict_round_trip_keeps_settings(self, rebuild, given):
-        """to_dict then from_dict keeps grammar, flags and name. (clause, implied)"""
+        """to_dict then from_dict keeps grammar and name. (clause, implied)"""
         grammar = _weighted_constrained_grammar() if given else None
-        saved = ProGED(grammar, skip_evaluated=False, skip_rejected=False, name="P2").to_dict()
+        saved = ProGED(grammar, name="P2").to_dict()
         before = copy.deepcopy(saved)
         rebuilt = rebuild(saved)
         assert saved == before  # the input dict is not mutated
         assert type(rebuilt) is ProGED
         assert (rebuilt.grammar.to_dict() if given else rebuilt.grammar) == (grammar.to_dict() if given else None)
-        assert (rebuilt.skip_evaluated, rebuilt.skip_rejected, rebuilt.name) == (False, False, "P2")
+        assert rebuilt.name == "P2"
 
     @pytest.mark.parametrize("d", [{"grammar": None}, {}], ids=["none", "missing"])
     def test_from_dict_accepts_missing_or_none_grammar(self, d):
         """Older configs without a grammar give the defaults. (detail)"""
         rebuilt = ProGED.from_dict(d)
-        assert (rebuilt.grammar, rebuilt.skip_evaluated, rebuilt.skip_rejected) == (None, True, True)
+        assert (rebuilt.grammar, rebuilt.name) == (None, "ProGED")
+
+    def test_from_dict_ignores_the_skip_options_of_2_0(self):
+        """A config with the removed skip options loads without them. (detail)"""
+        # Decided: they are ignored without a warning, also when they were False.
+        saved = ProGED(name="P2").to_dict()
+        rebuilt = Approach.from_dict({**saved, "skip_evaluated": False, "skip_rejected": False})
+        assert rebuilt.to_dict() == saved

@@ -7,9 +7,10 @@ so a domain-specific grammar is how prior knowledge enters the search. Pass the 
 constructor, or leave it out and let ``adapt`` choose one per task from the dataset's background
 knowledge.
 
-Repeated samples and samples that break a required constraint are skipped by default, so they cost
-no budget. A small grammar that keeps repeating itself can therefore end a run on the evaluator's
-``max_consecutive_skips`` (``stop_reason == "max_consecutive_skips"``) instead of on the budget.
+Repeated samples and samples that fail a pre-check of a required constraint are skipped. A skip
+counts only toward a budget's limits on ``generated`` and on ``steps``, since each sample is a step.
+Under other limits, a small grammar that keeps repeating itself can therefore end a run on the
+evaluator's ``max_consecutive_skips`` instead of on the budget.
 For a grammar with labelled constants, the evaluator setting ``canonicalise_constants`` counts
 samples that differ only in constant labels (``C_0*X_0`` and ``C_1*X_0``) as repeats.
 
@@ -46,20 +47,12 @@ class ProGED(Approach):
             a [SymbolLibrary][SRToolkit.utils.symbol_library.SymbolLibrary] (converted with
             [Grammar.from_symbol_library][SRToolkit.utils.grammar.grammar.Grammar.from_symbol_library]),
             or ``None`` to let [adapt][SRToolkit.approaches.ProGED.ProGED.adapt] choose one per task.
-        skip_evaluated: Skip samples that were already evaluated. ``False`` evaluates repeats too,
-            as cache hits that use the budget.
-        skip_rejected: Skip samples that fail a pre-check of a required constraint. ``False``
-            evaluates them, so they use the budget and appear in the results as ``"rejected"``. A
-            sample that fails only a post-check is always evaluated, since post-checks need a
-            scored model.
         name: Name of the approach (see [Approach][SRToolkit.approaches.approach.Approach]).
 
     Attributes:
         grammar: The constructor's grammar as a [Grammar][SRToolkit.utils.grammar.grammar.Grammar],
             or ``None``; never the grammar ``adapt`` chose. Read-only: pass the grammar to the
             constructor instead.
-        skip_evaluated: The ``skip_evaluated`` argument.
-        skip_rejected: The ``skip_rejected`` argument.
 
     Raises:
         TypeError: If ``grammar`` has an unsupported type.
@@ -87,8 +80,7 @@ class ProGED(Approach):
     def __init__(
         self,
         grammar: str | Grammar | SymbolLibrary | None = None,
-        skip_evaluated: bool = True,
-        skip_rejected: bool = True,
+        *,
         name: str = "ProGED",
     ) -> None:
         super().__init__(name)
@@ -101,8 +93,6 @@ class ProGED(Approach):
                 f"[ProGED] grammar must be a Grammar, str, SymbolLibrary or None, got {type(grammar).__name__}."
             )
         self.grammar: Grammar | None = grammar
-        self.skip_evaluated = skip_evaluated
-        self.skip_rejected = skip_rejected
         # The grammar search samples from: the constructor's, or the one adapt chose for this task.
         self._sampling_grammar: Grammar | None = grammar
 
@@ -144,10 +134,10 @@ class ProGED(Approach):
 
         A derivation that needs more than 1000 rule applications (expansions of a non-terminal), or
         in which the grammar's constraints allow no rule, fails and is proposed as ``None`` (the
-        skip ``"not_expression"``). With ``skip_evaluated``, a sample evaluated before (with
-        ``canonicalise_constants``, up to constant labels) is proposed as the skip ``"evaluated"``;
-        with ``skip_rejected``, one that fails a required constraint's pre-check as the skip
-        ``"rejected"``.
+        skip ``"not_expression"``). A sample evaluated before (with ``canonicalise_constants``, up to
+        constant labels) is proposed as the skip ``"evaluated"``, and one that fails a required
+        constraint's pre-check as the skip ``"rejected"``. One that fails only a post-check is
+        evaluated, since post-checks need a scored model.
 
         Returns:
             A one-element list: a [Candidate][SRToolkit.approaches.approach.Candidate] holding the
@@ -159,10 +149,10 @@ class ProGED(Approach):
             return [None]
         # One Expression, so the lookups below and the evaluation parse it once.
         expr = Expression(tokens, evaluator.symbol_library)
-        if self.skip_evaluated and evaluator.get_model(expr) is not None:
+        if evaluator.get_model(expr) is not None:
             return [Candidate(expr, skip="evaluated")]
         # An unparseable sample cannot be pre-checked; it is evaluated (as "invalid").
-        if self.skip_rejected and expr.parses and evaluator.check_constraints(expr)[0]:
+        if expr.parses and evaluator.check_constraints(expr)[0]:
             return [Candidate(expr, skip="rejected")]
         return [Candidate(expr)]
 

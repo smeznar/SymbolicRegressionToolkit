@@ -21,11 +21,8 @@ datasets = [nguyen.create_dataset(name) for name in ["NG-1", "NG-8"]]
 for dataset in datasets:
     dataset.budget = 2000
 
-# The approaches of a grid need different names: two variants of one approach are told apart by name.
-proged, noskip = ProGED(), ProGED(skip_evaluated=False, name="ProGED-noskip")
-grid = ExperimentGrid(
-    datasets=datasets, approaches=[proged, noskip], num_experiments=2, results_dir=str(OUT / "nguyen")
-)
+proged = ProGED()
+grid = ExperimentGrid(datasets=datasets, approaches=[proged], num_experiments=2, results_dir=str(OUT / "nguyen"))
 
 # ---------------------------------------------- Running jobs and tracking progress ------------------------------
 # jobs(state="remaining") returns the jobs that are neither done nor running; an interrupted or crashed job

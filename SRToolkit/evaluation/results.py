@@ -641,7 +641,7 @@ class Results:
         Returns:
             New results with one [EvalResult][SRToolkit.utils.types.EvalResult], with the settings
             (success threshold, default constant, symbol library, metadata, limits) saved by the last
-            session; ``symbol_library`` is ``None`` for a checkpoint written by SRToolkit 2.0.
+            session.
             ``deterministic`` is ``False`` if the ranking of any session was not deterministic. Unlike
             ``get_results``, ``stop_reason`` is ``"interrupted"`` if none was saved (the run crashed
             or is still going), and ``checkpoint`` refers to the file (its absolute path), so
