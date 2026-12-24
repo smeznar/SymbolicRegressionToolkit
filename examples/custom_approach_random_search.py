@@ -39,8 +39,7 @@ class RandomSearch(Approach):
                 evaluator.evaluate_expr(expr)
 
 
-dataset = Nguyen().create_dataset("NG-8")  # y = sqrt(x)
-dataset.budget = 2000
+dataset = Nguyen().create_dataset("NG-8").replace(budget=2000)  # y = sqrt(x)
 results = dataset.evaluate_approach(RandomSearch(), num_experiments=3, initial_seed=0, verbose=False)
 for result in results:
     print(result.best_expr, result.evaluation_calls, result.skips)
@@ -76,7 +75,7 @@ class GrammarSearch(Approach):
 
 
 # The first call adapts and writes the file; later calls load it.
-dataset.budget = 500
+dataset = dataset.replace(budget=500)
 results = dataset.evaluate_approach(
     GrammarSearch(), num_experiments=2, adaptation_path=str(OUT / "ng8_grammar.json"), verbose=False
 )

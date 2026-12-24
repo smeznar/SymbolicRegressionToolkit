@@ -14,8 +14,7 @@ from SRToolkit.evaluation.result_augmentation import ExpressionSimplifier, Expre
 OUT = Path(__file__).parent / "out"
 OUT.mkdir(exist_ok=True)
 
-dataset = Nguyen().create_dataset("NG-6")  # y = sin(x) + sin(x + x^2)
-dataset.budget = 2000
+dataset = Nguyen().create_dataset("NG-6").replace(budget=2000)  # y = sin(x) + sin(x + x^2)
 results = dataset.evaluate_approach(ProGED(), num_experiments=3, initial_seed=0, verbose=False)
 
 # ---------------------------------------------- One result per experiment ---------------------------------------

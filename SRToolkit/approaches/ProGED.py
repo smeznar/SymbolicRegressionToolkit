@@ -15,7 +15,8 @@ For a grammar with labelled constants, the evaluator setting ``canonicalise_cons
 samples that differ only in constant labels (``C_0*X_0`` and ``C_1*X_0``) as repeats.
 
 Runs are reproducible: the seed sets NumPy's global random state, and a stopped run can be resumed.
-This is a slimmed-down version of ProGED; the full one is at https://github.com/brencej/ProGED.
+This is a slimmed-down version of ProGED; the full one is at https://github.com/brencej/ProGED, and
+the [Approaches page][approach-proged] lists the differences.
 """
 
 from collections.abc import Sequence
@@ -67,8 +68,7 @@ class ProGED(Approach):
 
     Examples:
         >>> from SRToolkit.dataset import Nguyen
-        >>> dataset = Nguyen().create_dataset("NG-1")
-        >>> dataset.budget = 100
+        >>> dataset = Nguyen().create_dataset("NG-1").replace(budget=100)
         >>> results = dataset.evaluate_approach(ProGED(), num_experiments=1, initial_seed=19, verbose=False)
         >>> results[0].best_expr
         '(X_0)^3'

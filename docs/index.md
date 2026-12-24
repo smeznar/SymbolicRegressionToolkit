@@ -28,6 +28,7 @@ Shared infrastructure for symbolic regression and equation discovery research:
 benchmarks, evaluation, expression tools and reproducible experiments.
 
 [Get started](guides/quickstart.md){ .md-button .md-button--primary }
+[Approaches](approaches.md){ .md-button }
 [API reference](references/index.md){ .md-button }
 
 ```bash
@@ -38,14 +39,6 @@ pip install symbolic-regression-toolkit
 </div>
 
 <div class="grid cards" markdown>
-
--   :material-rocket-launch:{ .lg .middle } **Quickstart**
-
-    ---
-
-    Install SRToolkit and run your first benchmark in a few minutes.
-
-    [:octicons-arrow-right-24: Quickstart](guides/quickstart.md)
 
 -   :material-school-outline:{ .lg .middle } **Tutorial**
 
@@ -59,15 +52,31 @@ pip install symbolic-regression-toolkit
 
     ---
 
-    Evaluate SR approaches on Nguyen, Feynman and SRSD-Feynman, with checkpoints and grids.
+    Run approaches on Nguyen, Feynman and SRSD-Feynman under one budget, and score them on held-out data.
 
     [:octicons-arrow-right-24: Benchmarking](guides/benchmarking.md)
+
+-   :material-grid:{ .lg .middle } **Run whole studies**
+
+    ---
+
+    Grids of datasets, approaches, seeds and noise levels, locally or on a cluster, resumed after crashes.
+
+    [:octicons-arrow-right-24: Experiments](guides/experiments.md)
+
+-   :material-chart-line:{ .lg .middle } **Analyse results**
+
+    ---
+
+    Best models, Pareto fronts, search progress and held-out scores.
+
+    [:octicons-arrow-right-24: Analysing results](guides/analysing-results.md)
 
 -   :material-database-plus-outline:{ .lg .middle } **Bring your own task**
 
     ---
 
-    Make tasks from your data or a formula, with units, constraints and priors.
+    Make tasks from your data or a formula, with units, constraints, priors and noise.
 
     [:octicons-arrow-right-24: Custom dataset](guides/custom-dataset.md)
 
@@ -75,23 +84,15 @@ pip install symbolic-regression-toolkit
 
     ---
 
-    Wrap your SR method and compare it with the built-in approaches.
+    Write a search loop, a step-by-step approach or a single-pass method, and compare it with the others.
 
     [:octicons-arrow-right-24: Custom approach](guides/custom-approach.md)
-
--   :material-file-tree-outline:{ .lg .middle } **Grammars**
-
-    ---
-
-    Generate expressions from grammars, with constraints on their structure.
-
-    [:octicons-arrow-right-24: Grammars](guides/grammars.md)
 
 -   :material-function-variant:{ .lg .middle } **Work with expressions**
 
     ---
 
-    Parse, compile, simplify and compare expressions, and fit their constants.
+    Parse, simplify, differentiate and compare expressions, fit their constants, or generate them from grammars.
 
     [:octicons-arrow-right-24: Expressions](guides/expression-manipulation.md)
 

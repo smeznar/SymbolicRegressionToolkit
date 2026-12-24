@@ -1,0 +1,144 @@
+---
+hide:
+  - navigation
+---
+
+# Approaches
+
+This page lists the approaches available for SRToolkit: those in the library and those shared as
+[bundles](guides/sharing.md). For each it says who stands behind the implementation and how it
+differs from the original.
+
+SRToolkit scores all approaches in the same way and under the same budget, and it fits the constants
+of their expressions unless an approach supplies its own. Results obtained here therefore describe a
+method's *search*, not its original software, which may fit constants, stop or rank expressions
+differently.
+
+| Approach | Idea | Fidelity | Authors | Get it |
+|---|---|---|---|---|
+| [ProGED](#approach-proged) | Samples expressions from a probabilistic grammar | Native | Endorsed | In the library |
+| [EDHiE](#approach-edhie) | Genetic search in a learned latent space of expressions | Native | Maintained by an author | In the library, `approaches` extra |
+
+## What the statuses mean { #approach-statuses }
+
+**Fidelity** says how the implementation relates to the published method. The first that fits applies:
+
+- **Native**: comes from the method's authors or their research group.
+- **Textbook**: a well-established method with many independent implementations, such as
+  genetic programming (Koza, 1992).
+- **Adapted**: written by others, with deliberate changes to the search; the entry lists them.
+- **Verified**: written by others and compared with the original implementation; the entry links the
+  comparison.
+- **Experimental**: written by others and not yet compared with the original.
+
+**Authors** says whether the method's authors have agreed to this version:
+
+- **Maintained by an author**: an author of the method maintains this version.
+- **Endorsed**: an author agrees that this version represents the method. The entry names the author
+  and the SRToolkit version.
+- **Contacted**: the authors were asked and have not endorsed it.
+- **–**: the authors have not been asked.
+
+The library contains native and endorsed approaches and textbook methods. All others are bundles,
+which says nothing about their quality. Approaches can move between the library and bundles over time.
+
+## Library approaches
+
+### ProGED { #approach-proged }
+
+Draws random expressions from a probabilistic context-free grammar. The rule probabilities make some
+expressions more likely than others, so the grammar is where knowledge about the problem enters the
+search.
+
+| | |
+|---|---|
+| Class | [ProGED][SRToolkit.approaches.ProGED.ProGED] |
+| Paper | [Brence et al. (2021)][cite-proged] |
+| Original code | [brencej/ProGED](https://github.com/brencej/ProGED) |
+| Fidelity | Native: all three authors of the paper have contributed to SRToolkit |
+| Authors | Endorsed by Jure Brence, first author of the paper (SRToolkit 2.1) |
+| Comparison with the original | Not done yet |
+
+**Same:** independent (Monte Carlo) sampling from a probabilistic grammar.
+
+**Main differences:** two features of the original are left out.
+
+- *Differential equations:* the original also discovers systems of ordinary differential equations,
+  including systems in which some variables are not observed. This version finds algebraic equations
+  only.
+- *Probabilities of expressions:* the original reports how probable each expression is under the
+  grammar, summed over the sampled derivations that lead to it. This version does not compute it.
+
+??? note "Implementation differences"
+    - Expressions are evaluated as they are sampled, until the budget ends. The original first
+      samples a set of models, then fits them.
+    - By default, expressions are fitted as sampled, and repeats are recognised by their tokens. The
+      original first simplifies each expression with SymPy and joins its constants, merges those with
+      the same result, and drops those without a variable.
+    - The default grammar is the task's reference grammar or, without one, a grammar built from its
+      symbol library. The original builds it from a template, by default `universal`.
+    - Samples that break the task's required constraints are skipped, by default those with more than
+      8 constants. The original does not fit models with more than 5 by default.
+    - Expressions with consistent units come from a grammar constraint,
+      [DimensionalConsistency][SRToolkit.utils.grammar.constraints.DimensionalConsistency]. The
+      original has a grammar template for them.
+
+In a paper, write "ProGED as implemented in SRToolkit", with the version you used, and cite both the
+paper above and [SRToolkit][cite-srtoolkit].
+
+### EDHiE { #approach-edhie }
+
+Trains a hierarchical variational autoencoder (HVAE) on expressions sampled from the task's grammar,
+so that similar expressions lie close together in its latent space. A genetic algorithm then searches
+that space and evaluates the expression each point decodes to.
+
+| | |
+|---|---|
+| Class | [EDHiE][SRToolkit.approaches.EDHiE.EDHiE] |
+| Paper | [Mežnar et al. (2023)][cite-edhie] |
+| Original code | [smeznar/HVAE](https://github.com/smeznar/HVAE) |
+| Fidelity | Native |
+| Authors | Maintained by Sebastian Mežnar, first author of the paper |
+| Comparison with the original | Not done yet |
+
+**Same:** the HVAE network, its loss with a linearly rising KL weight, the genetic algorithm, its
+initial population and its mutation.
+
+**Main differences:**
+
+- *Crossover* draws a separate mixing weight for every latent dimension; the original draws one per
+  pair of parents.
+- *The KL weight* in training rises to 0.035, as in the original's training script. The original's
+  `EDHiE` function raises it to 1, because it passes `verbose` in the place of `max_beta`.
+
+??? note "Implementation differences"
+    - Decoded expressions are limited to `max_expression_length` tokens. The original limits only the
+      height of the tree.
+    - Training expressions and candidates that break the task's required constraints are skipped.
+    - The defaults follow the example scripts of the original, not its `EDHiE` function: 20,000
+      training expressions instead of 50,000, of at most 30 tokens instead of 35, 20 epochs instead
+      of 40, and a population of 40 instead of 200. Trees can be 20 levels high instead of 10.
+    - Left out: HVAR, the random search in the same latent space.
+
+The original code has itself changed since the paper, as its README notes. In a paper, write "EDHiE as
+implemented in SRToolkit", with the version you used, and cite both the paper above and
+[SRToolkit][cite-srtoolkit].
+
+## Bundles
+
+None are listed yet. A bundle is a single `.srtk` file with the approach's code, installed with
+[install][SRToolkit.bundle.install]. Installed bundles run their author's code on your computer, so
+install only those you trust.
+
+## Add an approach
+
+We would like to list many more approaches, and those written by their own authors most of all.
+
+- **You are an author of a method:** implement it yourself, or tell us how you would like it
+  represented. If your method is listed here, you can correct its entry, endorse it, or have it
+  renamed or removed at any time.
+- **You implemented someone else's method:** share it as a bundle and propose an entry for this page.
+
+Start with [Custom Approaches](guides/custom-approach.md) for the code. The requirements are in
+[CONTRIBUTING.md](https://github.com/smeznar/SymbolicRegressionToolkit/blob/master/CONTRIBUTING.md#adding-an-approach),
+and [an issue](https://github.com/smeznar/SymbolicRegressionToolkit/issues) is the place to ask.

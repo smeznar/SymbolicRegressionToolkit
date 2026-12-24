@@ -22,6 +22,8 @@ evaluator's ``max_consecutive_skips`` instead of on the budget.
 stopped run resumes only with the same HVAE, bit for bit: load it from a file, or train it again
 with the same ``training_seed`` on the same device and PyTorch version.
 
+The [Approaches page][approach-edhie] lists the differences from the original implementation.
+
 Requires the optional ``approaches`` extra (PyTorch and pymoo)::
 
     pip install 'symbolic-regression-toolkit[approaches]'

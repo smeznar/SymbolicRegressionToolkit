@@ -96,7 +96,7 @@ for result in results:
 # With checkpoint_dir, each run is saved as it goes. After Ctrl-C or a crash, the same call with resume=True
 # continues it; with keep_checkpoint=True, a finished run can be extended with a larger budget.
 shutil.rmtree(OUT / "checkpoints", ignore_errors=True)  # an existing checkpoint is never overwritten: start afresh
-dataset.budget = 20  # too small on purpose: the run stops before it finds the formula
+dataset = dataset.replace(budget=20)  # too small on purpose: the run stops before it finds the formula
 results = dataset.evaluate_approach(
     Grow(), initial_seed=0, checkpoint_dir=OUT / "checkpoints", keep_checkpoint=True, verbose=False
 )

@@ -27,7 +27,8 @@ budgets and scoring, or use the expression tools on their own.
 - **Background knowledge:** variables with physical units, required and advisory constraints,
   priors on constants, and a text description of the task for LLM-based approaches.
 - **Approaches:** a small interface, as one `search` method or step by step; ProGED and EDHiE
-  are included.
+  are included, and the [Approaches page](https://smeznar.github.io/SymbolicRegressionToolkit/latest/approaches/)
+  lists them with their status.
 - **Experiments:** grids of datasets × approaches × seeds, run locally or on a cluster from the
   command line, resumed after crashes.
 - **Results:** top models, Pareto fronts, anytime curves, held-out scores and other post-hoc
@@ -55,8 +56,8 @@ from SRToolkit.approaches import ProGED
 from SRToolkit.dataset import Nguyen
 from SRToolkit.utils import simplify
 
-dataset = Nguyen().create_dataset("NG-1")  # y = x + x^2 + x^3
-dataset.budget = 5000  # each run ends after 5000 evaluations at the latest
+# y = x + x^2 + x^3; each run ends after 5000 evaluations at the latest
+dataset = Nguyen().create_dataset("NG-1").replace(budget=5000)
 
 results = dataset.evaluate_approach(ProGED(), num_experiments=3, initial_seed=0)
 

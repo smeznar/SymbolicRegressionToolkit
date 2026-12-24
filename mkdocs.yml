@@ -204,6 +204,7 @@ nav:
       - Sharing archives: concepts/sharing.md
       - Bundles: concepts/bundles.md
       - Saving values: concepts/serialization.md
+  - Approaches: approaches.md
   - API References:
       - references/index.md
       - utils:

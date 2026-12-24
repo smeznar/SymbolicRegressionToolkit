@@ -177,6 +177,30 @@ Tests check what the code is **supposed** to do, not what it currently does. The
 
   Construct the object inside the test when its constructor logic is under test: mutmut imports the test module once, so objects built in a `parametrize` list exist before a mutant is switched on, and constructor mutants look like survivors.
 
+## Adding an approach
+
+The [Approaches page](https://smeznar.github.io/SymbolicRegressionToolkit/latest/approaches/) (`docs/approaches.md`) lists every approach with its status.
+
+**Where it goes.** The library contains:
+
+- native approaches, from the method's authors or their research group;
+- approaches endorsed by an author of the method;
+- textbook methods: well-established ones with many independent implementations, such as genetic programming (Koza, 1992).
+
+Everything else is shared as a [bundle](https://smeznar.github.io/SymbolicRegressionToolkit/latest/guides/sharing/) and listed on the same page with the same information. That includes verified implementations whose authors have not replied.
+
+**What a pull request needs:**
+
+1. An entry on the Approaches page in the form of the existing ones: the idea, the paper and original code, what is the same, the main differences, the implementation differences, and how to describe it in a paper. Take the differences from the original code, not only from the paper.
+2. A citation on the Citations page.
+3. A licence check: code copied or translated from the original must have a licence compatible with GPL-3.0, and its notice must be kept.
+4. For the status *verified*: a script that compares the implementation with the original, and the stored results of the original.
+5. For the library: tests (see [Writing tests](#writing-tests)) and docstrings. Heavy dependencies go into an optional extra.
+
+**The method's authors.** Contact them before an approach is added to the library, unless it is a textbook method, and record the answer in the entry. They can correct the entry, or have the approach renamed or removed, at any time. An endorsement names the author and the SRToolkit version, and lapses when the search changes until the author confirms it again.
+
+**Moving between the two.** An approach can move from a bundle to the library, or from the library to a bundle, over time. Its entry stays on the page.
+
 ## Submitting a pull request
 
 1. Push your branch to your fork:

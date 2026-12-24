@@ -17,9 +17,7 @@ OUT = Path(__file__).parent / "out" / "grid"
 
 # ---------------------------------------------------- Setting up a grid -----------------------------------------
 nguyen = Nguyen()
-datasets = [nguyen.create_dataset(name) for name in ["NG-1", "NG-8"]]
-for dataset in datasets:
-    dataset.budget = 2000
+datasets = [nguyen.create_dataset(name).replace(budget=2000) for name in ["NG-1", "NG-8"]]
 
 proged = ProGED()
 grid = ExperimentGrid(datasets=datasets, approaches=[proged], num_experiments=2, results_dir=str(OUT / "nguyen"))
@@ -38,9 +36,9 @@ for result in grid.load_results("NG-8", proged.name):
 # ------------------------------------------------- Approaches that adapt once -----------------------------------
 # EDHiE trains a model on the symbol library before it searches. Each (approach, dataset) pair gets a state file;
 # these two datasets share their symbols, so they share one trained model, adapted once.
-two_variables = [nguyen.create_dataset(name) for name in nguyen.list_datasets(num_variables=2, verbose=False)]
-for dataset in two_variables:
-    dataset.budget = 2000
+two_variables = [
+    nguyen.create_dataset(name).replace(budget=2000) for name in nguyen.list_datasets(num_variables=2, verbose=False)
+]
 
 edhie = EDHiE(
     num_expressions=5000, epochs=5, verbose=False

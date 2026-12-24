@@ -1,3 +1,8 @@
+---
+hide:
+  - navigation
+---
+
 # Citations
 
 This page lists how to cite SRToolkit and the publications behind the benchmarks and approaches

@@ -107,3 +107,9 @@
         width: 11rem;
     }
 }
+
+/* Tables without column titles (e.g. the facts on the Approaches page): Markdown still needs a
+   header row, so hide it when all its cells are empty. */
+.md-typeset table:not([class]) thead:not(:has(th:not(:empty))) {
+    display: none;
+}

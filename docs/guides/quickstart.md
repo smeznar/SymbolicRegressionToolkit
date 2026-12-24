@@ -42,8 +42,8 @@ from SRToolkit.approaches import ProGED
 from SRToolkit.dataset import Nguyen
 from SRToolkit.utils import simplify
 
-dataset = Nguyen().create_dataset("NG-1")  # y = x + x^2 + x^3
-dataset.budget = 5000  # each run ends after 5000 evaluations at the latest
+# y = x + x^2 + x^3; each run ends after 5000 evaluations at the latest
+dataset = Nguyen().create_dataset("NG-1").replace(budget=5000)
 
 results = dataset.evaluate_approach(ProGED(), num_experiments=3, initial_seed=0)
 

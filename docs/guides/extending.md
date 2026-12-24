@@ -190,8 +190,7 @@ from SRToolkit.dataset import Nguyen
 
 from my_extensions import StopOnStagnation
 
-dataset = Nguyen().create_dataset("NG-6")
-dataset.budget = 3000
+dataset = Nguyen().create_dataset("NG-6").replace(budget=3000)
 results = dataset.evaluate_approach(
     ProGED(), num_experiments=1, initial_seed=0, verbose=False, callbacks=[StopOnStagnation(patience=300)]
 )

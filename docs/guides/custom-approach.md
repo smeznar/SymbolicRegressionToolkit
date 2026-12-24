@@ -53,8 +53,7 @@ class RandomSearch(Approach):
 ```python
 from SRToolkit.dataset import Nguyen
 
-dataset = Nguyen().create_dataset("NG-8")  # y = sqrt(x)
-dataset.budget = 2000
+dataset = Nguyen().create_dataset("NG-8").replace(budget=2000)  # y = sqrt(x)
 results = dataset.evaluate_approach(RandomSearch(), num_experiments=3, initial_seed=0, verbose=False)
 for result in results:
     print(result.best_expr, result.evaluation_calls, result.skips)
@@ -348,8 +347,7 @@ class GrammarSearch(Approach):
 ```
 
 ```python
-dataset = Nguyen().create_dataset("NG-8")
-dataset.budget = 500
+dataset = Nguyen().create_dataset("NG-8").replace(budget=500)
 results = dataset.evaluate_approach(GrammarSearch(), num_experiments=2, adaptation_path="grammar.json")
 ```
 
@@ -408,6 +406,7 @@ class MyNeuralSearch(Approach):
 - Run it next to the built-in approaches on whole benchmarks: [Running Experiments](experiments.md).
 - Sample expressions from your own grammar: [Grammar-Guided Generation](grammars.md).
 - Give the approach to others as a bundle: [Sharing](sharing.md).
+- Have it listed with the others: [Approaches](../approaches.md#add-an-approach).
 - Complete scripts: [`examples/custom_approach_random_search.py`](https://github.com/smeznar/SymbolicRegressionToolkit/blob/master/examples/custom_approach_random_search.py),
   [`examples/custom_approach_step_interface.py`](https://github.com/smeznar/SymbolicRegressionToolkit/blob/master/examples/custom_approach_step_interface.py)
   and [`examples/custom_approach_single_pass.py`](https://github.com/smeznar/SymbolicRegressionToolkit/blob/master/examples/custom_approach_single_pass.py).

@@ -33,7 +33,7 @@ print("Fresh data:", nguyen.create_dataset("NG-5", n_samples=500, seed=1).X.shap
 
 # ------------------------------------------------- Running an approach ------------------------------------------
 # Each experiment stops at the success threshold or when the budget runs out (100 000 for Nguyen; lowered here).
-dataset.budget = 2000
+dataset = dataset.replace(budget=2000)
 results = dataset.evaluate_approach(ProGED(), num_experiments=3, initial_seed=0, top_k=20)
 results.print_results()
 

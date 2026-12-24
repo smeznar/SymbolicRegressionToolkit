@@ -85,7 +85,7 @@ error falls below the dataset's `success_threshold` or its `budget` runs out
 ```python
 from SRToolkit.approaches import ProGED
 
-dataset.budget = 2000
+dataset = dataset.replace(budget=2000)
 results = dataset.evaluate_approach(ProGED(), num_experiments=5, initial_seed=0, top_k=20)
 ```
 
@@ -100,7 +100,7 @@ limit it reaches:
 ```python
 from SRToolkit.utils.types import Budget
 
-dataset.budget = Budget(scored=2000, time=3600)
+dataset = dataset.replace(budget=Budget(scored=2000, time=3600))
 ```
 
 This stops a run after 2000 distinct expressions were scored, or after an hour. Compare approaches

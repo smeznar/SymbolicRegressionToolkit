@@ -14,8 +14,7 @@ on new data. The examples use three runs of ProGED on Nguyen-6:
 from SRToolkit.approaches import ProGED
 from SRToolkit.dataset import Nguyen
 
-dataset = Nguyen().create_dataset("NG-6")  # y = sin(x) + sin(x + x^2)
-dataset.budget = 2000
+dataset = Nguyen().create_dataset("NG-6").replace(budget=2000)  # y = sin(x) + sin(x + x^2)
 results = dataset.evaluate_approach(ProGED(), num_experiments=3, initial_seed=0, verbose=False)
 ```
 

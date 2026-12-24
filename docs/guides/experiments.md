@@ -17,9 +17,7 @@ from SRToolkit.dataset import Nguyen
 from SRToolkit.experiments import ExperimentGrid
 
 nguyen = Nguyen()
-datasets = [nguyen.create_dataset(name) for name in ["NG-1", "NG-8"]]
-for dataset in datasets:
-    dataset.budget = 2000
+datasets = [nguyen.create_dataset(name).replace(budget=2000) for name in ["NG-1", "NG-8"]]
 
 proged = ProGED()
 grid = ExperimentGrid(
