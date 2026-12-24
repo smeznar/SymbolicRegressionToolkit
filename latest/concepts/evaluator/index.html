@@ -4110,7 +4110,8 @@ read.</p>
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;evaluate_expr&lt;/span&gt;" href="../../references/evaluation/evaluator/#SRToolkit.evaluation.evaluator.Evaluator.evaluate_expr">evaluate_expr</a>, so that the budget and the
 history cover all of them. Reading the targets <code>y</code> is allowed but discouraged, because the budget
 does not limit what an approach computes from them. Read them only for what <code>evaluate_expr</code> cannot
-give, e.g. to scale proposals or as the input of a pretrained model, not to score expressions.</p>
+give, e.g. to scale proposals or as the input of a pretrained model, not to score expressions. A method that computes its expressions
+from the targets at once is a <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.approaches.approach&lt;/span&gt;" href="../../references/approaches/approach/#SRToolkit.approaches.approach">single-pass approach</a>.</p>
 <p>Such reads are recorded: <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;EvalResult&lt;/span&gt;
 
 

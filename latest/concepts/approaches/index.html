@@ -1359,10 +1359,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#SRToolkit.approaches.approach--two-ways-to-implement-the-search" class="md-nav__link">
+  <a href="#SRToolkit.approaches.approach--three-ways-to-implement-the-search" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Two ways to implement the search
+        Three ways to implement the search
       
     </span>
   </a>
@@ -1396,6 +1396,28 @@
     <span class="md-ellipsis">
       
         Skips
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#SRToolkit.approaches.approach--single-pass-approaches" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Single-pass approaches
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#SRToolkit.approaches.approach--constants-an-approach-fitted" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Constants an approach fitted
       
     </span>
   </a>
@@ -3643,10 +3665,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#SRToolkit.approaches.approach--two-ways-to-implement-the-search" class="md-nav__link">
+  <a href="#SRToolkit.approaches.approach--three-ways-to-implement-the-search" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Two ways to implement the search
+        Three ways to implement the search
       
     </span>
   </a>
@@ -3680,6 +3702,28 @@
     <span class="md-ellipsis">
       
         Skips
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#SRToolkit.approaches.approach--single-pass-approaches" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Single-pass approaches
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#SRToolkit.approaches.approach--constants-an-approach-fitted" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Constants an approach fitted
       
     </span>
   </a>
@@ -3784,10 +3828,23 @@ calling <code>super().from_dict</code>:</p>
 </code></pre></div>
 <p><strong>Overriding <code>to_dict</code>.</strong> This is rarely needed. If you do, start from <code>super().to_dict()</code> and
 change its entries, so the result keeps <code>name</code> and <code>approach_class</code> and stays JSON-safe.</p>
-<h2 id="SRToolkit.approaches.approach--two-ways-to-implement-the-search">Two ways to implement the search</h2>
-<p>An approach implements either <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;search&lt;/span&gt;" href="../../references/approaches/approach/#SRToolkit.approaches.approach.Approach.search">search</a>, its own
-loop that calls <code>evaluate_expr</code> until <code>should_stop</code>, or the <strong>step interface</strong>, in which the
-framework runs the loop:</p>
+<h2 id="SRToolkit.approaches.approach--three-ways-to-implement-the-search">Three ways to implement the search</h2>
+<p>An approach implements one of:</p>
+<ul>
+<li><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;search&lt;/span&gt;" href="../../references/approaches/approach/#SRToolkit.approaches.approach.Approach.search">search</a>: its own loop that calls
+  <code>evaluate_expr</code> until <code>should_stop</code>;</li>
+<li>the <strong>step interface</strong>: the framework runs the loop and the approach proposes expressions and
+  learns from their results;</li>
+<li><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;propose&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-abstractmethod&quot;&gt;&lt;code&gt;abstractmethod&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt;" href="../../references/approaches/approach/#SRToolkit.approaches.approach.SinglePassApproach.propose">propose</a> of a
+  <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SinglePassApproach&lt;/span&gt;" href="../../references/approaches/approach/#SRToolkit.approaches.approach.SinglePassApproach">SinglePassApproach</a>: it computes its
+  expressions from the data at once (see Single-pass approaches below).</li>
+</ul>
+<p>The step interface consists of:</p>
 <ul>
 <li><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;start&lt;/span&gt;" href="../../references/approaches/approach/#SRToolkit.approaches.approach.Approach.start">start</a><code>(se, seed)</code> seeds the random
   generators and returns a new search state (e.g. no population yet);</li>
@@ -3818,17 +3875,18 @@ the framework evaluates: <code>start</code>, <code>ask</code> and <code>tell</co
 evaluation falls in a step, which an interrupt lets finish and a snapshot never splits.</p>
 <h2 id="SRToolkit.approaches.approach--which-one-to-implement">Which one to implement</h2>
 <p><code>search</code> is the simpler choice: write the loop as you would anyway, or call a library that runs
-its own. Its runs write checkpoints like any other, so their results survive a crash, but a
-stopped run starts again from the beginning.</p>
+its own. For a method that reads the targets and returns its answer, such as sparse regression or a
+pretrained transformer, use <code>SinglePassApproach</code>. Runs of both write checkpoints like any other,
+so their results survive a crash, but a stopped run starts again from the beginning.</p>
 <p>The step interface takes more work, since the search state is passed between calls. In return,
 a stopped or crashed run continues from its last snapshot and finds the same models as a run
 that was never stopped (see <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.evaluation.evaluator&lt;/span&gt;" href="../../references/evaluation/evaluator/#SRToolkit.evaluation.evaluator">Checkpoints</a>), provided <code>ask</code>
 and <code>tell</code> depend only on the state, the adapted approach object and the global random states
 (Python, NumPy, PyTorch), which the framework saves. A random generator of the approach's own
 (e.g. a <code>numpy.random.Generator</code>) therefore belongs in the state, not on the object.</p>
-<p>Worked examples of both: <code>examples/custom_approach_random_search.py</code> (<code>search</code>) and
-<code>examples/custom_approach_step_interface.py</code> (the step interface, with an extended run) in the
-repository.</p>
+<p>Worked examples in the repository: <code>examples/custom_approach_random_search.py</code> (<code>search</code>),
+<code>examples/custom_approach_step_interface.py</code> (the step interface, with an extended run) and
+<code>examples/custom_approach_single_pass.py</code> (<code>propose</code>).</p>
 <h2 id="SRToolkit.approaches.approach--the-step-loop">The step loop</h2>
 <p>For a step approach, the framework runs this loop (this is what the inherited <code>search</code> does).
 An approach that overrides <code>search</code> runs its own loop instead, and <code>start</code>, <code>ask</code> and
@@ -3854,14 +3912,15 @@ An approach that overrides <code>search</code> runs its own loop instead, and <c
 <a id="SRToolkit.approaches.approach--__codelineno-2-19" name="SRToolkit.approaches.approach--__codelineno-2-19" href="#SRToolkit.approaches.approach--__codelineno-2-19"></a>                <span class="k">continue</span>
 <a id="SRToolkit.approaches.approach--__codelineno-2-20" name="SRToolkit.approaches.approach--__codelineno-2-20" href="#SRToolkit.approaches.approach--__codelineno-2-20"></a>            <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">candidate</span><span class="p">,</span> <span class="n">Candidate</span><span class="p">):</span>  <span class="c1"># a token list or an Expression</span>
 <a id="SRToolkit.approaches.approach--__codelineno-2-21" name="SRToolkit.approaches.approach--__codelineno-2-21" href="#SRToolkit.approaches.approach--__codelineno-2-21"></a>                <span class="n">candidate</span> <span class="o">=</span> <span class="n">Candidate</span><span class="p">(</span><span class="n">candidate</span><span class="p">)</span>
-<a id="SRToolkit.approaches.approach--__codelineno-2-22" name="SRToolkit.approaches.approach--__codelineno-2-22" href="#SRToolkit.approaches.approach--__codelineno-2-22"></a>            <span class="k">if</span> <span class="n">candidate</span><span class="o">.</span><span class="n">skip</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-<a id="SRToolkit.approaches.approach--__codelineno-2-23" name="SRToolkit.approaches.approach--__codelineno-2-23" href="#SRToolkit.approaches.approach--__codelineno-2-23"></a>                <span class="n">results</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">se</span><span class="o">.</span><span class="n">evaluate_expr</span><span class="p">(</span><span class="n">candidate</span><span class="o">.</span><span class="n">expr</span><span class="p">))</span>
-<a id="SRToolkit.approaches.approach--__codelineno-2-24" name="SRToolkit.approaches.approach--__codelineno-2-24" href="#SRToolkit.approaches.approach--__codelineno-2-24"></a>            <span class="k">else</span><span class="p">:</span>  <span class="c1"># a skip: looked up without evaluating it (None if never evaluated) and counted</span>
-<a id="SRToolkit.approaches.approach--__codelineno-2-25" name="SRToolkit.approaches.approach--__codelineno-2-25" href="#SRToolkit.approaches.approach--__codelineno-2-25"></a>                <span class="n">results</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">se</span><span class="o">.</span><span class="n">count_skip</span><span class="p">(</span><span class="n">candidate</span><span class="o">.</span><span class="n">skip</span><span class="p">,</span> <span class="n">candidate</span><span class="o">.</span><span class="n">expr</span><span class="p">))</span>
-<a id="SRToolkit.approaches.approach--__codelineno-2-26" name="SRToolkit.approaches.approach--__codelineno-2-26" href="#SRToolkit.approaches.approach--__codelineno-2-26"></a>    <span class="n">approach</span><span class="o">.</span><span class="n">tell</span><span class="p">(</span><span class="n">se</span><span class="p">,</span> <span class="n">state</span><span class="p">,</span> <span class="n">candidates</span><span class="p">[:</span> <span class="nb">len</span><span class="p">(</span><span class="n">results</span><span class="p">)],</span> <span class="n">results</span><span class="p">)</span>
-<a id="SRToolkit.approaches.approach--__codelineno-2-27" name="SRToolkit.approaches.approach--__codelineno-2-27" href="#SRToolkit.approaches.approach--__codelineno-2-27"></a>    <span class="n">complete</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">results</span><span class="p">)</span> <span class="o">==</span> <span class="nb">len</span><span class="p">(</span><span class="n">candidates</span><span class="p">)</span>
-<a id="SRToolkit.approaches.approach--__codelineno-2-28" name="SRToolkit.approaches.approach--__codelineno-2-28" href="#SRToolkit.approaches.approach--__codelineno-2-28"></a><span class="k">if</span> <span class="n">snapshots</span> <span class="ow">and</span> <span class="n">stepped</span> <span class="ow">and</span> <span class="n">complete</span><span class="p">:</span>  <span class="c1"># when the loop ends normally, unless its last step was cut</span>
-<a id="SRToolkit.approaches.approach--__codelineno-2-29" name="SRToolkit.approaches.approach--__codelineno-2-29" href="#SRToolkit.approaches.approach--__codelineno-2-29"></a>    <span class="n">se</span><span class="o">.</span><span class="n">save_snapshot</span><span class="p">(</span><span class="n">approach</span><span class="o">.</span><span class="n">dump_search_state</span><span class="p">(</span><span class="n">state</span><span class="p">))</span>
+<a id="SRToolkit.approaches.approach--__codelineno-2-22" name="SRToolkit.approaches.approach--__codelineno-2-22" href="#SRToolkit.approaches.approach--__codelineno-2-22"></a>            <span class="c1"># A candidate with values is evaluated or looked up with them (see Constants an approach fitted).</span>
+<a id="SRToolkit.approaches.approach--__codelineno-2-23" name="SRToolkit.approaches.approach--__codelineno-2-23" href="#SRToolkit.approaches.approach--__codelineno-2-23"></a>            <span class="k">if</span> <span class="n">candidate</span><span class="o">.</span><span class="n">skip</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+<a id="SRToolkit.approaches.approach--__codelineno-2-24" name="SRToolkit.approaches.approach--__codelineno-2-24" href="#SRToolkit.approaches.approach--__codelineno-2-24"></a>                <span class="n">results</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">se</span><span class="o">.</span><span class="n">evaluate_expr</span><span class="p">(</span><span class="n">candidate</span><span class="o">.</span><span class="n">expr</span><span class="p">))</span>
+<a id="SRToolkit.approaches.approach--__codelineno-2-25" name="SRToolkit.approaches.approach--__codelineno-2-25" href="#SRToolkit.approaches.approach--__codelineno-2-25"></a>            <span class="k">else</span><span class="p">:</span>  <span class="c1"># a skip: looked up without evaluating it (None if never evaluated) and counted</span>
+<a id="SRToolkit.approaches.approach--__codelineno-2-26" name="SRToolkit.approaches.approach--__codelineno-2-26" href="#SRToolkit.approaches.approach--__codelineno-2-26"></a>                <span class="n">results</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">se</span><span class="o">.</span><span class="n">count_skip</span><span class="p">(</span><span class="n">candidate</span><span class="o">.</span><span class="n">skip</span><span class="p">,</span> <span class="n">candidate</span><span class="o">.</span><span class="n">expr</span><span class="p">))</span>
+<a id="SRToolkit.approaches.approach--__codelineno-2-27" name="SRToolkit.approaches.approach--__codelineno-2-27" href="#SRToolkit.approaches.approach--__codelineno-2-27"></a>    <span class="n">approach</span><span class="o">.</span><span class="n">tell</span><span class="p">(</span><span class="n">se</span><span class="p">,</span> <span class="n">state</span><span class="p">,</span> <span class="n">candidates</span><span class="p">[:</span> <span class="nb">len</span><span class="p">(</span><span class="n">results</span><span class="p">)],</span> <span class="n">results</span><span class="p">)</span>
+<a id="SRToolkit.approaches.approach--__codelineno-2-28" name="SRToolkit.approaches.approach--__codelineno-2-28" href="#SRToolkit.approaches.approach--__codelineno-2-28"></a>    <span class="n">complete</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">results</span><span class="p">)</span> <span class="o">==</span> <span class="nb">len</span><span class="p">(</span><span class="n">candidates</span><span class="p">)</span>
+<a id="SRToolkit.approaches.approach--__codelineno-2-29" name="SRToolkit.approaches.approach--__codelineno-2-29" href="#SRToolkit.approaches.approach--__codelineno-2-29"></a><span class="k">if</span> <span class="n">snapshots</span> <span class="ow">and</span> <span class="n">stepped</span> <span class="ow">and</span> <span class="n">complete</span><span class="p">:</span>  <span class="c1"># when the loop ends normally, unless its last step was cut</span>
+<a id="SRToolkit.approaches.approach--__codelineno-2-30" name="SRToolkit.approaches.approach--__codelineno-2-30" href="#SRToolkit.approaches.approach--__codelineno-2-30"></a>    <span class="n">se</span><span class="o">.</span><span class="n">save_snapshot</span><span class="p">(</span><span class="n">approach</span><span class="o">.</span><span class="n">dump_search_state</span><span class="p">(</span><span class="n">state</span><span class="p">))</span>
 </code></pre></div>
 <p>Snapshots fall between steps, where nothing is half done. None is taken after an exception or
 after a step that a stop cut short (its <code>tell</code> saw only part of its results), so that an
@@ -3885,6 +3944,46 @@ the run (see <a class="autorefs autorefs-internal" title="&lt;code class=&quot;d
   so <code>tell</code> still gets its model if it was evaluated before;</li>
 <li><code>None</code> for something that is not an expression, counted as <code>"not_expression"</code>.</li>
 </ul>
+<h2 id="SRToolkit.approaches.approach--single-pass-approaches">Single-pass approaches</h2>
+<p>A <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SinglePassApproach&lt;/span&gt;" href="../../references/approaches/approach/#SRToolkit.approaches.approach.SinglePassApproach">SinglePassApproach</a> implements only
+<code>propose(X, y, seed)</code>, which returns its expressions, the most promising first. The framework
+submits them to the evaluator until it stops, so the budget caps how many are scored, and the
+ranking picks the best. Everything else (results, test scores, grids, bundles) works as for any
+other approach. Its results have <code>single_pass=True</code> and <code>targets_accessed=True</code>.</p>
+<p>The budget does not cover what <code>propose</code> computes from <code>y</code>, so do not compare these runs with
+those of <code>search</code> or step approaches by the number of evaluations. Compare their final error,
+success and wall time instead, and state that they are single-pass. An approach that tries many
+expressions one after another should implement <code>search</code> or the step interface, so that its
+evaluations are counted.</p>
+<p><code>propose</code> gets only the data. What else it needs of the task (the symbol library, the bounds of
+the constants, ...) comes through <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;adapt&lt;/span&gt;" href="../../references/approaches/approach/#SRToolkit.approaches.approach.Approach.adapt">adapt</a>: store it
+there and set <code>adaptation_scope</code> to <code>"experiment"</code>, or to <code>"once"</code> if the state is only
+shared between identical tasks.</p>
+<p>The approach has no step interface, so a stopped run starts again and cannot be extended.
+A limit on time is checked only between submissions: it does not interrupt <code>propose</code>.</p>
+<h2 id="SRToolkit.approaches.approach--constants-an-approach-fitted">Constants an approach fitted</h2>
+<p>An approach that has values for the constants of an expression passes them along:
+<code>Candidate(["C", "*", "X_0", "+", "C"], values=[2.0, 0.5])</code>. By default they are where the
+evaluator starts its fit, moved into the task's bounds if they lie outside. With <code>fixed=True</code> the
+expression is scored with exactly these values, also outside the bounds, and they are not refitted
+after the run. <code>ask</code> and <code>propose</code> can return such candidates; an approach with its own
+<code>search</code> gives <code>evaluate_expr</code> an <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Expression&lt;/span&gt;" href="../../references/utils/expression/#SRToolkit.utils.expression.Expression">Expression</a> with
+specs instead (see <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.utils.free_constants&lt;/span&gt;" href="../../references/utils/free_constants/#SRToolkit.utils.free_constants">free_constants</a>).</p>
+<p>Constants with values count toward the limit on constants, fixed ones too. Raise the dataset's
+<code>max_constants</code> (default 8) for approaches that return long sums, or these are rejected.</p>
+<p>An approach does not need to fit constants itself: the evaluator fits those of a candidate without
+values. If it needs the fit to choose what to return, it can use an
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.evaluation.parameter_estimator&lt;/span&gt;" href="../../references/evaluation/parameter_estimator/#SRToolkit.evaluation.parameter_estimator">estimator</a> in <code>propose</code>:</p>
+<div class="highlight"><pre><span></span><code><a id="SRToolkit.approaches.approach--__codelineno-3-1" name="SRToolkit.approaches.approach--__codelineno-3-1" href="#SRToolkit.approaches.approach--__codelineno-3-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.evaluation</span><span class="w"> </span><span class="kn">import</span> <span class="n">LevenbergMarquardt</span>
+<a id="SRToolkit.approaches.approach--__codelineno-3-2" name="SRToolkit.approaches.approach--__codelineno-3-2" href="#SRToolkit.approaches.approach--__codelineno-3-2"></a>
+<a id="SRToolkit.approaches.approach--__codelineno-3-3" name="SRToolkit.approaches.approach--__codelineno-3-3" href="#SRToolkit.approaches.approach--__codelineno-3-3"></a><span class="n">error</span><span class="p">,</span> <span class="n">values</span> <span class="o">=</span> <span class="n">LevenbergMarquardt</span><span class="p">(</span><span class="n">X</span><span class="p">,</span> <span class="n">y</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_library</span><span class="p">,</span> <span class="n">seed</span><span class="o">=</span><span class="n">seed</span><span class="p">)</span><span class="o">.</span><span class="n">estimate_parameters</span><span class="p">(</span><span class="n">expr</span><span class="p">)</span>
+<a id="SRToolkit.approaches.approach--__codelineno-3-4" name="SRToolkit.approaches.approach--__codelineno-3-4" href="#SRToolkit.approaches.approach--__codelineno-3-4"></a><span class="n">candidate</span> <span class="o">=</span> <span class="n">Candidate</span><span class="p">(</span><span class="n">expr</span><span class="p">,</span> <span class="n">values</span><span class="o">=</span><span class="n">values</span><span class="p">,</span> <span class="n">fixed</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+</code></pre></div>
+<p>This estimator uses the bounds [-5, 5]; pass the task's as <code>default_constant</code> if they differ.</p>
+<p>To fit constants in another way, e.g. with a penalty that pushes the coefficients of unneeded terms
+to zero, as in sparse regression, write your own estimator (see <em>Writing an estimator</em> in
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.evaluation.parameter_estimator&lt;/span&gt;" href="../../references/evaluation/parameter_estimator/#SRToolkit.evaluation.parameter_estimator">parameter_estimator</a>). An estimator only finds values:
+removing the terms whose coefficients are close to zero is up to the approach.</p>
 
 
 

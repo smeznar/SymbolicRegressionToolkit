@@ -3548,12 +3548,16 @@
           –
           <div class="doc-md-description">
             <p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Approach&lt;/span&gt;" href="approach/#SRToolkit.approaches.approach.Approach">Approach</a> — abstract base class
-for all SR approaches, <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Candidate&lt;/span&gt;
+for all SR approaches,
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SinglePassApproach&lt;/span&gt;" href="approach/#SRToolkit.approaches.approach.SinglePassApproach">SinglePassApproach</a> — base class for
+those that compute their expressions from the data at once,
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Candidate&lt;/span&gt;
 
 
   &lt;span class=&quot;doc doc-labels&quot;&gt;
       &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt;" href="approach/#SRToolkit.approaches.approach.Candidate">Candidate</a>, and
+  &lt;/span&gt;" href="approach/#SRToolkit.approaches.approach.Candidate">Candidate</a> — a proposed expression, optionally
+with values for its constants, and
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;check_dependencies&lt;/span&gt;" href="approach/#SRToolkit.approaches.approach.check_dependencies">check_dependencies</a>, which an approach
 calls to fail early when its optional dependencies are missing.</p>
           </div>
