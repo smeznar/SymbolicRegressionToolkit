@@ -3906,7 +3906,8 @@ and of each top model:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>4
 </code></pre></div>
 <p>The data is saved with the results and shown by <code>print_results</code>; override <code>format_eval_result</code>
-and <code>format_model_result</code> to change how. See <a href="../../concepts/results/">Results</a>.</p>
+and <code>format_model_result</code> to change how. Add a <code>sort_key</code> that returns <code>data["length"]</code> to sort models
+with <code>top_models(by="ExpressionLength")</code>. See <a href="../../concepts/results/">Results</a>.</p>
 <h2 id="an-expression-constraint">An expression constraint</h2>
 <p>A constraint checks an expression before it is scored (<code>pre_check</code>, from its tokens) or after
 (<code>post_check</code>, from the fitted model). This one requires the fitted model to increase along given

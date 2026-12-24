@@ -3778,15 +3778,20 @@ with its tokens, error, fitted constants and status:</p>
 <a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>sin(X_0) 0.697 [] ok
 <a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>sin((X_0)) 0.697 [] ok
 </code></pre></div>
+<p><code>by=</code> sorts them by something else: the name of an augmentation, such as the score on a test split, a
+function of the model, or a list of these. The result itself stays as it is.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="n">result</span><span class="o">.</span><span class="n">top_models</span><span class="p">(</span><span class="mi">3</span><span class="p">,</span> <span class="n">by</span><span class="o">=</span><span class="s2">"test_rmse"</span><span class="p">)</span>                    <span class="c1"># needs a dataset with a test split</span>
+<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="n">result</span><span class="o">.</span><span class="n">top_models</span><span class="p">(</span><span class="mi">3</span><span class="p">,</span> <span class="n">by</span><span class="o">=</span><span class="k">lambda</span> <span class="n">model</span><span class="p">:</span> <span class="nb">len</span><span class="p">(</span><span class="n">model</span><span class="o">.</span><span class="n">expr</span><span class="p">))</span>  <span class="c1"># the shortest models</span>
+</code></pre></div>
 <p><code>pareto_front()</code> trades error against length: each model on it is the best of its length and
 better than every shorter one.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="k">for</span> <span class="n">model</span> <span class="ow">in</span> <span class="n">result</span><span class="o">.</span><span class="n">pareto_front</span><span class="p">():</span>
-<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>    <span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">model</span><span class="o">.</span><span class="n">expr</span><span class="p">),</span> <span class="s2">""</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">model</span><span class="o">.</span><span class="n">expr</span><span class="p">),</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">model</span><span class="o">.</span><span class="n">error</span><span class="si">:</span><span class="s2">.3g</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="k">for</span> <span class="n">model</span> <span class="ow">in</span> <span class="n">result</span><span class="o">.</span><span class="n">pareto_front</span><span class="p">():</span>
+<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>    <span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">model</span><span class="o">.</span><span class="n">expr</span><span class="p">),</span> <span class="s2">""</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">model</span><span class="o">.</span><span class="n">expr</span><span class="p">),</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">model</span><span class="o">.</span><span class="n">error</span><span class="si">:</span><span class="s2">.3g</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
 </code></pre></div>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>1 X_0 11.6
-<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>3 X_0-X_0 0.979
-<a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a>4 sin(X_0) 0.697
-<a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a>21 sin(X_0+(sin(X_0+X_0/X_0))/(X_0+X_0)) 0.694
+<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>1 X_0 11.6
+<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>3 X_0-X_0 0.979
+<a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a>4 sin(X_0) 0.697
+<a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a>21 sin(X_0+(sin(X_0+X_0/X_0))/(X_0+X_0)) 0.694
 </code></pre></div>
 <p>These are the errors after the run: once a search ends, its best expressions are fitted again more
 thoroughly than the search can afford, which can change their order and turn the run into a success
@@ -3800,24 +3805,24 @@ error the search found as <code>search_error</code>.</p>
 <h2 id="how-fast-the-search-improved">How fast the search improved</h2>
 <p>Every evaluation is numbered, so a run can be read as an anytime curve, which uses the errors the
 search found:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="nb">print</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">best_so_far</span><span class="p">()[:</span><span class="mi">4</span><span class="p">])</span>         <span class="c1"># (call, model index) at each improvement</span>
-<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="nb">print</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">best_error_within</span><span class="p">([</span><span class="mi">10</span><span class="p">,</span> <span class="mi">100</span><span class="p">,</span> <span class="mi">1000</span><span class="p">]))</span>
-<a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a><span class="nb">print</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">calls_to_threshold</span><span class="p">(</span><span class="mf">0.7</span><span class="p">))</span>   <span class="c1"># first call below an error of 0.7</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="nb">print</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">best_so_far</span><span class="p">()[:</span><span class="mi">4</span><span class="p">])</span>         <span class="c1"># (call, model index) at each improvement</span>
+<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="nb">print</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">best_error_within</span><span class="p">([</span><span class="mi">10</span><span class="p">,</span> <span class="mi">100</span><span class="p">,</span> <span class="mi">1000</span><span class="p">]))</span>
+<a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a><span class="nb">print</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">calls_to_threshold</span><span class="p">(</span><span class="mf">0.7</span><span class="p">))</span>   <span class="c1"># first call below an error of 0.7</span>
 </code></pre></div>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>[(1, 0), (2, 1), (11, 10), (29, 28)]
-<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>[1.37529066 0.69791272 0.69700209]
-<a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a>29
+<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>[(1, 0), (2, 1), (11, 10), (29, 28)]
+<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>[1.37529066 0.69791272 0.69700209]
+<a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a>29
 </code></pre></div>
 <p><code>calls_to_threshold()</code> without an argument uses the success threshold. It returns <code>None</code> when
 the run never got there: when averaging over runs, treat that as "more than the budget", not as
 missing.</p>
 <p>By default these methods count the calls to <code>evaluate_expr</code>. <code>counts</code> gives the length of the run
 in every count, and <code>count=</code> chooses another one:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="nb">print</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">counts</span><span class="p">)</span>
-<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="nb">print</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">calls_to_threshold</span><span class="p">(</span><span class="mf">0.7</span><span class="p">,</span> <span class="n">count</span><span class="o">=</span><span class="s2">"generated"</span><span class="p">))</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="nb">print</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">counts</span><span class="p">)</span>
+<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a><span class="nb">print</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">calls_to_threshold</span><span class="p">(</span><span class="mf">0.7</span><span class="p">,</span> <span class="n">count</span><span class="o">=</span><span class="s2">"generated"</span><span class="p">))</span>
 </code></pre></div>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>{'generated': 4357, 'proposed': 2000, 'unique': 2000, 'scored': 2000, 'steps': 4357}
-<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a>50
+<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>{'generated': 4357, 'proposed': 2000, 'unique': 2000, 'scored': 2000, 'steps': 4357}
+<a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a>50
 </code></pre></div>
 <p>ProGED generated 4357 samples for its 2000 evaluations and skipped the rest, nearly all because it had
 evaluated them before (<code>result.skips</code> counts them by reason). The error fell below 0.7 at the 29th evaluation, which was
@@ -3826,19 +3831,19 @@ the 50th sample. The counts are explained in <a class="autorefs autorefs-interna
 <p>Each evaluated expression gets a status: <code>ok</code>, <code>invalid</code> (does not parse), <code>rejected</code> (breaks a
 required constraint), <code>undefined</code> (no finite error, e.g. <code>log</code> of a negative number) or <code>error</code>
 (the evaluation itself failed).</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="n">counts</span> <span class="o">=</span> <span class="n">result</span><span class="o">.</span><span class="n">status_counts</span><span class="p">()</span>
-<a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a><span class="nb">print</span><span class="p">(</span><span class="n">counts</span><span class="p">)</span>
-<a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a><span class="n">validity</span> <span class="o">=</span> <span class="mi">1</span> <span class="o">-</span> <span class="n">counts</span><span class="p">[</span><span class="s2">"invalid"</span><span class="p">]</span> <span class="o">/</span> <span class="p">(</span><span class="nb">sum</span><span class="p">(</span><span class="n">counts</span><span class="o">.</span><span class="n">values</span><span class="p">())</span> <span class="o">-</span> <span class="n">counts</span><span class="p">[</span><span class="s2">"error"</span><span class="p">])</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="n">counts</span> <span class="o">=</span> <span class="n">result</span><span class="o">.</span><span class="n">status_counts</span><span class="p">()</span>
+<a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a><span class="nb">print</span><span class="p">(</span><span class="n">counts</span><span class="p">)</span>
+<a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a><span class="n">validity</span> <span class="o">=</span> <span class="mi">1</span> <span class="o">-</span> <span class="n">counts</span><span class="p">[</span><span class="s2">"invalid"</span><span class="p">]</span> <span class="o">/</span> <span class="p">(</span><span class="nb">sum</span><span class="p">(</span><span class="n">counts</span><span class="o">.</span><span class="n">values</span><span class="p">())</span> <span class="o">-</span> <span class="n">counts</span><span class="p">[</span><span class="s2">"error"</span><span class="p">])</span>
 </code></pre></div>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>{'ok': 1203, 'invalid': 0, 'rejected': 0, 'undefined': 797, 'error': 0}
+<div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a>{'ok': 1203, 'invalid': 0, 'rejected': 0, 'undefined': 797, 'error': 0}
 </code></pre></div>
 <p>ProGED samples from a grammar, so all its proposals parse and its validity is 1.
 The statuses are explained in <a href="../../concepts/evaluator/">The evaluator</a>.</p>
 <h2 id="saving-and-loading">Saving and loading</h2>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.evaluation</span><span class="w"> </span><span class="kn">import</span> <span class="n">Results</span>
-<a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a>
-<a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a><span class="n">results</span><span class="o">.</span><span class="n">save</span><span class="p">(</span><span class="s2">"ng6.json"</span><span class="p">)</span>
-<a id="__codelineno-13-4" name="__codelineno-13-4" href="#__codelineno-13-4"></a><span class="n">results</span> <span class="o">=</span> <span class="n">Results</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="s2">"ng6.json"</span><span class="p">)</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.evaluation</span><span class="w"> </span><span class="kn">import</span> <span class="n">Results</span>
+<a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a>
+<a id="__codelineno-14-3" name="__codelineno-14-3" href="#__codelineno-14-3"></a><span class="n">results</span><span class="o">.</span><span class="n">save</span><span class="p">(</span><span class="s2">"ng6.json"</span><span class="p">)</span>
+<a id="__codelineno-14-4" name="__codelineno-14-4" href="#__codelineno-14-4"></a><span class="n">results</span> <span class="o">=</span> <span class="n">Results</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="s2">"ng6.json"</span><span class="p">)</span>
 </code></pre></div>
 <p>A run with a checkpoint can also be read from its checkpoint file with
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;from_checkpoint&lt;/span&gt;
@@ -3855,36 +3860,38 @@ The statuses are explained in <a href="../../concepts/evaluator/">The evaluator<
   simplified expressions;</li>
 <li><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ExpressionToLatex&lt;/span&gt;" href="../../references/evaluation/result_augmentation/#SRToolkit.evaluation.result_augmentation.ExpressionToLatex">ExpressionToLatex</a>: their LaTeX;</li>
 <li><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;HoldoutMetric&lt;/span&gt;" href="../../references/evaluation/result_augmentation/#SRToolkit.evaluation.result_augmentation.HoldoutMetric">HoldoutMetric</a>: their score on
-  held-out data, e.g. fresh samples from the dataset's input distribution.</li>
+  held-out data, e.g. fresh samples from the dataset's input distribution;</li>
+<li><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ConstraintFilter&lt;/span&gt;" href="../../references/evaluation/result_augmentation/#SRToolkit.evaluation.result_augmentation.ConstraintFilter">ConstraintFilter</a>: whether they satisfy
+  given constraints, checked from the best model down until enough have passed.</li>
 </ul>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.evaluation.result_augmentation</span><span class="w"> </span><span class="kn">import</span> <span class="n">ExpressionSimplifier</span><span class="p">,</span> <span class="n">ExpressionToLatex</span><span class="p">,</span> <span class="n">HoldoutMetric</span>
-<a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a>
-<a id="__codelineno-14-3" name="__codelineno-14-3" href="#__codelineno-14-3"></a><span class="n">X_test</span><span class="p">,</span> <span class="n">y_test</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">resample</span><span class="p">(</span><span class="mi">1000</span><span class="p">,</span> <span class="n">seed</span><span class="o">=</span><span class="mi">123</span><span class="p">)</span>
-<a id="__codelineno-14-4" name="__codelineno-14-4" href="#__codelineno-14-4"></a><span class="n">results</span><span class="o">.</span><span class="n">augment</span><span class="p">([</span>
-<a id="__codelineno-14-5" name="__codelineno-14-5" href="#__codelineno-14-5"></a>    <span class="n">ExpressionSimplifier</span><span class="p">(),</span>
-<a id="__codelineno-14-6" name="__codelineno-14-6" href="#__codelineno-14-6"></a>    <span class="n">ExpressionToLatex</span><span class="p">(),</span>
-<a id="__codelineno-14-7" name="__codelineno-14-7" href="#__codelineno-14-7"></a>    <span class="n">HoldoutMetric</span><span class="p">((</span><span class="n">X_test</span><span class="p">,</span> <span class="n">y_test</span><span class="p">),</span> <span class="n">metric</span><span class="o">=</span><span class="s2">"r2"</span><span class="p">,</span> <span class="n">background_knowledge</span><span class="o">=</span><span class="n">dataset</span><span class="o">.</span><span class="n">background_knowledge</span><span class="p">),</span>
-<a id="__codelineno-14-8" name="__codelineno-14-8" href="#__codelineno-14-8"></a><span class="p">])</span>
-<a id="__codelineno-14-9" name="__codelineno-14-9" href="#__codelineno-14-9"></a><span class="n">results</span><span class="o">.</span><span class="n">print_results</span><span class="p">(</span><span class="n">experiment_number</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.evaluation.result_augmentation</span><span class="w"> </span><span class="kn">import</span> <span class="n">ExpressionSimplifier</span><span class="p">,</span> <span class="n">ExpressionToLatex</span><span class="p">,</span> <span class="n">HoldoutMetric</span>
+<a id="__codelineno-15-2" name="__codelineno-15-2" href="#__codelineno-15-2"></a>
+<a id="__codelineno-15-3" name="__codelineno-15-3" href="#__codelineno-15-3"></a><span class="n">X_test</span><span class="p">,</span> <span class="n">y_test</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">resample</span><span class="p">(</span><span class="mi">1000</span><span class="p">,</span> <span class="n">seed</span><span class="o">=</span><span class="mi">123</span><span class="p">)</span>
+<a id="__codelineno-15-4" name="__codelineno-15-4" href="#__codelineno-15-4"></a><span class="n">results</span><span class="o">.</span><span class="n">augment</span><span class="p">([</span>
+<a id="__codelineno-15-5" name="__codelineno-15-5" href="#__codelineno-15-5"></a>    <span class="n">ExpressionSimplifier</span><span class="p">(),</span>
+<a id="__codelineno-15-6" name="__codelineno-15-6" href="#__codelineno-15-6"></a>    <span class="n">ExpressionToLatex</span><span class="p">(),</span>
+<a id="__codelineno-15-7" name="__codelineno-15-7" href="#__codelineno-15-7"></a>    <span class="n">HoldoutMetric</span><span class="p">((</span><span class="n">X_test</span><span class="p">,</span> <span class="n">y_test</span><span class="p">),</span> <span class="n">metric</span><span class="o">=</span><span class="s2">"r2"</span><span class="p">,</span> <span class="n">background_knowledge</span><span class="o">=</span><span class="n">dataset</span><span class="o">.</span><span class="n">background_knowledge</span><span class="p">),</span>
+<a id="__codelineno-15-8" name="__codelineno-15-8" href="#__codelineno-15-8"></a><span class="p">])</span>
+<a id="__codelineno-15-9" name="__codelineno-15-9" href="#__codelineno-15-9"></a><span class="n">results</span><span class="o">.</span><span class="n">print_results</span><span class="p">(</span><span class="n">experiment_number</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
 </code></pre></div>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a>Dataset: NG-6
-<a id="__codelineno-15-2" name="__codelineno-15-2" href="#__codelineno-15-2"></a>Approach: ProGED
-<a id="__codelineno-15-3" name="__codelineno-15-3" href="#__codelineno-15-3"></a>Best expression: sin(X_0+(sin(X_0+X_0/X_0))/(X_0+X_0))
-<a id="__codelineno-15-4" name="__codelineno-15-4" href="#__codelineno-15-4"></a>Error: 0.6944745824926785
-<a id="__codelineno-15-5" name="__codelineno-15-5" href="#__codelineno-15-5"></a>Evaluated: 2000 expressions | Calls: 2000 | Success: False
-<a id="__codelineno-15-6" name="__codelineno-15-6" href="#__codelineno-15-6"></a>Stopped: budget:proposed
-<a id="__codelineno-15-7" name="__codelineno-15-7" href="#__codelineno-15-7"></a>Wall time: 3.770s
-<a id="__codelineno-15-8" name="__codelineno-15-8" href="#__codelineno-15-8"></a>
-<a id="__codelineno-15-9" name="__codelineno-15-9" href="#__codelineno-15-9"></a>--- ExpressionSimplifier ---
-<a id="__codelineno-15-10" name="__codelineno-15-10" href="#__codelineno-15-10"></a>Simplified: sin(X_0+sin(X_0+1)/(X_0+X_0))
-<a id="__codelineno-15-11" name="__codelineno-15-11" href="#__codelineno-15-11"></a>--- ExpressionToLatex ---
-<a id="__codelineno-15-12" name="__codelineno-15-12" href="#__codelineno-15-12"></a>LaTeX of the best expression: $\sin (X_{0} + \frac{\sin (X_{0} + \frac{X_{0}}{X_{0}})}{X_{0} + X_{0}})$
-<a id="__codelineno-15-13" name="__codelineno-15-13" href="#__codelineno-15-13"></a>--- HoldoutMetric ---
-<a id="__codelineno-15-14" name="__codelineno-15-14" href="#__codelineno-15-14"></a>Holdout r2 (best): 0.47015945143841986
+<div class="highlight"><pre><span></span><code><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a>Dataset: NG-6
+<a id="__codelineno-16-2" name="__codelineno-16-2" href="#__codelineno-16-2"></a>Approach: ProGED
+<a id="__codelineno-16-3" name="__codelineno-16-3" href="#__codelineno-16-3"></a>Best expression: sin(X_0+(sin(X_0+X_0/X_0))/(X_0+X_0))
+<a id="__codelineno-16-4" name="__codelineno-16-4" href="#__codelineno-16-4"></a>Error: 0.6944745824926785
+<a id="__codelineno-16-5" name="__codelineno-16-5" href="#__codelineno-16-5"></a>Evaluated: 2000 expressions | Calls: 2000 | Success: False
+<a id="__codelineno-16-6" name="__codelineno-16-6" href="#__codelineno-16-6"></a>Stopped: budget:proposed
+<a id="__codelineno-16-7" name="__codelineno-16-7" href="#__codelineno-16-7"></a>Wall time: 3.770s
+<a id="__codelineno-16-8" name="__codelineno-16-8" href="#__codelineno-16-8"></a>
+<a id="__codelineno-16-9" name="__codelineno-16-9" href="#__codelineno-16-9"></a>--- ExpressionSimplifier ---
+<a id="__codelineno-16-10" name="__codelineno-16-10" href="#__codelineno-16-10"></a>Simplified: sin(X_0+sin(X_0+1)/(X_0+X_0))
+<a id="__codelineno-16-11" name="__codelineno-16-11" href="#__codelineno-16-11"></a>--- ExpressionToLatex ---
+<a id="__codelineno-16-12" name="__codelineno-16-12" href="#__codelineno-16-12"></a>LaTeX of the best expression: $\sin (X_{0} + \frac{\sin (X_{0} + \frac{X_{0}}{X_{0}})}{X_{0} + X_{0}})$
+<a id="__codelineno-16-13" name="__codelineno-16-13" href="#__codelineno-16-13"></a>--- HoldoutMetric ---
+<a id="__codelineno-16-14" name="__codelineno-16-14" href="#__codelineno-16-14"></a>Holdout r2 (best): 0.47015945143841986
 </code></pre></div>
 <p>The data is stored in each result's <code>augmentations</code>, by augmenter name, and saved with the
 results. By default an augmenter covers the best expression and the top models (<code>scope="top"</code>), and
-<code>HoldoutMetric</code> also those on the Pareto front; <code>scope="pareto"</code> covers the models on the Pareto front and <code>scope="all"</code> every evaluated model. A
+<code>HoldoutMetric</code> and <code>ConstraintFilter</code> also those on the Pareto front; <code>scope="pareto"</code> covers the models on the Pareto front and <code>scope="all"</code> every evaluated model. A
 dataset with a test split scores every finished run on it automatically, under <code>test_&lt;metric&gt;</code>
 (see <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;HoldoutSettings&lt;/span&gt;
 

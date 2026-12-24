@@ -1304,6 +1304,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#SRToolkit.evaluation.result_augmentation--sorting-models-by-an-augmentation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Sorting models by an augmentation
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#SRToolkit.evaluation.result_augmentation--refitting-the-best-expressions" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3667,6 +3678,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#SRToolkit.evaluation.result_augmentation--sorting-models-by-an-augmentation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Sorting models by an augmentation
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#SRToolkit.evaluation.result_augmentation--refitting-the-best-expressions" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3840,6 +3862,8 @@ and loaded as JSON, and can be rebuilt from a checkpoint file with
   fitted again, more thoroughly.</li>
 <li><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;HoldoutMetric&lt;/span&gt;" href="../../references/evaluation/result_augmentation/#SRToolkit.evaluation.result_augmentation.HoldoutMetric">HoldoutMetric</a>: scores of the found
   models on held-out data.</li>
+<li><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ConstraintFilter&lt;/span&gt;" href="../../references/evaluation/result_augmentation/#SRToolkit.evaluation.result_augmentation.ConstraintFilter">ConstraintFilter</a>: the best models
+  that satisfy given constraints.</li>
 </ul>
 <p>Apply augmenters with <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;augment&lt;/span&gt;" href="../../references/evaluation/results/#SRToolkit.evaluation.results.Results.augment">Results.augment</a>. Each one
 stores its data under its <code>name</code> in the <code>augmentations</code> of the
@@ -3874,6 +3898,13 @@ models of each:</p>
 Augmenters can be saved and loaded with <code>to_dict</code> / <code>from_dict</code>, except a <code>HoldoutMetric</code>
 whose metric is not a built-in one. Custom augmenters need no registration: subclass
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ResultAugmenter&lt;/span&gt;" href="../../references/evaluation/results/#SRToolkit.evaluation.results.ResultAugmenter">ResultAugmenter</a>.</p>
+<h3 id="SRToolkit.evaluation.result_augmentation--sorting-models-by-an-augmentation">Sorting models by an augmentation</h3>
+<p>The data of <code>HoldoutMetric</code> and <code>ConstraintFilter</code> can order the models of a result:
+<code>result.top_models(5, by="HoldoutMetric")</code> gives the five with the best held-out score, and
+<code>by=["constraints", "HoldoutMetric"]</code> puts those that satisfy the constraints first (see
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;top_models&lt;/span&gt;" href="../../references/utils/types/#SRToolkit.utils.types.EvalResult.top_models">top_models</a>). Models without data, e.g. those outside
+the augmenter's <code>scope</code>, come after those with data. A model picked by its held-out score needs
+other data for a fair estimate of its error, since the lowest of many scores is partly luck.</p>
 <h3 id="SRToolkit.evaluation.result_augmentation--refitting-the-best-expressions">Refitting the best expressions</h3>
 <p>A search fits the constants of every candidate quickly, so a right expression can end up with a bad
 error because the fit missed its constants. A dataset with targets <code>y</code> therefore refits the best
