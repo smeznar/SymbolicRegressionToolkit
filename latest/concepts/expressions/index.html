@@ -1811,6 +1811,8 @@
       
         
       
+        
+      
     
     
     
@@ -1934,6 +1936,34 @@
     
   
     expression
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../references/utils/differentiation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    differentiation
   
 
     
@@ -2257,7 +2287,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_2_15" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_2_16" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -2279,14 +2309,14 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_4_2_15" id="__nav_4_2_15_label" tabindex="0">
+              <label class="md-nav__link " for="__nav_4_2_16" id="__nav_4_2_16_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_4_2_15_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_4_2_15">
+        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_4_2_16_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_2_16">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -3634,13 +3664,13 @@
   &lt;span class=&quot;doc doc-labels&quot;&gt;
       &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
   &lt;/span&gt;" href="../../references/utils/symbol_library/#SRToolkit.utils.symbol_library.Symbol">Symbol</a> holding its properties: type, precedence, the
-Python code it compiles to (e.g. <code>np.sin({})</code>) and its LaTeX template, Cython dispatch ID and
+Python code it compiles to (e.g. <code>np.sin({})</code>), its LaTeX template, Cython dispatch ID and
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;UnitRule&lt;/span&gt;
 
 
   &lt;span class=&quot;doc doc-labels&quot;&gt;
       &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt;" href="../../references/utils/units/#SRToolkit.utils.units.UnitRule">UnitRule</a>.
+  &lt;/span&gt;" href="../../references/utils/units/#SRToolkit.utils.units.UnitRule">UnitRule</a>, and optional extras such as its derivative.
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;default_symbols&lt;/span&gt;
 
 
@@ -3665,6 +3695,28 @@ whole token, so <code>C_1</code> and <code>C_01</code> are different parameters.
 of <code>symbols</code>; <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;get&lt;/span&gt;" href="../../references/utils/symbol_library/#SRToolkit.utils.symbol_library.SymbolLibrary.get">get</a> returns the symbol of
 <code>s</code> for them. A known value with a name of its own (e.g. <code>g</code>) is a named constant (<code>"lit"</code>),
 not a parameter.</p>
+<p><strong>Extras.</strong> <code>Symbol.extras</code> holds optional knowledge about a symbol; a missing key means "unknown".
+The one to give a custom symbol is its derivative. <code>{0}</code> and <code>{1}</code> stand for the operands, which
+can be any subexpressions (no brackets needed around them), and <code>d{0}</code> and <code>d{1}</code> for their
+derivatives. These keys have a fixed meaning:</p>
+<ul>
+<li><code>"derivative"</code> (op, fn): the derivative as a list of infix tokens,
+  <code>["cos", "(", "{0}", ")", "*", "d{0}"]</code> for <code>sin</code>. It can use numbers, operators, functions and
+  named constants. Used by <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;differentiate&lt;/span&gt;" href="../../references/utils/differentiation/#SRToolkit.utils.differentiation.differentiate">differentiate</a> and when
+  fitting constants, which takes numeric derivatives for a symbol without a rule.</li>
+<li><code>"undefined"</code> (op, fn): when the result is not finite although the operands are, overflow aside:
+  <code>[[("{1}", "==", 0)]]</code> for <code>/</code>, <code>[]</code> for never. A list of cases, each a list of conditions
+  that all hold: <code>(operand, comparison, number)</code> or <code>(operand, "not integer")</code>.</li>
+<li><code>"commutative"</code>, <code>"associative"</code> (op): <code>True</code> or <code>False</code>, up to rounding.</li>
+<li><code>"identity"</code> (op): the number that changes nothing on either side (<code>0</code> for <code>+</code>), or
+  <code>"right_identity"</code> if only on the right (<code>0</code> for <code>-</code>).</li>
+<li><code>"absorbing"</code> (op): the number that gives itself on either side (<code>0</code> for <code>*</code>).</li>
+<li><code>"inverse"</code> (fn): the function that undoes it wherever it is defined: <code>ln</code> for <code>exp</code>.</li>
+<li><code>"parity"</code> (fn): <code>"even"</code> or <code>"odd"</code>.</li>
+</ul>
+<p>SRToolkit itself uses only the derivative, the identities and <code>"absorbing"</code> so far. Any other key is
+your own; its value must be one that <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;to_json_safe&lt;/span&gt;" href="../../references/utils/serialization/#SRToolkit.utils.serialization.to_json_safe">to_json_safe</a> can
+save.</p>
 <p><strong>Active library.</strong> Functions that take an optional library use the active one: the innermost
 <code>with library:</code> block (blocks can be nested, also with the same library), else the default set by
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;set_default&lt;/span&gt;

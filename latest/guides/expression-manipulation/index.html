@@ -986,6 +986,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#derivatives" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Derivatives
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#random-expressions" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1899,6 +1910,8 @@
       
         
       
+        
+      
     
     
     
@@ -2022,6 +2035,34 @@
     
   
     expression
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../references/utils/differentiation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    differentiation
   
 
     
@@ -2345,7 +2386,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_2_15" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_2_16" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -2367,14 +2408,14 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_4_2_15" id="__nav_4_2_15_label" tabindex="0">
+              <label class="md-nav__link " for="__nav_4_2_16" id="__nav_4_2_16_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_4_2_15_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_4_2_15">
+        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_4_2_16_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_2_16">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -3745,6 +3786,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#derivatives" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Derivatives
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#random-expressions" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3862,69 +3914,75 @@ their constants and comparing them is in <a href="../fitting-and-comparing/">Fit
 <div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="n">sl</span> <span class="o">=</span> <span class="n">SymbolLibrary</span><span class="p">([</span><span class="s2">"+"</span><span class="p">,</span> <span class="s2">"*"</span><span class="p">],</span> <span class="n">num_variables</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">modules</span><span class="o">=</span><span class="p">{</span><span class="s2">"sp"</span><span class="p">:</span> <span class="s2">"scipy.special"</span><span class="p">})</span>
 <a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="n">sl</span><span class="o">.</span><span class="n">add_symbol</span><span class="p">(</span><span class="s2">"erf"</span><span class="p">,</span> <span class="s2">"fn"</span><span class="p">,</span> <span class="n">precedence</span><span class="o">=</span><span class="n">FN_PREFIX</span><span class="p">,</span> <span class="n">python_str</span><span class="o">=</span><span class="s2">"sp.erf(</span><span class="si">{}</span><span class="s2">)"</span><span class="p">,</span> <span class="n">latex_str</span><span class="o">=</span><span class="sa">r</span><span class="s2">"\mathrm{{erf}}\,</span><span class="si">{}</span><span class="s2">"</span><span class="p">)</span>
 </code></pre></div>
+<p>Give a custom symbol its derivative to use it in <code>differentiate</code> and to fit constants inside it
+faster. <code>{0}</code> is the operand and <code>d{0}</code> its derivative (see
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.utils.symbol_library&lt;/span&gt;" href="../../references/utils/symbol_library/#SRToolkit.utils.symbol_library">symbol_library</a> for the other <code>extras</code>):</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="n">rule</span> <span class="o">=</span> <span class="s2">"2 / sqrt ( pi ) * exp ( u- ( </span><span class="si">{0}</span><span class="s2"> ^2 ) ) * d</span><span class="si">{0}</span><span class="s2">"</span><span class="o">.</span><span class="n">split</span><span class="p">()</span>
+<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="n">sl</span><span class="o">.</span><span class="n">add_symbol</span><span class="p">(</span><span class="s2">"erf"</span><span class="p">,</span> <span class="s2">"fn"</span><span class="p">,</span> <span class="n">precedence</span><span class="o">=</span><span class="n">FN_PREFIX</span><span class="p">,</span> <span class="n">python_str</span><span class="o">=</span><span class="s2">"sp.erf(</span><span class="si">{}</span><span class="s2">)"</span><span class="p">,</span> <span class="n">extras</span><span class="o">=</span><span class="p">{</span><span class="s2">"derivative"</span><span class="p">:</span> <span class="n">rule</span><span class="p">})</span>
+</code></pre></div>
 <h2 id="symbol-library-context">Symbol library context</h2>
 <p>Passing <code>sl</code> to every function call is verbose. Two alternatives let you set it once.</p>
 <p><strong>Context manager</strong> — active for the duration of the <code>with</code> block:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">Expression</span><span class="p">,</span> <span class="n">compile_expr</span><span class="p">,</span> <span class="n">edit_distance</span><span class="p">,</span> <span class="n">tokens_to_tree</span>
-<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>
-<a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="n">sl</span> <span class="o">=</span> <span class="n">SymbolLibrary</span><span class="o">.</span><span class="n">default_symbols</span><span class="p">(</span><span class="n">num_variables</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
-<a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a>
-<a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="k">with</span> <span class="n">sl</span><span class="p">:</span>
-<a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a>    <span class="n">tree</span> <span class="o">=</span> <span class="n">tokens_to_tree</span><span class="p">([</span><span class="s2">"X_0"</span><span class="p">,</span> <span class="s2">"+"</span><span class="p">,</span> <span class="s2">"X_1"</span><span class="p">,</span> <span class="s2">"*"</span><span class="p">,</span> <span class="s2">"C"</span><span class="p">])</span>
-<a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a>    <span class="n">f</span> <span class="o">=</span> <span class="n">compile_expr</span><span class="p">([</span><span class="s2">"X_0"</span><span class="p">,</span> <span class="s2">"*"</span><span class="p">,</span> <span class="s2">"C"</span><span class="p">])</span>
-<a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a>    <span class="n">latex</span> <span class="o">=</span> <span class="n">Expression</span><span class="p">([</span><span class="s2">"sin"</span><span class="p">,</span> <span class="s2">"("</span><span class="p">,</span> <span class="s2">"X_0"</span><span class="p">,</span> <span class="s2">")"</span><span class="p">,</span> <span class="s2">"+"</span><span class="p">,</span> <span class="s2">"X_1"</span><span class="p">])</span><span class="o">.</span><span class="n">to_latex</span><span class="p">()</span>
-<a id="__codelineno-4-9" name="__codelineno-4-9" href="#__codelineno-4-9"></a>    <span class="n">d</span> <span class="o">=</span> <span class="n">edit_distance</span><span class="p">([</span><span class="s2">"X_0"</span><span class="p">,</span> <span class="s2">"+"</span><span class="p">,</span> <span class="s2">"1"</span><span class="p">],</span> <span class="p">[</span><span class="s2">"X_0"</span><span class="p">,</span> <span class="s2">"-"</span><span class="p">,</span> <span class="s2">"1"</span><span class="p">])</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">Expression</span><span class="p">,</span> <span class="n">compile_expr</span><span class="p">,</span> <span class="n">edit_distance</span><span class="p">,</span> <span class="n">tokens_to_tree</span>
+<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>
+<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="n">sl</span> <span class="o">=</span> <span class="n">SymbolLibrary</span><span class="o">.</span><span class="n">default_symbols</span><span class="p">(</span><span class="n">num_variables</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
+<a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a>
+<a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a><span class="k">with</span> <span class="n">sl</span><span class="p">:</span>
+<a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a>    <span class="n">tree</span> <span class="o">=</span> <span class="n">tokens_to_tree</span><span class="p">([</span><span class="s2">"X_0"</span><span class="p">,</span> <span class="s2">"+"</span><span class="p">,</span> <span class="s2">"X_1"</span><span class="p">,</span> <span class="s2">"*"</span><span class="p">,</span> <span class="s2">"C"</span><span class="p">])</span>
+<a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a>    <span class="n">f</span> <span class="o">=</span> <span class="n">compile_expr</span><span class="p">([</span><span class="s2">"X_0"</span><span class="p">,</span> <span class="s2">"*"</span><span class="p">,</span> <span class="s2">"C"</span><span class="p">])</span>
+<a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a>    <span class="n">latex</span> <span class="o">=</span> <span class="n">Expression</span><span class="p">([</span><span class="s2">"sin"</span><span class="p">,</span> <span class="s2">"("</span><span class="p">,</span> <span class="s2">"X_0"</span><span class="p">,</span> <span class="s2">")"</span><span class="p">,</span> <span class="s2">"+"</span><span class="p">,</span> <span class="s2">"X_1"</span><span class="p">])</span><span class="o">.</span><span class="n">to_latex</span><span class="p">()</span>
+<a id="__codelineno-5-9" name="__codelineno-5-9" href="#__codelineno-5-9"></a>    <span class="n">d</span> <span class="o">=</span> <span class="n">edit_distance</span><span class="p">([</span><span class="s2">"X_0"</span><span class="p">,</span> <span class="s2">"+"</span><span class="p">,</span> <span class="s2">"1"</span><span class="p">],</span> <span class="p">[</span><span class="s2">"X_0"</span><span class="p">,</span> <span class="s2">"-"</span><span class="p">,</span> <span class="s2">"1"</span><span class="p">])</span>
 </code></pre></div>
 <p><strong>Module-level default</strong> — persists for the whole session, useful in scripts and notebooks:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="n">SymbolLibrary</span><span class="o">.</span><span class="n">set_default</span><span class="p">(</span><span class="n">SymbolLibrary</span><span class="o">.</span><span class="n">default_symbols</span><span class="p">(</span><span class="n">num_variables</span><span class="o">=</span><span class="mi">3</span><span class="p">))</span>
-<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>
-<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="c1"># No sl argument needed anywhere below this point</span>
-<a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="n">tree</span> <span class="o">=</span> <span class="n">tokens_to_tree</span><span class="p">([</span><span class="s2">"X_0"</span><span class="p">,</span> <span class="s2">"+"</span><span class="p">,</span> <span class="s2">"X_1"</span><span class="p">])</span>
-<a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a><span class="n">f</span> <span class="o">=</span> <span class="n">compile_expr</span><span class="p">([</span><span class="s2">"X_0"</span><span class="p">,</span> <span class="s2">"*"</span><span class="p">,</span> <span class="s2">"C"</span><span class="p">])</span>
-<a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a>
-<a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a><span class="n">SymbolLibrary</span><span class="o">.</span><span class="n">set_default</span><span class="p">(</span><span class="kc">None</span><span class="p">)</span>   <span class="c1"># clear when done</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="n">SymbolLibrary</span><span class="o">.</span><span class="n">set_default</span><span class="p">(</span><span class="n">SymbolLibrary</span><span class="o">.</span><span class="n">default_symbols</span><span class="p">(</span><span class="n">num_variables</span><span class="o">=</span><span class="mi">3</span><span class="p">))</span>
+<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>
+<a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="c1"># No sl argument needed anywhere below this point</span>
+<a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a><span class="n">tree</span> <span class="o">=</span> <span class="n">tokens_to_tree</span><span class="p">([</span><span class="s2">"X_0"</span><span class="p">,</span> <span class="s2">"+"</span><span class="p">,</span> <span class="s2">"X_1"</span><span class="p">])</span>
+<a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a><span class="n">f</span> <span class="o">=</span> <span class="n">compile_expr</span><span class="p">([</span><span class="s2">"X_0"</span><span class="p">,</span> <span class="s2">"*"</span><span class="p">,</span> <span class="s2">"C"</span><span class="p">])</span>
+<a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a>
+<a id="__codelineno-6-7" name="__codelineno-6-7" href="#__codelineno-6-7"></a><span class="n">SymbolLibrary</span><span class="o">.</span><span class="n">set_default</span><span class="p">(</span><span class="kc">None</span><span class="p">)</span>   <span class="c1"># clear when done</span>
 </code></pre></div>
 <p>The resolution order is: <strong>explicit argument → context manager → module default → <code>default_symbols()</code></strong>. Functions that parse token vocabularies (<code>tokens_to_tree</code>) raise <code>RuntimeError</code> if no library is available; all other functions fall back to <code>default_symbols()</code>.</p>
 <h2 id="expression-trees">Expression trees</h2>
 <p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;tokens_to_tree&lt;/span&gt;" href="../../references/utils/expression_tree/#SRToolkit.utils.expression_tree.tokens_to_tree">tokens_to_tree</a> parses a token list into a binary <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Node&lt;/span&gt;" href="../../references/utils/expression_tree/#SRToolkit.utils.expression_tree.Node">Node</a> tree:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">SymbolLibrary</span><span class="p">,</span> <span class="n">tokens_to_tree</span>
-<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>
-<a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="n">sl</span> <span class="o">=</span> <span class="n">SymbolLibrary</span><span class="o">.</span><span class="n">default_symbols</span><span class="p">(</span><span class="n">num_variables</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
-<a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a><span class="n">tree</span> <span class="o">=</span> <span class="n">tokens_to_tree</span><span class="p">([</span><span class="s2">"X_0"</span><span class="p">,</span> <span class="s2">"+"</span><span class="p">,</span> <span class="s2">"X_1"</span><span class="p">,</span> <span class="s2">"*"</span><span class="p">,</span> <span class="s2">"C"</span><span class="p">],</span> <span class="n">sl</span><span class="p">)</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">SymbolLibrary</span><span class="p">,</span> <span class="n">tokens_to_tree</span>
+<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>
+<a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a><span class="n">sl</span> <span class="o">=</span> <span class="n">SymbolLibrary</span><span class="o">.</span><span class="n">default_symbols</span><span class="p">(</span><span class="n">num_variables</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
+<a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a><span class="n">tree</span> <span class="o">=</span> <span class="n">tokens_to_tree</span><span class="p">([</span><span class="s2">"X_0"</span><span class="p">,</span> <span class="s2">"+"</span><span class="p">,</span> <span class="s2">"X_1"</span><span class="p">,</span> <span class="s2">"*"</span><span class="p">,</span> <span class="s2">"C"</span><span class="p">],</span> <span class="n">sl</span><span class="p">)</span>
 </code></pre></div>
 <p>Convert back to a token list in any notation:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="k">with</span> <span class="n">sl</span><span class="p">:</span>
-<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>    <span class="n">tree</span><span class="o">.</span><span class="n">to_list</span><span class="p">(</span><span class="n">notation</span><span class="o">=</span><span class="s2">"infix"</span><span class="p">)</span>    <span class="c1"># ['X_0', '+', 'X_1', '*', 'C']</span>
-<a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a>    <span class="n">tree</span><span class="o">.</span><span class="n">to_list</span><span class="p">(</span><span class="n">notation</span><span class="o">=</span><span class="s2">"prefix"</span><span class="p">)</span>   <span class="c1"># ['+', 'X_0', '*', 'X_1', 'C']</span>
-<a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a>    <span class="n">tree</span><span class="o">.</span><span class="n">to_list</span><span class="p">(</span><span class="n">notation</span><span class="o">=</span><span class="s2">"postfix"</span><span class="p">)</span>  <span class="c1"># ['X_0', 'X_1', 'C', '*', '+']</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="k">with</span> <span class="n">sl</span><span class="p">:</span>
+<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>    <span class="n">tree</span><span class="o">.</span><span class="n">to_list</span><span class="p">(</span><span class="n">notation</span><span class="o">=</span><span class="s2">"infix"</span><span class="p">)</span>    <span class="c1"># ['X_0', '+', 'X_1', '*', 'C']</span>
+<a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a>    <span class="n">tree</span><span class="o">.</span><span class="n">to_list</span><span class="p">(</span><span class="n">notation</span><span class="o">=</span><span class="s2">"prefix"</span><span class="p">)</span>   <span class="c1"># ['+', 'X_0', '*', 'X_1', 'C']</span>
+<a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a>    <span class="n">tree</span><span class="o">.</span><span class="n">to_list</span><span class="p">(</span><span class="n">notation</span><span class="o">=</span><span class="s2">"postfix"</span><span class="p">)</span>  <span class="c1"># ['X_0', 'X_1', 'C', '*', '+']</span>
 </code></pre></div>
 <p><code>tokens_to_tree</code> is the inverse of <code>to_list</code>: pass <code>notation="prefix"</code> or
 <code>notation="postfix"</code> to parse a token list written in that notation. Infix lists are
 parsed with the shunting-yard algorithm; prefix and postfix lists with a single stack
 pass. All three reconstruct the same tree, so an expression survives a round trip through
 any notation:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="k">with</span> <span class="n">sl</span><span class="p">:</span>
-<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>    <span class="n">infix</span>   <span class="o">=</span> <span class="n">tokens_to_tree</span><span class="p">([</span><span class="s2">"X_0"</span><span class="p">,</span> <span class="s2">"+"</span><span class="p">,</span> <span class="s2">"X_1"</span><span class="p">,</span> <span class="s2">"*"</span><span class="p">,</span> <span class="s2">"C"</span><span class="p">])</span>                  <span class="c1"># notation="infix" (default)</span>
-<a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a>    <span class="n">prefix</span>  <span class="o">=</span> <span class="n">tokens_to_tree</span><span class="p">([</span><span class="s2">"+"</span><span class="p">,</span> <span class="s2">"X_0"</span><span class="p">,</span> <span class="s2">"*"</span><span class="p">,</span> <span class="s2">"X_1"</span><span class="p">,</span> <span class="s2">"C"</span><span class="p">],</span> <span class="n">notation</span><span class="o">=</span><span class="s2">"prefix"</span><span class="p">)</span>
-<a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a>    <span class="n">postfix</span> <span class="o">=</span> <span class="n">tokens_to_tree</span><span class="p">([</span><span class="s2">"X_0"</span><span class="p">,</span> <span class="s2">"X_1"</span><span class="p">,</span> <span class="s2">"C"</span><span class="p">,</span> <span class="s2">"*"</span><span class="p">,</span> <span class="s2">"+"</span><span class="p">],</span> <span class="n">notation</span><span class="o">=</span><span class="s2">"postfix"</span><span class="p">)</span>
-<a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a>
-<a id="__codelineno-8-6" name="__codelineno-8-6" href="#__codelineno-8-6"></a>    <span class="n">infix</span><span class="o">.</span><span class="n">to_list</span><span class="p">()</span> <span class="o">==</span> <span class="n">prefix</span><span class="o">.</span><span class="n">to_list</span><span class="p">()</span> <span class="o">==</span> <span class="n">postfix</span><span class="o">.</span><span class="n">to_list</span><span class="p">()</span>   <span class="c1"># True</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="k">with</span> <span class="n">sl</span><span class="p">:</span>
+<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>    <span class="n">infix</span>   <span class="o">=</span> <span class="n">tokens_to_tree</span><span class="p">([</span><span class="s2">"X_0"</span><span class="p">,</span> <span class="s2">"+"</span><span class="p">,</span> <span class="s2">"X_1"</span><span class="p">,</span> <span class="s2">"*"</span><span class="p">,</span> <span class="s2">"C"</span><span class="p">])</span>                  <span class="c1"># notation="infix" (default)</span>
+<a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a>    <span class="n">prefix</span>  <span class="o">=</span> <span class="n">tokens_to_tree</span><span class="p">([</span><span class="s2">"+"</span><span class="p">,</span> <span class="s2">"X_0"</span><span class="p">,</span> <span class="s2">"*"</span><span class="p">,</span> <span class="s2">"X_1"</span><span class="p">,</span> <span class="s2">"C"</span><span class="p">],</span> <span class="n">notation</span><span class="o">=</span><span class="s2">"prefix"</span><span class="p">)</span>
+<a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a>    <span class="n">postfix</span> <span class="o">=</span> <span class="n">tokens_to_tree</span><span class="p">([</span><span class="s2">"X_0"</span><span class="p">,</span> <span class="s2">"X_1"</span><span class="p">,</span> <span class="s2">"C"</span><span class="p">,</span> <span class="s2">"*"</span><span class="p">,</span> <span class="s2">"+"</span><span class="p">],</span> <span class="n">notation</span><span class="o">=</span><span class="s2">"postfix"</span><span class="p">)</span>
+<a id="__codelineno-9-5" name="__codelineno-9-5" href="#__codelineno-9-5"></a>
+<a id="__codelineno-9-6" name="__codelineno-9-6" href="#__codelineno-9-6"></a>    <span class="n">infix</span><span class="o">.</span><span class="n">to_list</span><span class="p">()</span> <span class="o">==</span> <span class="n">prefix</span><span class="o">.</span><span class="n">to_list</span><span class="p">()</span> <span class="o">==</span> <span class="n">postfix</span><span class="o">.</span><span class="n">to_list</span><span class="p">()</span>   <span class="c1"># True</span>
 </code></pre></div>
 <p>Prefix/postfix parsing reads each token's arity from the symbol library (<code>op</code> is binary,
 <code>fn</code> is unary, everything else is a leaf), so no parentheses are needed.</p>
 <h2 id="executable-functions">Executable functions</h2>
 <p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;compile_expr&lt;/span&gt;" href="../../references/utils/expression_compiler/#SRToolkit.utils.expression_compiler.compile_expr">compile_expr</a> compiles an expression into a callable function <code>f(X, C)</code>:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
-<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">compile_expr</span>
-<a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a>
-<a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a><span class="n">f</span> <span class="o">=</span> <span class="n">compile_expr</span><span class="p">([</span><span class="s2">"X_0"</span><span class="p">,</span> <span class="s2">"*"</span><span class="p">,</span> <span class="s2">"C"</span><span class="p">,</span> <span class="s2">"+"</span><span class="p">,</span> <span class="s2">"X_1"</span><span class="p">])</span>
-<a id="__codelineno-9-5" name="__codelineno-9-5" href="#__codelineno-9-5"></a>
-<a id="__codelineno-9-6" name="__codelineno-9-6" href="#__codelineno-9-6"></a><span class="n">X</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([[</span><span class="mf">1.0</span><span class="p">,</span> <span class="mf">2.0</span><span class="p">],</span>
-<a id="__codelineno-9-7" name="__codelineno-9-7" href="#__codelineno-9-7"></a>              <span class="p">[</span><span class="mf">3.0</span><span class="p">,</span> <span class="mf">4.0</span><span class="p">],</span>
-<a id="__codelineno-9-8" name="__codelineno-9-8" href="#__codelineno-9-8"></a>              <span class="p">[</span><span class="mf">5.0</span><span class="p">,</span> <span class="mf">6.0</span><span class="p">]])</span>
-<a id="__codelineno-9-9" name="__codelineno-9-9" href="#__codelineno-9-9"></a><span class="n">C</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">2.0</span><span class="p">])</span>       <span class="c1"># one free constant</span>
-<a id="__codelineno-9-10" name="__codelineno-9-10" href="#__codelineno-9-10"></a>
-<a id="__codelineno-9-11" name="__codelineno-9-11" href="#__codelineno-9-11"></a><span class="nb">print</span><span class="p">(</span><span class="n">f</span><span class="p">(</span><span class="n">X</span><span class="p">,</span> <span class="n">C</span><span class="p">))</span>            <span class="c1"># [4.  10.  16.]</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">compile_expr</span>
+<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a>
+<a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a><span class="n">f</span> <span class="o">=</span> <span class="n">compile_expr</span><span class="p">([</span><span class="s2">"X_0"</span><span class="p">,</span> <span class="s2">"*"</span><span class="p">,</span> <span class="s2">"C"</span><span class="p">,</span> <span class="s2">"+"</span><span class="p">,</span> <span class="s2">"X_1"</span><span class="p">])</span>
+<a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a>
+<a id="__codelineno-10-6" name="__codelineno-10-6" href="#__codelineno-10-6"></a><span class="n">X</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([[</span><span class="mf">1.0</span><span class="p">,</span> <span class="mf">2.0</span><span class="p">],</span>
+<a id="__codelineno-10-7" name="__codelineno-10-7" href="#__codelineno-10-7"></a>              <span class="p">[</span><span class="mf">3.0</span><span class="p">,</span> <span class="mf">4.0</span><span class="p">],</span>
+<a id="__codelineno-10-8" name="__codelineno-10-8" href="#__codelineno-10-8"></a>              <span class="p">[</span><span class="mf">5.0</span><span class="p">,</span> <span class="mf">6.0</span><span class="p">]])</span>
+<a id="__codelineno-10-9" name="__codelineno-10-9" href="#__codelineno-10-9"></a><span class="n">C</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">2.0</span><span class="p">])</span>       <span class="c1"># one free constant</span>
+<a id="__codelineno-10-10" name="__codelineno-10-10" href="#__codelineno-10-10"></a>
+<a id="__codelineno-10-11" name="__codelineno-10-11" href="#__codelineno-10-11"></a><span class="nb">print</span><span class="p">(</span><span class="n">f</span><span class="p">(</span><span class="n">X</span><span class="p">,</span> <span class="n">C</span><span class="p">))</span>            <span class="c1"># [4.  10.  16.]</span>
 </code></pre></div>
 <p><code>X</code> must have shape <code>(num_samples, num_variables)</code>. <code>C</code> holds one value per parameter of the
 expression (see <a href="#expressions-and-free-constants">Expressions and free constants</a>); pass <code>None</code> when
@@ -3936,13 +3994,13 @@ generated NumPy function per expression). All three give the same results; see t
 <h2 id="expressions-and-free-constants">Expressions and free constants</h2>
 <p>An <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Expression&lt;/span&gt;" href="../../references/utils/expression/#SRToolkit.utils.expression.Expression">Expression</a> holds the tokens, the symbol library and
 the specs of its constants, and parses its tree once:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">Expression</span><span class="p">,</span> <span class="n">SymbolLibrary</span>
-<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a>
-<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a><span class="n">sl</span> <span class="o">=</span> <span class="n">SymbolLibrary</span><span class="o">.</span><span class="n">default_symbols</span><span class="p">(</span><span class="n">num_variables</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
-<a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a><span class="n">expr</span> <span class="o">=</span> <span class="n">Expression</span><span class="p">([</span><span class="s2">"C_0"</span><span class="p">,</span> <span class="s2">"*"</span><span class="p">,</span> <span class="s2">"X_0"</span><span class="p">,</span> <span class="s2">"+"</span><span class="p">,</span> <span class="s2">"C"</span><span class="p">,</span> <span class="s2">"*"</span><span class="p">,</span> <span class="s2">"sin"</span><span class="p">,</span> <span class="s2">"("</span><span class="p">,</span> <span class="s2">"C_0"</span><span class="p">,</span> <span class="s2">"*"</span><span class="p">,</span> <span class="s2">"X_1"</span><span class="p">,</span> <span class="s2">")"</span><span class="p">],</span> <span class="n">sl</span><span class="p">)</span>
-<a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a><span class="nb">print</span><span class="p">(</span><span class="n">expr</span><span class="o">.</span><span class="n">parameter_labels</span><span class="p">,</span> <span class="n">expr</span><span class="o">.</span><span class="n">num_parameters</span><span class="p">,</span> <span class="n">expr</span><span class="o">.</span><span class="n">variables</span><span class="p">)</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">Expression</span><span class="p">,</span> <span class="n">SymbolLibrary</span>
+<a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a>
+<a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a><span class="n">sl</span> <span class="o">=</span> <span class="n">SymbolLibrary</span><span class="o">.</span><span class="n">default_symbols</span><span class="p">(</span><span class="n">num_variables</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
+<a id="__codelineno-11-4" name="__codelineno-11-4" href="#__codelineno-11-4"></a><span class="n">expr</span> <span class="o">=</span> <span class="n">Expression</span><span class="p">([</span><span class="s2">"C_0"</span><span class="p">,</span> <span class="s2">"*"</span><span class="p">,</span> <span class="s2">"X_0"</span><span class="p">,</span> <span class="s2">"+"</span><span class="p">,</span> <span class="s2">"C"</span><span class="p">,</span> <span class="s2">"*"</span><span class="p">,</span> <span class="s2">"sin"</span><span class="p">,</span> <span class="s2">"("</span><span class="p">,</span> <span class="s2">"C_0"</span><span class="p">,</span> <span class="s2">"*"</span><span class="p">,</span> <span class="s2">"X_1"</span><span class="p">,</span> <span class="s2">")"</span><span class="p">],</span> <span class="n">sl</span><span class="p">)</span>
+<a id="__codelineno-11-5" name="__codelineno-11-5" href="#__codelineno-11-5"></a><span class="nb">print</span><span class="p">(</span><span class="n">expr</span><span class="o">.</span><span class="n">parameter_labels</span><span class="p">,</span> <span class="n">expr</span><span class="o">.</span><span class="n">num_parameters</span><span class="p">,</span> <span class="n">expr</span><span class="o">.</span><span class="n">variables</span><span class="p">)</span>
 </code></pre></div>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>('C_0', None) 2 ('X_0', 'X_1')
+<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>('C_0', None) 2 ('X_0', 'X_1')
 </code></pre></div>
 <p>A bare <code>C</code> is a new parameter at each occurrence; a <strong>labelled</strong> constant <code>C_0</code>, <code>C_1</code>, ... is one
 parameter wherever it occurs, so this expression has two. A labelled constant can carry a
@@ -3953,37 +4011,37 @@ parameter wherever it occurs, so this expression has two. A labelled constant ca
       &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
   &lt;/span&gt;" href="../../references/utils/free_constants/#SRToolkit.utils.free_constants.Constant">Constant</a> spec: a fixed value, fitting bounds or a prior,
 used when it is fitted (see <a href="../fitting-and-comparing/">Fitting and Comparing Expressions</a>):</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.utils.free_constants</span><span class="w"> </span><span class="kn">import</span> <span class="n">Constant</span>
-<a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a>
-<a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a><span class="n">falling</span> <span class="o">=</span> <span class="n">Expression</span><span class="p">([</span><span class="s2">"C_0"</span><span class="p">,</span> <span class="s2">"*"</span><span class="p">,</span> <span class="s2">"X_0"</span><span class="p">,</span> <span class="s2">"^2"</span><span class="p">],</span> <span class="n">sl</span><span class="p">,</span> <span class="n">free_constants</span><span class="o">=</span><span class="p">[</span><span class="n">Constant</span><span class="p">(</span><span class="n">label</span><span class="o">=</span><span class="s2">"C_0"</span><span class="p">,</span> <span class="n">value</span><span class="o">=</span><span class="mf">4.9</span><span class="p">,</span> <span class="n">fixed</span><span class="o">=</span><span class="kc">True</span><span class="p">)])</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.utils.free_constants</span><span class="w"> </span><span class="kn">import</span> <span class="n">Constant</span>
+<a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a>
+<a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a><span class="n">falling</span> <span class="o">=</span> <span class="n">Expression</span><span class="p">([</span><span class="s2">"C_0"</span><span class="p">,</span> <span class="s2">"*"</span><span class="p">,</span> <span class="s2">"X_0"</span><span class="p">,</span> <span class="s2">"^2"</span><span class="p">],</span> <span class="n">sl</span><span class="p">,</span> <span class="n">free_constants</span><span class="o">=</span><span class="p">[</span><span class="n">Constant</span><span class="p">(</span><span class="n">label</span><span class="o">=</span><span class="s2">"C_0"</span><span class="p">,</span> <span class="n">value</span><span class="o">=</span><span class="mf">4.9</span><span class="p">,</span> <span class="n">fixed</span><span class="o">=</span><span class="kc">True</span><span class="p">)])</span>
 </code></pre></div>
 <p>Functions that take a token list also take an <code>Expression</code>, and use its library and specs. An
 expression that does not parse raises
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ExpressionParseError&lt;/span&gt;" href="../../references/utils/expression_tree/#SRToolkit.utils.expression_tree.ExpressionParseError">ExpressionParseError</a> when used; check
 first with <code>parses</code>:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a><span class="n">broken</span> <span class="o">=</span> <span class="n">Expression</span><span class="p">([</span><span class="s2">"X_0"</span><span class="p">,</span> <span class="s2">"+"</span><span class="p">],</span> <span class="n">sl</span><span class="p">)</span>
-<a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a><span class="nb">print</span><span class="p">(</span><span class="n">broken</span><span class="o">.</span><span class="n">parses</span><span class="p">,</span> <span class="n">broken</span><span class="o">.</span><span class="n">parse_error</span><span class="p">)</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a><span class="n">broken</span> <span class="o">=</span> <span class="n">Expression</span><span class="p">([</span><span class="s2">"X_0"</span><span class="p">,</span> <span class="s2">"+"</span><span class="p">],</span> <span class="n">sl</span><span class="p">)</span>
+<a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a><span class="nb">print</span><span class="p">(</span><span class="n">broken</span><span class="o">.</span><span class="n">parses</span><span class="p">,</span> <span class="n">broken</span><span class="o">.</span><span class="n">parse_error</span><span class="p">)</span>
 </code></pre></div>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a>False Error while parsing expression X_0+: missing operand at the end.
+<div class="highlight"><pre><span></span><code><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a>False Error while parsing expression X_0+: missing operand at the end.
 </code></pre></div>
 <h2 id="latex-rendering">LaTeX rendering</h2>
 <p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;to_latex&lt;/span&gt;" href="../../references/utils/expression/#SRToolkit.utils.expression.Expression.to_latex">Expression.to_latex</a> writes an expression as a LaTeX string.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">Expression</span><span class="p">,</span> <span class="n">SymbolLibrary</span>
-<a id="__codelineno-15-2" name="__codelineno-15-2" href="#__codelineno-15-2"></a>
-<a id="__codelineno-15-3" name="__codelineno-15-3" href="#__codelineno-15-3"></a><span class="n">sl</span> <span class="o">=</span> <span class="n">SymbolLibrary</span><span class="o">.</span><span class="n">default_symbols</span><span class="p">(</span><span class="n">num_variables</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
-<a id="__codelineno-15-4" name="__codelineno-15-4" href="#__codelineno-15-4"></a><span class="n">latex</span> <span class="o">=</span> <span class="n">Expression</span><span class="p">([</span><span class="s2">"sin"</span><span class="p">,</span> <span class="s2">"("</span><span class="p">,</span> <span class="s2">"X_0"</span><span class="p">,</span> <span class="s2">")"</span><span class="p">,</span> <span class="s2">"+"</span><span class="p">,</span> <span class="s2">"X_1"</span><span class="p">,</span> <span class="s2">"^2"</span><span class="p">],</span> <span class="n">sl</span><span class="p">)</span><span class="o">.</span><span class="n">to_latex</span><span class="p">()</span>
-<a id="__codelineno-15-5" name="__codelineno-15-5" href="#__codelineno-15-5"></a><span class="nb">print</span><span class="p">(</span><span class="n">latex</span><span class="p">)</span>  <span class="c1"># $\sin X_{0} + X_{1}^2$</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">Expression</span><span class="p">,</span> <span class="n">SymbolLibrary</span>
+<a id="__codelineno-16-2" name="__codelineno-16-2" href="#__codelineno-16-2"></a>
+<a id="__codelineno-16-3" name="__codelineno-16-3" href="#__codelineno-16-3"></a><span class="n">sl</span> <span class="o">=</span> <span class="n">SymbolLibrary</span><span class="o">.</span><span class="n">default_symbols</span><span class="p">(</span><span class="n">num_variables</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
+<a id="__codelineno-16-4" name="__codelineno-16-4" href="#__codelineno-16-4"></a><span class="n">latex</span> <span class="o">=</span> <span class="n">Expression</span><span class="p">([</span><span class="s2">"sin"</span><span class="p">,</span> <span class="s2">"("</span><span class="p">,</span> <span class="s2">"X_0"</span><span class="p">,</span> <span class="s2">")"</span><span class="p">,</span> <span class="s2">"+"</span><span class="p">,</span> <span class="s2">"X_1"</span><span class="p">,</span> <span class="s2">"^2"</span><span class="p">],</span> <span class="n">sl</span><span class="p">)</span><span class="o">.</span><span class="n">to_latex</span><span class="p">()</span>
+<a id="__codelineno-16-5" name="__codelineno-16-5" href="#__codelineno-16-5"></a><span class="nb">print</span><span class="p">(</span><span class="n">latex</span><span class="p">)</span>  <span class="c1"># $\sin X_{0} + X_{1}^2$</span>
 </code></pre></div>
 <h2 id="simplification">Simplification</h2>
 <p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;simplify&lt;/span&gt;" href="../../references/utils/expression_simplifier/#SRToolkit.utils.expression_simplifier.simplify">simplify</a> simplifies an expression algebraically with e-graphs. It keeps every free constant, so the result is the same hypothesis. It returns an <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Expression&lt;/span&gt;" href="../../references/utils/expression/#SRToolkit.utils.expression.Expression">Expression</a> holding the simplified tokens and the specs of the labelled constants that remain:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">SymbolLibrary</span>
-<a id="__codelineno-16-2" name="__codelineno-16-2" href="#__codelineno-16-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.utils.expression_simplifier</span><span class="w"> </span><span class="kn">import</span> <span class="n">simplify</span>
-<a id="__codelineno-16-3" name="__codelineno-16-3" href="#__codelineno-16-3"></a>
-<a id="__codelineno-16-4" name="__codelineno-16-4" href="#__codelineno-16-4"></a><span class="n">sl</span> <span class="o">=</span> <span class="n">SymbolLibrary</span><span class="o">.</span><span class="n">default_symbols</span><span class="p">(</span><span class="n">num_variables</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
-<a id="__codelineno-16-5" name="__codelineno-16-5" href="#__codelineno-16-5"></a>
-<a id="__codelineno-16-6" name="__codelineno-16-6" href="#__codelineno-16-6"></a><span class="n">simplified</span> <span class="o">=</span> <span class="n">simplify</span><span class="p">([</span><span class="s2">"C"</span><span class="p">,</span> <span class="s2">"*"</span><span class="p">,</span> <span class="s2">"X_0"</span><span class="p">,</span> <span class="s2">"+"</span><span class="p">,</span> <span class="s2">"X_1"</span><span class="p">,</span> <span class="s2">"*"</span><span class="p">,</span> <span class="s2">"X_0"</span><span class="p">,</span> <span class="s2">"/"</span><span class="p">,</span> <span class="s2">"X_1"</span><span class="p">,</span> <span class="s2">"*"</span><span class="p">,</span> <span class="s2">"C"</span><span class="p">],</span> <span class="n">sl</span><span class="p">)</span>
-<a id="__codelineno-16-7" name="__codelineno-16-7" href="#__codelineno-16-7"></a><span class="nb">print</span><span class="p">(</span><span class="n">simplified</span><span class="p">)</span>         <span class="c1"># (C+C)*X_0</span>
-<a id="__codelineno-16-8" name="__codelineno-16-8" href="#__codelineno-16-8"></a><span class="nb">print</span><span class="p">(</span><span class="n">simplified</span><span class="o">.</span><span class="n">tokens</span><span class="p">)</span>  <span class="c1"># ('(', 'C', '+', 'C', ')', '*', 'X_0')</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">SymbolLibrary</span>
+<a id="__codelineno-17-2" name="__codelineno-17-2" href="#__codelineno-17-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.utils.expression_simplifier</span><span class="w"> </span><span class="kn">import</span> <span class="n">simplify</span>
+<a id="__codelineno-17-3" name="__codelineno-17-3" href="#__codelineno-17-3"></a>
+<a id="__codelineno-17-4" name="__codelineno-17-4" href="#__codelineno-17-4"></a><span class="n">sl</span> <span class="o">=</span> <span class="n">SymbolLibrary</span><span class="o">.</span><span class="n">default_symbols</span><span class="p">(</span><span class="n">num_variables</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
+<a id="__codelineno-17-5" name="__codelineno-17-5" href="#__codelineno-17-5"></a>
+<a id="__codelineno-17-6" name="__codelineno-17-6" href="#__codelineno-17-6"></a><span class="n">simplified</span> <span class="o">=</span> <span class="n">simplify</span><span class="p">([</span><span class="s2">"C"</span><span class="p">,</span> <span class="s2">"*"</span><span class="p">,</span> <span class="s2">"X_0"</span><span class="p">,</span> <span class="s2">"+"</span><span class="p">,</span> <span class="s2">"X_1"</span><span class="p">,</span> <span class="s2">"*"</span><span class="p">,</span> <span class="s2">"X_0"</span><span class="p">,</span> <span class="s2">"/"</span><span class="p">,</span> <span class="s2">"X_1"</span><span class="p">,</span> <span class="s2">"*"</span><span class="p">,</span> <span class="s2">"C"</span><span class="p">],</span> <span class="n">sl</span><span class="p">)</span>
+<a id="__codelineno-17-7" name="__codelineno-17-7" href="#__codelineno-17-7"></a><span class="nb">print</span><span class="p">(</span><span class="n">simplified</span><span class="p">)</span>         <span class="c1"># (C+C)*X_0</span>
+<a id="__codelineno-17-8" name="__codelineno-17-8" href="#__codelineno-17-8"></a><span class="nb">print</span><span class="p">(</span><span class="n">simplified</span><span class="o">.</span><span class="n">tokens</span><span class="p">)</span>  <span class="c1"># ('(', 'C', '+', 'C', ')', '*', 'X_0')</span>
 </code></pre></div>
 <h2 id="rewriting-constants">Rewriting constants</h2>
 <p><code>simplify</code> keeps every constant, so <code>(C+C)*X_0</code> above still has two parameters. Two functions
@@ -3997,29 +4055,39 @@ rewrite the constants themselves:</p>
   once becomes a bare <code>C</code>, a shared one is labelled by its position. Expressions that differ only in
   how their constants are written then look the same, e.g. to remove duplicates.</li>
 </ul>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">canonicalise</span>
-<a id="__codelineno-17-2" name="__codelineno-17-2" href="#__codelineno-17-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.utils.expression_simplifier</span><span class="w"> </span><span class="kn">import</span> <span class="n">fold</span>
-<a id="__codelineno-17-3" name="__codelineno-17-3" href="#__codelineno-17-3"></a>
-<a id="__codelineno-17-4" name="__codelineno-17-4" href="#__codelineno-17-4"></a><span class="nb">print</span><span class="p">(</span><span class="n">fold</span><span class="p">([</span><span class="s2">"C"</span><span class="p">,</span> <span class="s2">"*"</span><span class="p">,</span> <span class="s2">"C"</span><span class="p">,</span> <span class="s2">"*"</span><span class="p">,</span> <span class="s2">"X_0"</span><span class="p">,</span> <span class="s2">"+"</span><span class="p">,</span> <span class="s2">"sin"</span><span class="p">,</span> <span class="s2">"("</span><span class="p">,</span> <span class="s2">"C"</span><span class="p">,</span> <span class="s2">"+"</span><span class="p">,</span> <span class="s2">"2"</span><span class="p">,</span> <span class="s2">")"</span><span class="p">],</span> <span class="n">sl</span><span class="p">))</span>
-<a id="__codelineno-17-5" name="__codelineno-17-5" href="#__codelineno-17-5"></a><span class="nb">print</span><span class="p">(</span><span class="n">simplify</span><span class="p">([</span><span class="s2">"C"</span><span class="p">,</span> <span class="s2">"*"</span><span class="p">,</span> <span class="s2">"X_0"</span><span class="p">,</span> <span class="s2">"+"</span><span class="p">,</span> <span class="s2">"X_0"</span><span class="p">,</span> <span class="s2">"*"</span><span class="p">,</span> <span class="s2">"C"</span><span class="p">],</span> <span class="n">sl</span><span class="p">,</span> <span class="n">fold</span><span class="o">=</span><span class="s2">"default"</span><span class="p">))</span>
-<a id="__codelineno-17-6" name="__codelineno-17-6" href="#__codelineno-17-6"></a><span class="nb">print</span><span class="p">(</span><span class="n">canonicalise</span><span class="p">([</span><span class="s2">"C_1"</span><span class="p">,</span> <span class="s2">"*"</span><span class="p">,</span> <span class="s2">"X_0"</span><span class="p">,</span> <span class="s2">"+"</span><span class="p">,</span> <span class="s2">"C_1"</span><span class="p">,</span> <span class="s2">"+"</span><span class="p">,</span> <span class="s2">"C_7"</span><span class="p">],</span> <span class="n">sl</span><span class="p">))</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">canonicalise</span>
+<a id="__codelineno-18-2" name="__codelineno-18-2" href="#__codelineno-18-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.utils.expression_simplifier</span><span class="w"> </span><span class="kn">import</span> <span class="n">fold</span>
+<a id="__codelineno-18-3" name="__codelineno-18-3" href="#__codelineno-18-3"></a>
+<a id="__codelineno-18-4" name="__codelineno-18-4" href="#__codelineno-18-4"></a><span class="nb">print</span><span class="p">(</span><span class="n">fold</span><span class="p">([</span><span class="s2">"C"</span><span class="p">,</span> <span class="s2">"*"</span><span class="p">,</span> <span class="s2">"C"</span><span class="p">,</span> <span class="s2">"*"</span><span class="p">,</span> <span class="s2">"X_0"</span><span class="p">,</span> <span class="s2">"+"</span><span class="p">,</span> <span class="s2">"sin"</span><span class="p">,</span> <span class="s2">"("</span><span class="p">,</span> <span class="s2">"C"</span><span class="p">,</span> <span class="s2">"+"</span><span class="p">,</span> <span class="s2">"2"</span><span class="p">,</span> <span class="s2">")"</span><span class="p">],</span> <span class="n">sl</span><span class="p">))</span>
+<a id="__codelineno-18-5" name="__codelineno-18-5" href="#__codelineno-18-5"></a><span class="nb">print</span><span class="p">(</span><span class="n">simplify</span><span class="p">([</span><span class="s2">"C"</span><span class="p">,</span> <span class="s2">"*"</span><span class="p">,</span> <span class="s2">"X_0"</span><span class="p">,</span> <span class="s2">"+"</span><span class="p">,</span> <span class="s2">"X_0"</span><span class="p">,</span> <span class="s2">"*"</span><span class="p">,</span> <span class="s2">"C"</span><span class="p">],</span> <span class="n">sl</span><span class="p">,</span> <span class="n">fold</span><span class="o">=</span><span class="s2">"default"</span><span class="p">))</span>
+<a id="__codelineno-18-6" name="__codelineno-18-6" href="#__codelineno-18-6"></a><span class="nb">print</span><span class="p">(</span><span class="n">canonicalise</span><span class="p">([</span><span class="s2">"C_1"</span><span class="p">,</span> <span class="s2">"*"</span><span class="p">,</span> <span class="s2">"X_0"</span><span class="p">,</span> <span class="s2">"+"</span><span class="p">,</span> <span class="s2">"C_1"</span><span class="p">,</span> <span class="s2">"+"</span><span class="p">,</span> <span class="s2">"C_7"</span><span class="p">],</span> <span class="n">sl</span><span class="p">))</span>
 </code></pre></div>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a>C*X_0+C
-<a id="__codelineno-18-2" name="__codelineno-18-2" href="#__codelineno-18-2"></a>C*X_0
-<a id="__codelineno-18-3" name="__codelineno-18-3" href="#__codelineno-18-3"></a>C_0*X_0+C_0+C
+<div class="highlight"><pre><span></span><code><a id="__codelineno-19-1" name="__codelineno-19-1" href="#__codelineno-19-1"></a>C*X_0+C
+<a id="__codelineno-19-2" name="__codelineno-19-2" href="#__codelineno-19-2"></a>C*X_0
+<a id="__codelineno-19-3" name="__codelineno-19-3" href="#__codelineno-19-3"></a>C_0*X_0+C_0+C
+</code></pre></div>
+<h2 id="derivatives">Derivatives</h2>
+<p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;differentiate&lt;/span&gt;" href="../../references/utils/differentiation/#SRToolkit.utils.differentiation.differentiate">differentiate</a> gives the derivative by a variable or
+a constant as an <code>Expression</code>. A list gives several, and a list inside it a higher or mixed one:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-20-1" name="__codelineno-20-1" href="#__codelineno-20-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">differentiate</span>
+<a id="__codelineno-20-2" name="__codelineno-20-2" href="#__codelineno-20-2"></a>
+<a id="__codelineno-20-3" name="__codelineno-20-3" href="#__codelineno-20-3"></a><span class="nb">print</span><span class="p">(</span><span class="n">differentiate</span><span class="p">([</span><span class="s2">"sin"</span><span class="p">,</span> <span class="s2">"("</span><span class="p">,</span> <span class="s2">"C"</span><span class="p">,</span> <span class="s2">"*"</span><span class="p">,</span> <span class="s2">"X_0"</span><span class="p">,</span> <span class="s2">")"</span><span class="p">],</span> <span class="s2">"X_0"</span><span class="p">,</span> <span class="n">sl</span><span class="p">))</span>  <span class="c1"># cos(C_0*X_0)*C_0</span>
+<a id="__codelineno-20-4" name="__codelineno-20-4" href="#__codelineno-20-4"></a>
+<a id="__codelineno-20-5" name="__codelineno-20-5" href="#__codelineno-20-5"></a><span class="n">expr</span> <span class="o">=</span> <span class="p">[</span><span class="s2">"C"</span><span class="p">,</span> <span class="s2">"*"</span><span class="p">,</span> <span class="s2">"X_0"</span><span class="p">,</span> <span class="s2">"^2"</span><span class="p">,</span> <span class="s2">"+"</span><span class="p">,</span> <span class="s2">"X_1"</span><span class="p">]</span>
+<a id="__codelineno-20-6" name="__codelineno-20-6" href="#__codelineno-20-6"></a><span class="nb">print</span><span class="p">(</span><span class="o">*</span><span class="n">differentiate</span><span class="p">(</span><span class="n">expr</span><span class="p">,</span> <span class="p">[</span><span class="s2">"X_0"</span><span class="p">,</span> <span class="s2">"C_0"</span><span class="p">,</span> <span class="p">[</span><span class="s2">"X_0"</span><span class="p">,</span> <span class="s2">"X_0"</span><span class="p">]],</span> <span class="n">sl</span><span class="p">))</span>  <span class="c1"># C_0*(2*X_0) X_0^2 C_0*2</span>
 </code></pre></div>
 <h2 id="random-expressions">Random expressions</h2>
 <p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;generate_n_expressions&lt;/span&gt;" href="../../references/utils/expression_generator/#SRToolkit.utils.expression_generator.generate_n_expressions">generate_n_expressions</a> samples
 expressions from a symbol library (or a <a href="../grammars/">grammar</a>), e.g. as test inputs or for a
 random-search baseline:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-19-1" name="__codelineno-19-1" href="#__codelineno-19-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
-<a id="__codelineno-19-2" name="__codelineno-19-2" href="#__codelineno-19-2"></a>
-<a id="__codelineno-19-3" name="__codelineno-19-3" href="#__codelineno-19-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">generate_n_expressions</span>
-<a id="__codelineno-19-4" name="__codelineno-19-4" href="#__codelineno-19-4"></a>
-<a id="__codelineno-19-5" name="__codelineno-19-5" href="#__codelineno-19-5"></a><span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">seed</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>
-<a id="__codelineno-19-6" name="__codelineno-19-6" href="#__codelineno-19-6"></a><span class="nb">print</span><span class="p">(</span><span class="n">generate_n_expressions</span><span class="p">(</span><span class="n">SymbolLibrary</span><span class="o">.</span><span class="n">from_symbol_list</span><span class="p">([</span><span class="s2">"+"</span><span class="p">,</span> <span class="s2">"*"</span><span class="p">,</span> <span class="s2">"sin"</span><span class="p">,</span> <span class="s2">"C"</span><span class="p">],</span> <span class="mi">1</span><span class="p">),</span> <span class="mi">3</span><span class="p">,</span> <span class="n">verbose</span><span class="o">=</span><span class="kc">False</span><span class="p">))</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-21-1" name="__codelineno-21-1" href="#__codelineno-21-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+<a id="__codelineno-21-2" name="__codelineno-21-2" href="#__codelineno-21-2"></a>
+<a id="__codelineno-21-3" name="__codelineno-21-3" href="#__codelineno-21-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">generate_n_expressions</span>
+<a id="__codelineno-21-4" name="__codelineno-21-4" href="#__codelineno-21-4"></a>
+<a id="__codelineno-21-5" name="__codelineno-21-5" href="#__codelineno-21-5"></a><span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">seed</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>
+<a id="__codelineno-21-6" name="__codelineno-21-6" href="#__codelineno-21-6"></a><span class="nb">print</span><span class="p">(</span><span class="n">generate_n_expressions</span><span class="p">(</span><span class="n">SymbolLibrary</span><span class="o">.</span><span class="n">from_symbol_list</span><span class="p">([</span><span class="s2">"+"</span><span class="p">,</span> <span class="s2">"*"</span><span class="p">,</span> <span class="s2">"sin"</span><span class="p">,</span> <span class="s2">"C"</span><span class="p">],</span> <span class="mi">1</span><span class="p">),</span> <span class="mi">3</span><span class="p">,</span> <span class="n">verbose</span><span class="o">=</span><span class="kc">False</span><span class="p">))</span>
 </code></pre></div>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-20-1" name="__codelineno-20-1" href="#__codelineno-20-1"></a>[['X_0'], ['X_0', '*', 'X_0'], ['X_0', '+', 'X_0', '+', '(', 'C', ')', '*', 'X_0']]
+<div class="highlight"><pre><span></span><code><a id="__codelineno-22-1" name="__codelineno-22-1" href="#__codelineno-22-1"></a>[['X_0'], ['X_0', '*', 'X_0'], ['X_0', '+', 'X_0', '+', '(', 'C', ')', '*', 'X_0']]
 </code></pre></div>
 <h2 id="next-steps">Next steps</h2>
 <ul>

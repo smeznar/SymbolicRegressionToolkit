@@ -1724,6 +1724,8 @@
       
         
       
+        
+      
     
     
     
@@ -1847,6 +1849,34 @@
     
   
     expression
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../references/utils/differentiation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    differentiation
   
 
     
@@ -2170,7 +2200,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_2_15" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_2_16" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -2192,14 +2222,14 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_4_2_15" id="__nav_4_2_15_label" tabindex="0">
+              <label class="md-nav__link " for="__nav_4_2_16" id="__nav_4_2_16_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_4_2_15_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_4_2_15">
+        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_4_2_16_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_2_16">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -3961,6 +3991,9 @@
 <li><strong>Clearer progress.</strong> <code>ExperimentGrid.progress()</code> (and the <code>progress</code> subcommand) prints a summary of the jobs by state, a table whose cells show running (<code>▸n</code>) and interrupted or crashed (<code>✗n</code>) jobs besides <code>done/total</code>, with a noise column and a total row, then the running and unfinished jobs with their evaluations, best error and wall time so far, and the limit of the budget they are closest to. It takes the filters of <code>jobs</code>, <code>state</code> for the jobs listed, and <code>by=</code> for the axis in the columns (<code>"approach"</code>, <code>"dataset"</code> or <code>"noise"</code>); with <code>by=None</code>, or when the table is wider than the terminal, it has one row per dataset, noise condition and approach instead.</li>
 <li><code>EvalResult.best_expression</code> gives the best model as an <code>Expression</code> with its constant specs, ready for <code>simplify(result.best_expression)</code>. Results carry their <code>symbol_library</code>, which <code>get_results</code> and <code>Results.from_checkpoint</code> set and which is saved with the result.</li>
 <li>The environment variable <code>SRTOOLKIT_DATA_DIR</code> (an absolute path) moves the data cache and the installed bundles, e.g. off a small home folder on a cluster.</li>
+<li><strong>Extras on symbols.</strong> <code>Symbol</code> and <code>SymbolLibrary.add_symbol</code> take <code>extras</code>, optional knowledge about a symbol: its derivative as a rewrite rule, the cases in which it is undefined, properties such as <code>commutative</code> or <code>inverse</code>, and any keys of your own. The predefined operators and functions have them. Saved libraries do not change.</li>
+<li><code>differentiate(expr, wrt)</code> returns the derivative of an expression with respect to a variable or a constant as an <code>Expression</code>, or a list of derivatives for a list <code>wrt</code>, whose entries can be lists for higher and mixed derivatives. It uses the derivative rules in the extras, so custom symbols with a rule work too.</li>
+<li><code>simplify</code> turns <code>a^1</code> into <code>a</code> (rule group <code>"identities"</code>).</li>
 <li>Merging results (<code>+</code>, <code>+=</code>, <code>ExperimentGrid.load_results</code>) warns when results of one dataset were scored on different test data.</li>
 </ul>
 <h4 id="changed">Changed</h4>
@@ -3990,6 +4023,8 @@
 <li><code>ExperimentGrid.add_dataset(benchmark)</code> adds nothing if one of its datasets fails.</li>
 <li><code>ExperimentGrid.create_jobs</code> is replaced by <code>ExperimentGrid.jobs</code>: <code>create_jobs()</code> is <code>jobs(state="remaining")</code> and <code>create_jobs(skip_completed=False)</code> is <code>jobs()</code>. <code>save_commands</code> takes <code>jobs=</code> and <code>rerun=</code> instead of <code>skip_completed</code>: lines of done jobs get <code>--rerun</code> only with <code>rerun=True</code>. The <code>commands</code> subcommand's <code>--all</code> is now <code>--state all</code>, with <code>--rerun</code> to rerun done jobs.</li>
 <li><code>ExpressionToLatex</code> and <code>ExpressionSimplifier</code> default to <code>symbol_library=None</code>, which uses each result's own library. Results saved by 2.0 load without a library.</li>
+<li><strong>Faster fitting of constants.</strong> The default and the <code>"thorough"</code> estimator compute the derivatives by all constants in one pass over the expression instead of one evaluation per constant: on a benchmark of 1,422 fits about 1.2x faster in total with 1,000 rows and 1.4x with 10,000, and most with 4 or more constants (1.4x and 1.7x). The fitted constants change slightly, also in resumed runs. Custom symbols take part if they have a derivative rule (<code>extras={"derivative": [...]}</code>); expressions where one without a rule is applied to a constant are fitted as before, as are all with the <code>"codegen"</code> backend. Your own estimators can use <code>FitProblem.jacobian(c_free)</code>.</li>
+<li>Least-squares fitting is faster on large data (about 1.15x with 10,000 rows): the parts of an expression without constants are computed once per fit. The fitted constants do not change. <code>compile_expr(..., X=...)</code> does the same for your own code, as <code>compile_expr_rmse</code> already did.</li>
 <li><code>Settings(...)</code> takes its sections by keyword only, e.g. <code>Settings(minimize={"max_iter": 200})</code>.</li>
 </ul>
 <h4 id="fixed">Fixed</h4>
@@ -3999,6 +4034,7 @@
 <li>Simplifying (<code>simplify</code>, the <code>simplify_expr</code> setting, the <code>ExpressionSimplifier</code> augmenter) in a process forked after SRToolkit was imported, e.g. a <code>multiprocessing</code> pool with the <code>"fork"</code> start method, no longer hangs, and <code>simplify</code> no longer warns there.</li>
 <li>Fitting constants with <code>minimize.method="Powell"</code> no longer ends the run when SciPy raises at a perfect fit; the best constants found are kept.</li>
 <li>An <code>Evaluator</code> without a checkpoint that is not closed no longer gives a <code>ResourceWarning</code> (unclosed database) on Python 3.13 and newer.</li>
+<li>Without the compiled extension, or with the <code>"stack_py"</code> backend, a custom symbol that writes to its argument (e.g. <code>np.multiply({0}, {1}, out={0})</code>) no longer changes the results of later calls of <code>compile_expr_rmse(..., X=...)</code>.</li>
 </ul>
 <h3 id="symbolicregressiontoolkit-200-2026-12-16">SymbolicRegressionToolkit-2.0.0 (2026-12-16)</h3>
 <p>SRToolkit 2.0 reworks most of the toolkit around reproducible, resumable experiments. Runs can be checkpointed, interrupted, resumed, and extended with a larger budget. Datasets carry background knowledge (variable descriptions, physical units, constraints, a reference grammar) and held-out test data. Expressions gain per-constant specs, constraints and a new e-graph simplifier. A dataset, benchmark or experiment grid can be shared as one <code>.zip</code> with its data and custom code.</p>

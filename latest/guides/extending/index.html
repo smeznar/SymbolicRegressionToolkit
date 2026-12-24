@@ -1844,6 +1844,8 @@
       
         
       
+        
+      
     
     
     
@@ -1967,6 +1969,34 @@
     
   
     expression
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../references/utils/differentiation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    differentiation
   
 
     
@@ -2290,7 +2320,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_2_15" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_2_16" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -2312,14 +2342,14 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_4_2_15" id="__nav_4_2_15_label" tabindex="0">
+              <label class="md-nav__link " for="__nav_4_2_16" id="__nav_4_2_16_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_4_2_15_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_4_2_15">
+        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_4_2_16_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_2_16">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -3795,8 +3825,10 @@ fits; read options from your own settings section in <code>prepare</code>. To mi
 (e.g. the RMSE plus a sparsity penalty), return that loss instead of <code>problem.objective(best)</code>: the
 best start is then chosen by it, and the RMSE of its constants is still what is reported.
 Prefer <code>problem.objective</code>, <code>problem.residuals</code> and the bounds over <code>problem.X</code> and <code>problem.y</code>,
-so the estimator also works on other kinds of problems later. To fit with gradients or on a
-GPU, compile <code>problem.expr</code> yourself, or override <code>fit</code> to handle all starts at once. The built-in
+so the estimator also works on other kinds of problems later. To fit with gradients, use
+<code>problem.jacobian(c)</code>, the derivatives of the residuals with one row per constant; it is <code>None</code> for
+some expressions, e.g. with a custom symbol without a derivative rule. To fit on a GPU, compile
+<code>problem.expr</code> yourself, or override <code>fit</code> to handle all starts at once. The built-in
 estimators are <code>"levenberg_marquardt"</code> (the default), <code>"thorough"</code>, <code>"minimize"</code> and <code>"least_squares"</code>; see the
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.evaluation.parameter_estimator&lt;/span&gt;" href="../../references/evaluation/parameter_estimator/#SRToolkit.evaluation.parameter_estimator">module</a> for the details.</p>
 <h2 id="a-callback">A callback</h2>

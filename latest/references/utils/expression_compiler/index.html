@@ -15,7 +15,7 @@
         <link rel="canonical" href="https://smeznar.github.io/SymbolicRegressionToolkit/latest/latest/references/utils/expression_compiler/">
       
       
-        <link rel="prev" href="../expression/">
+        <link rel="prev" href="../differentiation/">
       
       
         <link rel="next" href="../expression_simplifier/">
@@ -1733,6 +1733,8 @@
       
         
       
+        
+      
     
     
     
@@ -1856,6 +1858,34 @@
     
   
     expression
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../differentiation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    differentiation
   
 
     
@@ -2259,7 +2289,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_2_15" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_2_16" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -2281,14 +2311,14 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_4_2_15" id="__nav_4_2_15_label" tabindex="0">
+              <label class="md-nav__link " for="__nav_4_2_16" id="__nav_4_2_16_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_4_2_15_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_4_2_15">
+        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_4_2_16_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_2_16">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -3646,6 +3676,8 @@
   &lt;/span&gt;" href="../expression/#SRToolkit.utils.expression.Expression.parameter_labels">parameter_labels</a>. Results are float64:
 <code>nan</code> or <code>inf</code> where the expression is undefined (<code>log(-1)</code>, <code>1/0</code>) or overflows, without
 NumPy warnings.</p>
+<p>To call <code>f</code> many times on the same data, also pass that data as <code>X</code> when compiling: the parts of
+the expression without constants are then computed only once.</p>
 <p>The <code>backend</code> argument selects the engine; all three give the same results up to rounding,
 including where they give <code>nan</code> or <code>inf</code>:</p>
 <ul>
@@ -3763,7 +3795,7 @@ id; its <code>python_str</code> is used only by <code>"codegen"</code>.</p>
 
 
 </h2>
-<div class="doc-signature highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">compile_expr</span><span class="p">(</span><span class="n">expr</span><span class="p">:</span> <span class="n"><span title="list">list</span></span><span class="p">[</span><span class="n"><span title="str">str</span></span><span class="p">]</span> <span class="o">|</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Expression&lt;/span&gt; (&lt;code&gt;SRToolkit.utils.expression.Expression&lt;/code&gt;)" href="../expression/#SRToolkit.utils.expression.Expression">Expression</a></span><span class="p">,</span> <span class="n">symbol_library</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SymbolLibrary&lt;/span&gt; (&lt;code&gt;SRToolkit.utils.symbol_library.SymbolLibrary&lt;/code&gt;)" href="../symbol_library/#SRToolkit.utils.symbol_library.SymbolLibrary">SymbolLibrary</a></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">backend</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">=</span> <span class="s1">'stack'</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><span title="collections.abc.Callable">Callable</span></span><span class="p">[[</span><span class="n"><span title="numpy.ndarray">ndarray</span></span><span class="p">,</span> <span class="n"><span title="numpy.ndarray">ndarray</span></span> <span class="o">|</span> <span class="kc">None</span><span class="p">],</span> <span class="n"><span title="numpy.ndarray">ndarray</span></span><span class="p">]</span>
+<div class="doc-signature highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">compile_expr</span><span class="p">(</span><span class="n">expr</span><span class="p">:</span> <span class="n"><span title="list">list</span></span><span class="p">[</span><span class="n"><span title="str">str</span></span><span class="p">]</span> <span class="o">|</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Expression&lt;/span&gt; (&lt;code&gt;SRToolkit.utils.expression.Expression&lt;/code&gt;)" href="../expression/#SRToolkit.utils.expression.Expression">Expression</a></span><span class="p">,</span> <span class="n">symbol_library</span><span class="p">:</span> <span class="n"><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;SymbolLibrary&lt;/span&gt; (&lt;code&gt;SRToolkit.utils.symbol_library.SymbolLibrary&lt;/code&gt;)" href="../symbol_library/#SRToolkit.utils.symbol_library.SymbolLibrary">SymbolLibrary</a></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">backend</span><span class="p">:</span> <span class="n"><span title="str">str</span></span> <span class="o">=</span> <span class="s1">'stack'</span><span class="p">,</span> <span class="n">X</span><span class="p">:</span> <span class="n"><span title="numpy.ndarray">ndarray</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><span title="collections.abc.Callable">Callable</span></span><span class="p">[[</span><span class="n"><span title="numpy.ndarray">ndarray</span></span><span class="p">,</span> <span class="n"><span title="numpy.ndarray">ndarray</span></span> <span class="o">|</span> <span class="kc">None</span><span class="p">],</span> <span class="n"><span title="numpy.ndarray">ndarray</span></span><span class="p">]</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -3806,6 +3838,19 @@ library, otherwise the active or default library.</p>
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.utils.expression_compiler&lt;/span&gt;" href="#SRToolkit.utils.expression_compiler">module overview</a> for when to use which.</p>
           </div>
         </li>
+        <li class="doc-section-item field-body">
+            <b><code>X</code></b>
+              (<code><span title="numpy.ndarray">ndarray</span> | None</code>, default:
+                  <code>None</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Data of shape <code>(n_samples, n_features)</code> on which <code>f</code> will be called repeatedly: the
+parts without constants are computed once, for faster calls with the same results (not
+faster with <code>"codegen"</code>). <code>f</code> must then be called with this <code>X</code>: other data with as
+many rows gives wrong results without an error. <code>None</code> (default): no precomputing.</p>
+          </div>
+        </li>
     </ul>
 
 
@@ -3825,8 +3870,8 @@ array-like with at least one value per parameter, in the order of
   &lt;/span&gt;" href="../expression/#SRToolkit.utils.expression.Expression.parameter_labels">parameter_labels</a> (<code>None</code> for a
 constant-free expression). <code>f</code> returns a new float64 array of shape <code>(n_samples,)</code>
 (empty for an empty <code>X</code>), with <code>nan</code> or <code>inf</code> where the expression is undefined or
-overflows. It raises <code>ValueError</code> if <code>X</code> is not 2-D or has too few columns, or <code>C</code> is
-not 1-D or has too few values.</p>
+overflows. It raises <code>ValueError</code> if <code>X</code> or <code>C</code> has the wrong shape or too few columns
+or values, or if <code>X</code> has another number of rows than the <code>X</code> given when compiling.</p>
           </div>
         </li>
     </ul>
@@ -3852,8 +3897,9 @@ not 1-D or has too few values.</p>
               <code><span title="ValueError">ValueError</span></code>
             –
           <div class="doc-md-description">
-            <p>If <code>backend</code> is not one of the supported values, or a custom variable's
-<code>python_str</code> does not read a single column of <code>X</code> (see the module overview).</p>
+            <p>If <code>backend</code> is not one of the supported values, <code>X</code> is not 2-D or has too
+few columns, or a custom variable's <code>python_str</code> does not read a single column of
+<code>X</code> (see the module overview).</p>
           </div>
         </li>
     </ul>
@@ -3883,95 +3929,107 @@ not 1-D or has too few values.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>SRToolkit/utils/expression_compiler.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-387">387</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-388">388</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-389">389</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-390">390</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-391">391</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-392">392</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-393">393</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-394">394</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-395">395</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-396">396</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-397">397</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-398">398</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-399">399</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-400">400</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-401">401</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-402">402</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-403">403</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-404">404</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-405">405</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-406">406</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-407">407</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-408">408</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-409">409</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-410">410</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-411">411</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-412">412</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-413">413</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-414">414</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-415">415</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-416">416</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-417">417</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-418">418</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-419">419</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-420">420</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-421">421</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-422">422</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-423">423</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-424">424</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-425">425</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-426">426</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-427">427</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-428">428</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-429">429</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-430">430</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-431">431</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-387" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-387"></a><span class="k">def</span><span class="w"> </span><span class="nf">compile_expr</span><span class="p">(</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-388" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-388"></a>    <span class="n">expr</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="n">Expression</span><span class="p">,</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-389" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-389"></a>    <span class="n">symbol_library</span><span class="p">:</span> <span class="n">SymbolLibrary</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-390" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-390"></a>    <span class="n">backend</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"stack"</span><span class="p">,</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-391" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-391"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span> <span class="o">|</span> <span class="kc">None</span><span class="p">],</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">]:</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-392" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-392"></a><span class="w">    </span><span class="sd">"""Compile an expression into a callable ``f(X, C)`` that evaluates it on data.</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-393" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-393"></a>
-<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-394" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-394"></a><span class="sd">    The specs of an [Expression][SRToolkit.utils.expression.Expression] are not used: ``C`` holds</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-395" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-395"></a><span class="sd">    every parameter, fixed values included.</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-396" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-396"></a>
-<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-397" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-397"></a><span class="sd">    Args:</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-398" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-398"></a><span class="sd">        expr: The expression, as an infix token list or an</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-399" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-399"></a><span class="sd">            [Expression][SRToolkit.utils.expression.Expression].</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-400" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-400"></a><span class="sd">        symbol_library: The library to compile ``expr`` in. ``None``: an ``Expression``'s own</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-401" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-401"></a><span class="sd">            library, otherwise the active or default library.</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-402" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-402"></a><span class="sd">        backend: ``"stack"`` (default), ``"stack_py"`` or ``"codegen"``; see the</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-403" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-403"></a><span class="sd">            [module overview][SRToolkit.utils.expression_compiler] for when to use which.</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-404" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-404"></a>
-<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-405" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-405"></a><span class="sd">    Returns:</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-406" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-406"></a><span class="sd">        A callable ``f(X, C)``. ``X`` has shape ``(n_samples, n_features)``; ``C`` is a 1-D</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-407" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-407"></a><span class="sd">        array-like with at least one value per parameter, in the order of</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-408" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-408"></a><span class="sd">        [parameter_labels][SRToolkit.utils.expression.Expression.parameter_labels] (``None`` for a</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-409" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-409"></a><span class="sd">        constant-free expression). ``f`` returns a new float64 array of shape ``(n_samples,)``</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-410" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-410"></a><span class="sd">        (empty for an empty ``X``), with ``nan`` or ``inf`` where the expression is undefined or</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-411" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-411"></a><span class="sd">        overflows. It raises ``ValueError`` if ``X`` is not 2-D or has too few columns, or ``C`` is</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-412" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-412"></a><span class="sd">        not 1-D or has too few values.</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-413" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-413"></a>
-<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-414" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-414"></a><span class="sd">    Raises:</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-415" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-415"></a><span class="sd">        TypeError: If ``expr`` is neither a token list nor an ``Expression``.</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-416" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-416"></a><span class="sd">        ExpressionParseError: If ``expr`` is not a well-formed expression.</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-417" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-417"></a><span class="sd">        ValueError: If ``backend`` is not one of the supported values, or a custom variable's</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-418" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-418"></a><span class="sd">            ``python_str`` does not read a single column of ``X`` (see the module overview).</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-419" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-419"></a>
-<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-420" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-420"></a><span class="sd">    See Also:</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-421" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-421"></a><span class="sd">        - [compile_expr_rmse][SRToolkit.utils.expression_compiler.compile_expr_rmse]: the RMSE</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-422" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-422"></a><span class="sd">          objective for fitting parameters.</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-423" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-423"></a><span class="sd">        - [Expression.parameter_labels][SRToolkit.utils.expression.Expression.parameter_labels]:</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-424" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-424"></a><span class="sd">          which entry of ``C`` belongs to which constant.</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-425" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-425"></a>
-<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-426" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-426"></a><span class="sd">    Examples:</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-427" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-427"></a><span class="sd">        &gt;&gt;&gt; f = compile_expr(["C", "*", "X_0", "+", "1"])</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-428" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-428"></a><span class="sd">        &gt;&gt;&gt; f(np.array([[1.0], [2.0], [3.0]]), np.array([2.0]))</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-429" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-429"></a><span class="sd">        array([3., 5., 7.])</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-430" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-430"></a><span class="sd">    """</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-431" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-431"></a>    <span class="k">return</span> <span class="n">_compile</span><span class="p">(</span><span class="n">expr</span><span class="p">,</span> <span class="n">symbol_library</span><span class="p">,</span> <span class="n">backend</span><span class="p">,</span> <span class="n">rmse</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-500">500</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-501">501</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-502">502</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-503">503</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-504">504</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-505">505</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-506">506</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-507">507</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-508">508</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-509">509</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-510">510</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-511">511</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-512">512</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-513">513</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-514">514</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-515">515</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-516">516</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-517">517</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-518">518</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-519">519</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-520">520</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-521">521</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-522">522</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-523">523</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-524">524</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-525">525</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-526">526</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-527">527</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-528">528</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-529">529</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-530">530</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-531">531</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-532">532</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-533">533</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-534">534</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-535">535</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-536">536</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-537">537</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-538">538</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-539">539</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-540">540</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-541">541</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-542">542</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-543">543</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-544">544</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-545">545</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-546">546</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-547">547</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-548">548</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-549">549</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-550">550</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-500" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-500"></a><span class="k">def</span><span class="w"> </span><span class="nf">compile_expr</span><span class="p">(</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-501" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-501"></a>    <span class="n">expr</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="n">Expression</span><span class="p">,</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-502" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-502"></a>    <span class="n">symbol_library</span><span class="p">:</span> <span class="n">SymbolLibrary</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-503" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-503"></a>    <span class="n">backend</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"stack"</span><span class="p">,</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-504" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-504"></a>    <span class="n">X</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-505" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-505"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span> <span class="o">|</span> <span class="kc">None</span><span class="p">],</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">]:</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-506" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-506"></a><span class="w">    </span><span class="sd">"""Compile an expression into a callable ``f(X, C)`` that evaluates it on data.</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-507" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-507"></a>
+<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-508" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-508"></a><span class="sd">    The specs of an [Expression][SRToolkit.utils.expression.Expression] are not used: ``C`` holds</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-509" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-509"></a><span class="sd">    every parameter, fixed values included.</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-510" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-510"></a>
+<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-511" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-511"></a><span class="sd">    Args:</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-512" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-512"></a><span class="sd">        expr: The expression, as an infix token list or an</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-513" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-513"></a><span class="sd">            [Expression][SRToolkit.utils.expression.Expression].</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-514" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-514"></a><span class="sd">        symbol_library: The library to compile ``expr`` in. ``None``: an ``Expression``'s own</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-515" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-515"></a><span class="sd">            library, otherwise the active or default library.</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-516" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-516"></a><span class="sd">        backend: ``"stack"`` (default), ``"stack_py"`` or ``"codegen"``; see the</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-517" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-517"></a><span class="sd">            [module overview][SRToolkit.utils.expression_compiler] for when to use which.</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-518" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-518"></a><span class="sd">        X: Data of shape ``(n_samples, n_features)`` on which ``f`` will be called repeatedly: the</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-519" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-519"></a><span class="sd">            parts without constants are computed once, for faster calls with the same results (not</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-520" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-520"></a><span class="sd">            faster with ``"codegen"``). ``f`` must then be called with this ``X``: other data with as</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-521" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-521"></a><span class="sd">            many rows gives wrong results without an error. ``None`` (default): no precomputing.</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-522" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-522"></a>
+<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-523" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-523"></a><span class="sd">    Returns:</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-524" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-524"></a><span class="sd">        A callable ``f(X, C)``. ``X`` has shape ``(n_samples, n_features)``; ``C`` is a 1-D</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-525" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-525"></a><span class="sd">        array-like with at least one value per parameter, in the order of</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-526" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-526"></a><span class="sd">        [parameter_labels][SRToolkit.utils.expression.Expression.parameter_labels] (``None`` for a</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-527" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-527"></a><span class="sd">        constant-free expression). ``f`` returns a new float64 array of shape ``(n_samples,)``</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-528" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-528"></a><span class="sd">        (empty for an empty ``X``), with ``nan`` or ``inf`` where the expression is undefined or</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-529" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-529"></a><span class="sd">        overflows. It raises ``ValueError`` if ``X`` or ``C`` has the wrong shape or too few columns</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-530" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-530"></a><span class="sd">        or values, or if ``X`` has another number of rows than the ``X`` given when compiling.</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-531" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-531"></a>
+<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-532" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-532"></a><span class="sd">    Raises:</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-533" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-533"></a><span class="sd">        TypeError: If ``expr`` is neither a token list nor an ``Expression``.</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-534" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-534"></a><span class="sd">        ExpressionParseError: If ``expr`` is not a well-formed expression.</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-535" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-535"></a><span class="sd">        ValueError: If ``backend`` is not one of the supported values, ``X`` is not 2-D or has too</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-536" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-536"></a><span class="sd">            few columns, or a custom variable's ``python_str`` does not read a single column of</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-537" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-537"></a><span class="sd">            ``X`` (see the module overview).</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-538" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-538"></a>
+<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-539" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-539"></a><span class="sd">    See Also:</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-540" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-540"></a><span class="sd">        - [compile_expr_rmse][SRToolkit.utils.expression_compiler.compile_expr_rmse]: the RMSE</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-541" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-541"></a><span class="sd">          objective for fitting parameters.</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-542" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-542"></a><span class="sd">        - [Expression.parameter_labels][SRToolkit.utils.expression.Expression.parameter_labels]:</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-543" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-543"></a><span class="sd">          which entry of ``C`` belongs to which constant.</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-544" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-544"></a>
+<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-545" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-545"></a><span class="sd">    Examples:</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-546" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-546"></a><span class="sd">        &gt;&gt;&gt; f = compile_expr(["C", "*", "X_0", "+", "1"])</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-547" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-547"></a><span class="sd">        &gt;&gt;&gt; f(np.array([[1.0], [2.0], [3.0]]), np.array([2.0]))</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-548" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-548"></a><span class="sd">        array([3., 5., 7.])</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-549" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-549"></a><span class="sd">    """</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-550" name="SRToolkit.utils.expression_compiler.compile_expr--source--__codelineno-0-550"></a>    <span class="k">return</span> <span class="n">_compile</span><span class="p">(</span><span class="n">expr</span><span class="p">,</span> <span class="n">symbol_library</span><span class="p">,</span> <span class="n">backend</span><span class="p">,</span> <span class="n">rmse</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">X0</span><span class="o">=</span><span class="n">X</span><span class="p">)</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
@@ -4033,10 +4091,7 @@ not 1-D or has too few values.</p>
 )
           –
           <div class="doc-md-description">
-            <p>Data of shape <code>(n_samples, n_features)</code> to precompute on. The parts of the expression
-that do not depend on <code>C</code> are then evaluated once (<code>"codegen"</code> precomputes nothing),
-which speeds up repeated calls with varying <code>C</code>; <code>f</code> must be called with this same
-<code>X</code>. <code>None</code> (default): nothing is precomputed.</p>
+            <p>As in <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;compile_expr&lt;/span&gt;" href="#SRToolkit.utils.expression_compiler.compile_expr">compile_expr</a>.</p>
           </div>
         </li>
     </ul>
@@ -4052,8 +4107,8 @@ which speeds up repeated calls with varying <code>C</code>; <code>f</code> must 
 with <code>X</code> and <code>C</code> as in <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;compile_expr&lt;/span&gt;" href="#SRToolkit.utils.expression_compiler.compile_expr">compile_expr</a>
 and <code>y</code> a 1-D array-like of shape <code>(n_samples,)</code>. The result is <code>nan</code> if any prediction
 or target is <code>nan</code> or <code>X</code> is empty, and <code>inf</code> on overflow. <code>f</code> raises <code>ValueError</code>
-if <code>X</code>, <code>C</code> or <code>y</code> has the wrong shape, including an <code>X</code> with a different number of
-rows than the <code>X</code> given at compile time (with every backend).</p>
+if <code>X</code>, <code>C</code> or <code>y</code> has the wrong shape, or if <code>X</code> has another number of rows than the
+<code>X</code> given when compiling.</p>
           </div>
         </li>
     </ul>
@@ -4080,8 +4135,8 @@ rows than the <code>X</code> given at compile time (with every backend).</p>
             –
           <div class="doc-md-description">
             <p>If <code>backend</code> is not one of the supported values, <code>X</code> is not 2-D or has too
-few columns (with every backend), or a custom variable's <code>python_str</code> does not read
-a single column of <code>X</code>.</p>
+few columns, or a custom variable's <code>python_str</code> does not read a single column of
+<code>X</code>.</p>
           </div>
         </li>
     </ul>
@@ -4109,105 +4164,99 @@ a single column of <code>X</code>.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>SRToolkit/utils/expression_compiler.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-434">434</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-435">435</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-436">436</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-437">437</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-438">438</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-439">439</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-440">440</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-441">441</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-442">442</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-443">443</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-444">444</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-445">445</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-446">446</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-447">447</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-448">448</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-449">449</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-450">450</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-451">451</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-452">452</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-453">453</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-454">454</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-455">455</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-456">456</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-457">457</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-458">458</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-459">459</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-460">460</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-461">461</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-462">462</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-463">463</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-464">464</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-465">465</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-466">466</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-467">467</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-468">468</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-469">469</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-470">470</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-471">471</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-472">472</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-473">473</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-474">474</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-475">475</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-476">476</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-477">477</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-478">478</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-479">479</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-480">480</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-481">481</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-482">482</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-483">483</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-434" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-434"></a><span class="k">def</span><span class="w"> </span><span class="nf">compile_expr_rmse</span><span class="p">(</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-435" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-435"></a>    <span class="n">expr</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="n">Expression</span><span class="p">,</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-436" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-436"></a>    <span class="n">symbol_library</span><span class="p">:</span> <span class="n">SymbolLibrary</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-437" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-437"></a>    <span class="n">backend</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"stack"</span><span class="p">,</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-438" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-438"></a>    <span class="n">X</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-439" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-439"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">],</span> <span class="nb">float</span><span class="p">]:</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-440" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-440"></a><span class="w">    </span><span class="sd">"""Compile an expression into its RMSE objective ``f(X, C, y)`` for fitting parameters.</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-441" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-441"></a>
-<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-442" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-442"></a><span class="sd">    As in [compile_expr][SRToolkit.utils.expression_compiler.compile_expr], the specs of an</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-443" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-443"></a><span class="sd">    ``Expression`` are not used.</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-444" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-444"></a>
-<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-445" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-445"></a><span class="sd">    Args:</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-446" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-446"></a><span class="sd">        expr: The expression, as in [compile_expr][SRToolkit.utils.expression_compiler.compile_expr].</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-447" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-447"></a><span class="sd">        symbol_library: As in [compile_expr][SRToolkit.utils.expression_compiler.compile_expr].</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-448" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-448"></a><span class="sd">        backend: As in [compile_expr][SRToolkit.utils.expression_compiler.compile_expr].</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-449" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-449"></a><span class="sd">        X: Data of shape ``(n_samples, n_features)`` to precompute on. The parts of the expression</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-450" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-450"></a><span class="sd">            that do not depend on ``C`` are then evaluated once (``"codegen"`` precomputes nothing),</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-451" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-451"></a><span class="sd">            which speeds up repeated calls with varying ``C``; ``f`` must be called with this same</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-452" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-452"></a><span class="sd">            ``X``. ``None`` (default): nothing is precomputed.</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-453" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-453"></a>
-<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-454" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-454"></a><span class="sd">    Returns:</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-455" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-455"></a><span class="sd">        A callable ``f(X, C, y)`` returning ``sqrt(mean((prediction - y) ** 2))`` as a ``float``,</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-456" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-456"></a><span class="sd">        with ``X`` and ``C`` as in [compile_expr][SRToolkit.utils.expression_compiler.compile_expr]</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-457" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-457"></a><span class="sd">        and ``y`` a 1-D array-like of shape ``(n_samples,)``. The result is ``nan`` if any prediction</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-458" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-458"></a><span class="sd">        or target is ``nan`` or ``X`` is empty, and ``inf`` on overflow. ``f`` raises ``ValueError``</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-459" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-459"></a><span class="sd">        if ``X``, ``C`` or ``y`` has the wrong shape, including an ``X`` with a different number of</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-460" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-460"></a><span class="sd">        rows than the ``X`` given at compile time (with every backend).</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-461" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-461"></a>
-<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-462" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-462"></a><span class="sd">    Raises:</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-463" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-463"></a><span class="sd">        TypeError: If ``expr`` is neither a token list nor an ``Expression``.</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-464" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-464"></a><span class="sd">        ExpressionParseError: If ``expr`` is not a well-formed expression.</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-465" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-465"></a><span class="sd">        ValueError: If ``backend`` is not one of the supported values, ``X`` is not 2-D or has too</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-466" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-466"></a><span class="sd">            few columns (with every backend), or a custom variable's ``python_str`` does not read</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-467" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-467"></a><span class="sd">            a single column of ``X``.</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-468" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-468"></a>
-<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-469" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-469"></a><span class="sd">    See Also:</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-470" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-470"></a><span class="sd">        - [compile_expr][SRToolkit.utils.expression_compiler.compile_expr]: the predictions</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-471" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-471"></a><span class="sd">          themselves.</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-472" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-472"></a><span class="sd">        - [ParameterEstimator][SRToolkit.evaluation.parameter_estimator.ParameterEstimator]: fits</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-473" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-473"></a><span class="sd">          ``C`` with this objective.</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-474" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-474"></a>
-<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-475" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-475"></a><span class="sd">    Examples:</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-476" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-476"></a><span class="sd">        &gt;&gt;&gt; X, y = np.array([[1.0], [2.0]]), np.array([2.0, 4.0])</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-477" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-477"></a><span class="sd">        &gt;&gt;&gt; f = compile_expr_rmse(["C", "*", "X_0"], X=X)</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-478" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-478"></a><span class="sd">        &gt;&gt;&gt; f(X, np.array([2.0]), y)</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-479" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-479"></a><span class="sd">        0.0</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-480" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-480"></a><span class="sd">        &gt;&gt;&gt; f(X, np.array([1.0]), y)</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-481" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-481"></a><span class="sd">        1.5811388300841898</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-482" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-482"></a><span class="sd">    """</span>
-<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-483" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-483"></a>    <span class="k">return</span> <span class="n">_compile</span><span class="p">(</span><span class="n">expr</span><span class="p">,</span> <span class="n">symbol_library</span><span class="p">,</span> <span class="n">backend</span><span class="p">,</span> <span class="n">rmse</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">X0</span><span class="o">=</span><span class="n">X</span><span class="p">)</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-553">553</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-554">554</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-555">555</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-556">556</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-557">557</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-558">558</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-559">559</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-560">560</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-561">561</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-562">562</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-563">563</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-564">564</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-565">565</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-566">566</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-567">567</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-568">568</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-569">569</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-570">570</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-571">571</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-572">572</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-573">573</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-574">574</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-575">575</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-576">576</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-577">577</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-578">578</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-579">579</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-580">580</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-581">581</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-582">582</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-583">583</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-584">584</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-585">585</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-586">586</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-587">587</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-588">588</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-589">589</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-590">590</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-591">591</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-592">592</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-593">593</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-594">594</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-595">595</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-596">596</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-597">597</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-598">598</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-599">599</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-553" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-553"></a><span class="k">def</span><span class="w"> </span><span class="nf">compile_expr_rmse</span><span class="p">(</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-554" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-554"></a>    <span class="n">expr</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="n">Expression</span><span class="p">,</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-555" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-555"></a>    <span class="n">symbol_library</span><span class="p">:</span> <span class="n">SymbolLibrary</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-556" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-556"></a>    <span class="n">backend</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"stack"</span><span class="p">,</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-557" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-557"></a>    <span class="n">X</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-558" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-558"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Callable</span><span class="p">[[</span><span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">],</span> <span class="nb">float</span><span class="p">]:</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-559" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-559"></a><span class="w">    </span><span class="sd">"""Compile an expression into its RMSE objective ``f(X, C, y)`` for fitting parameters.</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-560" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-560"></a>
+<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-561" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-561"></a><span class="sd">    As in [compile_expr][SRToolkit.utils.expression_compiler.compile_expr], the specs of an</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-562" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-562"></a><span class="sd">    ``Expression`` are not used.</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-563" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-563"></a>
+<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-564" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-564"></a><span class="sd">    Args:</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-565" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-565"></a><span class="sd">        expr: The expression, as in [compile_expr][SRToolkit.utils.expression_compiler.compile_expr].</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-566" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-566"></a><span class="sd">        symbol_library: As in [compile_expr][SRToolkit.utils.expression_compiler.compile_expr].</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-567" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-567"></a><span class="sd">        backend: As in [compile_expr][SRToolkit.utils.expression_compiler.compile_expr].</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-568" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-568"></a><span class="sd">        X: As in [compile_expr][SRToolkit.utils.expression_compiler.compile_expr].</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-569" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-569"></a>
+<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-570" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-570"></a><span class="sd">    Returns:</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-571" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-571"></a><span class="sd">        A callable ``f(X, C, y)`` returning ``sqrt(mean((prediction - y) ** 2))`` as a ``float``,</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-572" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-572"></a><span class="sd">        with ``X`` and ``C`` as in [compile_expr][SRToolkit.utils.expression_compiler.compile_expr]</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-573" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-573"></a><span class="sd">        and ``y`` a 1-D array-like of shape ``(n_samples,)``. The result is ``nan`` if any prediction</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-574" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-574"></a><span class="sd">        or target is ``nan`` or ``X`` is empty, and ``inf`` on overflow. ``f`` raises ``ValueError``</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-575" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-575"></a><span class="sd">        if ``X``, ``C`` or ``y`` has the wrong shape, or if ``X`` has another number of rows than the</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-576" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-576"></a><span class="sd">        ``X`` given when compiling.</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-577" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-577"></a>
+<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-578" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-578"></a><span class="sd">    Raises:</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-579" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-579"></a><span class="sd">        TypeError: If ``expr`` is neither a token list nor an ``Expression``.</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-580" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-580"></a><span class="sd">        ExpressionParseError: If ``expr`` is not a well-formed expression.</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-581" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-581"></a><span class="sd">        ValueError: If ``backend`` is not one of the supported values, ``X`` is not 2-D or has too</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-582" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-582"></a><span class="sd">            few columns, or a custom variable's ``python_str`` does not read a single column of</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-583" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-583"></a><span class="sd">            ``X``.</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-584" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-584"></a>
+<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-585" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-585"></a><span class="sd">    See Also:</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-586" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-586"></a><span class="sd">        - [compile_expr][SRToolkit.utils.expression_compiler.compile_expr]: the predictions</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-587" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-587"></a><span class="sd">          themselves.</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-588" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-588"></a><span class="sd">        - [ParameterEstimator][SRToolkit.evaluation.parameter_estimator.ParameterEstimator]: fits</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-589" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-589"></a><span class="sd">          ``C`` with this objective.</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-590" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-590"></a>
+<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-591" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-591"></a><span class="sd">    Examples:</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-592" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-592"></a><span class="sd">        &gt;&gt;&gt; X, y = np.array([[1.0], [2.0]]), np.array([2.0, 4.0])</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-593" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-593"></a><span class="sd">        &gt;&gt;&gt; f = compile_expr_rmse(["C", "*", "X_0"], X=X)</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-594" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-594"></a><span class="sd">        &gt;&gt;&gt; f(X, np.array([2.0]), y)</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-595" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-595"></a><span class="sd">        0.0</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-596" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-596"></a><span class="sd">        &gt;&gt;&gt; f(X, np.array([1.0]), y)</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-597" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-597"></a><span class="sd">        1.5811388300841898</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-598" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-598"></a><span class="sd">    """</span>
+<a id="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-599" name="SRToolkit.utils.expression_compiler.compile_expr_rmse--source--__codelineno-0-599"></a>    <span class="k">return</span> <span class="n">_compile</span><span class="p">(</span><span class="n">expr</span><span class="p">,</span> <span class="n">symbol_library</span><span class="p">,</span> <span class="n">backend</span><span class="p">,</span> <span class="n">rmse</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">X0</span><span class="o">=</span><span class="n">X</span><span class="p">)</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
@@ -4259,7 +4308,7 @@ a single column of <code>X</code>.</p>
       <nav class="md-footer__inner md-grid" aria-label="Footer" >
         
           
-          <a href="../expression/" class="md-footer__link md-footer__link--prev" aria-label="Previous: expression">
+          <a href="../differentiation/" class="md-footer__link md-footer__link--prev" aria-label="Previous: differentiation">
             <div class="md-footer__button md-icon">
               
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
@@ -4269,7 +4318,7 @@ a single column of <code>X</code>.</p>
                 Previous
               </span>
               <div class="md-ellipsis">
-                expression
+                differentiation
               </div>
             </div>
           </a>

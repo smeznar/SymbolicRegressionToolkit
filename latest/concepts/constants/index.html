@@ -1800,6 +1800,8 @@
       
         
       
+        
+      
     
     
     
@@ -1923,6 +1925,34 @@
     
   
     expression
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../references/utils/differentiation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    differentiation
   
 
     
@@ -2246,7 +2276,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_2_15" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_2_16" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -2268,14 +2298,14 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_4_2_15" id="__nav_4_2_15_label" tabindex="0">
+              <label class="md-nav__link " for="__nav_4_2_16" id="__nav_4_2_16_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_4_2_15_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_4_2_15">
+        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_4_2_16_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_2_16">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -3768,13 +3798,14 @@ and the loss it minimised, by which the best start is chosen. That loss is the o
 (<code>problem.objective(parameters)</code>) or one of its own (e.g. a regularised one, for sparse
 regression); the base class computes the objective of the chosen start, which is what is
 reported (<code>metric</code>, RMSE by default; an estimator can set <code>self.metric</code> in <code>prepare</code>). Prefer
-the problem's generic members, <code>objective</code>, <code>residuals</code>, <code>bounds</code>, <code>in_bounds</code>, <code>lower</code>
-and <code>upper</code>: an estimator that uses only these does not depend on the regression problem.
-<code>expr</code>, <code>X</code>, <code>y</code> and <code>predict</code> give full access to it. Read your own settings section in
-<code>prepare</code>. A fit may depend only on its arguments, the data, the settings and the start's <code>rng</code>:
-no state may carry over between fits. Everything an estimator receives and returns is NumPy; one
-written in another array library (e.g. JAX) converts the data in <code>prepare</code> and seeds its own
-generator from <code>rng</code>.</p>
+the problem's generic members, <code>objective</code>, <code>residuals</code>, <code>jacobian</code>, <code>bounds</code>, <code>in_bounds</code>,
+<code>lower</code> and <code>upper</code>: an estimator that uses only these does not depend on the regression problem.
+<code>expr</code>, <code>X</code>, <code>y</code> and <code>predict</code> give full access to it. <code>jacobian</code> gives the derivatives for a
+gradient-based fit, or <code>None</code> for some expressions (e.g. with a custom symbol without a derivative
+rule), so have a fallback. Read your own settings section in <code>prepare</code>. A fit may depend only on
+its arguments, the data, the settings and the start's <code>rng</code>: no state may carry over between fits.
+Everything an estimator receives and returns is NumPy; one written in another array library (e.g.
+JAX) converts the data in <code>prepare</code> and seeds its own generator from <code>rng</code>.</p>
 
 
 <p><span class="doc-section-title">Examples:</span></p>
