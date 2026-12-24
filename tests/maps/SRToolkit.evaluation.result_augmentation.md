@@ -5,7 +5,7 @@ Tests: `tests/evaluation/test_result_augmentation.py`
 Not tested anywhere, on purpose: the exact wording of error and display messages. Tests match the key
 words a user needs. (wording)
 
-## ExpressionToLatex, ExpressionSimplifier, HoldoutMetric, Refit
+## ExpressionToLatex, ExpressionSimplifier, HoldoutMetric, Refit, ConstraintFilter
 
 **Behaviour**
 - scope "best"/"top"/"all" selects the annotated models; the result always gets data. → `scope_selects_annotated_models`
@@ -60,6 +60,15 @@ words a user needs. (wording)
 - A refitted holdout value is marked, and only that differs. → `format_marks_refit`
 - A holdout line says that a Refit's constants were scored. → `format_marks_refit[eval-refitted]`
 - A holdout or Refit line with deterministic: False ends in " (not reproducible)". → `format_marks_not_reproducible`
+
+## HoldoutMetric.sort_key
+
+**Behaviour**
+- The best held-out score sorts first, also for r2 (higher is better). → `sort_by_holdout_metric`
+
+**Not tested, on purpose**
+- A metric function named `r2` is negated like the built-in one. (decided: the stored data cannot tell them apart)
+- Refit has no sort_key. (decided: expressions without constants have no refit data and would sort last)
 
 ## ExpressionSimplifier.write_results, ExpressionSimplifier.to_dict, ExpressionSimplifier.from_dict
 
@@ -161,3 +170,41 @@ words a user needs. (wording)
 
 **Not tested, on purpose**
 - That the default runs all 400 starts, `seed=None`, and the order of ties in error. (decided)
+
+## ConstraintFilter, ConstraintFilter.write_results, ConstraintFilter.sort_key
+
+**Behaviour**
+- Checks from the best model down, until enough passed or max_checked; unscored models are left out;
+  the result's entry. → `checks_from_the_best_until_enough_passed`
+- Scopes best, top and all check these models. → `scope_limits_the_checked_models`
+- Scope top covers the best model also with top_k=0. → `top_includes_the_best_model_without_top_models`
+- Scope pareto checks the whole front, each model once, whatever the limits. → `checks_the_whole_front`
+- A model gets passed, or the first failed constraint and its message. → `model_entries`
+- All pre-checks run before any post-check; the first failure is stored. → `a_failed_pre_check_skips_the_post_checks`
+- Checking a model stops at its first failed check. → `a_failed_post_check_stops_the_others`
+- Sorting: passed, failed, unchecked, each by error. → `sorting_puts_passed_models_first`
+- A check that raises fails the model, with a warning. → `check_that_raises_counts_as_failed`
+- Its own library wins over the result's. → `symbol_library`
+- The counts and the best model cover the front too. → `best_passing_model_can_come_from_the_front`
+- Post-checks see the constants of the last Refit; the model is not changed. → `checks_the_constants_of_the_last_refit`
+
+**Guarantees**
+- The result's order, errors, status and success and the given constraints do not change. → `result_and_constraint_are_not_changed`
+
+**Edge cases**
+- No model passes, or the result has none: no best model in the entry. → `no_model_passes`
+
+**Raises**
+- Invalid constraints, expressions or max_checked. → `filter_arguments_raise`
+- ValueError: a constraint does not fit the library. → `symbol_library`
+
+## ConstraintFilter.format_eval_result, ConstraintFilter.format_model_result, ConstraintFilter.to_dict, ConstraintFilter.from_dict
+
+**Behaviour**
+- The lines name the best passing model and why a model failed. → `format_shows_the_outcome`
+
+**Guarantees**
+- A JSON round trip keeps every setting and writes the same data. → `round_trip`
+
+**Raises**
+- ValueError: unknown format_version. → `round_trip`

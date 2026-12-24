@@ -488,11 +488,15 @@ def _add_limit_constraints(
 
 
 def _failed_checks(
-    constraints: Sequence[ExpressionConstraint], stage: str, subject: Any, first_only: bool = False
+    constraints: Sequence[ExpressionConstraint],
+    stage: str,
+    subject: Any,
+    first_only: bool = False,
+    owner: str = "Evaluator",
 ) -> list[CheckResult]:
     # The failed checks of one stage, in order, with constraint and stage filled in. A check that
     # raises, or returns something other than a CheckResult, counts as failed: it gives
-    # passed=False, amount inf and error "<Type>: <message>", and a UserWarning. Passed and
+    # passed=False, amount inf and error "<Type>: <message>", and a UserWarning naming owner. Passed and
     # unimplemented checks are left out. With first_only, stops after the first failure.
     failed: list[CheckResult] = []
     for constraint in constraints:
@@ -503,7 +507,7 @@ def _failed_checks(
                 raise TypeError(f"{stage}_check returned {type(result).__name__}, expected CheckResult")
         except Exception as e:
             error = f"{type(e).__name__}: {e}"
-            warnings.warn(f"[Evaluator] {name}.{stage}_check raised {error}", UserWarning)
+            warnings.warn(f"[{owner}] {name}.{stage}_check raised {error}", UserWarning)
             result = CheckResult(passed=False, message=f"raised {error}", amount=math.inf, error=error)
         if not result.implemented or result.passed:
             continue

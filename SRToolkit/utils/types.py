@@ -42,7 +42,7 @@ import dataclasses
 import math
 import numbers
 import os
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any, Literal, get_args
@@ -768,6 +768,53 @@ class EvalResult:
         # error and length keep their first-seen order.
         return sorted(range(len(self.all_models)), key=lambda i: _ranking_key(self.all_models[i]))
 
+    def _ranking_by(
+        self, by: "str | Callable[[ModelResult], float] | Sequence[str | Callable[[ModelResult], float]]"
+    ) -> list[ModelResult]:
+        # The models sorted by the criteria of top_models(by=...) before the error. Unlike by error, a
+        # model of a compact result's front can come before the kept ones.
+        # Imported here: results imports this module.
+        from SRToolkit.bundle._relocate import _import_class
+        from SRToolkit.evaluation.results import ResultAugmenter
+
+        models = self.all_models
+        if self.summary is not None:
+            kept = {_model_key(model) for model in models}
+            models = models + [model for model in self.summary.pareto_front if _model_key(model) not in kept]
+        scored = [model for model in models if math.isfinite(model.error)]
+        criteria = [by] if isinstance(by, str) or callable(by) else list(by)
+        for criterion in criteria:
+            if not isinstance(criterion, str) and not callable(criterion):
+                raise TypeError(
+                    "[EvalResult.top_models] by must be the name of an augmentation, a function of the model or a "
+                    f"list of these, got {type(criterion).__name__}."
+                )
+            if isinstance(criterion, str) and scored:
+                names = {name for model in models for name in model.augmentations}
+                if criterion not in names:
+                    raise ValueError(
+                        f"[EvalResult.top_models] no model has the augmentation {criterion!r}; "
+                        f"available: {sorted(names)}."
+                    )
+
+        def key(model: ModelResult) -> tuple[Any, ...]:
+            values: list[tuple[bool, float]] = []
+            if not math.isfinite(model.error):
+                return True, values, _ranking_key(model)
+            for criterion in criteria:
+                if not isinstance(criterion, str):
+                    value = criterion(model)
+                elif criterion in model.augmentations:
+                    data = model.augmentations[criterion]
+                    value = _import_class(data["_type"], "augmenter", ResultAugmenter).sort_key(data)
+                else:
+                    value = math.nan
+                # nan compares false with everything, so it is replaced and the flag puts it last.
+                values.append((True, 0.0) if math.isnan(value) else (False, value))
+            return False, values, _ranking_key(model)
+
+        return sorted(models, key=key)
+
     def _check_count(self, count: str, caller: str, allowed: Sequence[str] = (*COUNTS, "steps")) -> None:
         # Raise ValueError if count is unknown or this run does not know it.
         if count not in allowed:
@@ -906,36 +953,55 @@ class EvalResult:
         indices = history.idx[rows].tolist()
         return [i for i in indices if self.all_models[i].scored] if count == "scored" else indices
 
-    def top_models(self, k: int | None = None) -> list[ModelResult]:
+    def top_models(
+        self,
+        k: int | None = None,
+        by: "str | Callable[[ModelResult], float] | Sequence[str | Callable[[ModelResult], float]] | None" = None,
+    ) -> list[ModelResult]:
         """Return the ``k`` best models, best first.
 
         Models are sorted by error, with failed models (non-finite error) last. Ties are broken by
         length (fewer tokens first), then by the error the search found (``search_error``, or ``error``
         if unchanged), then by the order of first evaluation.
 
+        With ``by``, the models are sorted by something else, such as their score on held-out data.
+        Failed models are still last, and ties are broken as above. With a ``summary``, only the kept
+        models and those on the Pareto front are sorted, not the whole run. The result itself does not
+        change: e.g. ``best_expr`` and ``success`` always follow the error.
+
         Args:
             k: Number of models to return. Defaults to ``top_k``. A negative value returns all
-                models (with a ``summary``, the ``top_k`` kept ones).
+                models (with a ``summary``, the kept ones).
+            by: What to sort by, lowest first: the name of an augmentation, sorted by its augmenter's
+                [sort_key][SRToolkit.evaluation.results.ResultAugmenter.sort_key], a function of a
+                scored model that returns a number, or a list of these, where each decides the ties of
+                the one before it. Models without the augmentation, or with the value ``nan``, come
+                after those with a value. ``None``: the error.
 
         Returns:
             The best ``k`` models, best first.
 
+        Raises:
+            ValueError: If no model has an augmentation named in ``by``.
+            TypeError: If ``by`` has an entry that is neither a string nor callable.
+            NotImplementedError: If an augmenter named in ``by`` has no ``sort_key``.
+
         See Also:
-            - [pareto_front][SRToolkit.utils.types.EvalResult.pareto_front]: the best model of each
-              length.
+            - [pareto_front][SRToolkit.utils.types.EvalResult.pareto_front]: the models better than
+              every shorter one.
 
         Examples:
             >>> models = [ModelResult(expr=["X_0"], error=0.5), ModelResult(expr=["X_1"], error=0.1)]
             >>> result = EvalResult(all_models=models, history=RunHistory.from_calls([0, 1]), approach_name="", top_k=1)
             >>> [m.expr for m in result.top_models()]
             [['X_1']]
+            >>> [m.expr for m in result.top_models(by=lambda model: model.expr.count("X_1"))]
+            [['X_0']]
         """
         if k is None:
             k = self.top_k
-        ranking = self._ranking()
-        if 0 <= k < len(ranking):
-            ranking = ranking[:k]
-        return [self.all_models[i] for i in ranking]
+        models = [self.all_models[i] for i in self._ranking()] if by is None else self._ranking_by(by)
+        return models[:k] if k >= 0 else models
 
     @property
     def min_error(self) -> float:

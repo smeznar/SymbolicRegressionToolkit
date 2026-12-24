@@ -14,6 +14,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from SRToolkit.dataset.sampling import UniformSampling
+from SRToolkit.evaluation.result_augmentation import ExpressionToLatex, HoldoutMetric
 from SRToolkit.utils.expression import Expression
 from SRToolkit.utils.free_constants import Constant, uniform_default
 from SRToolkit.utils.symbol_library import SymbolLibrary
@@ -535,6 +536,73 @@ class TestSpecEvalResultRanking:
         top = R(models, [0, 1, 2], top_k=top_k).top_models(k)
         assert [id(m) for m in top] == [id(models[i]) for i in expected]
 
+    @staticmethod
+    def _scored_models():
+        """Errors 0.1, 0.4, 0.2, 0.3 and a failed model; held-out RMSE 3, nan, 1, none and 0."""
+        models = [M(["X_0"], 0.1), M(["X_2"], 0.4), M(["X_1"], 0.2), M(["C"], 0.3), F()]
+        for i, value in {0: 3.0, 1: NAN, 2: 1.0, 4: 0.0}.items():
+            models[i].add_augmentation("test", {"value": value, "metric": "rmse"}, HoldoutMetric._type)
+        return models
+
+    @pytest.mark.parametrize(
+        "by, order",
+        [
+            ("test", [2, 0, 3, 1, 4]),
+            (lambda m: -m.error if math.isfinite(m.error) else -9.0, [1, 3, 2, 0, 4]),
+            (lambda m: 7, [0, 2, 3, 1, 4]),
+            ([lambda m: m.expr != ["C"], "test"], [3, 2, 0, 1, 4]),
+            ([], [0, 2, 3, 1, 4]),
+        ],
+        ids=["augmentation", "function", "ties-by-error", "list", "empty-list"],
+    )
+    def test_top_models_by(self, by, order):
+        """Lowest first; no data or nan after those with a value, failed models last. (clause)"""
+        models = self._scored_models()
+        result = R(models, list(range(5)))
+        assert [id(m) for m in result.top_models(by=by)] == [id(models[i]) for i in order]
+        assert [id(m) for m in result.top_models(2, by=by)] == [id(models[i]) for i in order[:2]]
+        assert [id(m) for m in result.all_models] == [id(m) for m in models]
+        assert result.best_expr == "X_0"
+
+    def test_top_models_by_works_after_a_json_round_trip(self):
+        """The sort key comes from the saved data, not from the augmenter object. (implied)"""
+        result = R(self._scored_models(), list(range(5)))
+        loaded = EvalResult.from_dict(json.loads(json.dumps(result.to_dict())))
+        assert [m.expr for m in loaded.top_models(2, by="test")] == [["X_1"], ["X_0"]]
+
+    @pytest.mark.parametrize(
+        "by, error, match",
+        [
+            ("tset", ValueError, "'tset'.*'test'"),
+            (["test", 3], TypeError, "int"),
+            ("latex", NotImplementedError, "ExpressionToLatex"),
+            ("gone", ImportError, "no_such_module"),
+        ],
+        ids=["unknown-name", "wrong-type", "no-sort-key", "not-importable"],
+    )
+    def test_top_models_by_raises(self, by, error, match):
+        """Each unusable ``by`` raises, naming the problem. (clause)"""
+        models = self._scored_models()
+        models[0].add_augmentation("latex", {"expr_latex": "x"}, ExpressionToLatex._type)
+        models[0].add_augmentation("gone", {"value": 1.0}, "no_such_module.Augmenter")
+        with pytest.raises(error, match=match):
+            R(models, list(range(5))).top_models(by=by)
+
+    @pytest.mark.parametrize("models", [[], [F()]], ids=["no-models", "all-failed"])
+    def test_top_models_by_without_scored_models(self, models):
+        """Without scored models, any name gives the usual order. (detail)"""
+        assert R(models, list(range(len(models)))).top_models(by="test") == models
+
+    def test_top_models_by_calls_the_function_only_for_scored_models(self):
+        """A function can use what failed models lack, such as fitted constants. (clause)"""
+        models = [
+            F(),
+            ModelResult(["C"], 0.1, parameters=np.array([2.0])),
+            ModelResult(["X_0"], 0.2, parameters=np.array([1.0])),
+        ]
+        result = R(models, [0, 1, 2])
+        assert [m.error for m in result.top_models(by=lambda m: m.parameters[0])] == [0.2, 0.1, INF]
+
     # Reason: clause ("lowest finite error"; "+inf if every model failed, nan if none was evaluated").
     @pytest.mark.parametrize(
         "models, expected",
@@ -803,6 +871,15 @@ class TestSpecCompactResult:
         result.all_models[:] = [_CB, _CA]
         assert [id(m) for m in result.top_models(5)] == [id(_CB), id(_CA)]
         assert [id(m) for m in result.top_models(-1)] == [id(_CB), id(_CA)]
+
+    def test_compact_top_models_by_include_the_front(self):
+        """With ``by``, the kept models and those of the front are sorted, each once. (clause)"""
+        result = compact_result(top_k=2)
+        short = ModelResult(["X_1"], 0.9)
+        result.all_models[:] = [_CB, _CA]
+        result.summary.pareto_front[:] = [short, copy.deepcopy(_CB)]
+        assert [id(m) for m in result.top_models(-1, by=lambda m: -m.error)] == [id(short), id(_CA), id(_CB)]
+        assert [id(m) for m in result.top_models(by=lambda m: -m.error)] == [id(short), id(_CA)]
 
 
 def compact_result_with_refitted_front():

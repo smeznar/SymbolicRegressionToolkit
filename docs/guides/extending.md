@@ -238,7 +238,8 @@ print(results[0].augmentations["ExpressionLength"]["best_length"])
 ```
 
 The data is saved with the results and shown by `print_results`; override `format_eval_result`
-and `format_model_result` to change how. See [Results](../concepts/results.md).
+and `format_model_result` to change how. Add a `sort_key` that returns `data["length"]` to sort models
+with `top_models(by="ExpressionLength")`. See [Results](../concepts/results.md).
 
 ## An expression constraint
 

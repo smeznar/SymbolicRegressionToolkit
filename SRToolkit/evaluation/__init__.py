@@ -16,7 +16,8 @@ Modules:
         behind an evaluator's ``models`` and ``history``, optionally a checkpoint file.
     results: [Results][SRToolkit.evaluation.results.Results] — experiment results.
     result_augmentation: [ResultAugmenter][SRToolkit.evaluation.results.ResultAugmenter] implementations
-        that post-process results with LaTeX, simplified forms, refitted constants, and held-out metrics.
+        that post-process results with LaTeX, simplified forms, refitted constants, held-out metrics, and
+        constraint checks.
     callbacks: [Callback][SRToolkit.evaluation.callbacks.Callback] and
         [CallbackDispatcher][SRToolkit.evaluation.callbacks.CallbackDispatcher] — event-driven hooks
         for monitoring and early stopping during evaluation.
@@ -47,6 +48,7 @@ from .parameter_estimator import (
 )
 from .ranking import BEDRanking, RankingFunction, RankingResult, RMSERanking
 from .result_augmentation import (
+    ConstraintFilter,
     ExpressionSimplifier,
     ExpressionToLatex,
     HoldoutMetric,
@@ -72,6 +74,7 @@ __all__ = [
     "RankingResult",
     "RMSERanking",
     "BEDRanking",
+    "ConstraintFilter",
     "ExpressionSimplifier",
     "HoldoutMetric",
     "Refit",

@@ -53,6 +53,14 @@ sin(X_0) 0.697 [] ok
 sin((X_0)) 0.697 [] ok
 ```
 
+`by=` sorts them by something else: the name of an augmentation, such as the score on a test split, a
+function of the model, or a list of these. The result itself stays as it is.
+
+```python
+result.top_models(3, by="test_rmse")                    # needs a dataset with a test split
+result.top_models(3, by=lambda model: len(model.expr))  # the shortest models
+```
+
 `pareto_front()` trades error against length: each model on it is the best of its length and
 better than every shorter one.
 
@@ -151,7 +159,9 @@ Result augmenters add data to finished results:
   simplified expressions;
 - [ExpressionToLatex][SRToolkit.evaluation.result_augmentation.ExpressionToLatex]: their LaTeX;
 - [HoldoutMetric][SRToolkit.evaluation.result_augmentation.HoldoutMetric]: their score on
-  held-out data, e.g. fresh samples from the dataset's input distribution.
+  held-out data, e.g. fresh samples from the dataset's input distribution;
+- [ConstraintFilter][SRToolkit.evaluation.result_augmentation.ConstraintFilter]: whether they satisfy
+  given constraints, checked from the best model down until enough have passed.
 
 ```python
 from SRToolkit.evaluation.result_augmentation import ExpressionSimplifier, ExpressionToLatex, HoldoutMetric
@@ -184,7 +194,7 @@ Holdout r2 (best): 0.47015945143841986
 
 The data is stored in each result's `augmentations`, by augmenter name, and saved with the
 results. By default an augmenter covers the best expression and the top models (`scope="top"`), and
-`HoldoutMetric` also those on the Pareto front; `scope="pareto"` covers the models on the Pareto front and `scope="all"` every evaluated model. A
+`HoldoutMetric` and `ConstraintFilter` also those on the Pareto front; `scope="pareto"` covers the models on the Pareto front and `scope="all"` every evaluated model. A
 dataset with a test split scores every finished run on it automatically, under `test_<metric>`
 (see [HoldoutSettings][SRToolkit.utils.settings.HoldoutSettings]);
 [dataset.holdout_metric][SRToolkit.dataset.dataset.Dataset.holdout_metric] builds a

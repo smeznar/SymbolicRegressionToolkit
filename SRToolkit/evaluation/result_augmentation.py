@@ -8,6 +8,8 @@
   fitted again, more thoroughly.
 - [HoldoutMetric][SRToolkit.evaluation.result_augmentation.HoldoutMetric]: scores of the found
   models on held-out data.
+- [ConstraintFilter][SRToolkit.evaluation.result_augmentation.ConstraintFilter]: the best models
+  that satisfy given constraints.
 
 Apply augmenters with [Results.augment][SRToolkit.evaluation.results.Results.augment]. Each one
 stores its data under its ``name`` in the ``augmentations`` of the
@@ -32,6 +34,15 @@ A result without models gets an entry without the best-expression key (e.g. no `
 Augmenters can be saved and loaded with ``to_dict`` / ``from_dict``, except a ``HoldoutMetric``
 whose metric is not a built-in one. Custom augmenters need no registration: subclass
 [ResultAugmenter][SRToolkit.evaluation.results.ResultAugmenter].
+
+## Sorting models by an augmentation
+
+The data of ``HoldoutMetric`` and ``ConstraintFilter`` can order the models of a result:
+``result.top_models(5, by="HoldoutMetric")`` gives the five with the best held-out score, and
+``by=["constraints", "HoldoutMetric"]`` puts those that satisfy the constraints first (see
+[top_models][SRToolkit.utils.types.EvalResult.top_models]). Models without data, e.g. those outside
+the augmenter's ``scope``, come after those with data. A model picked by its held-out score needs
+other data for a fair estimate of its error, since the lowest of many scores is partly luck.
 
 ## Refitting the best expressions
 
@@ -75,6 +86,7 @@ the held-out data (an error, or a value that is not finite) gets ``nan`` and a w
 """
 
 import copy
+import dataclasses
 import hashlib
 import numbers
 import os
@@ -84,7 +96,7 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 
 import numpy as np
 
-from SRToolkit.evaluation.evaluator import _metric_function, evaluate_metric
+from SRToolkit.evaluation.evaluator import _failed_checks, _metric_function, evaluate_metric
 from SRToolkit.evaluation.parameter_estimator import (
     FIT_METRICS,
     ParameterEstimator,
@@ -94,7 +106,7 @@ from SRToolkit.evaluation.ranking import RankingFunction
 from SRToolkit.evaluation.results import ResultAugmenter
 from SRToolkit.utils import SymbolLibrary, simplify
 from SRToolkit.utils.expression import Expression, _as_expression, _with_fixed_constants
-from SRToolkit.utils.expression_constraints import _validate_limit
+from SRToolkit.utils.expression_constraints import ExpressionConstraint, _set_up_copy, _validate_limit
 from SRToolkit.utils.expression_simplifier import DefaultRules, SimplificationRules, _check_fold_mode
 from SRToolkit.utils.free_constants import Constant
 from SRToolkit.utils.settings import Settings, _check_scope
@@ -140,6 +152,12 @@ def _free_name(name: str, results: EvalResult, models: list[ModelResult]) -> str
     while resolved in taken:
         resolved, counter = f"{name}_{counter}", counter + 1
     return resolved
+
+
+def _last_refit(results: EvalResult) -> str:
+    # The name of the last Refit applied to results, "" if there is none.
+    refits = [name for name, data in results.augmentations.items() if data.get("_type") == Refit._type]
+    return refits[-1] if refits else ""
 
 
 def _check_task(
@@ -997,8 +1015,7 @@ class HoldoutMetric(ResultAugmenter):
             ValueError: If ``scope`` has ``"all"`` and *results* does not keep all its models.
         """
         scoped = _scoped_models(results, self.scope, type(self).__name__)
-        refits = [key for key, data in results.augmentations.items() if data.get("_type") == Refit._type]
-        refit = refits[-1] if refits else ""
+        refit = _last_refit(results)
         # The best model is also in the scoped models, so score each expression once: rescoring would
         # cost a fit each time and, with a refit, could give a different value.
         values: dict[tuple[tuple[str, ...], str], float] = {}
@@ -1071,6 +1088,20 @@ class HoldoutMetric(ResultAugmenter):
             return ""
         refit = " (refit)" if data.get("refit_constants") else ""
         return f"holdout {data['metric']}{refit}={val}"
+
+    @classmethod
+    def sort_key(cls, data: dict[str, Any]) -> float:
+        """Return the held-out score, negated for ``"r2"``, where higher is better.
+
+        Any other metric, also a callable, is taken as lower is better.
+
+        Args:
+            data: The augmentation stored on a model (``value``, ``metric``).
+
+        Returns:
+            The number to sort by; ``nan`` for a model that could not be scored.
+        """
+        return -data["value"] if data["metric"] == "r2" else data["value"]
 
     def to_dict(self, base_path: str, name: str) -> dict:
         """Serialize this augmenter and write its held-out arrays to ``base_path``.
@@ -1151,5 +1182,223 @@ class HoldoutMetric(ResultAugmenter):
             settings=Settings.from_dict(data["settings"]),
             seed=data.get("seed", 0),
             refit_constants=data.get("refit_constants", False),
+            name=data["name"],
+        )
+
+
+class ConstraintFilter(ResultAugmenter):
+    """Augmenter that finds the best models that satisfy given constraints.
+
+    By default, it checks the top models from the best one down until enough of them passed, and the
+    Pareto front, so checks that are too slow for every expression of a search can be used. It only
+    records the outcome: the order, the errors and ``success`` do not change.
+    ``top_models(by="constraints")`` puts the models that passed first. To apply a constraint during
+    the search, make it a required or advisory one (see
+    [expression_constraints][SRToolkit.utils.expression_constraints]).
+
+    Args:
+        constraints: The [ExpressionConstraint][SRToolkit.utils.expression_constraints.ExpressionConstraint]s
+            a model must satisfy, checked in order, all pre-checks first. To find the models that follow a
+            task's hints, pass ``background_knowledge.constraints``.
+        scope: Which models to check: ``"best"``, ``"top"``, ``"pareto"``, ``"all"`` or a list of them (see
+            [result_augmentation][SRToolkit.evaluation.result_augmentation]). ``"all"`` finds passing
+            models when too few of the top models pass.
+        expressions: Stop once this many models passed. ``None``: do not stop early.
+        max_checked: Check at most this many models. ``None``: no limit. ``expressions`` and
+            ``max_checked`` do not limit the models of the ``"pareto"`` scope.
+        symbol_library: Symbol library of the expressions. ``None`` uses each result's own
+            ``symbol_library`` (the active library if it has none).
+        name: Key under which the data is stored in ``augmentations``.
+
+    Raises:
+        TypeError: If ``constraints`` is not a sequence of ``ExpressionConstraint`` objects, or ``scope``
+            is not a string or a list of them.
+        ValueError: If ``constraints`` is empty, ``scope`` is not one of its values, or ``expressions`` or
+            ``max_checked`` is less than 1.
+
+    See Also:
+        - [top_models][SRToolkit.utils.types.EvalResult.top_models]: sort the models by the outcome.
+
+    Examples:
+        >>> from SRToolkit.evaluation import Evaluator
+        >>> from SRToolkit.utils.expression_constraints import OutputBounds
+        >>> X = np.array([[1.0], [2.0], [3.0]])
+        >>> evaluator = Evaluator(X, X[:, 0] + 0.1)
+        >>> for expr in (["X_0"], ["X_0", "^2"]):
+        ...     _ = evaluator.evaluate_expr(expr)
+        >>> results = evaluator.get_results()
+        >>> results.augment(ConstraintFilter([OutputBounds(np.array([[-1.0]]), lower=0.0)]))
+        >>> results[0].best_expr, results[0].augmentations["constraints"]["best_expr"]
+        ('X_0', 'X_0^2')
+    """
+
+    def __init__(
+        self,
+        constraints: Sequence[ExpressionConstraint],
+        scope: str | Sequence[str] = ("top", "pareto"),
+        expressions: int | None = 10,
+        max_checked: int | None = 1000,
+        symbol_library: SymbolLibrary | None = None,
+        name: str = "constraints",
+    ) -> None:
+        super().__init__(name)
+        if not isinstance(constraints, Sequence) or not all(isinstance(c, ExpressionConstraint) for c in constraints):
+            raise TypeError(
+                f"[ConstraintFilter] constraints must be a list of ExpressionConstraint objects, got {constraints!r}."
+            )
+        if not constraints:
+            raise ValueError("[ConstraintFilter] constraints must not be empty.")
+        for value, argument in ((expressions, "expressions"), (max_checked, "max_checked")):
+            if value is not None and value < 1:
+                raise ValueError(f"[ConstraintFilter] {argument} must be at least 1 or None, got {value}.")
+        self.constraints = list(constraints)
+        self.scope = _check_scope(scope, "[ConstraintFilter] scope")
+        self.expressions = expressions
+        self.max_checked = max_checked
+        self.symbol_library = symbol_library
+
+    def write_results(self, results: EvalResult) -> None:
+        """Check the models of *results* in ``scope`` and store which of them passed.
+
+        Stores ``passed`` on each checked model and, if it failed, the ``constraint`` (its class name)
+        and the ``message`` of the first failed check. The result gets ``num_checked`` and
+        ``num_passed``, which count the models of all scopes, and, if a model passed, ``best_expr`` (a
+        string) and ``best_error`` of the best one. Models the search could not score are not checked. A
+        check that raises counts as failed, with a warning.
+
+        A model is checked with its fitted constants: those of the last
+        [Refit][SRToolkit.evaluation.result_augmentation.Refit], if one was applied.
+
+        Args:
+            results: The [EvalResult][SRToolkit.utils.types.EvalResult] to augment.
+
+        Raises:
+            ValueError: If ``scope`` has ``"all"`` and *results* does not keep all its models, or the symbol
+                library does not fit a constraint (raised by its ``setup``) or a model's
+                ``free_constants``.
+        """
+        library = self.symbol_library or results.symbol_library or SymbolLibrary.get_or_default()
+        constraints = [_set_up_copy(constraint, library) for constraint in self.constraints]
+        scopes = [self.scope] if isinstance(self.scope, str) else self.scope
+        scoped = _scoped_models(results, self.scope, "ConstraintFilter", include_best=True)
+        ranked = results.top_models(-1 if "all" in scopes else results.top_k or 1 if "top" in scopes else 1)
+        ranked = [model for model in ranked if model.status == "ok" and np.isfinite(model.error)]
+        refit = _last_refit(results)
+        entries: dict[tuple[tuple[str, ...], str], dict[str, Any]] = {}
+        passed: list[ModelResult] = []
+
+        def check(model: ModelResult) -> None:
+            parameters = model.augmentations.get(refit, {}).get("parameters")
+            fitted = model if parameters is None else dataclasses.replace(model, parameters=np.array(parameters))
+            expr = Expression(model.expr, library, model.free_constants)
+            failed = _failed_checks(constraints, "pre", expr, first_only=True, owner="ConstraintFilter")
+            failed = failed or _failed_checks(constraints, "post", fitted, first_only=True, owner="ConstraintFilter")
+            if failed:
+                entry = {"passed": False, "constraint": failed[0].constraint, "message": failed[0].message}
+            else:
+                entry = {"passed": True}
+                passed.append(model)
+            entries[_model_key(model)] = entry
+
+        for model in ranked[: self.max_checked]:
+            check(model)
+            if len(passed) == self.expressions:
+                break
+        if "pareto" in scopes:
+            # Best first. These are worse than the models checked above, so passed stays in order.
+            for model in reversed(results.pareto_front()):
+                if model.status == "ok" and _model_key(model) not in entries:
+                    check(model)
+        name = _free_name(self.name, results, scoped)
+        data: dict[str, Any] = {"num_checked": len(entries), "num_passed": len(passed)}
+        if passed:
+            data |= {"best_expr": "".join(passed[0].expr), "best_error": passed[0].error}
+        results.add_augmentation(name, data, self._type)
+        for model in scoped:
+            if _model_key(model) in entries:
+                model.add_augmentation(name, dict(entries[_model_key(model)]), self._type)
+
+    @classmethod
+    def format_eval_result(cls, data: dict[str, Any]) -> str:
+        """Return the line print_results shows for the result.
+
+        Args:
+            data: The augmentation stored on the result (``num_checked``, ``num_passed``, ``best_expr``,
+                ``best_error``).
+
+        Returns:
+            A display line.
+        """
+        text = f"Satisfy the constraints: {data['num_passed']} of the {data['num_checked']} checked models"
+        return f"{text}; best: {data['best_expr']} (error={data['best_error']:.6g})" if "best_expr" in data else text
+
+    @classmethod
+    def format_model_result(cls, data: dict[str, Any]) -> str:
+        """Return the fragment print_results shows for a checked model.
+
+        Args:
+            data: The augmentation stored on a model (``passed``, ``constraint``, ``message``).
+
+        Returns:
+            ``"passed"``, or the constraint that failed and why.
+        """
+        return "passed" if data["passed"] else f"failed {data['constraint']}: {data['message']}"
+
+    @classmethod
+    def sort_key(cls, data: dict[str, Any]) -> float:
+        """Return ``0`` for a model that passed and ``1`` for one that failed.
+
+        Args:
+            data: The augmentation stored on a model (``passed``).
+
+        Returns:
+            The number to sort by.
+        """
+        return 0.0 if data["passed"] else 1.0
+
+    def to_dict(self, base_path: str, name: str) -> dict:
+        """Serialize the augmenter to a JSON-compatible dictionary.
+
+        Args:
+            base_path: Ignored.
+            name: Ignored.
+
+        Returns:
+            A dictionary for [from_dict][SRToolkit.evaluation.result_augmentation.ConstraintFilter.from_dict].
+        """
+        return {
+            "format_version": 1,
+            "name": self.name,
+            "constraints": [constraint.to_dict() for constraint in self.constraints],
+            "scope": self.scope,
+            "expressions": self.expressions,
+            "max_checked": self.max_checked,
+            "symbol_library": None if self.symbol_library is None else self.symbol_library.to_dict(),
+        }
+
+    @staticmethod
+    def from_dict(data: dict) -> "ConstraintFilter":
+        """Reconstruct the augmenter from the output of ``to_dict``.
+
+        Args:
+            data: A dictionary produced by
+                [to_dict][SRToolkit.evaluation.result_augmentation.ConstraintFilter.to_dict].
+
+        Returns:
+            The augmenter.
+
+        Raises:
+            ValueError: If ``format_version`` is not ``1``.
+        """
+        if data.get("format_version", 1) != 1:
+            raise ValueError(
+                f"[ConstraintFilter.from_dict] Unsupported format_version: {data.get('format_version')!r}. Expected 1."
+            )
+        return ConstraintFilter(
+            constraints=[ExpressionConstraint.from_dict(constraint) for constraint in data["constraints"]],
+            scope=data["scope"],
+            expressions=data["expressions"],
+            max_checked=data["max_checked"],
+            symbol_library=None if data["symbol_library"] is None else SymbolLibrary.from_dict(data["symbol_library"]),
             name=data["name"],
         )

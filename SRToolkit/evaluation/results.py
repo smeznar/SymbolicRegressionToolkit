@@ -40,7 +40,9 @@ class ResultAugmenter(ABC):
     Subclasses implement
     [write_results][SRToolkit.evaluation.results.ResultAugmenter.write_results] and may override
     the ``format_*`` methods to control how
-    [print_results][SRToolkit.evaluation.results.Results.print_results] shows their data. Apply
+    [print_results][SRToolkit.evaluation.results.Results.print_results] shows their data, and
+    [sort_key][SRToolkit.evaluation.results.ResultAugmenter.sort_key] to let
+    [top_models][SRToolkit.utils.types.EvalResult.top_models] sort by it. Apply
     augmenters with [Results.augment][SRToolkit.evaluation.results.Results.augment]; ready-made
     ones are in [result_augmentation][SRToolkit.evaluation.result_augmentation].
 
@@ -134,6 +136,24 @@ class ResultAugmenter(ABC):
         """
         parts = [f"{k}={v}" for k, v in data.items() if k != "_type"]
         return ", ".join(parts)
+
+    @classmethod
+    def sort_key(cls, data: dict[str, Any]) -> float:
+        """Return the number by which ``top_models(by=<name>)`` sorts a model, lowest first.
+
+        Args:
+            data: The data this augmenter stored on the model (includes the ``_type`` key).
+
+        Returns:
+            The number; ``nan`` puts the model after those with a value.
+
+        Raises:
+            NotImplementedError: If the subclass does not implement this method.
+
+        See Also:
+            - [top_models][SRToolkit.utils.types.EvalResult.top_models]: the sorted models.
+        """
+        raise NotImplementedError(f"{cls.__name__} has no sort_key, so models cannot be sorted by its data.")
 
     @staticmethod
     def from_dict(data: dict) -> "ResultAugmenter":

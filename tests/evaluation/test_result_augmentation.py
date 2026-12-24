@@ -21,17 +21,19 @@ from SRToolkit.evaluation.parameter_estimator import (
 )
 from SRToolkit.evaluation.ranking import RankingFunction, RankingResult, RMSERanking
 from SRToolkit.evaluation.result_augmentation import (
+    ConstraintFilter,
     ExpressionSimplifier,
     ExpressionToLatex,
     HoldoutMetric,
     Refit,
 )
 from SRToolkit.utils.expression import Expression
+from SRToolkit.utils.expression_constraints import ExpressionConstraint, MaxTokens, OutputBounds
 from SRToolkit.utils.expression_simplifier import DefaultRules, simplify
 from SRToolkit.utils.free_constants import Constant, uniform_default
 from SRToolkit.utils.settings import Settings
 from SRToolkit.utils.symbol_library import SymbolLibrary
-from SRToolkit.utils.types import EvalResult, ModelResult, RunHistory, RunSummary
+from SRToolkit.utils.types import CheckResult, EvalResult, ModelResult, RunHistory, RunSummary
 
 # ── Shared data ────────────────────────────────────────────────────────────────
 
@@ -241,6 +243,7 @@ _AUGMENTERS = {
         (_XH, _Y_OFF),
         **{"background_knowledge": BackgroundKnowledge(_sl), "settings": _estimator(_FixedEstimator), **kw},
     ),
+    "filter": lambda **kw: ConstraintFilter([MaxTokens(9)], **{"symbol_library": _sl, **kw}),
 }
 _DEFAULT_AUGMENTERS = {
     "latex": lambda: ExpressionToLatex(_sl),
@@ -249,7 +252,7 @@ _DEFAULT_AUGMENTERS = {
     "refit": lambda: Refit((_XH, _Y_OFF), settings=_estimator(_FixedEstimator)),
 }
 _BEST_KEY = {"latex": "best_expr_latex", "simplifier": "simplified_best_expr", "holdout": "best_value"}
-_RESULT_KEY = {**_BEST_KEY, "refit": "num_refitted"}  # Refit stores nothing about the best expression on the result
+_RESULT_KEY = {**_BEST_KEY, "refit": "num_refitted", "filter": "num_checked"}
 _MODEL_KEY = {"latex": "expr_latex", "simplifier": "simplified_expr", "holdout": "value"}
 
 
@@ -353,7 +356,7 @@ class TestAllAugmenters:
         assert _RESULT_KEY[aug] in result.augmentations[augmenter.name]
         assert [augmenter.name in m.augmentations for m in result.all_models] == annotated
 
-    @pytest.mark.parametrize("aug", list(_BEST_KEY))
+    @pytest.mark.parametrize("aug", [*_BEST_KEY, "filter"])
     def test_reapplying_uses_next_free_name(self, aug):
         """Applying again adds name_1, name_2 and keeps earlier entries. (clause)"""
         result = _three_models()
@@ -1531,3 +1534,269 @@ class TestHoldoutMetric:
             background_knowledge=BackgroundKnowledge(lib),
         ).write_results(result)
         np.testing.assert_allclose(_values(result), [8.5, 1.5])
+
+
+@pytest.mark.parametrize("metric", ["rmse", "r2"])
+def test_sort_by_holdout_metric(metric):
+    """The best held-out score comes first, also for r2, where higher is better. (clause)"""
+    # Exact, off by X_1 and off by far on the held-out data; the search's errors say the opposite.
+    models = [
+        ModelResult(["C", "*", "X_1", "-", "X_0"], 0.3, parameters=np.array([2.0])),
+        ModelResult(["X_1", "-", "X_0"], 0.2),
+        ModelResult(["C"], 0.1, parameters=np.array([-20.0])),
+    ]
+    result = _result_of(*models)
+    HoldoutMetric((_XH, _TRUTH), metric=metric).write_results(result)
+    assert [id(m) for m in result.top_models(by="HoldoutMetric")] == [id(m) for m in models]
+
+
+class _Recorder(ExpressionConstraint):
+    """Fails models whose first token is in ``fails``; records the first token of each check."""
+
+    def __init__(self, fails=(), raises=()):
+        self.fails, self.raises, self.pre, self.post, self.specs = fails, raises, [], [], []
+        self.libraries = []
+
+    def pre_check(self, expr):
+        self.pre.append(expr.tokens[0])
+        self.specs.append(expr.free_constants)
+        self.libraries.append(expr.symbol_library)
+        return CheckResult()
+
+    def post_check(self, model):
+        self.post.append(model.expr[0])
+        if model.expr[0] in self.raises:
+            raise RuntimeError("broken")
+        return CheckResult() if model.expr[0] not in self.fails else CheckResult(False, "too bad", 1.0)
+
+
+def _ranked_models():
+    """Errors 0.1 to 0.4 in reverse order (X_0, X_1, 1, C), then a rejected and an undefined model."""
+    models = [ModelResult([token], error) for token, error in (("C", 0.4), ("1", 0.3), ("X_1", 0.2), ("X_0", 0.1))]
+    models[0].parameters = np.array([5.0])
+    models.append(ModelResult(["X_0", "+", "X_1"], float("inf"), status="rejected"))
+    models.append(ModelResult(["ln", "(", "X_0", ")"], float("nan"), status="undefined"))
+    return dataclasses.replace(_result_of(*models), symbol_library=_LIB_1)
+
+
+_LIB_1 = SymbolLibrary.default_symbols(2)
+_LIB_1.add_symbol("1", "lit", 5, "1.0")
+
+
+def _with_front():
+    """Errors 0.1 (X_0*X_1+X_1), 0.3 (C*X_0), 0.4 (X_1+X_1) and 0.5 (1); all but X_1+X_1 are on the front."""
+    return _result_of(
+        ModelResult(["1"], 0.5),
+        ModelResult(["X_1", "+", "X_1"], 0.4),
+        ModelResult(["C", "*", "X_0"], 0.3, parameters=np.array([1.0])),
+        ModelResult(["X_0", "*", "X_1", "+", "X_1"], 0.1),
+    )
+
+
+class TestConstraintFilter:
+    @pytest.mark.parametrize(
+        "kwargs, checked",
+        [
+            ({"expressions": 1}, ["X_0", "X_1"]),
+            ({"expressions": 2}, ["X_0", "X_1", "1"]),
+            ({"expressions": None}, ["X_0", "X_1", "1", "C"]),
+            ({"expressions": 2, "max_checked": 2}, ["X_0", "X_1"]),
+        ],
+        ids=["one", "two", "all", "max-checked"],
+    )
+    def test_checks_from_the_best_until_enough_passed(self, kwargs, checked):
+        """Best first; stops at enough passes or max_checked; unscored models are left out. (clause)"""
+        result, constraint = _ranked_models(), _Recorder(fails=["X_0"])
+        ConstraintFilter([constraint], **kwargs).write_results(result)
+        assert constraint.post == checked
+        entry = {"num_checked": len(checked), "num_passed": len(checked) - 1, "best_expr": "X_1", "best_error": 0.2}
+        assert result.augmentations == {"constraints": {**entry, "_type": ConstraintFilter._type}}
+        assert {m.expr[0] for m in result.all_models if m.augmentations} == set(checked)
+
+    @pytest.mark.parametrize("limit", [{"expressions": 1}, {"max_checked": 1}], ids=["expressions", "max-checked"])
+    @pytest.mark.parametrize(
+        "scope, checked",
+        [
+            (None, ["X_0", "C", "1"]),
+            ("pareto", ["X_0", "C", "1"]),
+            (["all", "pareto"], ["X_0", "C", "1"]),
+            ("top", ["X_0"]),
+        ],
+        ids=["default", "pareto", "all-and-pareto", "top"],
+    )
+    def test_checks_the_whole_front(self, limit, scope, checked):
+        """Scope "pareto" checks every model of the front once, whatever the limits. (clause)"""
+        constraint, result = _Recorder(fails=["C"]), _with_front()
+        ConstraintFilter([constraint], **limit, **({} if scope is None else {"scope": scope})).write_results(result)
+        assert sorted(constraint.post) == sorted(checked)
+        assert result.augmentations["constraints"]["num_checked"] == len(checked)
+        assert {m.expr[0] for m in result.all_models if m.augmentations} == set(checked)
+
+    @pytest.mark.parametrize(
+        "scope, checked",
+        [("best", ["X_0"]), ("top", ["X_0", "C"]), ("all", ["X_0", "C", "X_1", "1"])],
+        ids=["best", "top", "all"],
+    )
+    def test_scope_limits_the_checked_models(self, scope, checked):
+        """best, top and all check and annotate these models, best first. (clause)"""
+        constraint, result = _Recorder(), dataclasses.replace(_with_front(), top_k=2)
+        ConstraintFilter([constraint], scope).write_results(result)
+        assert constraint.post == checked
+        assert {m.expr[0] for m in result.all_models if m.augmentations} == set(checked)
+
+    def test_model_entries(self):
+        """A model gets passed, or the first constraint that failed and why, pre-checks first. (clause)"""
+        result = _ranked_models()
+        # C is 5, above the bound; X_0 and X_1 are 1 and 2 at the point.
+        bounds = OutputBounds(np.array([[1.0, 2.0]]), upper=1.5)
+        ConstraintFilter([bounds, MaxTokens(3)]).write_results(result)
+        entries = {m.expr[0]: m.augmentations["constraints"] for m in result.all_models if m.augmentations}
+        failed = {
+            "passed": False,
+            "constraint": "OutputBounds",
+            "message": "output outside [-inf, 1.5] at 1 of 1 point",
+        }
+        tag = {"_type": ConstraintFilter._type}
+        assert entries == {
+            "X_0": {"passed": True, **tag},
+            "1": {"passed": True, **tag},
+            "X_1": {**failed, **tag},
+            "C": {**failed, **tag},
+        }
+
+    def test_a_failed_pre_check_skips_the_post_checks(self):
+        """Pre-checks run before any post-check; the first failure is stored. (clause)"""
+        long = ModelResult(["C_0", "*", "X_1"], 0.1, free_constants=(_fix("C_0", 2.0),))
+        constraint, later = _Recorder(), _Recorder()
+        ConstraintFilter([constraint, MaxTokens(2), MaxTokens(1), later]).write_results(_result_of(long))
+        assert later.pre == []
+        assert (constraint.pre, constraint.post) == (["C_0"], [])
+        assert constraint.specs == [long.free_constants]
+        assert long.augmentations["constraints"]["message"] == "3 tokens, limit 2"
+
+    @pytest.mark.parametrize("scope", ["top", ["best", "top"]], ids=["top", "best-and-top"])
+    def test_top_includes_the_best_model_without_top_models(self, scope):
+        """Scope "top" covers the best model also with ``top_k=0``. (boundary)"""
+        constraint = _Recorder()
+        ConstraintFilter([constraint], scope).write_results(dataclasses.replace(_ranked_models(), top_k=0))
+        assert constraint.post == ["X_0"]
+
+    def test_a_failed_post_check_stops_the_others(self):
+        """A model that failed a check is not checked further. (clause)"""
+        first, later = _Recorder(fails=["X_0"]), _Recorder()
+        ConstraintFilter([first, later]).write_results(_ranked_models())
+        assert (first.post, later.post) == (["X_0", "X_1", "1", "C"], ["X_1", "1", "C"])
+
+    def test_result_and_constraint_are_not_changed(self):
+        """Order, errors, status, success and the given constraint stay, though the best fails. (clause)"""
+        result = dataclasses.replace(_ranked_models(), success_threshold=0.15)
+        constraint = OutputBounds(np.array([[1.0, 2.0]]), lower=1.5)  # X_0 is 1 there
+
+        def state():
+            top = [(m.expr, repr(m.error), m.status) for m in result.top_models(-1)]
+            return top, result.best_expr, result.min_error, result.success
+
+        before = state()
+        ConstraintFilter([constraint]).write_results(result)
+        assert not result.top_models(1)[0].augmentations["constraints"]["passed"]
+        assert state() == before and before[1:] == ("X_0", 0.1, True)
+        assert constraint.symbol_library is None
+
+    def test_best_passing_model_can_come_from_the_front(self):
+        """The counts and the best model cover the front too. (clause)"""
+        result = _with_front()
+        ConstraintFilter([_Recorder(fails=["X_0"])], max_checked=1).write_results(result)
+        entry = {"num_checked": 3, "num_passed": 2, "best_expr": "C*X_0", "best_error": 0.3}
+        assert result.augmentations["constraints"] == {**entry, "_type": ConstraintFilter._type}
+
+    def test_checks_the_constants_of_the_last_refit(self):
+        """Post-checks see the constants of a Refit; the model keeps the search's. (clause)"""
+        model = ModelResult(["C", "*", "X_0"], 9.0, parameters=np.array([-5.0]))  # refitted to 2, _FixedEstimator
+        result = _result_of(model)
+        bounds = OutputBounds(np.array([[1.0, 2.0]]), lower=0.0)
+        refit = Refit((_X, 2 * _X[:, 0]), settings=_estimator(_FixedEstimator))
+        for augmenter in (ConstraintFilter([bounds], symbol_library=_sl), refit):
+            augmenter.write_results(result)
+        ConstraintFilter([bounds], symbol_library=_sl, name="after").write_results(result)
+        assert [model.augmentations[name]["passed"] for name in ("constraints", "after")] == [False, True]
+        assert model.parameters.tolist() == [-5.0]
+
+    def test_sorting_puts_passed_models_first(self):
+        """Passed, then failed, then unchecked models, each by error. (clause)"""
+        result = _ranked_models()
+        ConstraintFilter([_Recorder(fails=["X_0"])], expressions=2).write_results(result)
+        assert [m.expr[0] for m in result.top_models(4, by="constraints")] == ["X_1", "1", "X_0", "C"]
+
+    def test_no_model_passes(self):
+        """The entry then has no best model, also without any models. (boundary)"""
+        for models in ([ModelResult(["X_0"], 0.1)], []):
+            result = _result_of(*models)
+            ConstraintFilter([_Recorder(fails=["X_0"])]).write_results(result)
+            entry = result.augmentations["constraints"]
+            assert entry == {"num_checked": len(models), "num_passed": 0, "_type": ConstraintFilter._type}
+            assert f"0 of the {len(models)}" in ConstraintFilter.format_eval_result(entry)
+
+    def test_check_that_raises_counts_as_failed(self):
+        """A check that raises fails the model with a warning; the others are still checked. (clause)"""
+        result = _ranked_models()
+        with pytest.warns(UserWarning, match=r"\[ConstraintFilter\] _Recorder.post_check raised RuntimeError: broken"):
+            ConstraintFilter([_Recorder(raises=["X_0"])]).write_results(result)
+        assert "broken" in result.all_models[3].augmentations["constraints"]["message"]
+        assert result.augmentations["constraints"]["num_passed"] == 3
+
+    def test_symbol_library(self):
+        """Its own library wins over the result's; a constraint that does not fit it raises. (clause)"""
+        result, constraint = _ranked_models(), _Recorder()  # library with 2 variables
+        ConstraintFilter([constraint], symbol_library=_LIB_WITH_U).write_results(result)
+        assert constraint.libraries and all(library is _LIB_WITH_U for library in constraint.libraries)
+        ConstraintFilter([OutputBounds(np.array([[1.0, 2.0]]), lower=0.0)]).write_results(result)
+        with pytest.raises(ValueError, match="2 columns.*1 variables"):
+            ConstraintFilter([OutputBounds(np.array([[1.0, 2.0]]), lower=0.0)], symbol_library=_sl1).write_results(
+                result
+            )
+
+    @pytest.mark.parametrize("library", [None, _sl], ids=["no-library", "library"])
+    def test_round_trip(self, library):
+        """A JSON round trip keeps every setting and writes the same data. (clause)"""
+        bounds = OutputBounds(np.array([[1.0, 2.0]]), upper=1.5)
+        augmenter = ConstraintFilter([bounds, MaxTokens(3)], "all", 2, 3, library, name="rules")
+        loaded = ConstraintFilter.from_dict(json.loads(json.dumps(augmenter.to_dict("", ""))))
+        results = _ranked_models(), _ranked_models()
+        for each, result in zip((augmenter, loaded), results):
+            each.write_results(result)
+        assert (loaded.scope, loaded.expressions, loaded.max_checked, loaded.name) == ("all", 2, 3, "rules")
+        assert (loaded.symbol_library is None) == (library is None)
+        assert library is None or loaded.symbol_library.to_dict() == library.to_dict()
+        assert loaded.to_dict("", "") == augmenter.to_dict("", "")
+        assert augmenter.to_dict("", "")["format_version"] == 1
+        stored, reloaded = ([result.augmentations, *(m.augmentations for m in result.all_models)] for result in results)
+        assert "rules" in stored[0] and stored == reloaded
+        with pytest.raises(ValueError, match="format_version"):
+            ConstraintFilter.from_dict({**augmenter.to_dict("", ""), "format_version": 2})
+
+    @pytest.mark.parametrize(
+        "args, error, match",
+        [
+            (([],), ValueError, "empty"),
+            ((MaxTokens(3),), TypeError, "constraints"),
+            (([MaxTokens],), TypeError, "constraints"),
+            (([MaxTokens(3)], "top", 0), ValueError, "expressions"),
+            (([MaxTokens(3)], "top", 1, 0), ValueError, "max_checked"),
+        ],
+        ids=["empty", "not-a-list", "class", "expressions-0", "max-checked-0"],
+    )
+    def test_filter_arguments_raise(self, args, error, match):
+        """Invalid arguments raise in the constructor, naming the argument. (clause)"""
+        with pytest.raises(error, match=match):
+            ConstraintFilter(*args)
+
+    def test_format_shows_the_outcome(self):
+        """The lines name the best passing model and why a model failed. (clause)"""
+        result = _ranked_models()
+        ConstraintFilter([_Recorder(fails=["X_0"])]).write_results(result)
+        line = ConstraintFilter.format_eval_result(result.augmentations["constraints"])
+        assert "3 of the 4" in line and "X_1 (error=0.2)" in line
+        shown = [
+            ConstraintFilter.format_model_result(result.all_models[i].augmentations["constraints"]) for i in (2, 3)
+        ]
+        assert shown == ["passed", "failed _Recorder: too bad"]

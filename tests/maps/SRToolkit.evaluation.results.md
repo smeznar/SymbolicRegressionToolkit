@@ -20,6 +20,12 @@ line (decided: display formatting).
 - Eval result: one indented `key: value` line per entry, without `_type`. → `default_format_eval_result_is_one_line_per_entry`
 - Model result: `key=value` pairs joined by ", ", without `_type`. → `default_format_model_result_joins_pairs`
 
+## ResultAugmenter.sort_key
+
+**Not tested, on purpose**
+- NotImplementedError by default, naming the class. (decided: tested through `top_models_by_raises`
+  in tests/utils/test_types.py)
+
 ## ResultAugmenter.to_dict, ResultAugmenter.from_dict
 
 **Behaviour**

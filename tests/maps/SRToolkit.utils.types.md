@@ -103,12 +103,23 @@ own; their tests are listed under CheckResult.
 - Ties: length, then lower search error, then first evaluated. → `ties_go_to_the_lower_search_error`, `top_models_order`
 - k defaults to top_k; 0 gives none; negative or beyond n gives all. → `top_models_k`
 - Compact: k beyond the kept models, or negative, gives the kept ones. → `compact_top_models_are_the_kept_ones`
+- by: an augmentation's sort key, a function or a list of these, lowest first; no data or nan after
+  those with a value; ties by the error. → `top_models_by`
 
 **Guarantees**
 - Returns the stored objects, not copies. → `top_models_order`
+- A function in by is called only for scored models. → `top_models_by_calls_the_function_only_for_scored_models`
+- Compact, with by: the front's models are sorted too, each once. → `compact_top_models_by_include_the_front`
+- by does not change the result; failed models stay last. → `top_models_by`
+- Sorting by an augmentation works on loaded results. → `top_models_by_works_after_a_json_round_trip`
 
 **Edge cases**
 - inf and nan errors rank alike; status is not used. → `top_models_order`
+- by on a result without scored models gives the usual order for any name. → `top_models_by_without_scored_models`
+
+**Raises**
+- by: ValueError for a name no model has, TypeError for a wrong type, NotImplementedError without a
+  sort_key, ImportError if the augmenter cannot be imported. → `top_models_by_raises`
 
 ## EvalResult.best_expression
 
