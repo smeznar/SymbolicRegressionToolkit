@@ -124,6 +124,24 @@ fit is not pinned (a golden snapshot would be a change detector).
 
 **Behaviour**
 - full puts fixed values back; predict uses it; residuals = predict - y. → `full_predict_and_residuals`
+- predict and a callable metric may use other data than `X`. → `callable_metric_may_predict_on_other_data`
+
+## FitProblem.jacobian
+
+**Behaviour**
+- Equals `differentiate` for every predefined symbol, with constants on either side, where predict is finite. → `equals_symbolic_derivative`
+- Belongs to the `c_free` given, in a new array each time. → `follows_c_not_the_last_evaluation`
+- One row per free parameter: fixed ones have none, repeated ones are summed. → `free_parameters_only`
+- Custom symbols use their own rules; a given rule replaces the predefined one. → `custom_symbols_use_their_rules`, `given_rule_replaces_the_predefined_one`
+- None if a symbol applied to a free parameter has no rule; elsewhere none is needed. → `needs_rules_only_around_free_parameters`
+- None with "codegen" or over the memory limit. → `jacobian_is_none_with_codegen`, `none_over_the_memory_limit`
+
+**Edge cases**
+- No free parameters: shape (0, n_samples). → `free_parameters_only`
+- A power whose base is 0: derivatives by the base and by the exponent, without a warning. → `power_of_a_zero_constant`, `power_at_zero`
+
+**Raises**
+- ValueError naming the symbol: a derivative rule that cannot be used. → `unusable_rule_raises`
 
 ## FitProblem.in_bounds
 
@@ -149,6 +167,8 @@ fit is not pinned (a golden snapshot would be a change detector).
 **Behaviour**
 - Fits within bounds and reports convergence, also from a start on a bound. → `lm_fits_within_bounds`
 - Squares are minimised whatever the metric; the metric is reported. → `lm_minimises_squares_whatever_the_metric`
+- Derivatives in one pass, by finite differences where there are none or they are not finite; no warnings. → `fits_with_and_without_one_pass`
+- evaluations counts the finite differences, one per constant and Jacobian, only where used (decided). → `evaluations_count_finite_differences`
 - Screening finds a better start, with and without a prior ppf. → `screening_picks_better_start`
 - `screening_points=1` begins at the drawn start itself. → `screening_picks_better_start`
 - Further draws outside the bounds are clipped to the nearest bound. → `screened_draws_clipped_to_bounds`
@@ -172,8 +192,12 @@ fit is not pinned (a golden snapshot would be a change detector).
 - The first and the last row are among the `screening_rows` (decided). → `screening_compares_on_screening_rows[3-rows]`
 - A product of constants with the wrong sign still fits (decided). → `fits_from_a_hard_start[wrong-sign]`
 - A start undefined on one side still fits (decided). → `fits_from_a_hard_start[undefined-side]`
+- A constant that cannot move either way does not stop the others. → `fits_from_a_hard_start[undefined-sides]`
 - Undefined everywhere: fails without raising or warning, one evaluation per start. → `undefined_everywhere_fails`, `fit_emits_no_runtime_warning[lm-undefined]`
 - Overflowing residuals or derivatives emit no warning. → `fit_emits_no_runtime_warning[lm-overflow]`, `fit_emits_no_runtime_warning[lm-derivative-overflow]`
+
+**Raises**
+- ValueError: a derivative rule that cannot be used, no silent fallback (decided). → `lm_unusable_rule_raises`
 
 **Regressions**
 - Constants with narrow bounds or tiny values, and large float32 targets, were returned as drawn, as converged. → `lm_fits_whatever_the_scale`
@@ -196,6 +220,7 @@ fit is not pinned (a golden snapshot would be a change detector).
 - Stops at an exact fit (RMSE at most 1e-9 std of `y`), else runs every start; `starts` and `exact` say so. → `thorough_stops_at_exact_fit`
 - The first start is that of `LevenbergMarquardt`, with its settings section. → `thorough_first_start_is_that_of_lm`
 - A drawn start is fitted with a loss that huge errors cannot dominate, then by least squares. → `drawn_start_resists_outliers_then_fits_squares`
+- One pass and finite differences take the same steps, also with that loss. → `same_steps_with_and_without_one_pass`
 - The other starts alternate, drawn first, then near the best (decided); evaluations are summed. → `further_starts_alternate_between_prior_and_best`
 - The best result is refined whatever `ftol` and `xtol` are. → `best_result_refined_whatever_the_tolerances`
 - A start near the best begins at the best of `screening_points` points around it. → `start_near_best_is_screened`
@@ -210,7 +235,7 @@ fit is not pinned (a golden snapshot would be a change detector).
 
 **Not tested, on purpose**
 - Recovery rates and timing: benchmarks, not a contract. (decided)
-- How near a start near the best is, and which outlier-proof loss is used. (tuning)
+- How near the best a start near the best begins. (tuning)
 - A constant `y`, where only an RMSE of exactly 0 is an exact fit. (decided)
 
 ## ScipyMinimize, ScipyMinimize.prepare, ScipyMinimize.fit_one

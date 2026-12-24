@@ -57,6 +57,15 @@ sl = SymbolLibrary(["+", "*"], num_variables=1, modules={"sp": "scipy.special"})
 sl.add_symbol("erf", "fn", precedence=FN_PREFIX, python_str="sp.erf({})", latex_str=r"\mathrm{{erf}}\,{}")
 ```
 
+Give a custom symbol its derivative to use it in `differentiate` and to fit constants inside it
+faster. `{0}` is the operand and `d{0}` its derivative (see
+[symbol_library][SRToolkit.utils.symbol_library] for the other `extras`):
+
+```python
+rule = "2 / sqrt ( pi ) * exp ( u- ( {0} ^2 ) ) * d{0}".split()
+sl.add_symbol("erf", "fn", precedence=FN_PREFIX, python_str="sp.erf({})", extras={"derivative": rule})
+```
+
 ## Symbol library context
 
 Passing `sl` to every function call is verbose. Two alternatives let you set it once.
@@ -249,6 +258,20 @@ print(canonicalise(["C_1", "*", "X_0", "+", "C_1", "+", "C_7"], sl))
 C*X_0+C
 C*X_0
 C_0*X_0+C_0+C
+```
+
+## Derivatives
+
+[differentiate][SRToolkit.utils.differentiation.differentiate] gives the derivative by a variable or
+a constant as an `Expression`. A list gives several, and a list inside it a higher or mixed one:
+
+```python
+from SRToolkit.utils import differentiate
+
+print(differentiate(["sin", "(", "C", "*", "X_0", ")"], "X_0", sl))  # cos(C_0*X_0)*C_0
+
+expr = ["C", "*", "X_0", "^2", "+", "X_1"]
+print(*differentiate(expr, ["X_0", "C_0", ["X_0", "X_0"]], sl))  # C_0*(2*X_0) X_0^2 C_0*2
 ```
 
 ## Random expressions

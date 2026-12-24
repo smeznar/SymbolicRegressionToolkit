@@ -290,6 +290,7 @@ _GROUPS: dict[str, tuple[str, tuple[tuple[tuple[str, ...], Any], ...]]] = {
             (("*",), egg.rewrite(_op("*", _a, EggExpr.c(_ONE)), subsume=True).to(_a)),
             (("*",), egg.rewrite(_op("*", EggExpr.c(_ONE), _a), subsume=True).to(_a)),
             (("/",), egg.rewrite(_op("/", _a, EggExpr.c(_ONE)), subsume=True).to(_a)),
+            (("^",), egg.rewrite(_op("^", _a, EggExpr.c(_ONE)), subsume=True).to(_a)),
             (("sin",), egg.rewrite(_fn("sin", EggExpr.c(_ZERO)), subsume=True).to(_value(0.0))),
             (("cos",), egg.rewrite(_fn("cos", EggExpr.c(_ZERO)), subsume=True).to(_value(1.0))),
             (("exp",), egg.rewrite(_fn("exp", EggExpr.c(_ZERO)), subsume=True).to(_value(1.0))),
@@ -457,7 +458,7 @@ class DefaultRules(SimplificationRules):
     """The default rules, in named groups.
 
     - ``"identities"``: ``a - a -> 0``, ``a + 0``, ``0 + a``, ``a - 0``, ``a*1``, ``1*a``,
-      ``a/1 -> a``, ``a*0``, ``0*a -> 0``, and ``sin 0``, ``sqrt 0``, ``0^2``, ``0^3``,
+      ``a/1``, ``a^1 -> a``, ``a*0``, ``0*a -> 0``, and ``sin 0``, ``sqrt 0``, ``0^2``, ``0^3``,
       ``ln 1 -> 0`` and ``cos 0``, ``exp 0``, ``sqrt 1``, ``1^2``, ``1^3 -> 1``.
     - ``"division"``: ``a/a -> 1`` and ``0/a -> 0``, for ``a`` not found to be ``0`` (so ``0/0``
       stays).

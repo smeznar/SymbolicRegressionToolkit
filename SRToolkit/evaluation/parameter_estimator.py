@@ -70,13 +70,14 @@ and the loss it minimised, by which the best start is chosen. That loss is the o
 (``problem.objective(parameters)``) or one of its own (e.g. a regularised one, for sparse
 regression); the base class computes the objective of the chosen start, which is what is
 reported (``metric``, RMSE by default; an estimator can set ``self.metric`` in ``prepare``). Prefer
-the problem's generic members, ``objective``, ``residuals``, ``bounds``, ``in_bounds``, ``lower``
-and ``upper``: an estimator that uses only these does not depend on the regression problem.
-``expr``, ``X``, ``y`` and ``predict`` give full access to it. Read your own settings section in
-``prepare``. A fit may depend only on its arguments, the data, the settings and the start's ``rng``:
-no state may carry over between fits. Everything an estimator receives and returns is NumPy; one
-written in another array library (e.g. JAX) converts the data in ``prepare`` and seeds its own
-generator from ``rng``.
+the problem's generic members, ``objective``, ``residuals``, ``jacobian``, ``bounds``, ``in_bounds``,
+``lower`` and ``upper``: an estimator that uses only these does not depend on the regression problem.
+``expr``, ``X``, ``y`` and ``predict`` give full access to it. ``jacobian`` gives the derivatives for a
+gradient-based fit, or ``None`` for some expressions (e.g. with a custom symbol without a derivative
+rule), so have a fallback. Read your own settings section in ``prepare``. A fit may depend only on
+its arguments, the data, the settings and the start's ``rng``: no state may carry over between fits.
+Everything an estimator receives and returns is NumPy; one written in another array library (e.g.
+JAX) converts the data in ``prepare`` and seeds its own generator from ``rng``.
 
 Examples:
     >>> import numpy as np
@@ -104,7 +105,7 @@ from scipy.optimize import least_squares, minimize
 
 from SRToolkit.bundle._relocate import _import_class
 from SRToolkit.utils.expression import Expression, _as_expression
-from SRToolkit.utils.expression_compiler import compile_expr, compile_expr_rmse
+from SRToolkit.utils.expression_compiler import _compile_tape, compile_expr, compile_expr_rmse
 from SRToolkit.utils.free_constants import Constant, _check_default_constant, _spec_key, uniform_default
 from SRToolkit.utils.measures import REGRESSION_METRICS, PredictFn
 from SRToolkit.utils.settings import LeastSquaresSettings, LevenbergMarquardtSettings, MinimizeSettings, Settings
@@ -146,9 +147,8 @@ class FitProblem:
 
     Holds the expression, the data, the resolved specs with their bounds, and the objective (the
     metric the caller reports). Estimators work with the free parameters only (``c_free``);
-    ``full`` puts the fixed values back. ``objective``, ``residuals``, ``bounds``, ``in_bounds``,
-    ``lower`` and ``upper`` are the generic members: an estimator that uses only these does not
-    depend on the regression problem.
+    ``full`` puts the fixed values back. Prefer the generic members listed under *Writing an
+    estimator* in the [module docstring][SRToolkit.evaluation.parameter_estimator].
 
     Args:
         expr: The expression.
@@ -175,6 +175,8 @@ class FitProblem:
     See Also:
         - [StartResult][SRToolkit.evaluation.parameter_estimator.StartResult]: what an estimator
           returns for each start.
+        - [ParameterEstimator][SRToolkit.evaluation.parameter_estimator.ParameterEstimator]: the base
+          class of an estimator.
     """
 
     def __init__(
@@ -199,7 +201,8 @@ class FitProblem:
         # RMSE has a fused compiled form; other metrics evaluate the prediction.
         self._rmse = compile_expr_rmse(expr, backend=backend, X=X if self.specs else None) if metric == "rmse" else None
         self._metric = metric if callable(metric) else REGRESSION_METRICS[metric]
-        self._predict: Any = None
+        self._compiled: dict[bool, Any] = {}
+        self._tape: Any = None  # set by _prepare_jacobian: False if there is none
 
     @property
     def n_free(self) -> int:
@@ -225,7 +228,7 @@ class FitProblem:
         if self._rmse is not None:
             return self._rmse(self.X, self.full(c_free), self.y)
         c = self.full(c_free)
-        return float(self._metric(lambda X: self._compiled()(X, c), self.X, self.y))
+        return float(self._metric(lambda X: self._values(X, c), self.X, self.y))
 
     def residuals(self, c_free: np.ndarray) -> np.ndarray:
         """Return ``predict(c_free) - y``, shape ``(n_samples,)``, whose sum of squares least squares minimises."""
@@ -233,13 +236,47 @@ class FitProblem:
 
     def predict(self, c_free: np.ndarray) -> np.ndarray:
         """Return the expression's values on ``X`` with parameters ``full(c_free)``, shape ``(n_samples,)``."""
-        return self._compiled()(self.X, self.full(c_free))
+        return self._values(self.X, self.full(c_free))
 
-    def _compiled(self) -> Any:
-        """Return the expression compiled for prediction (compiled on first use)."""
-        if self._predict is None:
-            self._predict = compile_expr(self.expr, backend=self.backend)
-        return self._predict
+    def jacobian(self, c_free: np.ndarray) -> np.ndarray | None:
+        """Return the derivatives of ``predict``, and so of ``residuals``, by the free parameters at ``c_free``.
+
+        Cheapest right after ``residuals`` or ``predict`` at the same ``c_free``, whose values it reuses.
+
+        Returns:
+            An array of shape ``(n_free, n_samples)``, one row per free parameter in the order of ``c_free`` (SciPy's ``jac`` is
+            the transpose). Meaningful only where ``predict`` is finite; even there a derivative can
+            be ``nan`` or ``inf``, e.g. that of ``sqrt`` at 0. ``None``, whatever ``c_free`` is, if
+            a symbol applied to a free parameter has no derivative rule (see
+            [symbol_library][SRToolkit.utils.symbol_library]), the backend is ``"codegen"``, or it
+            would need more than 256 MB.
+
+        Raises:
+            ValueError: If the derivative rule of a custom symbol cannot be used (see
+                [differentiate][SRToolkit.utils.differentiation.differentiate]).
+        """
+        self._prepare_jacobian()
+        if not self._tape:
+            return None
+        with np.errstate(all="ignore"):
+            return self._tape.jacobian(self.full(c_free))
+
+    def _prepare_jacobian(self) -> None:
+        """Have ``residuals`` and ``predict`` keep what ``jacobian`` needs, from the next call on."""
+        if self._tape is None:
+            self._tape = _compile_tape(self.expr, self.X, self.free, self.backend) or False
+
+    def _values(self, X: np.ndarray, c: np.ndarray) -> np.ndarray:
+        """Return the expression's values on ``X`` at the full parameter vector ``c``."""
+        # On the problem's own X, the parts without constants are computed only once. A custom
+        # metric may ask for other data.
+        own = X is self.X
+        if own and self._tape:
+            with np.errstate(all="ignore"):
+                return self._tape.values(c)
+        if own not in self._compiled:
+            self._compiled[own] = compile_expr(self.expr, backend=self.backend, X=X if own else None)
+        return self._compiled[own](X, c)
 
 
 class BestPoint:
@@ -463,8 +500,10 @@ class ParameterEstimator(ABC):
             TypeError: If ``expr`` is neither a token list nor an ``Expression``.
             ExpressionParseError: If ``expr`` is not a well-formed expression.
             ValueError: If a spec of ``expr`` is invalid (see
-                [Expression.resolve][SRToolkit.utils.expression.Expression.resolve]), or the
-                estimator breaks its contract (see ``estimate_parameters_with_info``).
+                [Expression.resolve][SRToolkit.utils.expression.Expression.resolve]), a custom
+                symbol has a derivative rule that cannot be used (see
+                [FitProblem.jacobian][SRToolkit.evaluation.parameter_estimator.FitProblem.jacobian]),
+                or the estimator breaks its contract (see ``estimate_parameters_with_info``).
 
         See Also:
             - [estimate_parameters_with_info][SRToolkit.evaluation.parameter_estimator.ParameterEstimator.estimate_parameters_with_info]:
@@ -623,8 +662,13 @@ class LevenbergMarquardt(ParameterEstimator):
     and further draws from the priors), compared by squared error on ``screening_rows`` rows. If a
     constant has a starting ``value``, the first start begins exactly there, without screening.
 
-    The ``info`` of a start holds ``converged``, ``evaluations`` (residual computations,
-    finite-difference ones included, screening not), ``iterations`` (Jacobians computed) and, when
+    Derivatives come from
+    [FitProblem.jacobian][SRToolkit.evaluation.parameter_estimator.FitProblem.jacobian]. Finite
+    differences, which are slower, replace all of them if it gives none (e.g. for a custom symbol
+    without a derivative rule), and those by a single constant where they are not finite.
+
+    The ``info`` of a start holds ``converged``, ``evaluations`` (residual computations, including
+    any for finite differences but not the screening), ``iterations`` (Jacobians computed) and, when
     not converged, ``message``.
 
     See Also:
@@ -704,14 +748,22 @@ class LevenbergMarquardt(ParameterEstimator):
         problem: FitProblem,
         x: np.ndarray,
         scale: np.ndarray,
-        residuals: Callable[[np.ndarray], np.ndarray] | None = None,
+        spread: float | None = None,
         tolerance: float | None = None,
     ) -> StartResult:
         """Run the bounded Levenberg–Marquardt fit from ``x``, with steps in units of ``scale``."""
-        # ``residuals`` replaces the problem's, and ``tolerance`` both ``ftol`` and ``xtol``.
+        # ``spread`` softens the residuals much larger than it; ``tolerance`` replaces ``ftol`` and ``xtol``.
         s, lower, upper = self._section, problem.lower, problem.upper
         ftol, xtol = tolerance or s.ftol, tolerance or s.xtol
-        residuals = residuals or problem.residuals
+
+        def residuals(c: np.ndarray) -> np.ndarray:
+            r = problem.residuals(c)
+            if spread is None:
+                return r
+            r = r / spread
+            return spread * np.sign(r) * np.sqrt(np.log1p(r * r))
+
+        problem._prepare_jacobian()
         r = residuals(x)
         cost = _dot(r, r)
         evaluations, iterations, steps, damping, converged = 1, 0, 0, 1e-3, False
@@ -723,8 +775,18 @@ class LevenbergMarquardt(ParameterEstimator):
                 converged = True
                 break
             iterations += 1
+            exact = problem.jacobian(x)
             J = np.zeros((len(x), len(r)))  # one row per constant; 0 (no step) where undefined on both sides
+            if exact is not None:
+                J = exact * scale[:, None]
+                if spread is not None:  # the derivative of the softening, from the softened residuals
+                    q = (r / spread) ** 2
+                    J *= np.where(q > 0, np.sqrt(np.expm1(q) / q) * np.exp(-q), 1.0)
             for j in range(len(x)):
+                if exact is not None:
+                    if np.isfinite(_dot(J[j], J[j])):
+                        continue
+                    J[j] = 0.0
                 # Small for a constant with a narrow prior, and never past both bounds.
                 h = min(1.5e-8 * max(min(1.0, scale[j]), abs(x[j])), (upper[j] - lower[j]) / 2)
                 for step in (h, -h):
@@ -827,10 +889,6 @@ class ThoroughLevenbergMarquardt(LevenbergMarquardt):
         results: list[StartResult] = []
         best: StartResult | None = None
 
-        def softened(c: np.ndarray) -> np.ndarray:
-            r = problem.residuals(c) / spread
-            return spread * np.sign(r) * np.sqrt(np.log1p(r * r))
-
         with np.errstate(all="ignore"):
             for k, (x0, rng) in enumerate(zip(x0s, rngs)):
                 parts = []
@@ -838,7 +896,7 @@ class ThoroughLevenbergMarquardt(LevenbergMarquardt):
                     parts += super().fit(problem, x0s[:1], rngs[:1])
                 elif k % 2 == 1 or best is None:
                     x = self._screened(problem, screen, x0, rng)
-                    parts.append(self._minimise(problem, x, scale, residuals=softened))
+                    parts.append(self._minimise(problem, x, scale, spread=spread))
                     parts.append(self._minimise(problem, parts[-1].parameters, scale))
                 else:
                     # Move about half of the constants, at least one, by 1% to 100% of their unit.

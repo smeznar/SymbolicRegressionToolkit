@@ -32,8 +32,8 @@ budgets and scoring, or use the expression tools on their own.
   command line, resumed after crashes.
 - **Results:** top models, Pareto fronts, anytime curves, held-out scores and other post-hoc
   analysis.
-- **Expressions:** parse, compile to fast NumPy functions, simplify with e-graphs, render as
-  LaTeX, fit constants, compare (edit distance, BED), and generate from grammars.
+- **Expressions:** parse, compile to fast NumPy functions, simplify with e-graphs, differentiate,
+  render as LaTeX, fit constants, compare (edit distance, BED), and generate from grammars.
 - **Sharing:** one archive with a task or a whole study, its data and your custom code.
 
 ## Installation
@@ -108,7 +108,8 @@ pip install git+https://github.com/smeznar/SymbolicRegressionToolkit
   split automatically.
 - [x] Resample the test data with different samplers, e.g. wider ranges to test extrapolation.
 - [x] Noisy targets: noisy copies of a dataset, and noise levels as an axis of experiment grids.
-- [x] Pluggable constant fitting: swap the optimiser for your own.
+- [x] Better constant fitting and custom optimisers: the default finds good constants more often.
+- [x] Symbolic derivatives of expressions (also works with custom symbols).
 - [x] Whole run history, and flexible budgets: limit runs by evaluations, scored expressions, steps or time.
 - [ ] A simpler interface for approaches that propose all their candidates at once.
 - [ ] More built-in approaches.

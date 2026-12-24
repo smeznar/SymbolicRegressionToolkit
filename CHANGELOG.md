@@ -23,6 +23,9 @@
 - **Clearer progress.** `ExperimentGrid.progress()` (and the `progress` subcommand) prints a summary of the jobs by state, a table whose cells show running (`▸n`) and interrupted or crashed (`✗n`) jobs besides `done/total`, with a noise column and a total row, then the running and unfinished jobs with their evaluations, best error and wall time so far, and the limit of the budget they are closest to. It takes the filters of `jobs`, `state` for the jobs listed, and `by=` for the axis in the columns (`"approach"`, `"dataset"` or `"noise"`); with `by=None`, or when the table is wider than the terminal, it has one row per dataset, noise condition and approach instead.
 - `EvalResult.best_expression` gives the best model as an `Expression` with its constant specs, ready for `simplify(result.best_expression)`. Results carry their `symbol_library`, which `get_results` and `Results.from_checkpoint` set and which is saved with the result.
 - The environment variable `SRTOOLKIT_DATA_DIR` (an absolute path) moves the data cache and the installed bundles, e.g. off a small home folder on a cluster.
+- **Extras on symbols.** `Symbol` and `SymbolLibrary.add_symbol` take `extras`, optional knowledge about a symbol: its derivative as a rewrite rule, the cases in which it is undefined, properties such as `commutative` or `inverse`, and any keys of your own. The predefined operators and functions have them. Saved libraries do not change.
+- `differentiate(expr, wrt)` returns the derivative of an expression with respect to a variable or a constant as an `Expression`, or a list of derivatives for a list `wrt`, whose entries can be lists for higher and mixed derivatives. It uses the derivative rules in the extras, so custom symbols with a rule work too.
+- `simplify` turns `a^1` into `a` (rule group `"identities"`).
 - Merging results (`+`, `+=`, `ExperimentGrid.load_results`) warns when results of one dataset were scored on different test data.
 
 #### Changed
@@ -51,6 +54,8 @@
 - `ExperimentGrid.add_dataset(benchmark)` adds nothing if one of its datasets fails.
 - `ExperimentGrid.create_jobs` is replaced by `ExperimentGrid.jobs`: `create_jobs()` is `jobs(state="remaining")` and `create_jobs(skip_completed=False)` is `jobs()`. `save_commands` takes `jobs=` and `rerun=` instead of `skip_completed`: lines of done jobs get `--rerun` only with `rerun=True`. The `commands` subcommand's `--all` is now `--state all`, with `--rerun` to rerun done jobs.
 - `ExpressionToLatex` and `ExpressionSimplifier` default to `symbol_library=None`, which uses each result's own library. Results saved by 2.0 load without a library.
+- **Faster fitting of constants.** The default and the `"thorough"` estimator compute the derivatives by all constants in one pass over the expression instead of one evaluation per constant: on a benchmark of 1,422 fits about 1.2x faster in total with 1,000 rows and 1.4x with 10,000, and most with 4 or more constants (1.4x and 1.7x). The fitted constants change slightly, also in resumed runs. Custom symbols take part if they have a derivative rule (`extras={"derivative": [...]}`); expressions where one without a rule is applied to a constant are fitted as before, as are all with the `"codegen"` backend. Your own estimators can use `FitProblem.jacobian(c_free)`.
+- Least-squares fitting is faster on large data (about 1.15x with 10,000 rows): the parts of an expression without constants are computed once per fit. The fitted constants do not change. `compile_expr(..., X=...)` does the same for your own code, as `compile_expr_rmse` already did.
 - `Settings(...)` takes its sections by keyword only, e.g. `Settings(minimize={"max_iter": 200})`.
 
 #### Fixed
@@ -59,6 +64,7 @@
 - Simplifying (`simplify`, the `simplify_expr` setting, the `ExpressionSimplifier` augmenter) in a process forked after SRToolkit was imported, e.g. a `multiprocessing` pool with the `"fork"` start method, no longer hangs, and `simplify` no longer warns there.
 - Fitting constants with `minimize.method="Powell"` no longer ends the run when SciPy raises at a perfect fit; the best constants found are kept.
 - An `Evaluator` without a checkpoint that is not closed no longer gives a `ResourceWarning` (unclosed database) on Python 3.13 and newer.
+- Without the compiled extension, or with the `"stack_py"` backend, a custom symbol that writes to its argument (e.g. `np.multiply({0}, {1}, out={0})`) no longer changes the results of later calls of `compile_expr_rmse(..., X=...)`.
 
 ### SymbolicRegressionToolkit-2.0.0 (2026-12-16)
 

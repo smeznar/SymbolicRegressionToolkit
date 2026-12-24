@@ -11,6 +11,9 @@
 ``nan`` or ``inf`` where the expression is undefined (``log(-1)``, ``1/0``) or overflows, without
 NumPy warnings.
 
+To call ``f`` many times on the same data, also pass that data as ``X`` when compiling: the parts of
+the expression without constants are then computed only once.
+
 The ``backend`` argument selects the engine; all three give the same results up to rounding,
 including where they give ``nan`` or ``inf``:
 
@@ -44,9 +47,10 @@ import numpy as np
 # Python prefers the compiled `_eval_cython.so` (or `.pyd`) over `_eval_cython.py` when both are
 # present, so this import selects the Cython evaluator when it is built and the pure-Python one otherwise.
 from SRToolkit.utils import _eval_cython as _eval  # type: ignore[attr-defined]
+from SRToolkit.utils.differentiation import _partial_derivatives
 from SRToolkit.utils.expression import Expression, _as_expression
 from SRToolkit.utils.expression_tree import Node, _constant_indices
-from SRToolkit.utils.symbol_library import Symbol, SymbolLibrary
+from SRToolkit.utils.symbol_library import _DEFAULT_SYMBOLS, Symbol, SymbolLibrary
 
 CYTHON_AVAILABLE: bool = not str(_eval.__file__).endswith(".py")
 """Whether the compiled Cython extension is used by the ``"stack"`` backend."""
@@ -75,6 +79,13 @@ _C_LOOP_IDS = frozenset(
         _eval_py.POW5,
     }
 )  # operations the compiled evaluator runs as C loops
+# The built-in operation of each predefined symbol that has a derivative rule, with that rule.
+_BUILTIN_DERIVATIVES = {
+    (s.token, s.type, s.python_str): (s.cython_id, s.extras["derivative"])
+    for s in _DEFAULT_SYMBOLS
+    if s.extras and "derivative" in s.extras
+}
+_MAX_TAPE_BYTES = 256 * 1024**2
 _VARIABLE = re.compile(r"X\[\s*:\s*,\s*(\d+)\s*\]")
 _Instruction = tuple[int, int, int, float, Any]  # (token id, arity, extra int, float value, Python op)
 
@@ -198,6 +209,120 @@ def _const_free_subtrees(node: Node, symbol_library: SymbolLibrary) -> tuple[boo
     return True, subtrees
 
 
+def _const_free_ids(tree: Node, symbol_library: SymbolLibrary) -> set[int]:
+    """Return the ``id``s of the largest subtrees of ``tree`` without a constant (``tree`` itself if it has none)."""
+    has_const, subtrees = _const_free_subtrees(tree, symbol_library)
+    return {id(node) for node in subtrees} if has_const else {id(tree)}
+
+
+def _num_columns(instructions: list[_Instruction]) -> int:
+    """Return the number of columns of ``X`` that the instructions need."""
+    return 1 + max((extra for tid, _, extra, _, _ in instructions if tid == _eval_py.VAR), default=-1)
+
+
+def _cache_spans(
+    instructions: list[_Instruction], spans: dict[int, tuple[int, int]], X: np.ndarray, evaluator: Any
+) -> list[_Instruction]:
+    """Return the instructions with each span replaced by one ``CACHED`` leaf: its values on ``X``.
+
+    The spans are constant-free subtrees that do not overlap; ``X`` is already checked.
+    """
+    no_constants = np.empty(0)
+    reduced: list[_Instruction] = []
+    position = 0
+    with np.errstate(all="ignore"):
+        for start, end in sorted(spans.values()):
+            values = evaluator.execute(X, no_constants, *_program(instructions[start:end]))
+            reduced += [*instructions[position:start], (_eval_py.CACHED, 0, 0, 0.0, values)]
+            position = end
+    return reduced + instructions[position:]
+
+
+def _compile_tape(expr: Expression, X: np.ndarray, free: list[int], backend: str) -> Any:
+    """Return a ``Tape`` (see ``_eval_cython.pyx``) of ``expr`` on ``X``, with derivatives by the parameters ``free``.
+
+    ``free`` holds indices into ``C``; row ``k`` of the Jacobian belongs to ``free[k]``.
+
+    Returns ``None`` for ``"codegen"``, if the values of all instructions would take more than
+    ``_MAX_TAPE_BYTES`` (the adjoints are not counted), or if a symbol applied to something that
+    contains one of ``free`` has no derivative rule. If the rule of such a symbol is invalid, or
+    ``X`` does not fit the expression, it raises ``ValueError``.
+    """
+    evaluator = {"stack": _eval, "stack_py": _eval_py}.get(backend)
+    if evaluator is None:
+        return None
+    tree, symbol_library = expr.tree, expr.symbol_library
+    instructions, spans = _instructions(tree, symbol_library, _const_free_ids(tree, symbol_library))
+    X = _checked_X(X, _num_columns(instructions))
+    n = len(instructions) - sum(end - start - 1 for start, end in spans.values())
+    if 8 * n * len(X) > _MAX_TAPE_BYTES:
+        return None
+    instructions = _cache_spans(instructions, spans, X, evaluator)
+
+    # The symbol of each instruction: subtrees that became one leaf have none.
+    symbols: list[Symbol | None] = []
+
+    def visit(node: Node) -> None:
+        if id(node) not in spans:
+            for child in (node.left, node.right):
+                if child is not None:
+                    visit(child)
+        symbols.append(None if id(node) in spans else symbol_library[node.symbol])
+
+    visit(tree)
+
+    left, right, derivative_ids, rows, slots = (np.zeros(n, dtype=np.int32) for _ in range(5))
+    partials: list[tuple[Callable, ...] | None] = [None] * n
+    needed = [False] * n  # whether the instruction's subtree contains one of free
+    stack: list[int] = []
+    for i, ((tid, arity, extra, _, _), symbol) in enumerate(zip(instructions, symbols)):
+        if arity == 2:
+            right[i] = stack.pop()
+        if arity >= 1:
+            left[i] = stack.pop()
+            needed[i] = needed[left[i]] or (arity == 2 and needed[right[i]])
+        stack.append(i)
+        if tid == _eval_py.CONST and extra in free:
+            needed[i], rows[i] = True, free.index(extra)
+        elif needed[i]:
+            assert symbol is not None
+            rule = (symbol.extras or {}).get("derivative")
+            if rule is None:
+                return None
+            built_in, built_in_rule = _BUILTIN_DERIVATIVES.get(
+                (symbol.token, symbol.type, symbol.python_str), (_eval_py.PYTHON, None)
+            )
+            derivative_ids[i] = built_in if rule == built_in_rule else _eval_py.PYTHON
+            if derivative_ids[i] == _eval_py.PYTHON:
+                compiled = [compile_expr(e, backend=backend) for e in _partial_derivatives(symbol, symbol_library)]
+                partials[i] = tuple(lambda *args, f=f: f(np.column_stack(args), None) for f in compiled)
+
+    # The left operand takes over its parent's slot. Its adjoint waits there while the right subtree is
+    # processed, so that one uses the slots after it (or the parent's, if the left needs none).
+    for i in reversed(range(n)):
+        slots[i] = slots[i] if needed[i] else -1
+        if needed[i] and instructions[i][1] >= 1:
+            slots[left[i]] = slots[i]
+            if instructions[i][1] == 2:
+                slots[right[i]] = slots[i] + needed[left[i]]
+
+    token_ids, arities, extra_int, _, python_ops, _ = _program(instructions)
+    return evaluator.Tape(
+        token_ids,
+        arities,
+        extra_int,
+        python_ops,
+        left,
+        right,
+        derivative_ids,
+        partials,
+        rows,
+        slots,
+        len(free),
+        len(X),
+    )
+
+
 def _codegen(tree: Node, symbol_library: SymbolLibrary) -> Callable[[np.ndarray, np.ndarray], Any]:
     """Return ``tree`` as a generated NumPy function ``g(X, C)`` (the ``"codegen"`` backend).
 
@@ -283,12 +408,9 @@ def _compile(
     if backend == "stack":
         _warn_if_no_cython()
 
-    cached: set[int] = set()
-    if X0 is not None and evaluator is not None:
-        has_const, subtrees = _const_free_subtrees(tree, symbol_library)
-        cached = {id(node) for node in subtrees} if has_const else {id(tree)}
+    cached = _const_free_ids(tree, symbol_library) if X0 is not None and evaluator is not None else set()
     instructions, spans = _instructions(tree, symbol_library, cached)
-    num_columns = 1 + max((extra for tid, _, extra, _, _ in instructions if tid == _eval_py.VAR), default=-1)
+    num_columns = _num_columns(instructions)
     num_constants = 1 + max((extra for tid, _, extra, _, _ in instructions if tid == _eval_py.CONST), default=-1)
 
     num_rows = None
@@ -296,16 +418,7 @@ def _compile(
         X0 = _checked_X(X0, num_columns)
         num_rows = X0.shape[0]
     if X0 is not None and evaluator is not None:
-        # Evaluate each constant-free subtree on X0 once; it becomes a CACHED leaf.
-        no_constants = np.empty(0)
-        reduced: list[_Instruction] = []
-        position = 0
-        with np.errstate(all="ignore"):
-            for start, end in sorted(spans.values()):
-                values = evaluator.execute(X0, no_constants, *_program(instructions[start:end]))
-                reduced += [*instructions[position:start], (_eval_py.CACHED, 0, 0, 0.0, values)]
-                position = end
-        instructions = reduced + instructions[position:]
+        instructions = _cache_spans(instructions, spans, X0, evaluator)
 
     if evaluator is None:
         generated = _codegen(tree, symbol_library)
@@ -365,7 +478,7 @@ def _compile(
     if not rmse:
 
         def f(X: np.ndarray, C: np.ndarray | None) -> np.ndarray:
-            X = checked("X", X, _checked_X, num_columns)
+            X = checked("X", X, _checked_X, num_columns, num_rows)
             return evaluate(X, _checked_vector("C", C, num_constants, exact=False), None)
 
         return f
@@ -388,6 +501,7 @@ def compile_expr(
     expr: list[str] | Expression,
     symbol_library: SymbolLibrary | None = None,
     backend: str = "stack",
+    X: np.ndarray | None = None,
 ) -> Callable[[np.ndarray, np.ndarray | None], np.ndarray]:
     """Compile an expression into a callable ``f(X, C)`` that evaluates it on data.
 
@@ -401,6 +515,10 @@ def compile_expr(
             library, otherwise the active or default library.
         backend: ``"stack"`` (default), ``"stack_py"`` or ``"codegen"``; see the
             [module overview][SRToolkit.utils.expression_compiler] for when to use which.
+        X: Data of shape ``(n_samples, n_features)`` on which ``f`` will be called repeatedly: the
+            parts without constants are computed once, for faster calls with the same results (not
+            faster with ``"codegen"``). ``f`` must then be called with this ``X``: other data with as
+            many rows gives wrong results without an error. ``None`` (default): no precomputing.
 
     Returns:
         A callable ``f(X, C)``. ``X`` has shape ``(n_samples, n_features)``; ``C`` is a 1-D
@@ -408,14 +526,15 @@ def compile_expr(
         [parameter_labels][SRToolkit.utils.expression.Expression.parameter_labels] (``None`` for a
         constant-free expression). ``f`` returns a new float64 array of shape ``(n_samples,)``
         (empty for an empty ``X``), with ``nan`` or ``inf`` where the expression is undefined or
-        overflows. It raises ``ValueError`` if ``X`` is not 2-D or has too few columns, or ``C`` is
-        not 1-D or has too few values.
+        overflows. It raises ``ValueError`` if ``X`` or ``C`` has the wrong shape or too few columns
+        or values, or if ``X`` has another number of rows than the ``X`` given when compiling.
 
     Raises:
         TypeError: If ``expr`` is neither a token list nor an ``Expression``.
         ExpressionParseError: If ``expr`` is not a well-formed expression.
-        ValueError: If ``backend`` is not one of the supported values, or a custom variable's
-            ``python_str`` does not read a single column of ``X`` (see the module overview).
+        ValueError: If ``backend`` is not one of the supported values, ``X`` is not 2-D or has too
+            few columns, or a custom variable's ``python_str`` does not read a single column of
+            ``X`` (see the module overview).
 
     See Also:
         - [compile_expr_rmse][SRToolkit.utils.expression_compiler.compile_expr_rmse]: the RMSE
@@ -428,7 +547,7 @@ def compile_expr(
         >>> f(np.array([[1.0], [2.0], [3.0]]), np.array([2.0]))
         array([3., 5., 7.])
     """
-    return _compile(expr, symbol_library, backend, rmse=False)
+    return _compile(expr, symbol_library, backend, rmse=False, X0=X)
 
 
 def compile_expr_rmse(
@@ -446,25 +565,22 @@ def compile_expr_rmse(
         expr: The expression, as in [compile_expr][SRToolkit.utils.expression_compiler.compile_expr].
         symbol_library: As in [compile_expr][SRToolkit.utils.expression_compiler.compile_expr].
         backend: As in [compile_expr][SRToolkit.utils.expression_compiler.compile_expr].
-        X: Data of shape ``(n_samples, n_features)`` to precompute on. The parts of the expression
-            that do not depend on ``C`` are then evaluated once (``"codegen"`` precomputes nothing),
-            which speeds up repeated calls with varying ``C``; ``f`` must be called with this same
-            ``X``. ``None`` (default): nothing is precomputed.
+        X: As in [compile_expr][SRToolkit.utils.expression_compiler.compile_expr].
 
     Returns:
         A callable ``f(X, C, y)`` returning ``sqrt(mean((prediction - y) ** 2))`` as a ``float``,
         with ``X`` and ``C`` as in [compile_expr][SRToolkit.utils.expression_compiler.compile_expr]
         and ``y`` a 1-D array-like of shape ``(n_samples,)``. The result is ``nan`` if any prediction
         or target is ``nan`` or ``X`` is empty, and ``inf`` on overflow. ``f`` raises ``ValueError``
-        if ``X``, ``C`` or ``y`` has the wrong shape, including an ``X`` with a different number of
-        rows than the ``X`` given at compile time (with every backend).
+        if ``X``, ``C`` or ``y`` has the wrong shape, or if ``X`` has another number of rows than the
+        ``X`` given when compiling.
 
     Raises:
         TypeError: If ``expr`` is neither a token list nor an ``Expression``.
         ExpressionParseError: If ``expr`` is not a well-formed expression.
         ValueError: If ``backend`` is not one of the supported values, ``X`` is not 2-D or has too
-            few columns (with every backend), or a custom variable's ``python_str`` does not read
-            a single column of ``X``.
+            few columns, or a custom variable's ``python_str`` does not read a single column of
+            ``X``.
 
     See Also:
         - [compile_expr][SRToolkit.utils.expression_compiler.compile_expr]: the predictions

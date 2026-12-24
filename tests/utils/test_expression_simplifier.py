@@ -197,6 +197,7 @@ class TestSimplify:
             ("X_0 * X_0 * X_0", ["X_0 ^3"]),
             ("0 / C", ["0"]),
             ("tan ( X_0 * 1 + 0 )", ["tan ( X_0 )"]),
+            ("X_0 ^ ( 2 - 1 )", ["X_0"]),
         ],
         ids=[
             "identities",
@@ -218,6 +219,7 @@ class TestSimplify:
             "cube",
             "zero-over-constant",
             "no-rule-token",
+            "power-one",
         ],
     )
     def test_default_rule_groups_simplify(self, expr, allowed):

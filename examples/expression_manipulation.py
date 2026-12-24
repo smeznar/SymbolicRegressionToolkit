@@ -12,6 +12,7 @@ from SRToolkit.utils import (
     SymbolLibrary,
     canonicalise,
     compile_expr,
+    differentiate,
     generate_n_expressions,
     tokens_to_tree,
 )
@@ -88,6 +89,11 @@ print("\nSimplified:", simplified)  # (C+C)*X_0
 print("Folded:", fold(["C", "*", "C", "*", "X_0", "+", "sin", "(", "C", "+", "2", ")"], sl))
 print("Simplified and folded:", simplify(["C", "*", "X_0", "+", "X_0", "*", "C"], sl, fold="default"))
 print("Canonical:", canonicalise(["C_1", "*", "X_0", "+", "C_1", "+", "C_7"], sl))
+
+# ---------------------------------------------------- Derivatives ------------------------------------------------
+# differentiate takes a variable, a constant, or a list; a list inside it is a higher or mixed derivative.
+print("\nDerivative:", differentiate(["sin", "(", "C", "*", "X_0", ")"], "X_0", sl))  # cos(C_0*X_0)*C_0
+print("Several:", *differentiate(["C", "*", "X_0", "^2", "+", "X_1"], ["X_0", "C_0", ["X_0", "X_0"]], sl))
 
 # ------------------------------------------------- Random expressions -------------------------------------------
 np.random.seed(0)

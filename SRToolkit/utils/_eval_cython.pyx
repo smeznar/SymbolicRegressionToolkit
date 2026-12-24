@@ -15,12 +15,15 @@ An expression is a postfix sequence of instructions, given as parallel arrays wi
 
 ``+ - * / ^``, ``u-`` and the powers ``^-1``, ``^2`` .. ``^5`` run as C loops; the other built-in
 functions are NumPy ufuncs applied in place; ``PYTHON`` instructions call back into Python.
+
+``Tape`` evaluates such a sequence whose leaves are all ``CONST`` or ``CACHED`` and keeps the values of
+each instruction, for the derivatives by constants.
 """
 
 import numpy as np
 cimport numpy as np
 cimport cython
-from libc.math cimport sqrt as c_sqrt, pow as c_pow
+from libc.math cimport log as c_log, sqrt as c_sqrt, pow as c_pow
 
 # ── Token ID constants (exported to Python) ──────────────────────────────────
 # Binary operators
@@ -225,3 +228,237 @@ def execute_error(
         diff = s[0, j] - y[j]
         rss += diff * diff
     return c_sqrt(rss / n)
+
+
+_UFUNCS = {
+    SIN: np.sin, COS: np.cos, TAN: np.tan, EXP: np.exp, SQRT: np.sqrt, LN: np.log, LOG: np.log10,
+    ARCSIN: np.arcsin, ARCCOS: np.arccos, ARCTAN: np.arctan, SINH: np.sinh, COSH: np.cosh, TANH: np.tanh,
+    FLOOR: np.floor, CEIL: np.ceil,
+}
+_DERIVATIVE_UFUNCS = {SIN: np.cos, COS: np.sin, SINH: np.cosh, COSH: np.sinh}  # the sign of COS is added
+
+
+cdef class Tape:
+    """
+    An expression on fixed data, with its derivatives by some of its constants (backpropagation).
+
+    ``values`` evaluates the instructions in order and keeps the values of each. ``jacobian`` goes
+    through them once in reverse: from the derivative of the expression by an instruction's result
+    (its adjoint) it computes those by its operands, down to the constants. ``C`` is the full
+    constant vector, as for ``execute``. Nothing is bounds-checked, and the caller silences NumPy's
+    warnings.
+
+    The first ten arguments have one entry per instruction: ``python_ops`` and ``partials`` are
+    lists, the others int32 arrays. The only leaves are ``CONST`` and ``CACHED``, and the last
+    instruction is the whole expression.
+
+    Args:
+        token_ids, arities, extra_int, python_ops: As in the module docstring.
+        left, right: The indices of the instructions that compute the operands; 0 where there is none.
+        derivative_ids: The built-in operation whose derivative to use (not ``FLOOR`` or ``CEIL``),
+            or ``PYTHON`` to use ``partials``. Read only for operations with a slot.
+        partials: With ``PYTHON``, a tuple with one callable per operand: from the values of all
+            operands, which it must not change, it returns the derivative by that one, a new float64
+            array of shape ``(n_samples,)``. Otherwise ``None``.
+        rows: For a constant with a slot, its row of the Jacobian; instructions with the same row are
+            added up. Otherwise 0.
+        slots: Where to keep the adjoint, from 0; -1 if the instruction contains no constant to
+            differentiate by. A left (or only) operand that needs a slot has its instruction's; a
+            right one has the next, or also its instruction's if the left needs none.
+        n_constants: The number of rows of the Jacobian.
+        n_samples: The number of rows of the data.
+    """
+    cdef int[::1] token_ids, arities, extra_int, left, right, derivative_ids, rows, slots
+    cdef list python_ops, partials, views
+    cdef Py_ssize_t n_constants
+    cdef object last, scratch
+    cdef double[:, ::1] vals, adjoints
+
+    def __init__(
+        self, token_ids, arities, extra_int, python_ops, left, right, derivative_ids, partials, rows, slots,
+        Py_ssize_t n_constants, Py_ssize_t n_samples,
+    ):
+        self.token_ids, self.arities = token_ids, arities
+        self.extra_int, self.python_ops = extra_int, python_ops
+        self.left, self.right, self.derivative_ids, self.partials = left, right, derivative_ids, partials
+        self.rows, self.slots, self.n_constants = rows, slots, n_constants
+        vals = np.empty((len(token_ids), n_samples))
+        self.vals, self.views = vals, list(vals)
+        for i in range(len(token_ids)):
+            if token_ids[i] == CACHED:
+                vals[i] = python_ops[i]
+        self.adjoints = np.empty((max(slots) + 1, n_samples))
+        self.scratch = np.empty(n_samples)
+        self.last = None  # the constants that vals belongs to
+
+    @cython.boundscheck(False)
+    @cython.wraparound(False)
+    def values(self, const double[::1] C):
+        """Return the expression's values with constants ``C``, the same as ``execute``'s, as a new array."""
+        cdef Py_ssize_t i, j, l, r, w
+        cdef Py_ssize_t n = self.vals.shape[1]
+        cdef int tid
+        cdef double c, t
+        cdef double[:, ::1] v = self.vals
+        cdef const double[::1] py_r
+        self.last = None
+        for i in range(self.token_ids.shape[0]):
+            tid = self.token_ids[i]
+            l, r, w = self.left[i], self.right[i], i
+            if tid == 55:             # CACHED: never changes
+                pass
+            elif tid == 51:           # CONST
+                c = C[self.extra_int[i]]
+                for j in range(n): v[w, j] = c
+            elif tid == 0:
+                for j in range(n): v[w, j] = v[l, j] + v[r, j]
+            elif tid == 1:
+                for j in range(n): v[w, j] = v[l, j] - v[r, j]
+            elif tid == 2:
+                for j in range(n): v[w, j] = v[l, j] * v[r, j]
+            elif tid == 3:
+                for j in range(n): v[w, j] = v[l, j] / v[r, j]
+            elif tid == 4:
+                for j in range(n): v[w, j] = c_pow(v[l, j], v[r, j])
+            elif tid == 25:           # u-
+                for j in range(n): v[w, j] = -v[l, j]
+            elif tid == 26:           # ^-1
+                for j in range(n): v[w, j] = 1.0 / v[l, j]
+            elif tid == 27:           # ^2
+                for j in range(n): v[w, j] = v[l, j] * v[l, j]
+            elif tid == 28:           # ^3
+                for j in range(n): v[w, j] = v[l, j] * v[l, j] * v[l, j]
+            elif tid == 29:           # ^4
+                for j in range(n):
+                    t = v[l, j] * v[l, j]
+                    v[w, j] = t * t
+            elif tid == 30:           # ^5
+                for j in range(n):
+                    t = v[l, j] * v[l, j]
+                    v[w, j] = t * t * v[l, j]
+            elif tid == -1:           # PYTHON; it gets copies, as it could write to its arguments
+                args = [self.views[k].copy() for k in (l, r)[:self.arities[i]]]
+                py_r = _python_result(self.python_ops[i](*args), n)
+                for j in range(n): v[w, j] = py_r[j]
+            else:
+                _UFUNCS[tid](self.views[l], out=self.views[w])
+        self.last = np.array(C)
+        return self.views[len(self.views) - 1].copy()
+
+    @cython.boundscheck(False)
+    @cython.wraparound(False)
+    def jacobian(self, const double[::1] C):
+        """Return the derivatives of the expression at ``C``, shape ``(n_constants, n_samples)``, as a new array.
+
+        Uses the values kept by ``values`` if it was last called with the same ``C``.
+        """
+        cdef Py_ssize_t i, j, l, r, d, e
+        cdef Py_ssize_t n = self.vals.shape[1]
+        cdef int tid
+        cdef double t
+        cdef double[:, ::1] v = self.vals
+        cdef double[:, ::1] a = self.adjoints
+        cdef double[::1] q = self.scratch
+        cdef const double[::1] py_l, py_r
+        cdef double[:, ::1] J
+
+        if self.last is None or not np.array_equal(self.last, C):
+            self.values(C)
+        result = np.zeros((self.n_constants, n))
+        J = result
+        i = self.token_ids.shape[0] - 1
+        if self.slots[i] < 0:
+            return result
+        for j in range(n): a[self.slots[i], j] = 1.0
+
+        for i in range(self.token_ids.shape[0] - 1, -1, -1):
+            d = self.slots[i]
+            if d < 0:
+                continue
+            if self.token_ids[i] == 51:
+                r = self.rows[i]
+                for j in range(n): J[r, j] += a[d, j]
+                continue
+            tid = self.derivative_ids[i]
+            l, r = self.left[i], self.right[i]
+
+            # An operand's adjoint: this one times the derivative by the operand. The left operand (or
+            # the only one) takes over this one's slot d, so the right one's is computed first.
+            if tid == -1:             # rules of custom symbols
+                partials = self.partials[i]
+                args = (self.views[l], self.views[r])[:self.arities[i]]
+                if self.arities[i] == 2 and self.slots[r] >= 0:
+                    e = self.slots[r]
+                    if self.slots[l] >= 0:
+                        py_l = partials[0](*args)
+                    py_r = partials[1](*args)
+                    for j in range(n): q[j] = a[d, j] * py_r[j]
+                    if self.slots[l] >= 0:
+                        for j in range(n): a[d, j] *= py_l[j]
+                    for j in range(n): a[e, j] = q[j]
+                else:
+                    py_l = partials[0](*args)
+                    for j in range(n): a[d, j] *= py_l[j]
+            elif tid <= 4:
+                e = self.slots[r]
+                if e >= 0:
+                    if tid == 0:
+                        for j in range(n): a[e, j] = a[d, j]
+                    elif tid == 1:
+                        for j in range(n): a[e, j] = -a[d, j]
+                    elif tid == 2:
+                        for j in range(n): a[e, j] = a[d, j] * v[l, j]
+                    elif tid == 3:
+                        for j in range(n): a[e, j] = -a[d, j] * v[i, j] / v[r, j]
+                    else:             # 0 ^ b is 0 for every b > 0, although ln(0) is not finite
+                        for j in range(n):
+                            if v[l, j] == 0 and v[r, j] > 0:
+                                a[e, j] = 0.0
+                            else:
+                                a[e, j] = a[d, j] * v[i, j] * c_log(v[l, j])
+                if self.slots[l] >= 0:
+                    if tid == 2:
+                        for j in range(n): a[d, j] *= v[r, j]
+                    elif tid == 3:
+                        for j in range(n): a[d, j] /= v[r, j]
+                    elif tid == 4:
+                        for j in range(n):
+                            t = v[i, j] / v[l, j] if v[l, j] != 0 else c_pow(0.0, v[r, j] - 1.0)
+                            a[d, j] *= v[r, j] * t
+            elif tid == 10 or tid == 11 or tid == 20 or tid == 21:
+                _DERIVATIVE_UFUNCS[tid](self.views[l], out=self.scratch)
+                t = -1.0 if tid == 11 else 1.0
+                for j in range(n): a[d, j] *= t * q[j]
+            elif tid == 12:           # tan
+                for j in range(n): a[d, j] *= 1.0 + v[i, j] * v[i, j]
+            elif tid == 13:           # exp
+                for j in range(n): a[d, j] *= v[i, j]
+            elif tid == 14:           # sqrt
+                for j in range(n): a[d, j] /= 2.0 * v[i, j]
+            elif tid == 15:           # ln
+                for j in range(n): a[d, j] /= v[l, j]
+            elif tid == 16:           # log
+                for j in range(n): a[d, j] /= v[l, j] * 2.302585092994046
+            elif tid == 17:           # arcsin
+                for j in range(n): a[d, j] /= c_sqrt(1.0 - v[l, j] * v[l, j])
+            elif tid == 18:           # arccos
+                for j in range(n): a[d, j] /= -c_sqrt(1.0 - v[l, j] * v[l, j])
+            elif tid == 19:           # arctan
+                for j in range(n): a[d, j] /= 1.0 + v[l, j] * v[l, j]
+            elif tid == 22:           # tanh
+                for j in range(n): a[d, j] *= 1.0 - v[i, j] * v[i, j]
+            elif tid == 25:           # u-
+                for j in range(n): a[d, j] = -a[d, j]
+            elif tid == 26:           # ^-1
+                for j in range(n): a[d, j] *= -v[i, j] * v[i, j]
+            elif tid == 27:           # ^2
+                for j in range(n): a[d, j] *= 2.0 * v[l, j]
+            elif tid == 28:           # ^3
+                for j in range(n): a[d, j] *= 3.0 * v[l, j] * v[l, j]
+            elif tid == 29:           # ^4
+                for j in range(n): a[d, j] *= 4.0 * v[l, j] * v[l, j] * v[l, j]
+            else:                     # ^5
+                for j in range(n):
+                    t = v[l, j] * v[l, j]
+                    a[d, j] *= 5.0 * t * t
+        return result

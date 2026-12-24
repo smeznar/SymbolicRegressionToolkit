@@ -9,36 +9,57 @@ user needs (the bad value, the argument to change).
 
 **Behaviour**
 - op/fn unit rule defaults to the predefined rule of the same token and type, else DIMENSIONLESS; leaves get None. → `symbol_default_unit_rule`
+- extras: only a symbol with the token, type and `python_str` of a predefined one starts with its extras. → `predefined_extras_need_the_predefined_meaning`
+- Given extras are added or replace, None removes. → `given_extras_are_merged`
 
 **Guarantees**
 - A symbol cannot be changed after creation. → `symbol_is_immutable`
+- extras are read-only and do not follow later changes to the given dict. → `extras_cannot_be_changed`
+- Symbols with extras can be pickled, copied, hashed and passed to `dataclasses.asdict`. → `extras_survive_saving_and_copying`
 
 **Edge cases**
 - Precedence 0 is accepted for op and fn. → `symbol_precedence_boundaries_accepted`
 - Default LaTeX: op `{} \text{tok} {}`, fn `\text{tok} {}`, const `C_{{{}}}` (`{K_a}_{{{}}}` with "_"). → `default_latex_template_by_type`
 - LaTeX with indexed or repeated slots, doubled braces; a var's plain LaTeX. → `symbol_latex_templates_accepted`
+- extras: every kind of valid value, also empty, False and 0; own keys on any type. → `valid_extras_are_accepted`
 
 **Raises**
 - ValueError: bad type, negative op precedence, unit rule on a leaf or with the wrong arity. → `symbol_invalid_raises`
 - TypeError: unit_rule is not a UnitRule. → `symbol_invalid_raises[rule-not-UnitRule]`
+- ValueError: a known extras key with an invalid value or on the wrong type, naming symbol and key. → `invalid_extras_raise`
+- TypeError: extras not a dict, a key not a string, a value that cannot be saved. → `invalid_extras_raise[not-a-dict]`, `invalid_extras_raise[non-str-key]`, `invalid_extras_raise[unsaveable-value]`
 
 **Regressions**
+- A symbol changed with `dataclasses.replace` kept the predefined derivative of the old function. → `replaced_symbol_gets_its_own_predefined_extras`
 - var/lit default LaTeX is plain: x_1 gives x_{1}, x_1_2 gives x_{1_2}, g gives \text{g} (was the invalid \text{x_1}). → `default_latex_of_leaf`
 - LaTeX without a slot per argument dropped operands; single braces crashed to_latex. → `symbol_invalid_raises[latex-fn-no-slot]`, `symbol_invalid_raises[latex-single-braces]`, `symbol_invalid_raises[latex-op-one-arg]`, `symbol_invalid_raises[latex-const-no-slot]`
 
 **Not tested, on purpose**
 - Leaf precedence is not checked; callers must pass LEAF. (decided: documented, not enforced)
+- A misspelled extras key counts as an own key. (decided)
+- A mutable own value in extras can be changed in place; `==` raises if one holds an array. (rare)
+
+## Predefined extras (module docstring)
+
+**Behaviour**
+- derivative: the rules of all predefined operators and functions, for operands of either sign, against finite differences. → `predefined_derivative`
+- undefined: exactly when the result is not finite although the operands are. → `predefined_undefined`
+- commutative, associative, identity, right_identity, absorbing: as defined, and every one that holds is given. → `predefined_operator_properties`
+- parity, inverse: as defined, and every one that holds is given. → `predefined_function_properties`
+- floor and ceil have no derivative (decided). → `floor_and_ceil_have_no_derivative`
 
 ## Symbol.to_dict
 
 **Behaviour**
 - Writes every field; unit_rule only for op and fn. → `symbol_to_dict_fields`
 - A symbol of each type survives a JSON round trip. → `symbol_round_trip_through_json`
+- extras are saved only where they differ from the predefined ones. → `only_changed_extras_are_saved`
 
 ## Symbol.from_dict
 
 **Behaviour**
 - Rebuilds an equal symbol from to_dict output. → `symbol_round_trip_through_json`
+- Rebuilds the extras, also in a library. → `extras_survive_saving_and_copying`
 
 **Edge cases**
 - Missing cython_id gives -1; a missing or None unit_rule gives the default rule. → `symbol_from_dict_optional_keys`
@@ -79,6 +100,7 @@ user needs (the bad value, the argument to change).
 - Stores the given fields; a custom unit rule defaults to DIMENSIONLESS. → `add_symbol_stores_record`
 - The same token replaces the symbol and keeps its position. → `add_symbol_replaces_same_token_in_place`
 - A var without python_str (None or "") reads the next free column; an explicit one is used as given. → `variables_read_their_columns`
+- Passes extras on to the symbol, also all those of another symbol. → `given_extras_are_merged`, `extras_of_a_symbol_can_be_given_to_another`
 
 **Edge cases**
 - Empty library: the first var reads column 0. → `first_var_of_empty_library_reads_column_0`

@@ -138,8 +138,10 @@ fits; read options from your own settings section in `prepare`. To minimise a lo
 (e.g. the RMSE plus a sparsity penalty), return that loss instead of `problem.objective(best)`: the
 best start is then chosen by it, and the RMSE of its constants is still what is reported.
 Prefer `problem.objective`, `problem.residuals` and the bounds over `problem.X` and `problem.y`,
-so the estimator also works on other kinds of problems later. To fit with gradients or on a
-GPU, compile `problem.expr` yourself, or override `fit` to handle all starts at once. The built-in
+so the estimator also works on other kinds of problems later. To fit with gradients, use
+`problem.jacobian(c)`, the derivatives of the residuals with one row per constant; it is `None` for
+some expressions, e.g. with a custom symbol without a derivative rule. To fit on a GPU, compile
+`problem.expr` yourself, or override `fit` to handle all starts at once. The built-in
 estimators are `"levenberg_marquardt"` (the default), `"thorough"`, `"minimize"` and `"least_squares"`; see the
 [module][SRToolkit.evaluation.parameter_estimator] for the details.
 

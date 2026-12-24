@@ -9,7 +9,7 @@ from strategies import labelled_infix_expressions
 from SRToolkit.dataset import Dataset, UniformSampling
 from SRToolkit.evaluation.evaluator import Evaluator
 from SRToolkit.evaluation.parameter_estimator import ScipyMinimize
-from SRToolkit.utils.expression import Expression, _as_expression, canonicalise
+from SRToolkit.utils.expression import Expression, _as_expression, _with_fixed_constants, canonicalise
 from SRToolkit.utils.expression_compiler import compile_expr, compile_expr_rmse
 from SRToolkit.utils.expression_constraints import MaxTreeDepth
 from SRToolkit.utils.expression_simplifier import simplify
@@ -17,7 +17,7 @@ from SRToolkit.utils.expression_tree import ExpressionParseError, Node
 from SRToolkit.utils.free_constants import Constant, uniform_default
 from SRToolkit.utils.measures import bed, edit_distance
 from SRToolkit.utils.symbol_library import SymbolLibrary
-from SRToolkit.utils.types import LEAF
+from SRToolkit.utils.types import FN_PREFIX, LEAF
 
 _X = np.array([[1.0, 2.0], [2.0, 3.0], [3.0, 5.0]])
 _Y = np.array([1.0, 2.0, 3.0])
@@ -644,3 +644,18 @@ class TestAsExpressionSpec:
         se = Evaluator(_X, _Y, symbol_library=sl)
         with pytest.raises(TypeError, match="Expression.from_tree"):
             call(Node("X_0"), sl, se)
+
+
+class TestWithFixedConstantsSpec:
+    def test_with_fixed_constants_keeps_labels(self):
+        """Labels stay, bare constants get free ones, each its value. (detail)"""
+        # Tested directly: the public callers only show the resulting values.
+        library = _sl()
+        library.add_symbol("f", "fn", FN_PREFIX, "np.sin({})")  # the result keeps this library
+        expr = Expression("C * X_0 + C_0 * f ( X_1 ) + C * C_0".split(), library)
+        fixed = _with_fixed_constants(expr, np.array([2.0, 3.0, 5.0]))
+        assert list(fixed.tokens) == "C_1 * X_0 + C_0 * f ( X_1 ) + C_2 * C_0".split()
+        values = {"C_1": 2.0, "C_0": 3.0, "C_2": 5.0}
+        specs = [Constant(label=label, value=value, fixed=True) for label, value in values.items()]
+        assert fixed == Expression(fixed.tokens, library, specs)
+        assert "f" in fixed.symbol_library  # == does not compare libraries

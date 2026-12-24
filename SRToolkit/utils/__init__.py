@@ -7,6 +7,7 @@ Modules:
         for expressions.
     expression: [Expression][SRToolkit.utils.expression.Expression]: an expression with its
         free-constant specs.
+    differentiation: Symbolic derivatives of expressions, from the derivative rules of the symbols.
     expression_compiler: Compiles token-list or tree expressions into executable Python
         callables.
     expression_simplifier: Algebraic simplification and constant folding with e-graphs, and the rewrite rules.
@@ -36,6 +37,7 @@ Modules:
         ([UnitRule][SRToolkit.utils.units.UnitRule]).
 """
 
+from .differentiation import differentiate
 from .expression import Expression, canonicalise
 from .expression_compiler import compile_expr, compile_expr_rmse
 from .expression_constraints import (
@@ -174,6 +176,7 @@ __all__ = [
     "Constant",
     "uniform_default",
     "canonicalise",
+    "differentiate",
     "compile_expr",
     "compile_expr_rmse",
     "simplify",

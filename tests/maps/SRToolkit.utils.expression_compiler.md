@@ -20,6 +20,7 @@ Not tested anywhere, on purpose: the exact wording of error messages (tests matc
 - Integer literals compute in float64 (2/0 is inf). → `numeric_literals_evaluate_as_float64`
 - No warning when compiling or calling, on undefined, overflowing or empty input. → `no_floating_point_warnings`
 - Custom var, fn, op, lit following the conventions work. → `custom_symbols_evaluate_on_every_backend`
+- With X, the same results as without, and C-free parts are evaluated once. → `precompute_equals_no_precompute`, `precompute_evaluates_constant_free_parts_once`
 
 **Guarantees**
 - X and C are not modified. → `inputs_not_mutated`
@@ -36,6 +37,7 @@ Not tested anywhere, on purpose: the exact wording of error messages (tests matc
 - "stack": a custom fn returning too few values raises, not reads past them. → `custom_symbol_of_wrong_length_raises_in_stack`
 
 **Raises**
+- With X: it is not 2-D or too narrow, or f gets another number of rows. → `rejects_invalid_compile_time_X`, `rejects_X_with_other_row_count`
 - TypeError: expr is not a token list or Expression. → `compile_rejects_invalid_arguments[expr-string]`
 - ExpressionParseError: malformed tokens. → `compile_rejects_invalid_arguments[malformed]`
 - ValueError: unknown backend. → `compile_rejects_invalid_arguments[unknown-backend]`
@@ -44,6 +46,8 @@ Not tested anywhere, on purpose: the exact wording of error messages (tests matc
 - ValueError from f: X not 2-D or too narrow; C short, None, 2-D, scalar. → `call_rejects_bad_X_or_C`
 
 **Regressions**
+- With X, changing a returned array changed later results (stack_py). → `changing_a_result_does_not_change_later_ones`
+- A custom symbol that writes to its argument corrupted the precomputed parts (stack_py). → `a_symbol_that_writes_to_its_argument`
 - A negative literal under a tight template ("{}**2") lost its sign. → `negative_literal_keeps_its_sign`
 - Too short a C made the Cython evaluator read past the array. → `call_rejects_bad_X_or_C`
 - Nesting deeper than 128 crashed "stack" (64: IndexError in stack_py). → `deep_expression_evaluates`
@@ -56,6 +60,7 @@ Not tested anywhere, on purpose: the exact wording of error messages (tests matc
 - codegen computed (-inf)^0.5 as nan (NumPy's sqrt shortcut). → `power_of_minus_inf_follows_c_pow`
 
 **Not tested, on purpose**
+- "codegen" with a custom symbol that writes to its argument, which changes the caller's X. (decided: undefined)
 - A custom fn/op that is not element-wise. (decided: undefined)
 - Ill-conditioned expressions beyond rtol 1e-12 across backends. (decided: rounding, not a bug)
 - Codegen temp names, instruction layout, arity/cython_id ">= 0" variants. (decided: internal, equivalent)
@@ -82,20 +87,45 @@ Not tested anywhere, on purpose: the exact wording of error messages (tests matc
 
 **Raises**
 - ValueError from f: y not of shape (n_samples,). → `rmse_rejects_bad_y`
-- ValueError from f: X rows differ from the compile-time X. → `rmse_rejects_X_with_other_row_count`
-- ValueError: compile-time X not 2-D or too narrow. → `rmse_rejects_invalid_compile_time_X`
+- ValueError from f: X rows differ from the compile-time X. → `rejects_X_with_other_row_count`
+- ValueError: compile-time X not 2-D or too narrow. → `rejects_invalid_compile_time_X`
 - ValueError from f: bad X or C, as for compile_expr. → `call_rejects_bad_X_or_C`
 
 **Regressions**
 - Custom symbols reading a library module alias raised NameError. → `custom_symbols_evaluate_on_every_backend`
-- With X=, the call-time X was unchecked (wrong RMSE, out-of-bounds read). → `rmse_rejects_X_with_other_row_count`
+- With X=, the call-time X was unchecked (wrong RMSE, out-of-bounds read). → `rejects_X_with_other_row_count`
 - A y of the wrong length was read out of bounds or broadcast silently. → `rmse_rejects_bad_y`
-- The compile-time X was not checked (out-of-bounds read). → `rmse_rejects_invalid_compile_time_X`
+- The compile-time X was not checked (out-of-bounds read). → `rejects_invalid_compile_time_X`
 - stack_py's precompute ran on the compiled evaluator. → `stack_py_never_uses_compiled_extension`
 - codegen returned np.float64 instead of float. → `rmse_returns_python_float`
 
 **Not tested, on purpose**
 - dtype=None on float64 results of the pure-Python evaluator. (decided: equivalent for float64 stacks)
+
+## _compile_tape, Tape (internal)
+
+`Tape` is the Cython class and its Python mirror; every test runs both. mutmut cannot change the Cython one.
+
+**Behaviour**
+- The documented arrays, filled by hand, give the Jacobian worked out by hand: shared and free slots, repeated constants, constants without a slot. → `hand_built_tape`
+- Row k is by free[k], at the C given and not the last one, in new arrays. → `jacobian_belongs_to_the_given_C`
+- Any tree, any subset and order of free: equal to `differentiate`. → `jacobian_of_random_polynomials`
+- The built-in derivatives have the right sign at a negative operand. → `builtin_derivative_at_negative_operand`
+- values is bit-identical to `compile_expr`. → `precompute_equals_no_precompute`
+
+**Edge cases**
+- Only a constant, nothing free, no rows. → `smallest_tapes`
+
+**Raises**
+- A custom symbol that returns too few values (Cython). → `custom_symbol_of_wrong_length_raises_in_stack`
+
+**Regressions**
+- Custom symbols and rules that write to, or return, their argument leave the kept values intact. → `custom_symbol_leaves_kept_values_intact`
+
+**Not tested, on purpose**
+- Derivatives per symbol, own rules, 0 ^ C, and when there are none: in the map of `parameter_estimator`, `FitProblem.jacobian`.
+- That the limit is 256 MB. (decided)
+- `jacobian` after `values` failed midway, in a custom symbol that raises. (rare)
 
 ## CYTHON_AVAILABLE (module constant)
 

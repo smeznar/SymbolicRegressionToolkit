@@ -1,4 +1,5 @@
-"""Tests for SRToolkit.utils.expression_compiler (compile_expr, compile_expr_rmse, CYTHON_AVAILABLE).
+"""Tests for SRToolkit.utils.expression_compiler (compile_expr, compile_expr_rmse, CYTHON_AVAILABLE)
+and the derivative tape (_compile_tape, _eval_cython.Tape).
 
 Expected values come from the docstrings and from NumPy evaluated directly in the test (the
 ``python_str`` semantics of the default symbols). ``"stack_py"`` is always requested explicitly, so
@@ -22,8 +23,14 @@ from strategies import labelled_infix_expressions
 
 import SRToolkit.utils
 from SRToolkit.utils import expression_compiler
+from SRToolkit.utils.differentiation import differentiate
 from SRToolkit.utils.expression import Expression
-from SRToolkit.utils.expression_compiler import CYTHON_AVAILABLE, compile_expr, compile_expr_rmse
+from SRToolkit.utils.expression_compiler import (
+    CYTHON_AVAILABLE,
+    _compile_tape,
+    compile_expr,
+    compile_expr_rmse,
+)
 from SRToolkit.utils.expression_tree import ExpressionParseError
 from SRToolkit.utils.free_constants import Constant
 from SRToolkit.utils.symbol_library import SymbolLibrary
@@ -53,9 +60,9 @@ def close(actual, expected):
 
 
 def compiled(kind, expr, backend, X0=None, library=None):
-    """Return g(X, C, y): compile_expr (y unused), compile_expr_rmse, or compile_expr_rmse(X=X0)."""
-    if kind == "compile_expr":
-        f = compile_expr(expr, library, backend)
+    """Return g(X, C, y): compile_expr (y unused) or compile_expr_rmse, with X=X0 for the kinds ending in _X."""
+    if kind.startswith("compile_expr"):
+        f = compile_expr(expr, library, backend, X=X0 if kind == "compile_expr_X" else None)
         return lambda X, C, y: f(X, C)
     return compile_expr_rmse(expr, library, backend, X=X0 if kind == "rmse_X" else None)
 
@@ -476,12 +483,23 @@ class TestCompileExpr:
         assert out.shape == (3,)
         close(out, [4.0, 4.0, 4.0])
 
-    def test_custom_symbol_of_wrong_length_raises_in_stack(self):
+    @pytest.mark.parametrize(
+        "evaluate",
+        [
+            pytest.param(lambda expr: compile_expr(expr, backend="stack")(X_DATA, [1.0]), id="compile_expr"),
+            pytest.param(
+                lambda expr: _compile_tape(expr, X_DATA, [], "stack").values(np.array([1.0])),
+                id="tape",
+                marks=pytest.mark.skipif(not CYTHON_AVAILABLE, reason="only the Cython tape promises an error"),
+            ),
+        ],
+    )
+    def test_custom_symbol_of_wrong_length_raises_in_stack(self, evaluate):
         """A custom fn returning too few values raises, never reads past them. (detail)"""
         lib = SymbolLibrary.default_symbols(1)
         lib.add_symbol("head", "fn", FN_PREFIX, "{}[:2]")
         with pytest.raises(ValueError, match="element-wise"):
-            compile_expr(["head", "(", "X_0", ")"], lib, "stack")(X_DATA, None)
+            evaluate(Expression("head ( C * X_0 )".split(), lib))
 
     @pytest.mark.parametrize("backend", BACKENDS)
     def test_explicit_library_overrides_expression_library(self, backend):
@@ -540,6 +558,32 @@ class TestCompileExpr:
         close(compile_expr(tokens, lib, backend)(np.array([[1.0], [3.0], [5.0]]), None), expected)
 
 
+class TestPrecomputedPartsStayIntact:
+    @pytest.mark.parametrize("backend", BACKENDS)
+    def test_changing_a_result_does_not_change_later_ones(self, backend):
+        """With X, a constant-free expression gives a new array per call. (regression)"""
+        f = compile_expr(["X_0", "+", "1"], backend=backend, X=np.ones((2, 1)))
+        f(np.ones((2, 1)), None)[:] = 99.0
+        np.testing.assert_array_equal(f(np.ones((2, 1)), None), [2.0, 2.0])
+
+    @pytest.mark.parametrize(
+        ("tokens", "precompute", "expected", "backend"),
+        grid([("precomputed", ("( X_0 + 1 ) times C", True, 4.0))], axis(*BACKENDS))
+        + grid([("callers-X", ("X_0 times C", False, 2.0))], axis(*CACHING_BACKENDS)),
+    )
+    def test_a_symbol_that_writes_to_its_argument(self, tokens, precompute, expected, backend):
+        """Such a symbol changes neither precomputed parts nor X. (regression)"""
+        library = SymbolLibrary.default_symbols(1)
+        library.add_symbol("times", "op", OP_MULTIPLICATIVE, "np.multiply({0}, {1}, out={0})")
+        X = np.ones((2, 1))
+        f = compile_expr(tokens.split(), library, backend, X=X if precompute else None)
+        rmse = compile_expr_rmse(tokens.split(), library, backend, X=X if precompute else None)
+        for _ in range(2):
+            np.testing.assert_array_equal(f(X, [2.0]), [expected, expected])
+            assert rmse(X, [2.0], np.zeros(2)) == expected
+        np.testing.assert_array_equal(X, np.ones((2, 1)))
+
+
 class TestCompileExprRmse:
     @pytest.mark.parametrize("backend", BACKENDS)
     @pytest.mark.parametrize("kind", ["rmse", "rmse_X"])
@@ -552,7 +596,12 @@ class TestCompileExprRmse:
     @settings(max_examples=60)
     @given(tokens=EXPRS, backend=st.sampled_from(CACHING_BACKENDS))
     def test_precompute_equals_no_precompute(self, tokens, backend):
-        """Precomputing on X gives the same RMSE as not precomputing. (clause)"""
+        """X at compile time, or a Tape, gives the same values and RMSE. (clause)"""
+        values = compile_expr(tokens, backend=backend)(X_HYP, C_HYP)
+        np.testing.assert_array_equal(compile_expr(tokens, backend=backend, X=X_HYP)(X_HYP, C_HYP), values)
+        with np.errstate(all="ignore"):
+            tape_values = _compile_tape(Expression(tokens), X_HYP, [], backend).values(C_HYP)
+        np.testing.assert_array_equal(tape_values, values)
         plain = compile_expr_rmse(tokens, backend=backend)(X_HYP, C_HYP, Y_HYP)
         close(compile_expr_rmse(tokens, backend=backend, X=X_HYP)(X_HYP, C_HYP, Y_HYP), plain)
 
@@ -572,8 +621,9 @@ class TestCompileExprRmse:
         with pytest.raises(ValueError, match=r"\by\b"):
             f(X_DATA[:3], C, y)
 
+    @pytest.mark.parametrize("kind", ["compile_expr", "rmse"])
     @pytest.mark.parametrize("backend", CACHING_BACKENDS)
-    def test_precompute_evaluates_constant_free_parts_once(self, backend, monkeypatch):
+    def test_precompute_evaluates_constant_free_parts_once(self, backend, kind, monkeypatch):
         """With X, C-free parts are evaluated once, not on every call. (clause)"""
         calls = []
         counter = types.ModuleType("srtoolkit_test_counter")
@@ -582,11 +632,13 @@ class TestCompileExprRmse:
         lib = SymbolLibrary(["+", "*"], 1, modules={"counter": "srtoolkit_test_counter"})
         lib.add_symbol("csin", "fn", FN_PREFIX, "counter.sin({})")
         tokens = ["csin", "(", "X_0", ")", "*", "C"]
-        for X0, expected_calls in [(None, 3), (X_DATA, 1)]:
+        for suffix, expected_calls in [("", 3), ("_X", 1)]:
             calls.clear()
-            f = compile_expr_rmse(tokens, lib, backend, X=X0)
+            f = compiled(kind + suffix, tokens, backend, X0=X_DATA, library=lib)
             for C in ([1.0], [2.0], [3.0]):
-                close(f(X_DATA, C, Y_DATA), np.sqrt(np.mean((np.sin(X_DATA[:, 0]) * C[0] - Y_DATA) ** 2)))
+                values = np.sin(X_DATA[:, 0]) * C[0]
+                expected = values if kind == "compile_expr" else np.sqrt(np.mean((values - Y_DATA) ** 2))
+                close(f(X_DATA, C, Y_DATA), expected)
             assert len(calls) == expected_calls
 
     @pytest.mark.parametrize("backend", CACHING_BACKENDS)
@@ -655,19 +707,21 @@ class TestCompileExprRmse:
         with pytest.raises(ValueError, match=r"\by\b"):
             f(X_DATA, np.array([1.0]), y)
 
+    @pytest.mark.parametrize("kind", ["compile_expr_X", "rmse_X"])
     @pytest.mark.parametrize("backend", BACKENDS)
-    def test_rmse_rejects_X_with_other_row_count(self, backend):
+    def test_rejects_X_with_other_row_count(self, backend, kind):
         """f raises ValueError for X with other rows than the compile X. (clause)"""
-        f = compile_expr_rmse(["sin", "(", "X_0", ")", "*", "C"], backend=backend, X=X_DATA[:5])
+        f = compiled(kind, ["sin", "(", "X_0", ")", "*", "C"], backend, X0=X_DATA[:5])
         with pytest.raises(ValueError, match=r"\bX\b"):
             f(X_DATA[:3], np.array([1.0]), Y_DATA[:3])
 
     @pytest.mark.parametrize("backend", BACKENDS)
     @pytest.mark.parametrize("X0", [X_DATA[:3, 0], X_DATA[:3, :1]], ids=["1d", "too-narrow"])
-    def test_rmse_rejects_invalid_compile_time_X(self, X0, backend):
+    @pytest.mark.parametrize("kind", ["compile_expr_X", "rmse_X"])
+    def test_rejects_invalid_compile_time_X(self, kind, X0, backend):
         """A non-2-D or too narrow compile-time X raises ValueError. (clause)"""
         with pytest.raises(ValueError, match=r"\bX\b"):
-            compile_expr_rmse(["C", "*", "X_1"], backend=backend, X=X0)
+            compiled(kind, ["C", "*", "X_1"], backend, X0=X0)
 
     @pytest.mark.parametrize("kind", KINDS)
     def test_stack_py_never_uses_compiled_extension(self, kind, monkeypatch):
@@ -684,6 +738,154 @@ class TestCompileExprRmse:
         prediction = np.sin(X_DATA[:, 0]) * 0.8 + X_DATA[:, 1]
         expected = prediction if kind == "compile_expr" else np.sqrt(np.mean((prediction - Y_DATA) ** 2))
         close(compiled(kind, tokens, "stack_py", X0=X_DATA)(X_DATA, np.array([0.8]), Y_DATA), expected)
+
+
+EVALUATORS = {"stack": expression_compiler._eval, "stack_py": expression_compiler._eval_py}
+
+# f = N / D with N = C_0*X_0 - C_1 and D = C_2 - C_0*C_3, on X_0 = [1, 3]. C_0 occurs twice.
+# By C_0: X_0/D + C_3*N/D^2; by C_1: -1/D; by C_2: -N/D^2; by C_3: C_0*N/D^2.
+QUOTIENT = "( C_0 * X_0 - C_1 ) / ( C_2 - C_0 * C_3 )".split()
+X_Q = np.array([[1.0], [3.0]])
+C_A = [2.0, 1.0, 8.0, 3.0]  # N = [1, 5], D = 2
+F_A = [0.5, 2.5]
+DF_A = np.array([[1.25, 5.25], [-0.5, -0.5], [-0.25, -1.25], [0.5, 2.5]])  # row k: by C_k
+C_B = [1.0, 2.0, 5.0, 1.0]  # N = [-1, 1], D = 4
+F_B = [-0.25, 0.25]
+DF_B = np.array([[0.1875, 0.8125], [-0.25, -0.25], [0.0625, -0.0625], [-0.0625, 0.0625]])
+
+
+@st.composite
+def polynomials_with_free(draw):
+    """Bracketed ``+ - *`` tokens with at least one constant, and some of its constants in any order."""
+    leaves = st.sampled_from(["X_0", "X_1", "C_0", "C_1", "C_2", "2"]).map(lambda leaf: [leaf])
+    trees = st.recursive(
+        leaves,
+        lambda sub: st.tuples(sub, st.sampled_from("+-*"), sub).map(lambda t: ["(", *t[0], t[1], *t[2], ")"]),
+        max_leaves=8,
+    )
+    tokens = draw(trees.filter(lambda t: any(token.startswith("C") for token in t)))
+    labels = sorted({token for token in tokens if token.startswith("C")})
+    return tokens, draw(st.lists(st.sampled_from(labels), min_size=1, unique=True))
+
+
+@pytest.mark.parametrize("backend", CACHING_BACKENDS)
+class TestTape:
+    """``Tape`` and ``_compile_tape``: ``"stack"`` is the Cython class, ``"stack_py"`` its Python mirror."""
+
+    @pytest.mark.parametrize(
+        ("rows", "slots", "by"),
+        [
+            ([0, 0, 0, 1, 0, 2, 0, 3, 0, 0, 0], [0, -1, 0, 1, 0, 1, 2, 3, 2, 1, 0], [0, 1, 2, 3]),
+            ([1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0], [0, -1, 0, -1, 0, -1, 1, 2, 1, 1, 0], [3, 0]),
+        ],
+        ids=["all-free", "two-free"],
+    )
+    def test_hand_built_tape(self, rows, slots, by, backend):
+        """A Tape built from its documented arrays gives values and rows. (clause)"""
+        ev = EVALUATORS[backend]
+        # 0 C_0, 1 X_0, 2 *, 3 C_1, 4 -, 5 C_2, 6 C_0, 7 C_3, 8 *, 9 -, 10 /
+        ids = [ev.CONST, ev.CACHED, ev.MUL, ev.CONST, ev.SUB, ev.CONST, ev.CONST, ev.CONST, ev.MUL, ev.SUB, ev.DIV]
+        tape = ev.Tape(
+            np.array(ids, dtype=np.int32),
+            np.array([0, 0, 2, 0, 2, 0, 0, 0, 2, 2, 2], dtype=np.int32),  # arities
+            np.array([0, 0, 0, 1, 0, 2, 0, 3, 0, 0, 0], dtype=np.int32),  # extra_int: k of C_k
+            [None, X_Q[:, 0].copy()] + [None] * 9,  # python_ops
+            np.array([0, 0, 0, 0, 2, 0, 0, 0, 6, 5, 4], dtype=np.int32),  # left
+            np.array([0, 0, 1, 0, 3, 0, 0, 0, 7, 8, 9], dtype=np.int32),  # right
+            np.array(ids, dtype=np.int32),  # derivative_ids
+            [None] * 11,  # partials
+            np.array(rows, dtype=np.int32),
+            np.array(slots, dtype=np.int32),
+            len(by),
+            2,
+        )
+        np.testing.assert_array_equal(tape.values(np.array(C_A)), F_A)
+        np.testing.assert_array_equal(tape.jacobian(np.array(C_A)), DF_A[by])
+
+    def test_jacobian_belongs_to_the_given_C(self, backend):
+        """Row k is by free[k], at the C given, in a new array each time. (clause)"""
+        tape, C = _compile_tape(Expression(QUOTIENT), X_Q, [3, 0, 2], backend), np.array(C_A)
+        first, again, values = tape.jacobian(C), tape.jacobian(C), tape.values(C)
+        C[:] = C_B  # the same array, changed in place
+        np.testing.assert_array_equal(tape.jacobian(C), DF_B[[3, 0, 2]])
+        latest = tape.values(C)
+        np.testing.assert_array_equal(latest, F_B)
+        latest[:] = 0  # the caller's copy: the tape keeps its own values
+        np.testing.assert_array_equal(tape.jacobian(C), DF_B[[3, 0, 2]])
+        np.testing.assert_array_equal(first, DF_A[[3, 0, 2]])
+        np.testing.assert_array_equal(again, DF_A[[3, 0, 2]])
+        np.testing.assert_array_equal(values, F_A)
+
+    @settings(max_examples=60)
+    @given(case=polynomials_with_free())
+    def test_jacobian_of_random_polynomials(self, case, backend):
+        """Any tree and any choice of free give the symbolic derivative. (clause)"""
+        tokens, free = case
+        expr = Expression(tokens)
+        X, C = np.array([[1.0, -2.0], [3.0, 2.0], [-1.0, 0.0]]), {"C_0": 2.0, "C_1": -3.0, "C_2": 5.0}
+        # Small integers stay exact in float64, so the rows are equal, not just close.
+        tape = _compile_tape(expr, X, [expr.parameter_labels.index(label) for label in free], backend)
+        expected = [compile_expr(d)(X, [C[label] for label in d.parameter_labels]) for d in differentiate(expr, free)]
+        np.testing.assert_array_equal(tape.jacobian(np.array([C[label] for label in expr.parameter_labels])), expected)
+
+    @pytest.mark.parametrize(
+        ("operation", "expected"),
+        [
+            ("u- ( C_0 )", -3.0),  # 3 * -1
+            ("C_0 ^-1", -0.75),  # 3 * -1/(-2)^2
+            ("C_0 ^2", -12.0),  # 3 * 2*(-2)
+            ("C_0 ^3", 36.0),  # 3 * 3*(-2)^2
+            ("C_0 ^4", -96.0),  # 3 * 4*(-2)^3
+            ("C_0 ^5", 240.0),  # 3 * 5*(-2)^4
+            ("C_0 ^ 2", -12.0),  # 3 * 2*(-2)
+            ("5 - C_0", -3.0),  # 3 * -1
+            ("5 / C_0", -3.75),  # 3 * -5/(-2)^2
+            ("2 ^ C_0", 0.75 * np.log(2)),  # 3 * 2^-2 * ln(2)
+        ],
+        ids=["u-", "^-1", "^2", "^3", "^4", "^5", "base-of-^", "right-of-minus", "divisor", "exponent-of-^"],
+    )
+    def test_builtin_derivative_at_negative_operand(self, operation, expected, backend):
+        """C_1 * op(C_0) by C_0 at C_0 = -2, C_1 = 3 has the right sign. (implied)"""
+        expr = Expression(f"C_1 * ( {operation} )".split())  # C_1 comes first, so C_0 has index 1
+        close(_compile_tape(expr, X_Q, [1], backend).jacobian(np.array([3.0, -2.0])), [[expected, expected]])
+
+    @pytest.mark.parametrize(
+        ("tokens", "X", "free", "C", "values", "jacobian"),
+        [
+            ("C_0", X_Q, [0], [4.0], [4.0, 4.0], np.ones((1, 2))),  # d C_0 / d C_0 = 1
+            ("X_0 + 1", X_Q, [], [], [2.0, 4.0], np.empty((0, 2))),
+            ("C_0 * X_0", np.empty((0, 1)), [0], [4.0], np.empty(0), np.empty((1, 0))),
+        ],
+        ids=["only-constant", "nothing-free", "no-rows"],
+    )
+    def test_smallest_tapes(self, tokens, X, free, C, values, jacobian, backend):
+        """The Jacobian is (n_constants, n_samples), also with 0 of either. (boundary)"""
+        tape = _compile_tape(Expression(tokens.split()), X, free, backend)
+        np.testing.assert_array_equal(tape.values(np.array(C)), values)
+        result = tape.jacobian(np.array(C))
+        assert result.shape == jacobian.shape
+        np.testing.assert_array_equal(result, jacobian)
+
+    @pytest.mark.parametrize(
+        ("tokens", "C", "values", "jacobian"),
+        [
+            # On X_0 = [1, 3]: 2*X_0*3; by C_0: X_0*3, by C_1: 2*X_0
+            ("( C_0 * X_0 ) times C_1", [2.0, 3.0], [6.0, 18.0], [[3.0, 9.0], [2.0, 6.0]]),
+            # (X_0 + 1)*2; by C_0: X_0 + 1
+            ("( X_0 + 1 ) times C_0", [2.0], [4.0, 8.0], [[2.0, 4.0]]),
+        ],
+        ids=["constants-both-sides", "precomputed-left"],
+    )
+    def test_custom_symbol_leaves_kept_values_intact(self, tokens, C, values, jacobian, backend):
+        """A symbol writing to its argument does not corrupt the tape. (regression)"""
+        lib = SymbolLibrary.default_symbols(1)
+        rule = "{1} * d{0} + {0} * d{1}".split()  # its derivatives are the operands themselves
+        python_str = "np.multiply({0}, {1}, out={0})"
+        lib.add_symbol("times", "op", OP_MULTIPLICATIVE, python_str, extras={"derivative": rule})
+        tape, C = _compile_tape(Expression(tokens.split(), lib), X_Q, list(range(len(C))), backend), np.array(C)
+        for _ in range(2):
+            np.testing.assert_array_equal(tape.values(C), values)
+            np.testing.assert_array_equal(tape.jacobian(C), jacobian)
 
 
 FALLBACK_SCRIPT = r"""

@@ -150,3 +150,8 @@ Tests: `tests/utils/test_expression.py`
 
 **Raises**
 - TypeError naming the argument; ValueError for an unfitting rebuild. → `as_expression_invalid_raises`
+
+## _with_fixed_constants (internal)
+
+**Behaviour**
+- Labels stay, bare constants get free ones, each gets its value; the library is kept. → `with_fixed_constants_keeps_labels`

@@ -18,7 +18,7 @@ alongside.
 
 import itertools
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import replace
 from typing import Any
 
@@ -398,23 +398,26 @@ def canonicalise(
     return expr if tuple(result) == expr.tokens else Expression(result, sl)
 
 
-def _constant_names(symbol_library: SymbolLibrary, n: int) -> list[str]:
-    # The first n labels of constants that are not symbols of the library.
+def _constant_names(symbol_library: SymbolLibrary, n: int, used: Collection[str | None] = ()) -> list[str]:
+    # The first n labels of constants that are neither symbols of the library nor in used.
     labels = (f"{symbol_library.constant_symbol}_{k}" for k in itertools.count())
-    return list(itertools.islice((label for label in labels if label not in symbol_library.symbols), n))
+    free = (label for label in labels if label not in symbol_library.symbols and label not in used)
+    return list(itertools.islice(free, n))
+
+
+def _label_constants(expr: Expression) -> Expression:
+    # expr with each bare constant labelled, in order, with the first labels it does not use yet.
+    sl, labels = expr.symbol_library, expr.parameter_labels
+    names = iter(_constant_names(sl, labels.count(None), used=labels))
+    tokens = [next(names) if token == sl.constant_symbol else token for token in expr.tokens]
+    return Expression(tokens, sl, expr.free_constants)
 
 
 def _with_fixed_constants(expr: Expression, values: np.ndarray) -> Expression:
     # expr with every parameter fixed at its value; bare constants are labelled to give them a spec.
-    sl = expr.symbol_library
-    names = _constant_names(sl, len(values))
-    occurrences = iter(_constant_indices(list(expr.tokens), sl))
-    tokens = [
-        names[next(occurrences)] if (s := sl.get(token)) is not None and s.type == "const" else token
-        for token in expr.tokens
-    ]
-    specs = [Constant(label=name, value=float(value), fixed=True) for name, value in zip(names, values)]
-    return Expression(tokens, sl, specs)
+    expr = _label_constants(expr)
+    specs = [Constant(label=name, value=float(value), fixed=True) for name, value in zip(expr.parameter_labels, values)]
+    return Expression(expr.tokens, expr.symbol_library, specs)
 
 
 def _as_expression(expr: Any, symbol_library: SymbolLibrary | None = None, name: str = "expr") -> Expression:

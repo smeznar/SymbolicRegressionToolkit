@@ -2,6 +2,7 @@ import copy
 import dataclasses
 import json
 import math
+import pickle
 import re
 import threading
 from fractions import Fraction
@@ -897,3 +898,238 @@ class TestCopySpec:
         assert original.to_dict() == before
         original.remove_symbol("sin")
         assert "sin" in new
+
+
+# ── Symbol.extras ─────────────────────────────────────────────────────────────
+
+_SL = SymbolLibrary.default_symbols(4)
+_SIN = ("sin", "fn", FN_PREFIX, "np.sin({})")
+_GRID = np.array([-3, -2.5, -2, -1, -0.5, 0, 0.5, 1, 2, 2.5, 3])
+_COMPARE = {"==": np.equal, "<": np.less, "<=": np.less_equal, ">": np.greater}
+
+
+def _apply(token, *operands):
+    """Tokens of the symbol applied to bracketed operands."""
+    a, *b = (["(", *operand, ")"] for operand in operands)
+    if b:
+        return [*a, token, *b[0]]
+    if _SL[token].precedence > 0:
+        return [token, *a]
+    return [*a, token]
+
+
+def _call(token, *columns):
+    """Values of the symbol applied to arrays (or numbers) of operands."""
+    columns = np.broadcast_arrays(*columns)
+    return _eval(_apply(token, *([f"X_{i}"] for i in range(len(columns)))), _SL, np.column_stack(columns))
+
+
+class TestExtras:
+    """Symbol.extras and the extras of the predefined symbols."""
+
+    @pytest.mark.parametrize(
+        "token, symbol_type, python_str",
+        [
+            ("log", "fn", "np.log({})"),
+            ("log", "fn", "np.log10( {} )"),
+            ("lg", "fn", "np.log10({})"),
+            ("log", "lit", "np.log10({})"),
+        ],
+        ids=["other-function", "only-spaces", "other-token", "other-type"],
+    )
+    def test_predefined_extras_need_the_predefined_meaning(self, token, symbol_type, python_str):
+        """Extras are predefined for the same token, type and python_str only. (clause)"""
+        assert Symbol("log", "fn", FN_PREFIX, "np.log10({})").extras == _SL["log"].extras != {}
+        assert Symbol(token, symbol_type, LEAF, python_str).extras == {}
+
+    def test_given_extras_are_merged(self):
+        """Given extras are added or replace, None removes them. (clause)"""
+        # Through add_symbol, which passes them on.
+        library = SymbolLibrary(num_variables=1)
+        library.add_symbol(*_SIN, extras={"note": [1], "inverse": "arcsin", "parity": None})
+        expected = {**_SL["sin"].extras, "note": [1], "inverse": "arcsin"}
+        del expected["parity"]
+        assert library["sin"].extras == expected
+
+    @pytest.mark.parametrize(
+        "extras",
+        [{"note": {"a": (1, 2)}, "parity": None}, {"derivative": ["d{0}"], "undefined": [[("{0}", "not integer")]]}],
+        ids=["own-and-removed", "replaced"],
+    )
+    def test_extras_survive_saving_and_copying(self, extras):
+        """Extras survive saving and copying and count in equality. (clause)"""
+        s = Symbol(*_SIN, extras=extras)
+        library = SymbolLibrary(num_variables=1)
+        library.add_symbol(*_SIN, extras=extras)
+        for new in (
+            SymbolLibrary.from_dict(json.loads(json.dumps(library.to_dict())))["sin"],
+            Symbol.from_dict(json.loads(json.dumps(s.to_dict()))),
+            pickle.loads(pickle.dumps(s)),
+            copy.deepcopy(s),
+        ):
+            assert new == s and hash(new) == hash(s) and new.extras == s.extras
+        assert s != Symbol(*_SIN)
+        assert dataclasses.asdict(s)["extras"] == s.extras
+
+    def test_only_changed_extras_are_saved(self):
+        """Only changed extras are saved; fingerprints stay. (clause)"""
+        assert not any("extras" in d for d in _SL.to_dict()["symbols"].values())
+        assert Symbol(*_SIN, extras={"parity": None, "note": 1}).to_dict()["extras"] == {"parity": None, "note": 1}
+        same = {"derivative": list(_SL["sin"].extras["derivative"]), "parity": "odd", "absent": None}
+        assert "extras" not in Symbol(*_SIN, extras=same).to_dict()
+
+    def test_replaced_symbol_gets_its_own_predefined_extras(self):
+        """dataclasses.replace keeps given extras, not another function's. (regression)"""
+        s = Symbol(*_SIN, extras={"parity": None, "note": 1})
+        cosine = dataclasses.replace(s, python_str="np.cos({})")  # no predefined "sin" computes this
+        assert cosine.extras == {"note": 1}
+        assert dataclasses.replace(s, latex_str=r"\sin {}").extras == s.extras
+
+    def test_extras_of_a_symbol_can_be_given_to_another(self):
+        """add_symbol takes all extras of another symbol. (implied)"""
+        library = SymbolLibrary(num_variables=1)
+        library.add_symbol("sine", "fn", FN_PREFIX, "np.sin({})", extras=_SL["sin"].extras)
+        assert library["sine"].extras == _SL["sin"].extras
+
+    def test_extras_cannot_be_changed(self):
+        """Extras are read-only and a copy of the given dict. (clause)"""
+        given = {"note": [1]}
+        s = Symbol("f", "fn", FN_PREFIX, "f({})", extras=given)
+        given["note"].append(2)
+        assert s.extras == {"note": [1]}
+        with pytest.raises(TypeError, match="item assignment"):
+            s.extras["note"] = 1
+
+    @pytest.mark.parametrize("token", [t for t in _OPS + _FNS if t not in ("floor", "ceil")])
+    def test_predefined_derivative(self, token):
+        """The rule gives the derivative (central differences), for any signs. (clause)"""
+        rng = np.random.default_rng(0)
+        X = rng.uniform(0.15, 0.9, (50, 4)) * rng.choice([-1, 1], (50, 4))
+        n, h = 2 if token in _OPS else 1, 1e-6
+        numeric = (
+            _call(token, *(X + h * X[:, [2, 3, 0, 1]]).T[:n]) - _call(token, *(X - h * X[:, [2, 3, 0, 1]]).T[:n])
+        ) / (2 * h)
+        names = {"{0}": "X_0", "{1}": "X_1", "d{0}": "X_2", "d{1}": "X_3"}
+        rule = _eval([names.get(t, t) for t in _SL[token].extras["derivative"]], _SL, X)
+        defined = np.isfinite(numeric)  # e.g. ln has no value for negative operands
+        assert defined.sum() >= 10
+        np.testing.assert_allclose(rule[defined], numeric[defined], rtol=1e-6, atol=1e-8)
+
+    @pytest.mark.parametrize("token", _OPS + _FNS)
+    def test_predefined_undefined(self, token):
+        """The result is not finite exactly in the listed cases. (clause)"""
+        a, b = (g.ravel() for g in np.meshgrid(_GRID, _GRID))
+        operands = {"{0}": a, "{1}": b}
+        expected = np.zeros(len(a), dtype=bool)
+        for case in _SL[token].extras["undefined"]:
+            holds = np.ones(len(a), dtype=bool)
+            for operand, comparison, *value in case:
+                column = operands[operand]
+                holds &= column % 1 != 0 if comparison == "not integer" else _COMPARE[comparison](column, *value)
+            expected |= holds
+        np.testing.assert_array_equal(~np.isfinite(_call(token, *([a, b] if token in _OPS else [a]))), expected)
+
+    @pytest.mark.parametrize("token", _OPS)
+    def test_predefined_operator_properties(self, token):
+        """The algebraic properties hold, and those that hold are listed. (clause)"""
+        a, b, c = (g.ravel() for g in np.meshgrid(_GRID, _GRID, _GRID))
+
+        def equal(x, y):
+            return bool(np.allclose(x, y, rtol=1e-12, atol=1e-12, equal_nan=True))
+
+        expected = {
+            "commutative": equal(_call(token, a, b), _call(token, b, a)),
+            "associative": equal(_call(token, _call(token, a, b), c), _call(token, a, _call(token, b, c))),
+        }
+        for number in (0, 1):
+            left, right = _call(token, number, a), _call(token, a, number)
+            if equal(right, a):
+                expected["identity" if equal(left, a) else "right_identity"] = number
+            if equal(left, number) and equal(right, number):
+                expected["absorbing"] = number
+        extras = _SL[token].extras
+        assert {k: v for k, v in extras.items() if k not in ("derivative", "undefined")} == expected
+
+    @pytest.mark.parametrize("token", _FNS)
+    def test_predefined_function_properties(self, token):
+        """Parity and inverse hold, and those that hold are listed. (clause)"""
+        x = np.linspace(-3, 3, 241)
+        y, mirrored = _call(token, x), _call(token, -x)
+        defined = np.isfinite(y)
+        parity = [p for p, sign in (("even", 1), ("odd", -1)) if np.allclose(y, sign * mirrored, equal_nan=True)]
+        inverse = [f for f in _FNS if np.allclose(_call(f, y[defined]), x[defined], rtol=1e-9, atol=1e-9)]
+        extras = _SL[token].extras
+        assert [extras[k] for k in ("parity",) if k in extras] == parity
+        assert [extras[k] for k in ("inverse",) if k in extras] == inverse
+
+    @pytest.mark.parametrize(
+        "symbol_type, extras, expected",
+        [
+            ("fn", {"undefined": []}, {"undefined": ()}),
+            (
+                "fn",
+                {"undefined": [[("{0}", "==", 0), ("{0}", "!=", 0), ("{0}", "<", 0),
+                                ("{0}", "<=", 0), ("{0}", ">", 0), ("{0}", ">=", 0)]]},
+                {"undefined": ((("{0}", "==", 0), ("{0}", "!=", 0), ("{0}", "<", 0),
+                                ("{0}", "<=", 0), ("{0}", ">", 0), ("{0}", ">=", 0)),)},
+            ),
+            (
+                "op",
+                {"derivative": ["d{0}", "-", "d{1}"], "undefined": [[("{0}", "==", 0), ("{1}", "not integer")]]},
+                {"derivative": ("d{0}", "-", "d{1}"), "undefined": ((("{0}", "==", 0), ("{1}", "not integer")),)},
+            ),
+            (
+                "op",
+                {"commutative": False, "associative": False, "identity": 0, "right_identity": 0, "absorbing": 0},
+                {"commutative": False, "associative": False, "identity": 0, "right_identity": 0, "absorbing": 0},
+            ),
+            ("fn", {"parity": "even"}, {"parity": "even"}),
+            ("lit", {"source": "CODATA"}, {"source": "CODATA"}),
+        ],
+        ids=["never-undefined", "all-comparisons", "op-rule", "false-and-zero", "even", "own-key-on-lit"],
+    )  # fmt: skip
+    def test_valid_extras_are_accepted(self, symbol_type, extras, expected):
+        """Valid values are kept, also empty, False and 0. (boundary)"""
+        assert Symbol("f", symbol_type, LEAF, "f", extras=extras).extras == expected
+
+    @pytest.mark.parametrize(
+        "symbol_type, extras, error, named",
+        [
+            ("fn", {"derivative": "d{0}"}, ValueError, "derivative"),
+            ("fn", {"derivative": []}, ValueError, "derivative"),
+            ("fn", {"derivative": ["d{1}"]}, ValueError, "derivative"),
+            ("fn", {"undefined": [("{0}", "<", 0)]}, ValueError, "undefined"),
+            ("fn", {"undefined": [[]]}, ValueError, "undefined"),
+            ("fn", {"undefined": [[("{1}", "<", 0)]]}, ValueError, "undefined"),
+            ("fn", {"undefined": [[("{0}", "~", 0)]]}, ValueError, "undefined"),
+            ("fn", {"undefined": [[("{0}", "<", math.inf)]]}, ValueError, "undefined"),
+            ("op", {"commutative": 1}, ValueError, "commutative"),
+            ("op", {"associative": 1}, ValueError, "associative"),
+            ("op", {"identity": True}, ValueError, "identity"),
+            ("op", {"right_identity": math.nan}, ValueError, "right_identity"),
+            ("op", {"absorbing": "0"}, ValueError, "absorbing"),
+            ("fn", {"inverse": ""}, ValueError, "inverse"),
+            ("fn", {"note": 1, "parity": "none"}, ValueError, "parity"),
+            ("fn", {"commutative": True}, ValueError, "commutative"),
+            ("op", {"parity": "odd"}, ValueError, "parity"),
+            ("lit", {"derivative": ["0"]}, ValueError, "derivative"),
+            ("fn", {"note": object()}, TypeError, "note"),
+            ("fn", {1: "note"}, TypeError, "string keys"),
+            ("fn", ["note"], TypeError, "string keys"),
+        ],
+        ids=["derivative-str", "derivative-empty", "derivative-second-operand", "undefined-no-cases", "undefined-empty-case",
+             "undefined-second-operand", "undefined-comparison", "undefined-inf", "commutative-int", "associative-int",
+             "identity-bool", "right-identity-nan", "absorbing-str", "inverse-empty", "parity-after-own-key", "op-key-on-fn", "fn-key-on-op", "derivative-on-lit", "unsaveable-value",
+             "non-str-key", "not-a-dict"],
+    )  # fmt: skip
+    def test_invalid_extras_raise(self, symbol_type, extras, error, named):
+        """Invalid extras raise an error naming the symbol and the key. (clause)"""
+        with pytest.raises(error, match="'f'") as raised:
+            Symbol("f", symbol_type, LEAF, "f", extras=extras)
+        assert named in str(raised.value)
+
+    @pytest.mark.parametrize("token", ["floor", "ceil"])
+    def test_floor_and_ceil_have_no_derivative(self, token):
+        """floor and ceil have extras, but on purpose no derivative. (detail)"""
+        assert "undefined" in _SL[token].extras
+        assert "derivative" not in _SL[token].extras

@@ -19,11 +19,14 @@ from SRToolkit.evaluation.parameter_estimator import (
     ThoroughLevenbergMarquardt,
     estimator_class,
 )
+from SRToolkit.utils import expression_compiler
+from SRToolkit.utils.differentiation import differentiate
 from SRToolkit.utils.expression import Expression
 from SRToolkit.utils.expression_tree import ExpressionParseError
 from SRToolkit.utils.free_constants import Constant, uniform_default
 from SRToolkit.utils.settings import Settings
 from SRToolkit.utils.symbol_library import SymbolLibrary
+from SRToolkit.utils.types import FN_PREFIX, OP_ADDITIVE
 
 _X = np.array([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0], [7.0, 8.0]])
 _y_linear = 2.0 * _X[:, 0]  # y = 2*X_0
@@ -431,6 +434,168 @@ class TestFitProblem:
     def test_objective_is_named_metric(self, metric, value):
         """objective is the metric on (X, y); C*X_0 at 1 has residual -X_0. (clause)"""
         assert _capture(["C", "*", "X_0"], metric=metric).objective(np.array([1.0])) == pytest.approx(value)
+
+    def test_callable_metric_may_predict_on_other_data(self):
+        """predict of a callable metric takes any X. (clause)"""
+        # Also one of the same shape as the data.
+
+        def metric(predict, X, y):
+            return float(np.sum(predict(2 * X)) - np.sum(predict(X)) + len(predict(X[:1])))
+
+        problem = _capture(["C", "*", "X_0", "^2"], metric=metric)
+        expected = 3 * np.sum(problem.X[:, 0] ** 2) + 1
+        assert problem.objective(np.array([1.0])) == pytest.approx(expected)
+
+
+_JAC_X = np.random.default_rng(0).uniform(0.2, 0.9, (20, 2))
+
+
+def _problem(tokens, library=None, X=_JAC_X, fixed=(), backend="stack"):
+    """A FitProblem of tokens with constants C_0, C_1, ..., those in fixed fixed at 0.7."""
+    library = library or SymbolLibrary.default_symbols(2)
+    expr = Expression(tokens.split(), library)
+    expr = Expression(expr.tokens, library, [Constant(label=label, value=0.7, fixed=True) for label in fixed])
+    specs = expr.resolve(uniform_default((-5.0, 5.0)))
+    return FitProblem(expr, specs, X, np.zeros(len(X)), backend, "rmse")
+
+
+def _symbolic(problem, c):
+    """The Jacobian by differentiate, one row per free parameter.
+
+    It reads the same derivative rules as the tape, so only the finite-difference tests catch a wrong rule.
+    """
+    values = dict(zip(problem.expr.parameter_labels, problem.full(np.array(c))))
+    derivatives = differentiate(problem.expr, [problem.expr.parameter_labels[i] for i in problem.free])
+    return np.array(
+        [expression_compiler.compile_expr(d)(problem.X, [values[k] for k in d.parameter_labels]) for d in derivatives]
+    )
+
+
+def _library_with_f(derivative):
+    """The default library of one variable with ``f``, the sine, and its derivative rule (None: it has none)."""
+    library = SymbolLibrary.default_symbols(1)
+    extras = derivative and {"derivative": derivative.split()}
+    library.add_symbol("f", "fn", FN_PREFIX, "np.sin({})", extras=extras)
+    return library
+
+
+@pytest.mark.parametrize("backend", ["stack", "stack_py"])
+class TestJacobian:
+    """FitProblem.jacobian: the derivatives of predict by the free parameters, in one pass."""
+
+    @pytest.mark.parametrize(
+        "token", [t for t, s in SymbolLibrary.default_symbols(0).symbols.items() if "derivative" in s.extras]
+    )
+    def test_equals_symbolic_derivative(self, backend, token):
+        """Equals differentiate for every predefined symbol. (clause)"""
+        # With constants in either operand or both.
+        a, b, x = "( C_0 * X_0 + 0.1 )", "( C_1 * X_1 + C_0 )", "( X_0 + 0.3 )"
+        symbol = SymbolLibrary.default_symbols(0)[token]
+        if symbol.type == "op":
+            expressions = [f"{a} {token} {b}", f"{a} {token} {x}", f"{x} {token} {a}"]
+        else:
+            expressions = [f"{token} {a}" if symbol.precedence > 0 else f"{a} {token}"]
+        for tokens in expressions:
+            problem = _problem(f"C_2 * ( {tokens} )", backend=backend)
+            # The labels are in the order C_2, C_0, C_1. Every symbol is defined on all rows at the first point; the
+            # second gives negative arguments, where some are undefined and the derivatives mean nothing.
+            for point, defined_everywhere in (([2.0, 0.5, 0.4], True), ([0.2, -1.0, 0.3], False)):
+                c = np.array(point[: problem.n_free])
+                J = problem.jacobian(c)
+                finite = np.isfinite(problem.predict(c))
+                assert finite.all() or not defined_everywhere
+                np.testing.assert_allclose(J[:, finite], _symbolic(problem, c)[:, finite], rtol=1e-12)
+
+    def test_follows_c_not_the_last_evaluation(self, backend):
+        """A new array for the values in c_free, whatever was evaluated before. (clause)"""
+        problem = _problem("C_0 * exp ( C_1 * X_0 )", backend=backend)
+        c = np.array([2.0, 0.5])
+        before = problem.predict(c)
+        first = problem.jacobian(c)
+        kept = first.copy()
+        np.testing.assert_array_equal(problem.predict(c), before)
+        problem.predict(np.array([1.0, 3.0]))
+        np.testing.assert_array_equal(problem.jacobian(c), kept)
+        c[:] = [1.5, -0.5]  # the same array with other values
+        np.testing.assert_allclose(problem.jacobian(c), _symbolic(problem, [1.5, -0.5]), rtol=1e-12)
+        np.testing.assert_array_equal(first, kept)
+
+    def test_free_parameters_only(self, backend):
+        """One row per free parameter, also if it is used twice or there is none. (clause)"""
+        problem = _problem("C_0 * X_0 + C_1 * C_2 * X_1 + sin ( C_2 )", fixed=("C_0", "C_1"), backend=backend)
+        J = problem.jacobian(np.array([0.5]))
+        np.testing.assert_allclose(J, [0.7 * _JAC_X[:, 1] + np.cos(0.5)])
+        none_free = _problem("C_0 * X_0", fixed=("C_0",), backend=backend)
+        assert none_free.jacobian(np.empty(0)).shape == (0, 20)
+
+    def test_custom_symbols_use_their_rules(self, backend):
+        """Own rules are used; the library is not changed. (clause)"""
+        # The rules need symbols that the library lacks.
+        library = SymbolLibrary(["*"], num_variables=2)
+        library.add_symbol(
+            "logcosh", "fn", FN_PREFIX, "np.log(np.cosh({}))", extras={"derivative": "tanh ( {0} ) * d{0}".split()}
+        )
+        rule = "( {0} * d{0} + {1} * d{1} ) / ( {0} hypot {1} )".split()
+        library.add_symbol("hypot", "op", OP_ADDITIVE, "np.hypot({}, {})", extras={"derivative": rule})
+        tokens, c = "logcosh ( C_0 * X_0 ) hypot ( C_1 * X_1 )", np.array([0.5, 2.0])
+        before = library.to_dict()
+        for text in (tokens, "( C_0 * X_0 ) hypot X_1", "X_1 hypot ( C_0 * X_0 )"):
+            problem = _problem(f"3 * ( {text} )", library, backend=backend)
+            J = problem.jacobian(c[: problem.n_free])
+            np.testing.assert_allclose(J, _symbolic(problem, c[: problem.n_free]), rtol=1e-12)
+        assert library.to_dict() == before
+
+    def test_given_rule_replaces_the_predefined_one(self, backend):
+        """A rule given for a predefined symbol is used instead of its own. (clause)"""
+        library = SymbolLibrary.default_symbols(2)
+        library.add_symbol(
+            "sin", "fn", FN_PREFIX, "np.sin({})", cython_id=10, extras={"derivative": ["7", "*", "d{0}"]}
+        )
+        J = _problem("sin ( C_0 )", library, backend=backend).jacobian(np.array([0.5]))
+        np.testing.assert_array_equal(J, np.full((1, 20), 7.0))
+
+    def test_needs_rules_only_around_free_parameters(self, backend):
+        """Rules are needed only around free parameters. (clause)"""
+        # None if a symbol applied to a free parameter has no rule.
+        assert _problem("floor ( C_0 * X_0 )", backend=backend).jacobian(np.array([1.0])) is None
+        problem = _problem("C_0 * floor ( 3 * X_0 ) + ceil ( C_1 )", fixed=("C_1",), backend=backend)
+        np.testing.assert_array_equal(problem.jacobian(np.array([1.0])), [np.floor(3 * _JAC_X[:, 0])])
+
+    def test_none_over_the_memory_limit(self, backend, monkeypatch):
+        """None if the kept values would exceed the limit. (clause)"""
+        # C_0 * sin(X_0) keeps three columns of 8 bytes per row: C_0, sin(X_0) and the product.
+        monkeypatch.setattr(expression_compiler, "_MAX_TAPE_BYTES", 3 * 8 * 20)
+        assert _problem("C_0 * sin ( X_0 )", backend=backend).jacobian(np.array([1.0])) is not None
+        monkeypatch.setattr(expression_compiler, "_MAX_TAPE_BYTES", 3 * 8 * 20 - 1)
+        assert _problem("C_0 * sin ( X_0 )", backend=backend).jacobian(np.array([1.0])) is None
+
+    @pytest.mark.parametrize(("exponent", "by_base"), [(1.0, 1.0), (2.0, 0.0)])  # b * 0^(b-1)
+    def test_power_of_a_zero_constant(self, exponent, by_base, backend):
+        """C_0 ^ C_1 has no nan derivative at C_0 = 0. (boundary)"""
+        # Dividing the value by the base would give nan there.
+        jacobian = _problem("C_0 ^ C_1", backend=backend).jacobian(np.array([0.0, exponent]))
+        np.testing.assert_array_equal(jacobian, np.repeat([[by_base], [0.0]], 20, axis=1))
+
+    def test_unusable_rule_raises(self, backend):
+        """A rule that cannot be used raises, naming its symbol. (clause)"""
+        library = SymbolLibrary.default_symbols(2)
+        library.add_symbol("f", "fn", FN_PREFIX, "np.sin({})", extras={"derivative": ["{0}", "+"]})
+        with pytest.raises(ValueError, match="'f'"):
+            _problem("f ( C_0 )", library, backend=backend).jacobian(np.array([1.0]))
+
+    def test_power_at_zero(self, backend):
+        """At 0 ^ C the derivative is 0 for C > 0, without a warning. (detail)"""
+        # Although the rule of ^ has ln(0). At C = 0, 0^0 = 1 drops at once.
+        problem = _problem("X_0 ^ C_0", X=np.array([[0.0, 0.0], [2.0, 0.0]]), backend=backend)
+        with np.errstate(all="raise"):  # ln(0) must not warn
+            positive, zero = problem.jacobian(np.array([3.0])), problem.jacobian(np.array([0.0]))
+        np.testing.assert_allclose(positive, [[0.0, 8.0 * np.log(2.0)]])
+        np.testing.assert_allclose(zero, [[-np.inf, np.log(2.0)]])
+
+
+def test_jacobian_is_none_with_codegen():
+    """The codegen backend gives no derivatives. (clause)"""
+    assert _problem("C_0 * X_0", backend="codegen").jacobian(np.array([1.0])) is None
 
 
 class TestBestPoint:
@@ -1483,9 +1648,49 @@ class TestLevenbergMarquardt:
         # Regression: a last step within xtol was not taken. The damping of 1e-3 shortens the first step.
         np.testing.assert_allclose(params, [11.0], atol=0.011)
 
+    @pytest.mark.parametrize("cls", [LevenbergMarquardt, ThoroughLevenbergMarquardt])
+    @pytest.mark.parametrize(
+        "derivative",
+        [None, "d{0} / 0"],
+        ids=["no-rule", "non-finite-rule"],
+    )
+    def test_fits_with_and_without_one_pass(self, cls, derivative):
+        """Fits without a warning if derivatives are missing or nan. (clause)"""
+        library = _library_with_f(derivative)
+        settings = Settings(estimation={"num_starts": 2})
+        expr = Expression("C_0 * f ( C_1 * X_0 )".split(), library, [Constant(label="C_1", value=2.5)])
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            pe = cls(_X_SIN, 2.0 * _y_SIN, library, seed=0, settings=settings)
+            _, params = pe.estimate_parameters(expr)
+        np.testing.assert_allclose(params, [2.0, 3.0], rtol=1e-6)
+
+    @pytest.mark.parametrize(
+        "first_x, backend, evaluations",
+        [(0.5, "stack", 2), (0.0, "stack", 3), (0.5, "codegen", 4)],
+        ids=["one-pass", "one-constant-non-finite", "codegen"],
+    )
+    def test_evaluations_count_finite_differences(self, first_x, backend, evaluations):
+        """A finite difference counts one evaluation per constant that needs it. (clause)"""
+        # Decided: one extra evaluation per constant and Jacobian.
+        # The start and one step are 2 evaluations. At X_0 = 0 the derivative by C_1, X_0 / (2 sqrt(C_1 * X_0)), is
+        # 0 / 0, that by C_0 is finite: one more. codegen gives no derivatives: one more for each of the two.
+        X = np.array([[first_x], [1.0], [2.0], [3.0]])
+        y = 2.0 * X[:, 0] + np.sqrt(3.0 * X[:, 0])
+        constants = [Constant("C_0", value=1.0), Constant("C_1", value=1.0)]
+        expr = Expression("C_0 * X_0 + sqrt ( C_1 * X_0 )".split(), free_constants=constants)
+        settings = Settings(
+            estimation={"num_starts": 1}, levenberg_marquardt={"max_steps": 1}, evaluator={"backend": backend}
+        )
+        pe = _KeptLM(X, y, SymbolLibrary.default_symbols(1), seed=0, settings=settings)
+        info = pe.estimate_parameters_with_info(expr)[2]
+        assert info["iterations"] == 1
+        assert info["evaluations"] == len(pe.points) == evaluations
+
     @pytest.mark.parametrize("max_steps", [1, 3])
     def test_rejected_step_counts_towards_max_steps(self, max_steps):
-        """max_steps counts the steps tried; one to an undefined point is not taken. (clause)"""
+        """max_steps counts the steps tried, also rejected ones. (clause)"""
+        # A step to an undefined point is not taken.
         # sqrt(C) fitted to 0 from C = 4: the first step is r / r' = 2 / (1/4) = 8, to C = -4 (undefined). Each
         # rejection raises the damping d (1e-3, 1e-2, 0.1) and gives 8 / (1 + d): still below 0 three times.
         settings = _ONE_START.replace(levenberg_marquardt={"max_steps": max_steps})
@@ -1494,7 +1699,7 @@ class TestLevenbergMarquardt:
         error, params, info = pe.estimate_parameters_with_info(expr)
         assert (error, params.tolist()) == (2.0, [4.0])
         assert info["converged"] is False and info["iterations"] == 1
-        assert info["evaluations"] == 2 + max_steps  # the start, one finite difference, the steps
+        assert info["evaluations"] == 1 + max_steps  # the start and the steps; the derivatives need none
 
     @pytest.mark.parametrize(
         "cls, num_starts, prior",
@@ -1524,6 +1729,30 @@ class TestLevenbergMarquardt:
         assert [fitted(pe) for pe in used] == fresh
         assert len({points[0][0] for _, _, points in fresh}) == 5
 
+    def test_same_steps_with_and_without_one_pass(self):
+        """Exact and numeric derivatives lead to the same constants. (implied)"""
+        # Two steps per fit, so that the ends still depend on every Jacobian. The outlier makes the loss that drawn
+        # starts of "thorough" are fitted with first differ from the squares. Forward differences err by about 1e-8.
+        y = 2.0 * _y_SIN
+        y[10] = 20.0
+        ends = []
+        for derivative, backend in (
+            ("d{0} * cos ( {0} )", "stack"),
+            (None, "stack"),
+            ("d{0} * cos ( {0} )", "codegen"),
+        ):
+            library = _library_with_f(derivative)
+            settings = Settings(
+                estimation={"num_starts": 4}, levenberg_marquardt={"max_steps": 2}, evaluator={"backend": backend}
+            )
+            pe = _KeptThorough(_X_SIN, y, library, seed=0, settings=settings)
+            pe.estimate_parameters(Expression("C_0 * f ( C_1 * X_0 )".split(), library))
+            ends.append([r.parameters for r in pe.results])
+        one_pass, no_rule, codegen = ends
+        assert len(one_pass) == 4
+        np.testing.assert_allclose(no_rule, one_pass, rtol=1e-6)
+        np.testing.assert_allclose(codegen, one_pass, rtol=1e-6)
+
     @pytest.mark.parametrize("unit", [1.0, 1e-3], ids=["unit-1", "small-data"])
     @pytest.mark.parametrize(
         "bounds, slope, intercept", [((0, 1), 1.0, 7.0), ((3, 4), 3.0, -1.0)], ids=["upper", "lower"]
@@ -1550,15 +1779,25 @@ class TestLevenbergMarquardt:
             ),
             # sqrt(X_0 - C_0) at C_0 = 0.5 = min(X_0) is undefined for any larger C_0; the fit is at C_0 = -1.
             (_X_SQRT, np.sqrt(_X_SQRT[:, 0] + 1.0), _spec(["sqrt", "(", "X_0", "-", "C_0", ")"], value=0.5)),
+            # sqrt(-C_1^2) is only defined at C_1 = 0: C_1 stays there and C_0 is fitted.
+            (
+                _X[:, :1],
+                3.0 * _X[:, 0],
+                Expression(
+                    "C_0 * X_0 + sqrt ( u- ( C_1 ^2 ) )".split(),
+                    free_constants=[Constant("C_0", value=1.0), Constant("C_1", value=0.0)],
+                ),
+            ),
         ],
-        ids=["wrong-sign", "undefined-side"],
+        ids=["wrong-sign", "undefined-side", "undefined-sides"],
     )
     def test_fits_from_a_hard_start(self, X, y, expr):
-        """A wrong-sign product or a one-sided undefined start still fits. (detail)"""
+        """Fits from a wrong-sign product or an undefined start. (detail)"""
         # Decided: both are intended. A product must not end at its saddle point at zero.
         pe = LevenbergMarquardt(X, y, SymbolLibrary.default_symbols(1), seed=0, settings=_ONE_START)
         assert pe.estimate_parameters(expr)[0] == pytest.approx(0.0, abs=1e-6)
 
+    @pytest.mark.parametrize("backend", ["stack", "codegen"], ids=["one-pass", "finite-differences"])
     @pytest.mark.parametrize(
         "unit, dtype, c, tolerance, spec",
         [
@@ -1570,12 +1809,14 @@ class TestLevenbergMarquardt:
         ],
         ids=["narrow-bounds", "narrow-bounds-no-ppf", "tiny-constant", "float32-targets"],
     )
-    def test_lm_fits_whatever_the_scale(self, unit, dtype, c, tolerance, spec):
+    def test_lm_fits_whatever_the_scale(self, unit, dtype, c, tolerance, spec, backend):
         """Tiny constants, narrow bounds and large float32 targets are fitted. (regression)"""
         # They were returned as drawn, with converged=True: no usable finite difference, a step below xtol**2,
         # and an "exact fit" threshold that overflowed.
         X = unit * _X[:, :1]
-        pe = LevenbergMarquardt(X, (c * X[:, 0]).astype(dtype), SymbolLibrary.default_symbols(1), seed=0)
+        y = (c * X[:, 0]).astype(dtype)
+        settings = Settings(evaluator={"backend": backend})
+        pe = LevenbergMarquardt(X, y, SymbolLibrary.default_symbols(1), seed=0, settings=settings)
         _, params = pe.estimate_parameters(_spec(["C_0", "*", "X_0"], **spec))
         assert abs(params[0] - c) < tolerance
 
@@ -1610,6 +1851,14 @@ class TestLevenbergMarquardt:
         assert not np.isfinite(error) and params.shape == (1,)
         assert info["converged"] is False and info["message"]
         assert {key: info[key] for key in expected} == expected
+
+    def test_lm_unusable_rule_raises(self):
+        """A fit with an unusable rule raises: no silent fallback. (detail)"""
+        # Decided: finite differences replace a missing rule, not a wrong one.
+        library = _library_with_f("{0} +")
+        pe = LevenbergMarquardt(_X_SIN, _y_SIN, library, seed=0, settings=_ONE_START)
+        with pytest.raises(ValueError, match="'f'"):
+            pe.estimate_parameters(Expression("f ( C_0 * X_0 )".split(), library))
 
 
 # C*X_0 on 2*X_0 + r with r orthogonal to X_0 = (1, 3, 5, 7): the lowest RMSE is that of r. In units of 1e6, so
@@ -1671,7 +1920,7 @@ class TestThoroughLevenbergMarquardt:
             )
             lm.estimate_parameters(expr)
             thorough.estimate_parameters(expr)
-            assert len(lm.points) > 2  # the begin, a finite difference and a step
+            assert len(lm.points) >= 2  # the begin and a step
             np.testing.assert_array_equal(thorough.points[: len(lm.points)], lm.points)
 
     @pytest.mark.parametrize("unit", [1.0, 1e-6])
@@ -1690,7 +1939,9 @@ class TestThoroughLevenbergMarquardt:
         pe.estimate_parameters(_spec(["C_0"], prior=_Const(50.0 * unit), bounds=(-1e4, 1e4)))
         plain, resistant = (points / unit for points in pe.points_per_start())
         assert plain[0] == resistant[0] == pytest.approx(50.0)
-        assert plain.min() > 49.9 and resistant.min() < 45.0
+        assert plain.min() > 49.9
+        # The minimum of sum(log(1 + (r / s)^2)), s = std(y) = 373: found with scipy's minimize_scalar.
+        assert np.abs(resistant - 24.97).min() < 0.1
         np.testing.assert_allclose([r.parameters[0] / unit for r in pe.results], 1000.0 / 6.0, atol=0.1)
 
     def test_further_starts_alternate_between_prior_and_best(self):
@@ -1721,13 +1972,15 @@ class TestThoroughLevenbergMarquardt:
         assert abs(lm - 2.5) > 1e-3
         assert abs(thorough - 2.5) < 1e-6
 
+    @pytest.mark.parametrize("backend", ["stack", "codegen"], ids=["one-pass", "finite-differences"])
     @pytest.mark.parametrize(
         "slope, bound, rmse", [(2.0, 1.0, _SQRT21), (-2.0, 0.0, 2.0 * _SQRT21)], ids=["upper", "lower"]
     )
-    def test_thorough_starts_stay_within_bounds(self, slope, bound, rmse):
-        """Every start stays in the bounds, those near the best too. (clause)"""
+    def test_thorough_starts_stay_within_bounds(self, slope, bound, rmse, backend):
+        """Every point is in the bounds, also near the best and for differences. (implied)"""
         # C*X_0 on slope*X_0 with C in [0, 1]: the best fit is on a bound, so half the points around it are outside.
-        pe = _KeptThorough(_X, slope * _X[:, 0], seed=0, settings=Settings(estimation={"num_starts": 5}))
+        settings = Settings(estimation={"num_starts": 5}, evaluator={"backend": backend})
+        pe = _KeptThorough(_X, slope * _X[:, 0], seed=0, settings=settings)
         error, params = pe.estimate_parameters(_BOUNDED_01)
         assert len(pe.results) == 5
         assert all(0.0 <= c[0] <= 1.0 for c in [*pe.points, *(r.parameters for r in pe.results)])

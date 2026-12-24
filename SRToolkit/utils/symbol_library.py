@@ -2,8 +2,8 @@
 
 A [SymbolLibrary][SRToolkit.utils.symbol_library.SymbolLibrary] maps each token to a
 [Symbol][SRToolkit.utils.symbol_library.Symbol] holding its properties: type, precedence, the
-Python code it compiles to (e.g. ``np.sin({})``) and its LaTeX template, Cython dispatch ID and
-[UnitRule][SRToolkit.utils.units.UnitRule].
+Python code it compiles to (e.g. ``np.sin({})``), its LaTeX template, Cython dispatch ID and
+[UnitRule][SRToolkit.utils.units.UnitRule], and optional extras such as its derivative.
 [SymbolLibrary.default_symbols][SRToolkit.utils.symbol_library.SymbolLibrary.default_symbols]
 lists the predefined tokens. Pick tokens with ``SymbolLibrary([...], num_variables)`` and add custom
 ones with [add_symbol][SRToolkit.utils.symbol_library.SymbolLibrary.add_symbol].
@@ -25,6 +25,29 @@ of ``symbols``; [get][SRToolkit.utils.symbol_library.SymbolLibrary.get] returns 
 ``s`` for them. A known value with a name of its own (e.g. ``g``) is a named constant (``"lit"``),
 not a parameter.
 
+**Extras.** ``Symbol.extras`` holds optional knowledge about a symbol; a missing key means "unknown".
+The one to give a custom symbol is its derivative. ``{0}`` and ``{1}`` stand for the operands, which
+can be any subexpressions (no brackets needed around them), and ``d{0}`` and ``d{1}`` for their
+derivatives. These keys have a fixed meaning:
+
+- ``"derivative"`` (op, fn): the derivative as a list of infix tokens,
+  ``["cos", "(", "{0}", ")", "*", "d{0}"]`` for ``sin``. It can use numbers, operators, functions and
+  named constants. Used by [differentiate][SRToolkit.utils.differentiation.differentiate] and when
+  fitting constants, which takes numeric derivatives for a symbol without a rule.
+- ``"undefined"`` (op, fn): when the result is not finite although the operands are, overflow aside:
+  ``[[("{1}", "==", 0)]]`` for ``/``, ``[]`` for never. A list of cases, each a list of conditions
+  that all hold: ``(operand, comparison, number)`` or ``(operand, "not integer")``.
+- ``"commutative"``, ``"associative"`` (op): ``True`` or ``False``, up to rounding.
+- ``"identity"`` (op): the number that changes nothing on either side (``0`` for ``+``), or
+  ``"right_identity"`` if only on the right (``0`` for ``-``).
+- ``"absorbing"`` (op): the number that gives itself on either side (``0`` for ``*``).
+- ``"inverse"`` (fn): the function that undoes it wherever it is defined: ``ln`` for ``exp``.
+- ``"parity"`` (fn): ``"even"`` or ``"odd"``.
+
+SRToolkit itself uses only the derivative, the identities and ``"absorbing"`` so far. Any other key is
+your own; its value must be one that [to_json_safe][SRToolkit.utils.serialization.to_json_safe] can
+save.
+
 **Active library.** Functions that take an optional library use the active one: the innermost
 ``with library:`` block (blocks can be nested, also with the same library), else the default set by
 [set_default][SRToolkit.utils.symbol_library.SymbolLibrary.set_default] (see
@@ -34,15 +57,18 @@ applies only to the current thread or asyncio task; the default set by ``set_def
 """
 
 import importlib
+import math
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextvars import ContextVar
-from dataclasses import dataclass
+from copy import deepcopy
+from dataclasses import dataclass, field
 from fractions import Fraction
 from typing import Any, Self
 
 import numpy as np
 
+from SRToolkit.utils.serialization import from_json_safe, to_json_safe
 from SRToolkit.utils.types import (
     FN_POSTFIX,
     FN_PREFIX,
@@ -54,16 +80,85 @@ from SRToolkit.utils.types import (
 )
 from SRToolkit.utils.units import UnitRule
 
-# Unit rules of the predefined symbols, keyed by (token, type); see default_symbols.
-_PREDEFINED_UNIT_RULES: dict[tuple, UnitRule] = {
-    **{(t, "op"): UnitRule.SAME for t in ("+", "-")},
-    ("*", "op"): UnitRule.MULTIPLY,
-    ("/", "op"): UnitRule.DIVIDE,
-    ("^", "op"): UnitRule.EXPONENT,
-    **{(t, "fn"): UnitRule.SAME for t in ("u-", "floor", "ceil")},
-    ("sqrt", "fn"): UnitRule.power(Fraction(1, 2)),
-    **{(f"^{k}", "fn"): UnitRule.power(k) for k in (-1, 2, 3, 4, 5)},
-}
+_COMPARISONS = ("==", "!=", "<", "<=", ">", ">=")
+
+
+def _check_extras(token: str, symbol_type: str, extras: dict[str, Any]) -> None:
+    """Check the values of the known keys, and that the others can be saved.
+
+    Raises:
+        TypeError: If a value cannot be saved.
+        ValueError: If a known key has an invalid value or does not fit ``symbol_type``.
+    """
+    operands = {"op": ("{0}", "{1}"), "fn": ("{0}",)}.get(symbol_type, ())
+    placeholders = {*operands, *(f"d{operand}" for operand in operands)}
+
+    def is_number(v: Any) -> bool:
+        return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+    def is_bool(v: Any) -> bool:
+        return isinstance(v, bool)
+
+    def is_rule(v: Any) -> bool:
+        if not isinstance(v, (list, tuple)) or not v or not all(isinstance(t, str) and t for t in v):
+            return False
+        return all(t in placeholders for t in v if re.fullmatch(r"d?\{\d*\}", t))
+
+    def is_condition(v: Any) -> bool:
+        if not isinstance(v, (list, tuple)) or len(v) not in (2, 3) or v[0] not in operands:
+            return False
+        return v[1] == "not integer" if len(v) == 2 else v[1] in _COMPARISONS and is_number(v[2])
+
+    def is_cases(v: Any) -> bool:
+        return isinstance(v, (list, tuple)) and all(
+            isinstance(case, (list, tuple)) and case and all(map(is_condition, case)) for case in v
+        )
+
+    # key -> (the types it fits, its check, what it must be)
+    known: dict[str, tuple[tuple[str, ...], Callable[[Any], bool], str]] = {
+        "derivative": (("op", "fn"), is_rule, f"a non-empty list of tokens, with placeholders {sorted(placeholders)}"),
+        "undefined": (("op", "fn"), is_cases, f"a list of cases, each a non-empty list of conditions on {operands}"),
+        "commutative": (("op",), is_bool, "True or False"),
+        "associative": (("op",), is_bool, "True or False"),
+        "identity": (("op",), is_number, "a finite number"),
+        "right_identity": (("op",), is_number, "a finite number"),
+        "absorbing": (("op",), is_number, "a finite number"),
+        "inverse": (("fn",), lambda v: isinstance(v, str) and v != "", "the token of a function"),
+        "parity": (("fn",), lambda v: v in ("even", "odd"), "'even' or 'odd'"),
+    }
+    for key, value in extras.items():
+        if key not in known:
+            to_json_safe(value, f"extras[{key!r}] of symbol '{token}'")
+            continue
+        types, is_valid, expected = known[key]
+        if symbol_type not in types:
+            raise ValueError(f"Symbol '{token}' of type '{symbol_type}' cannot have extras[{key!r}].")
+        if not is_valid(value):
+            raise ValueError(f"Symbol '{token}': extras[{key!r}] must be {expected}, got {value!r}.")
+
+
+class _Extras(Mapping[str, Any]):
+    """The read-only ``extras`` of a symbol.
+
+    ``changed`` holds what differs from the predefined ones, with ``None`` for a removed key.
+    """
+
+    def __init__(self, extras: dict[str, Any], predefined: dict[str, Any]) -> None:
+        self._extras = extras
+        self.changed = {k: v for k, v in extras.items() if k not in predefined or predefined[k] != v}
+        self.changed |= {k: None for k in predefined if k not in extras}
+
+    def __getitem__(self, key: str) -> Any:
+        return self._extras[key]
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._extras)
+
+    def __len__(self) -> int:
+        return len(self._extras)
+
+    def __repr__(self) -> str:
+        return repr(self._extras)
 
 
 @dataclass(frozen=True)
@@ -96,13 +191,20 @@ class Symbol:
             predefined symbol with the same token and type (see
             [default_symbols][SRToolkit.utils.symbol_library.SymbolLibrary.default_symbols]),
             otherwise ``UnitRule.DIMENSIONLESS``. Always ``None`` for the other types.
+        extras: Read-only mapping with optional knowledge about the symbol, such as its derivative
+            (keys: see the [module docstring][SRToolkit.utils.symbol_library]); empty if nothing is
+            known. A symbol with exactly the token, type and ``python_str`` of a predefined one
+            starts with its extras: the keys given are added or replace them, and ``None`` as a
+            value removes a key.
 
     Raises:
         ValueError: If ``type`` is invalid, an ``"op"`` has a negative ``precedence``, the
             ``latex_str`` of an ``"op"``, ``"fn"`` or ``"const"`` does not use each argument (or is
-            not a valid template, e.g. with single literal braces), or ``unit_rule`` does not fit the
-            type (given for a leaf, or wrong number of arguments).
-        TypeError: If ``unit_rule`` is not a [UnitRule][SRToolkit.utils.units.UnitRule] or ``None``.
+            not a valid template, e.g. with single literal braces), ``unit_rule`` does not fit the
+            type (given for a leaf, or wrong number of arguments), or a known key of ``extras`` is
+            invalid for the type.
+        TypeError: If ``unit_rule`` is not a [UnitRule][SRToolkit.utils.units.UnitRule] or ``None``,
+            or ``extras`` is not a dict with string keys and values that can be saved.
 
     Examples:
         >>> s = SymbolLibrary.default_symbols(1).get("sqrt")
@@ -110,6 +212,8 @@ class Symbol:
         ('fn', 1000, 'np.sqrt({})', 14)
         >>> s.unit_rule
         UnitRule.power(Fraction(1, 2))
+        >>> s.extras["derivative"]
+        ('d{0}', '/', '(', '2', '*', 'sqrt', '(', '{0}', ')', ')')
     """
 
     token: str
@@ -119,6 +223,7 @@ class Symbol:
     latex_str: str = ""
     cython_id: int = -1
     unit_rule: UnitRule | None = None
+    extras: Mapping[str, Any] | None = field(default=None, hash=False, repr=False)
 
     def __post_init__(self) -> None:
         if self.type not in VALID_SYMBOL_TYPES:
@@ -169,12 +274,31 @@ class Symbol:
         elif rule is not None:
             raise ValueError(f"Symbol '{self.token}' of type '{self.type}' cannot have a unit rule.")
 
+        predefined = _PREDEFINED_EXTRAS.get((self.token, self.type, self.python_str), {})
+        extras = dict(predefined)
+        if self.extras is not None:
+            if not isinstance(self.extras, Mapping) or not all(isinstance(key, str) for key in self.extras):
+                raise TypeError(
+                    f"Symbol '{self.token}': extras must be a mapping with string keys, got {self.extras!r}."
+                )
+            # dataclasses.replace passes the extras of the old symbol, whose predefined ones may not fit this one.
+            given = deepcopy(self.extras.changed if isinstance(self.extras, _Extras) else dict(self.extras))
+            _check_extras(self.token, self.type, {key: value for key, value in given.items() if value is not None})
+            if given.get("derivative") is not None:
+                given["derivative"] = tuple(given["derivative"])
+            if given.get("undefined") is not None:
+                given["undefined"] = tuple(tuple(tuple(c) for c in case) for case in given["undefined"])
+            extras = {key: value for key, value in {**extras, **given}.items() if value is not None}
+        object.__setattr__(self, "extras", _Extras(extras, predefined))
+
     def to_dict(self) -> dict:
         """Serialize the symbol to a JSON-safe dictionary.
 
         Returns:
             The keys ``symbol`` (the token), ``type``, ``precedence``, ``np_fn`` (``python_str``),
-            ``latex_str``, ``cython_id`` and, for ``"op"`` and ``"fn"``, ``unit_rule``.
+            ``latex_str`` and ``cython_id``; ``unit_rule`` for ``"op"`` and ``"fn"``; and ``extras``
+            if they differ from those of the predefined symbol, with only the differences (``None``
+            for a removed key).
         """
         d: dict[str, Any] = {
             "symbol": self.token,
@@ -186,6 +310,9 @@ class Symbol:
         }
         if self.unit_rule is not None:
             d["unit_rule"] = self.unit_rule.to_dict()
+        # Predefined extras are left out, so that they do not change the fingerprints of saved runs.
+        if isinstance(self.extras, _Extras) and self.extras.changed:
+            d["extras"] = to_json_safe(self.extras.changed)
         return d
 
     @staticmethod
@@ -200,7 +327,7 @@ class Symbol:
 
         Raises:
             KeyError: If a required key is missing.
-            ValueError: If the symbol or its unit rule is invalid.
+            ValueError: If the symbol, its unit rule or its extras are invalid.
         """
         rule = d.get("unit_rule")
         return Symbol(
@@ -211,8 +338,127 @@ class Symbol:
             d["latex_str"],
             d.get("cython_id", -1),
             None if rule is None else UnitRule.from_dict(rule),
+            from_json_safe(d.get("extras")),
         )
 
+
+# Unit rules of the predefined symbols, keyed by (token, type); see default_symbols.
+_PREDEFINED_UNIT_RULES: dict[tuple, UnitRule] = {
+    **{(t, "op"): UnitRule.SAME for t in ("+", "-")},
+    ("*", "op"): UnitRule.MULTIPLY,
+    ("/", "op"): UnitRule.DIVIDE,
+    ("^", "op"): UnitRule.EXPONENT,
+    **{(t, "fn"): UnitRule.SAME for t in ("u-", "floor", "ceil")},
+    ("sqrt", "fn"): UnitRule.power(Fraction(1, 2)),
+    **{(f"^{k}", "fn"): UnitRule.power(k) for k in (-1, 2, 3, 4, 5)},
+}
+
+
+def _tokens(rule: str) -> tuple[str, ...]:
+    return tuple(rule.split())
+
+
+# Extras of the predefined symbols, keyed by (token, type, python_str): a symbol that computes
+# something else must not get them. Only differences from these are saved, so changing a value here
+# also changes saved libraries when they are loaded.
+_PREDEFINED_EXTRAS: dict[tuple[str, str, str], dict[str, Any]] = {
+    ("+", "op", "{} + {}"): {
+        "derivative": _tokens("d{0} + d{1}"),
+        "undefined": (),
+        "commutative": True,
+        "associative": True,
+        "identity": 0,
+    },
+    ("-", "op", "{} - {}"): {
+        "derivative": _tokens("d{0} - d{1}"),
+        "undefined": (),
+        "commutative": False,
+        "associative": False,
+        "right_identity": 0,
+    },
+    ("*", "op", "{} * {}"): {
+        "derivative": _tokens("d{0} * {1} + {0} * d{1}"),
+        "undefined": (),
+        "commutative": True,
+        "associative": True,
+        "identity": 1,
+        "absorbing": 0,
+    },
+    ("/", "op", "{} / {}"): {
+        "derivative": _tokens("d{0} / {1} - {0} * d{1} / {1} ^2"),
+        "undefined": ((("{1}", "==", 0),),),
+        "commutative": False,
+        "associative": False,
+        "right_identity": 1,
+    },
+    ("^", "op", "np.power({},{})"): {
+        "derivative": _tokens("{1} * {0} ^ ( {1} - 1 ) * d{0} + {0} ^ {1} * ln ( {0} ) * d{1}"),
+        "undefined": ((("{0}", "<", 0), ("{1}", "not integer")), (("{0}", "==", 0), ("{1}", "<", 0))),
+        "commutative": False,
+        "associative": False,
+        "right_identity": 1,
+    },
+    ("u-", "fn", "-{}"): {"derivative": _tokens("u- ( d{0} )"), "undefined": (), "inverse": "u-", "parity": "odd"},
+    ("sqrt", "fn", "np.sqrt({})"): {
+        "derivative": _tokens("d{0} / ( 2 * sqrt ( {0} ) )"),
+        "undefined": ((("{0}", "<", 0),),),
+        "inverse": "^2",
+    },
+    ("exp", "fn", "np.exp({})"): {"derivative": _tokens("exp ( {0} ) * d{0}"), "undefined": (), "inverse": "ln"},
+    ("ln", "fn", "np.log({})"): {
+        "derivative": _tokens("d{0} / {0}"),
+        "undefined": ((("{0}", "<=", 0),),),
+        "inverse": "exp",
+    },
+    ("log", "fn", "np.log10({})"): {
+        "derivative": _tokens("d{0} / ( {0} * ln ( 10 ) )"),
+        "undefined": ((("{0}", "<=", 0),),),
+    },
+    ("sin", "fn", "np.sin({})"): {"derivative": _tokens("cos ( {0} ) * d{0}"), "undefined": (), "parity": "odd"},
+    ("cos", "fn", "np.cos({})"): {
+        "derivative": _tokens("u- ( sin ( {0} ) ) * d{0}"),
+        "undefined": (),
+        "parity": "even",
+    },
+    ("tan", "fn", "np.tan({})"): {"derivative": _tokens("d{0} / cos ( {0} ) ^2"), "undefined": (), "parity": "odd"},
+    ("arcsin", "fn", "np.arcsin({})"): {
+        "derivative": _tokens("d{0} / sqrt ( 1 - {0} ^2 )"),
+        "undefined": ((("{0}", "<", -1),), (("{0}", ">", 1),)),
+        "inverse": "sin",
+        "parity": "odd",
+    },
+    ("arccos", "fn", "np.arccos({})"): {
+        "derivative": _tokens("u- ( d{0} ) / sqrt ( 1 - {0} ^2 )"),
+        "undefined": ((("{0}", "<", -1),), (("{0}", ">", 1),)),
+        "inverse": "cos",
+    },
+    ("arctan", "fn", "np.arctan({})"): {
+        "derivative": _tokens("d{0} / ( 1 + {0} ^2 )"),
+        "undefined": (),
+        "inverse": "tan",
+        "parity": "odd",
+    },
+    ("sinh", "fn", "np.sinh({})"): {"derivative": _tokens("cosh ( {0} ) * d{0}"), "undefined": (), "parity": "odd"},
+    ("cosh", "fn", "np.cosh({})"): {"derivative": _tokens("sinh ( {0} ) * d{0}"), "undefined": (), "parity": "even"},
+    ("tanh", "fn", "np.tanh({})"): {
+        "derivative": _tokens("( 1 - tanh ( {0} ) ^2 ) * d{0}"),
+        "undefined": (),
+        "parity": "odd",
+    },
+    # floor and ceil have no derivative on purpose.
+    ("floor", "fn", "np.floor({})"): {"undefined": ()},
+    ("ceil", "fn", "np.ceil({})"): {"undefined": ()},
+    ("^-1", "fn", "1/{}"): {
+        "derivative": _tokens("u- ( d{0} ) / {0} ^2"),
+        "undefined": ((("{0}", "==", 0),),),
+        "inverse": "^-1",
+        "parity": "odd",
+    },
+    ("^2", "fn", "{}**2"): {"derivative": _tokens("2 * {0} * d{0}"), "undefined": (), "parity": "even"},
+    ("^3", "fn", "{}**3"): {"derivative": _tokens("3 * {0} ^2 * d{0}"), "undefined": (), "parity": "odd"},
+    ("^4", "fn", "{}**4"): {"derivative": _tokens("4 * {0} ^3 * d{0}"), "undefined": (), "parity": "even"},
+    ("^5", "fn", "{}**5"): {"derivative": _tokens("5 * {0} ^4 * d{0}"), "undefined": (), "parity": "odd"},
+}
 
 # The predefined symbols, without the free constant and the variables; see default_symbols.
 _DEFAULT_SYMBOLS: tuple[Symbol, ...] = (
@@ -357,6 +603,7 @@ class SymbolLibrary:
         latex_str: str | None = None,
         cython_id: int = -1,
         unit_rule: UnitRule | None = None,
+        extras: Mapping[str, Any] | None = None,
     ):
         r"""Add a token to the library.
 
@@ -377,16 +624,20 @@ class SymbolLibrary:
             unit_rule: Unit rule of an ``"op"`` or ``"fn"``, e.g. ``UnitRule.power(Fraction(1, 3))``
                 for a cube root. A custom symbol defaults to ``UnitRule.DIMENSIONLESS``, so give
                 its rule if it accepts physical units.
+            extras: Optional knowledge about the symbol, above all its derivative, e.g.
+                ``{"derivative": ["cosh", "(", "{0}", ")", "*", "d{0}"]}`` for a hyperbolic sine
+                (see the [module docstring][SRToolkit.utils.symbol_library]). Redefining a predefined
+                symbol with the same ``python_str`` keeps its predefined extras and adds these.
 
         Raises:
             ValueError: If the symbol is invalid, ``python_str`` is ``None`` for a type other than
                 ``"var"``, or it would give the library a second free constant, or it redefines the
                 free constant as another type.
-            TypeError: If ``unit_rule`` is not a [UnitRule][SRToolkit.utils.units.UnitRule] or
-                ``None``.
+            TypeError: If ``unit_rule`` or ``extras`` has the wrong type.
 
         See Also:
             - [UnitRule][SRToolkit.utils.units.UnitRule]: unit rules for custom symbols.
+            - [differentiate][SRToolkit.utils.differentiation.differentiate]: uses the derivative in ``extras``.
 
         Examples:
             >>> library = SymbolLibrary(["+"], num_variables=1)
@@ -402,7 +653,9 @@ class SymbolLibrary:
             python_str = f"X[:, {self._num_variables}]" if new_var else existing.python_str  # type: ignore[union-attr]
         if python_str is None:
             raise ValueError(f"Symbol '{symbol}' of type '{symbol_type}' needs a python_str.")
-        new = Symbol(symbol, symbol_type, precedence, python_str, latex_str or "", cython_id, unit_rule)
+        if isinstance(extras, Mapping):
+            extras = dict(extras)  # all of them, also those of another symbol (Symbol takes only its changed ones)
+        new = Symbol(symbol, symbol_type, precedence, python_str, latex_str or "", cython_id, unit_rule, extras)
         if symbol_type == "const" and self.constant_symbol not in (None, symbol):
             raise ValueError(
                 f"Cannot add free constant '{symbol}': the library already has '{self.constant_symbol}', "
