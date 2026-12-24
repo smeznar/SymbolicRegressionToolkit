@@ -26,9 +26,19 @@ enforced); `"once"` adapted-state reuse across datasets (covered in `tests/test_
 
 **Behaviour**
 - A Candidate carries an Expression with its constant specs, evaluated like a token list. → `accepts_tokens_expressions_and_candidates`
+- Fixed values are scored as given, also outside the bounds. → `fixed_values_are_scored_as_given`
+- Free values start the fit, moved into the bounds. → `free_values_start_the_fit`
+- Values follow parameter_labels; bare constants get unused labels. → `values_follow_the_parameter_labels`
+- Fixed values count toward the limit on constants. → `fixed_values_count_toward_max_constants`
+- They work in ask, also for a skip. → `step_loop_uses_values_also_for_skips`
 
 **Raises**
 - ValueError if skip is not a non-empty str. → `skip_must_be_a_non_empty_str`
+- ValueError for fixed without values, a value that is not finite, or values besides specs. → `bad_values_raise`
+- ValueError for a wrong number of values, on submission. → `wrong_number_of_values_raises`
+
+**Edge cases**
+- A malformed expression with values is scored "invalid". → `malformed_expression_is_scored_invalid`
 
 ## Approach.to_dict
 
@@ -99,7 +109,7 @@ enforced); `"once"` adapted-state reuse across datasets (covered in `tests/test_
 ## Approach.supports_steps
 
 **Behaviour**
-- True exactly when ask is overridden. → `true_iff_ask_is_overridden`
+- True exactly when ask is overridden, so False for a SinglePassApproach. → `true_iff_ask_is_overridden`
 
 ## Approach.run
 
@@ -138,3 +148,21 @@ Not tested: the Approach constructor only stores the name (covered by the to_dic
 
 **Behaviour**
 - The defaults round-trip a state with its own generator; dump leaves the state unchanged. → `default_search_state_round_trips_with_own_generator`
+
+## SinglePassApproach, SinglePassApproach.propose, SinglePassApproach.search
+
+**Behaviour**
+- propose gets copies of X and y and the seed, once; its expressions are scored in order (skips and None are counted), then "finished". → `submits_in_order_and_finishes`
+- Submission ends when evaluation stops (budget, success). → `stops_submitting_when_evaluation_stops`
+- The run is marked in the results, the checkpoint and after reopening; other runs are not. → `run_is_marked_and_the_mark_is_kept`, `other_runs_are_not_marked`
+- Adaptation and grids work as for any approach. → `adapts_and_runs_in_a_grid`
+
+**Raises**
+- ValueError without y, before propose, also with a ground truth. → `missing_targets_raise_before_propose`
+
+**Edge cases**
+- An empty list finishes the run. → `no_expressions_finish_the_run`
+
+**Regressions**
+- An interrupt during a propose that returned nothing was recorded as finished. → `interrupt_during_propose_is_kept_without_expressions`
+- A stopped evaluator was marked as single-pass and propose was called. → `stopped_evaluator_is_left_alone`

@@ -280,8 +280,8 @@ class Results:
         its models; a model whose error improved after the search also shows the error the search
         found, as ``(search: ...)``. Augmentation data is shown as formatted by the augmenter that
         added it. A run that is not [deterministic][SRToolkit.utils.types.EvalResult] is marked as
-        not reproducible, and a run in which the targets were read (``targets_accessed``) is marked
-        as such.
+        not reproducible. A single-pass run (``single_pass``) is marked as such, and so is any other
+        run in which the targets were read (``targets_accessed``).
 
         Args:
             experiment_number: Index of the experiment to print, as for ``results[i]``. ``None``
@@ -366,7 +366,9 @@ class Results:
             print(f"Wall time: {result.wall_time:.3f}s")
         if not result.deterministic:
             print("Not reproducible: a rerun may give other scores.")
-        if result.targets_accessed:
+        if result.single_pass:
+            print("Single pass: the expressions were computed from the targets.")
+        elif result.targets_accessed:
             print("Read the targets: the budget does not cover all use of y.")
         if detailed and result.metadata:
             print("Metadata:")
@@ -700,8 +702,11 @@ class Results:
             New results with one [EvalResult][SRToolkit.utils.types.EvalResult], with the settings
             (success threshold, default constant, symbol library, metadata, limits) saved by the last
             session.
-            ``deterministic`` is ``False`` if the ranking of any session was not deterministic, and
-            ``targets_accessed`` is ``True`` if the targets were read in any session. Unlike
+            ``deterministic`` is ``False`` if the ranking of any session was not deterministic,
+            ``targets_accessed`` is ``True`` if the targets were read in any session, and
+            ``single_pass`` is ``True`` if a
+            [SinglePassApproach][SRToolkit.approaches.approach.SinglePassApproach] made the run;
+            the last two are ``None`` if the checkpoint does not say. Unlike
             ``get_results``, ``stop_reason`` is ``"interrupted"`` if none was saved (the run crashed
             or is still going), and ``checkpoint`` refers to the file (its absolute path), so
             [open_checkpoint][SRToolkit.utils.types.EvalResult.open_checkpoint] works.
@@ -760,6 +765,7 @@ class Results:
                 results.results[-1].deterministic = saved.get("deterministic", True)
                 results.results[-1].ranking = saved.get("ranking")
                 results.results[-1].targets_accessed = saved.get("targets_accessed")
+                results.results[-1].single_pass = saved.get("single_pass")
                 results.results[-1].checkpoint = _checkpoint_reference(store, path)
         finally:
             store.close()

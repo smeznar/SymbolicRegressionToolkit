@@ -442,7 +442,7 @@ class TestResultsAssembly:
             se.close()
         with pytest.warns(UserWarning, match="keep_all_models") as caught:
             se.get_results() if source == "get_results" else Results.from_checkpoint(path)
-        assert caught[0].filename == __file__
+        assert caught.pop(UserWarning).filename == __file__  # not a ResourceWarning of another test
 
 
 class TestResultsPrintResults:
@@ -490,6 +490,13 @@ class TestResultsPrintResults:
         """Only a run known to have read the targets is marked. (clause)"""
         _results_of(_plain_result(["X_0"], targets_accessed=accessed)).print_results()
         assert ("read the targets" in capsys.readouterr().out.lower()) is (accessed is True)
+
+    @pytest.mark.parametrize("single_pass", [True, False, None])
+    def test_marks_single_pass_run(self, capsys, single_pass):
+        """Only a run known to be single-pass is marked, in place of the targets line. (clause)"""
+        _results_of(_plain_result(["X_0"], targets_accessed=True, single_pass=single_pass)).print_results()
+        out = capsys.readouterr().out.lower()
+        assert ("single pass" in out, "read the targets" in out) == (single_pass is True, single_pass is not True)
 
     def test_unset_dataset_and_approach_are_not_printed(self, capsys):
         """No dataset, approach or metadata line when unset or empty. (detail)"""
@@ -645,7 +652,8 @@ class TestResultsAugment:
         results = _results_of(_plain_result(["X_0"]), _plain_result(["X_1"]))
         with pytest.warns(UserWarning) as caught:
             results.augment(_FailingAugmenter("bad"), experiment_number=1)
-        assert (caught[0].filename, bool(re.search(r"\b1\b", str(caught[0].message)))) == (__file__, True)
+        warning = caught.pop(UserWarning)  # not a ResourceWarning of another test
+        assert (warning.filename, bool(re.search(r"\b1\b", str(warning.message)))) == (__file__, True)
 
 
 @contextlib.contextmanager
@@ -963,13 +971,13 @@ class TestFromCheckpoint:
         with sqlite3.connect(path) as con:  # remove the library and flags from the header
             (header,) = con.execute("SELECT value FROM header WHERE key = 'results'").fetchone()
             header = json.loads(header)
-            del header["symbol_library"], header["deterministic"], header["targets_accessed"]
+            del header["symbol_library"], header["deterministic"], header["targets_accessed"], header["single_pass"]
             con.execute("UPDATE header SET value = ? WHERE key = 'results'", (json.dumps(header),))
         con.close()
         result = Results.from_checkpoint(path)[0]
         assert result.symbol_library is None
         assert result.deterministic is True
-        assert result.targets_accessed is None
+        assert (result.targets_accessed, result.single_pass) == (None, None)
         assert result.best_expr == "C*X_1-X_0"
 
     @pytest.mark.parametrize(

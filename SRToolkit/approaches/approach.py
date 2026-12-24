@@ -62,11 +62,19 @@ calling ``super().from_dict``:
 **Overriding ``to_dict``.** This is rarely needed. If you do, start from ``super().to_dict()`` and
 change its entries, so the result keeps ``name`` and ``approach_class`` and stays JSON-safe.
 
-## Two ways to implement the search
+## Three ways to implement the search
 
-An approach implements either [search][SRToolkit.approaches.approach.Approach.search], its own
-loop that calls ``evaluate_expr`` until ``should_stop``, or the **step interface**, in which the
-framework runs the loop:
+An approach implements one of:
+
+- [search][SRToolkit.approaches.approach.Approach.search]: its own loop that calls
+  ``evaluate_expr`` until ``should_stop``;
+- the **step interface**: the framework runs the loop and the approach proposes expressions and
+  learns from their results;
+- [propose][SRToolkit.approaches.approach.SinglePassApproach.propose] of a
+  [SinglePassApproach][SRToolkit.approaches.approach.SinglePassApproach]: it computes its
+  expressions from the data at once (see Single-pass approaches below).
+
+The step interface consists of:
 
 - [start][SRToolkit.approaches.approach.Approach.start]``(se, seed)`` seeds the random
   generators and returns a new search state (e.g. no population yet);
@@ -95,8 +103,9 @@ evaluation falls in a step, which an interrupt lets finish and a snapshot never 
 ## Which one to implement
 
 ``search`` is the simpler choice: write the loop as you would anyway, or call a library that runs
-its own. Its runs write checkpoints like any other, so their results survive a crash, but a
-stopped run starts again from the beginning.
+its own. For a method that reads the targets and returns its answer, such as sparse regression or a
+pretrained transformer, use ``SinglePassApproach``. Runs of both write checkpoints like any other,
+so their results survive a crash, but a stopped run starts again from the beginning.
 
 The step interface takes more work, since the search state is passed between calls. In return,
 a stopped or crashed run continues from its last snapshot and finds the same models as a run
@@ -105,9 +114,9 @@ and ``tell`` depend only on the state, the adapted approach object and the globa
 (Python, NumPy, PyTorch), which the framework saves. A random generator of the approach's own
 (e.g. a ``numpy.random.Generator``) therefore belongs in the state, not on the object.
 
-Worked examples of both: ``examples/custom_approach_random_search.py`` (``search``) and
-``examples/custom_approach_step_interface.py`` (the step interface, with an extended run) in the
-repository.
+Worked examples in the repository: ``examples/custom_approach_random_search.py`` (``search``),
+``examples/custom_approach_step_interface.py`` (the step interface, with an extended run) and
+``examples/custom_approach_single_pass.py`` (``propose``).
 
 ## The step loop
 
@@ -137,6 +146,7 @@ while not se.should_stop:
                 continue
             if not isinstance(candidate, Candidate):  # a token list or an Expression
                 candidate = Candidate(candidate)
+            # A candidate with values is evaluated or looked up with them (see Constants an approach fitted).
             if candidate.skip is None:
                 results.append(se.evaluate_expr(candidate.expr))
             else:  # a skip: looked up without evaluating it (None if never evaluated) and counted
@@ -166,12 +176,66 @@ A step approach reports a skip through its proposals, and the loop above counts 
   [Candidate][SRToolkit.approaches.approach.Candidate]): it is looked up instead of evaluated,
   so ``tell`` still gets its model if it was evaluated before;
 - ``None`` for something that is not an expression, counted as ``"not_expression"``.
+
+## Single-pass approaches
+
+A [SinglePassApproach][SRToolkit.approaches.approach.SinglePassApproach] implements only
+``propose(X, y, seed)``, which returns its expressions, the most promising first. The framework
+submits them to the evaluator until it stops, so the budget caps how many are scored, and the
+ranking picks the best. Everything else (results, test scores, grids, bundles) works as for any
+other approach. Its results have ``single_pass=True`` and ``targets_accessed=True``.
+
+The budget does not cover what ``propose`` computes from ``y``, so do not compare these runs with
+those of ``search`` or step approaches by the number of evaluations. Compare their final error,
+success and wall time instead, and state that they are single-pass. An approach that tries many
+expressions one after another should implement ``search`` or the step interface, so that its
+evaluations are counted.
+
+``propose`` gets only the data. What else it needs of the task (the symbol library, the bounds of
+the constants, ...) comes through [adapt][SRToolkit.approaches.approach.Approach.adapt]: store it
+there and set ``adaptation_scope`` to ``"experiment"``, or to ``"once"`` if the state is only
+shared between identical tasks.
+
+The approach has no step interface, so a stopped run starts again and cannot be extended.
+A limit on time is checked only between submissions: it does not interrupt ``propose``.
+
+## Constants an approach fitted
+
+An approach that has values for the constants of an expression passes them along:
+``Candidate(["C", "*", "X_0", "+", "C"], values=[2.0, 0.5])``. By default they are where the
+evaluator starts its fit, moved into the task's bounds if they lie outside. With ``fixed=True`` the
+expression is scored with exactly these values, also outside the bounds, and they are not refitted
+after the run. ``ask`` and ``propose`` can return such candidates; an approach with its own
+``search`` gives ``evaluate_expr`` an [Expression][SRToolkit.utils.expression.Expression] with
+specs instead (see [free_constants][SRToolkit.utils.free_constants]).
+
+Constants with values count toward the limit on constants, fixed ones too. Raise the dataset's
+``max_constants`` (default 8) for approaches that return long sums, or these are rejected.
+
+An approach does not need to fit constants itself: the evaluator fits those of a candidate without
+values. If it needs the fit to choose what to return, it can use an
+[estimator][SRToolkit.evaluation.parameter_estimator] in ``propose``:
+
+```python
+from SRToolkit.evaluation import LevenbergMarquardt
+
+error, values = LevenbergMarquardt(X, y, self._library, seed=seed).estimate_parameters(expr)
+candidate = Candidate(expr, values=values, fixed=True)
+```
+
+This estimator uses the bounds [-5, 5]; pass the task's as ``default_constant`` if they differ.
+
+To fit constants in another way, e.g. with a penalty that pushes the coefficients of unneeded terms
+to zero, as in sparse regression, write your own estimator (see *Writing an estimator* in
+[parameter_estimator][SRToolkit.evaluation.parameter_estimator]). An estimator only finds values:
+removing the terms whose coefficients are close to zero is up to the approach.
 """
 
 import importlib.util
 import inspect
+import math
 import pickle
-from abc import ABC
+from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, Self, cast
@@ -181,8 +245,9 @@ import numpy as np
 from SRToolkit.bundle._relocate import _auto_bind, _import_class
 from SRToolkit.evaluation import Evaluator
 from SRToolkit.evaluation.model_store import _restore_rngs
-from SRToolkit.utils.expression import Expression
+from SRToolkit.utils.expression import Expression, _as_expression, _label_constants
 from SRToolkit.utils.expression_constraints import ExpressionConstraint
+from SRToolkit.utils.free_constants import Constant
 from SRToolkit.utils.serialization import from_json_safe, to_json_safe
 
 if TYPE_CHECKING:
@@ -249,9 +314,10 @@ def _init_params(cls: type) -> list[str]:
 
 @dataclass(frozen=True)
 class Candidate:
-    """An expression an approach proposes from ``ask``, and how the step loop handles it.
+    """An expression an approach proposes from ``ask`` or ``propose``, and how it is handled.
 
-    See [ask][SRToolkit.approaches.approach.Approach.ask] and the
+    See [ask][SRToolkit.approaches.approach.Approach.ask],
+    [propose][SRToolkit.approaches.approach.SinglePassApproach.propose] and the
     [step loop][SRToolkit.approaches.approach].
 
     Attributes:
@@ -263,18 +329,63 @@ class Candidate:
             ``tell`` gets its earlier model, or ``None`` if it was never evaluated. It is counted as a
             skip under this reason (see
             [count_skip][SRToolkit.evaluation.evaluator.Evaluator.count_skip]).
+        values: One value per constant of ``expr``, in the order of
+            [parameter_labels][SRToolkit.utils.expression.Expression.parameter_labels] (a labelled
+            constant that occurs twice has one value). ``None`` (default): the evaluator chooses
+            where to start the fit. Stored as a tuple.
+        fixed: ``True`` scores ``expr`` with exactly these ``values``; ``False`` (default) starts the
+            fit from them. See [Constants an approach fitted][SRToolkit.approaches.approach].
 
     Raises:
-        ValueError: If ``skip`` is neither ``None`` nor a non-empty ``str``.
+        ValueError: If ``skip`` is neither ``None`` nor a non-empty ``str``, a value is not finite,
+            ``values`` are given for an ``Expression`` that has specs, or ``fixed`` is set without
+            ``values``. A wrong number of values raises when the candidate is submitted.
+
+    Examples:
+        >>> Candidate(["C", "*", "X_0", "+", "C"], values=[2, 0.5], fixed=True).values
+        (2.0, 0.5)
     """
 
     expr: "list[str] | Expression"
     skip: str | None = None
+    values: Sequence[float] | None = None
+    fixed: bool = False
 
     def __post_init__(self) -> None:
-        """Validate ``skip``."""
+        """Validate the fields and store ``values`` as a tuple of floats."""
         if self.skip is not None and (not isinstance(self.skip, str) or not self.skip):
             raise ValueError(f"[Candidate] skip must be None or a non-empty str, got {self.skip!r}.")
+        if self.values is None:
+            if self.fixed:
+                raise ValueError("[Candidate] fixed=True needs values.")
+            return
+        values = tuple(float(value) for value in self.values)
+        if not all(math.isfinite(value) for value in values):
+            raise ValueError(f"[Candidate] values must be finite, got {values}.")
+        if isinstance(self.expr, Expression) and self.expr.free_constants:
+            raise ValueError("[Candidate] give either values or an Expression with free_constants, not both.")
+        object.__setattr__(self, "values", values)
+
+
+def _submit(se: Evaluator, item: "Candidate | list[str] | Expression | None") -> "ModelResult | None":
+    # Evaluate one proposal, or count it as a skip.
+    if item is None:
+        return se.count_skip("not_expression")
+    c = item if isinstance(item, Candidate) else Candidate(item)
+    expr = c.expr
+    if c.values is not None:
+        given = _as_expression(expr, se.symbol_library)
+        if given.parses:  # a malformed expression is scored "invalid", which says why
+            labelled = _label_constants(given)
+            labels = labelled.parameter_labels
+            if len(labels) != len(c.values):
+                raise ValueError(
+                    f"[Candidate] {str(given)!r} has {len(labels)} constants, but values has {len(c.values)}."
+                )
+            values = c.values if c.fixed else np.clip(c.values, *cast(tuple, se.default_constant.bounds))
+            specs = [Constant(label=name, value=float(v), fixed=c.fixed) for name, v in zip(labels, values)]
+            expr = Expression(labelled.tokens, se.symbol_library, specs)
+    return se.evaluate_expr(expr) if c.skip is None else se.count_skip(c.skip, expr)
 
 
 class Approach(ABC):
@@ -283,7 +394,9 @@ class Approach(ABC):
     Subclass it and implement either [search][SRToolkit.approaches.approach.Approach.search] or the
     step interface ([start][SRToolkit.approaches.approach.Approach.start],
     [ask][SRToolkit.approaches.approach.Approach.ask],
-    [tell][SRToolkit.approaches.approach.Approach.tell]); override
+    [tell][SRToolkit.approaches.approach.Approach.tell]). For a method that computes its expressions
+    from the data at once, subclass
+    [SinglePassApproach][SRToolkit.approaches.approach.SinglePassApproach] instead. Override
     [adapt][SRToolkit.approaches.approach.Approach.adapt] for setup that depends on the task. Store
     each constructor parameter unchanged on an attribute of the same name, so the approach can be
     saved and rebuilt (see the [module docs][SRToolkit.approaches.approach]).
@@ -496,14 +609,7 @@ class Approach(ABC):
                 for item in candidates:
                     if se.should_stop:
                         break
-                    if item is None:
-                        results.append(se.count_skip("not_expression"))
-                        continue
-                    c = item if isinstance(item, Candidate) else Candidate(item)
-                    if c.skip is None:
-                        results.append(se.evaluate_expr(c.expr))
-                    else:
-                        results.append(se.count_skip(c.skip, c.expr))
+                    results.append(_submit(se, item))
             self.tell(se, state, candidates[: len(results)], results)
             complete = len(results) == len(candidates)
         if snapshots and stepped and complete:
@@ -553,11 +659,11 @@ class Approach(ABC):
         Returns:
             The expressions, in the order they are to be evaluated: token lists,
             [Expression][SRToolkit.utils.expression.Expression]s (with specs), or
-            [Candidate][SRToolkit.approaches.approach.Candidate]s to mark a skip. ``None`` marks a
-            proposal that is not an expression (e.g. a latent vector that does not decode): it is
-            counted as the skip ``"not_expression"`` and ``tell`` gets ``None`` for it. An empty
-            list ends the search, as if ``search`` had returned; to record why, call
-            ``evaluator.stop(reason)`` first.
+            [Candidate][SRToolkit.approaches.approach.Candidate]s to mark a skip or give values for
+            the constants. ``None`` marks a proposal that is not an expression (e.g. a latent
+            vector that does not decode): it is counted as the skip ``"not_expression"`` and
+            ``tell`` gets ``None`` for it. An empty list ends the search, as if ``search`` had
+            returned; to record why, call ``evaluator.stop(reason)`` first.
 
         Raises:
             NotImplementedError: Unless overridden; the message names the approach class and the
@@ -565,7 +671,8 @@ class Approach(ABC):
 
         See Also:
             - [tell][SRToolkit.approaches.approach.Approach.tell]: receives the results.
-            - [Candidate][SRToolkit.approaches.approach.Candidate]: mark a skip.
+            - [Candidate][SRToolkit.approaches.approach.Candidate]: mark a skip or give values for
+              the constants.
         """
         raise NotImplementedError(
             f"[{type(self).__name__}] does not implement ask(); override it to use the step interface."
@@ -731,3 +838,83 @@ class Approach(ABC):
         if "name" in d:
             approach.name = d["name"]
         return approach
+
+
+class SinglePassApproach(Approach):
+    """Base class of approaches that compute their expressions from the data in one pass.
+
+    Subclass it and implement [propose][SRToolkit.approaches.approach.SinglePassApproach.propose];
+    see [Single-pass approaches][SRToolkit.approaches.approach]. The rest is as for
+    [Approach][SRToolkit.approaches.approach.Approach]: hyperparameters, saving and adaptation.
+
+    Args:
+        name: Name of the approach.
+
+    Examples:
+        >>> class Line(SinglePassApproach):
+        ...     def propose(self, X, y, seed=None):
+        ...         slope, intercept = np.polyfit(X[:, 0], y, 1)
+        ...         return [Candidate(["C", "*", "X_0", "+", "C"], values=[slope, intercept], fixed=True)]
+        >>> X = np.array([[0.0], [1.0], [2.0]])
+        >>> evaluator = Evaluator(X, 3 * X[:, 0] + 1)
+        >>> Line("line").run(evaluator)
+        >>> result = evaluator.get_results("line")[0]
+        >>> result.success, result.evaluation_calls, result.single_pass
+        (True, 1, True)
+    """
+
+    @abstractmethod
+    def propose(
+        self, X: np.ndarray, y: np.ndarray, seed: int | None = None
+    ) -> "list[Candidate | list[str] | Expression | None]":
+        """Return the expressions found for the data, the most promising first.
+
+        Called once per run, with copies of the data. Do not change the approach object; what
+        depends on the task is set up in [adapt][SRToolkit.approaches.approach.Approach.adapt].
+
+        Args:
+            X: Inputs of shape ``(n_samples, n_variables)``, columns in the symbol library's variable
+                order.
+            y: Targets of shape ``(n_samples,)``.
+            seed: The run's seed, or ``None`` for an unseeded run.
+
+        Returns:
+            A list, even for a single expression, of token lists in the task's symbols,
+            [Expression][SRToolkit.utils.expression.Expression]s, or
+            [Candidate][SRToolkit.approaches.approach.Candidate]s to give values for the constants.
+            ``None`` marks an output that is not an expression, as in
+            [ask][SRToolkit.approaches.approach.Approach.ask].
+        """
+
+    def search(self, evaluator: Evaluator, seed: int | None = None) -> None:
+        """Call ``propose`` and submit its expressions in order until evaluation stops.
+
+        Marks the run as single-pass. The stop reason is ``"finished"`` unless something else, e.g.
+        the budget or the success threshold, stopped evaluation first. Does nothing if evaluation has
+        already stopped.
+
+        Args:
+            evaluator: Evaluator used to score the expressions.
+            seed: Passed to ``propose``.
+
+        Raises:
+            ValueError: If the evaluator has no targets ``y`` (e.g. a ranking by BED with only a
+                ground truth), or a candidate has a wrong number of ``values``.
+        """
+        if evaluator.should_stop:
+            return
+        evaluator._mark_single_pass()
+        y = evaluator.y
+        if y is None:
+            raise ValueError(
+                f"[{type(self).__name__}] A single-pass approach needs the targets y, but the task has none. "
+                "Give the dataset y."
+            )
+        candidates = self.propose(evaluator.X.copy(), y.copy(), seed)
+        if evaluator.should_stop:  # interrupted during propose; the loop does not see it if the list is empty
+            return
+        for item in candidates:
+            if evaluator.should_stop:
+                break
+            _submit(evaluator, item)
+        evaluator.stop("finished")

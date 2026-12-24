@@ -6,7 +6,9 @@ import itertools
 import json
 import pickle
 import random
+import signal
 import threading
+import warnings
 
 import numpy as np
 import pytest
@@ -14,14 +16,16 @@ from strategies import SignalAfter, SteppedApproach
 
 import SRToolkit.approaches as approaches_package
 from SRToolkit.approaches import ProGED
-from SRToolkit.approaches.approach import Approach, Candidate, check_dependencies
+from SRToolkit.approaches.approach import Approach, Candidate, SinglePassApproach, check_dependencies
 from SRToolkit.dataset.dataset import Dataset
 from SRToolkit.evaluation import model_store
 from SRToolkit.evaluation.evaluator import Evaluator
 from SRToolkit.evaluation.model_store import ModelStore
+from SRToolkit.evaluation.results import Results
+from SRToolkit.experiments import ExperimentGrid
 from SRToolkit.utils.expression import Expression
 from SRToolkit.utils.expression_constraints import MaxConstants
-from SRToolkit.utils.free_constants import Constant
+from SRToolkit.utils.free_constants import Constant, uniform_default
 from SRToolkit.utils.serialization import from_json_safe, to_json_safe
 from SRToolkit.utils.settings import Settings
 from SRToolkit.utils.symbol_library import SymbolLibrary
@@ -128,6 +132,20 @@ class _AskOnce(Approach):
         return []
 
 
+class _Propose(SinglePassApproach):
+    """Returns ``candidates`` and logs the arguments of propose."""
+
+    def __init__(self, candidates=(), name="propose"):
+        super().__init__(name)
+        self.candidates = candidates
+        self._log = []
+
+    def propose(self, X, y, seed=None):
+        self._log.append((X.copy(), y.copy(), seed))
+        X[:], y[:] = 0, 0  # must not reach the evaluator
+        return list(self.candidates)
+
+
 class _Hyper(Approach):
     def __init__(self, alpha=1, bounds=(0,), *args, name="hyper", **kwargs):
         super().__init__(name)
@@ -199,6 +217,21 @@ class TestCandidate:
         """A skip that is not a non-empty str raises ValueError. (clause)"""
         with pytest.raises(ValueError, match="skip"):
             Candidate(_A, skip=skip)
+
+    @pytest.mark.parametrize(
+        "expr, kwargs, match",
+        [
+            (["C"], {"fixed": True}, "needs values"),
+            (["C"], {"values": [np.nan]}, "finite"),
+            (["C"], {"values": [-np.inf]}, "finite"),
+            (Expression(["C_0"], free_constants=[_SPEC]), {"values": [1.0]}, "not both"),
+        ],
+        ids=["fixed-alone", "nan", "inf", "specs-and-values"],
+    )
+    def test_bad_values_raise(self, expr, kwargs, match):
+        """Values that cannot be used raise when the candidate is made. (clause)"""
+        with pytest.raises(ValueError, match=match):
+            Candidate(expr, **kwargs)
 
 
 class TestToDict:
@@ -494,8 +527,8 @@ class TestUnimplementedMethods:
 class TestSupportsSteps:
     @pytest.mark.parametrize(
         "approach, expected",
-        [(_Script(), True), (_OwnSearch(), False), (ProGED(), True)],
-        ids=["stepped", "search-only", "ProGED"],
+        [(_Script(), True), (_OwnSearch(), False), (ProGED(), True), (_Propose(), False)],
+        ids=["stepped", "search-only", "ProGED", "single-pass"],
     )
     def test_true_iff_ask_is_overridden(self, approach, expected):
         """supports_steps is True exactly when ask is overridden. (clause)"""
@@ -695,3 +728,172 @@ class TestFromDict:
         approach = _Hyper(alpha={"__tuple__": [1, 2]})
         rebuilt = Approach.from_dict(json.loads(json.dumps(approach.to_dict())))
         assert rebuilt.alpha == {"__tuple__": [1, 2]}
+
+
+def _propose(*candidates, **kwargs):
+    """The evaluator after a run that proposes ``candidates``."""
+    se = _se(**kwargs)
+    _Propose(candidates).run(se, 7)
+    return se
+
+
+class TestSinglePassApproach:
+    def test_submits_in_order_and_finishes(self):
+        """propose gets the data and seed once; all it returns is scored in order. (clause)"""
+        se, approach = _se(), _Propose([_B, Expression(_A), None, Candidate(_D, skip="rejected"), Candidate(_C)])
+        approach.run(se, 7)
+        ((X, y, seed),) = approach._log
+        np.testing.assert_array_equal(X, _X)
+        np.testing.assert_array_equal(y, _Y)
+        assert seed == 7
+        assert [m.expr for m in se.models] == [_B, _A, _C]
+        # y = 2x: x+x is exact, x is off by [1, 2, 3], so its RMSE is sqrt(14/3).
+        assert [se.models[i].error for i in (1, 2)] == pytest.approx([np.sqrt(14 / 3), 0.0])
+        assert (se.stop_reason, se.skips) == ("finished", {"not_expression": 1, "rejected": 1})
+
+    @pytest.mark.parametrize(
+        "kwargs, calls, reason",
+        [({"budget": 1}, 1, "budget:proposed"), ({"success_threshold": 1e-6}, 2, "success_threshold")],
+        ids=["budget", "success"],
+    )
+    def test_stops_submitting_when_evaluation_stops(self, kwargs, calls, reason):
+        """The budget and the success threshold end the submissions, without a warning. (clause)"""
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")  # a call after the stop would warn
+            se = _propose(_A, _C, _B, **kwargs)
+        assert (se.total_evaluations, se.stop_reason) == (calls, reason)
+
+    def test_no_expressions_finish_the_run(self):
+        """An approach that finds nothing gives a finished run without models. (boundary)"""
+        se = _propose()
+        assert (se.total_evaluations, se.stop_reason) == (0, "finished")
+
+    def test_interrupt_during_propose_is_kept_without_expressions(self):
+        """An interrupted run that proposes nothing was recorded as finished. (regression)"""
+
+        class Interrupted(_Propose):
+            def propose(self, X, y, seed=None):
+                signal.raise_signal(signal.SIGINT)
+                return []
+
+        se = _se()
+        with se.stop_on_signals():
+            Interrupted().run(se)
+        assert se.stop_reason == "interrupted"
+
+    def test_stopped_evaluator_is_left_alone(self):
+        """A stopped run was marked as single-pass, and propose ran for nothing. (regression)"""
+        se, approach = _se(), _Propose([_A])
+        se.stop("done")
+        approach.run(se)
+        assert (approach._log, se.stop_reason, se.get_results()[0].single_pass) == ([], "done", False)
+
+    def test_missing_targets_raise_before_propose(self):
+        """Without y it raises, also if there is a ground truth to compute it from. (clause)"""
+        approach = _Propose([_A])
+        with pytest.raises(ValueError, match="needs the targets"):
+            approach.run(Evaluator(_X, ground_truth=_C, seed=0))
+        assert approach._log == []
+
+    def test_run_is_marked_and_the_mark_is_kept(self, tmp_path):
+        """single_pass is recorded, also in the checkpoint and once it is reopened. (clause)"""
+        path = tmp_path / "run.db"
+        se = _propose(_A, checkpoint=path)
+        result = se.get_results()[0]
+        se.close()
+        assert (result.single_pass, result.targets_accessed) == (True, True)
+        reopened = _se(checkpoint=path, resume=True)
+        assert reopened.get_results()[0].single_pass is True
+        reopened.close()
+        assert Results.from_checkpoint(path)[0].single_pass is True
+
+    def test_other_runs_are_not_marked(self):
+        """A run of another approach has single_pass=False. (clause)"""
+        se = _se()
+        _OwnSearch().run(se)
+        assert se.get_results()[0].single_pass is False
+
+    def test_adapts_and_runs_in_a_grid(self, tmp_path):
+        """Adaptation, saving and grids work as for any approach. (clause)"""
+        dataset = Dataset(
+            _X, SymbolLibrary.default_symbols(1), y=_Y, dataset_name="d", seed=0, benchmark="b", version="1"
+        )
+        grid = ExperimentGrid(
+            datasets=dataset, approaches=[_AdaptedLine("line")], num_experiments=1, results_dir=str(tmp_path)
+        )
+        for job in grid.jobs():
+            job.run()
+        (result,) = grid.load_results("d", "line")
+        assert (result.success, result.single_pass, result.stop_reason) == (True, True, "success_threshold")
+
+
+class _AdaptedLine(SinglePassApproach):
+    """Proposes C times the task's first variable, which it learns in adapt."""
+
+    @property
+    def adaptation_scope(self):
+        return "experiment"
+
+    def adapt(self, X, background_knowledge, required_constraints):
+        self._variable = background_knowledge.symbol_library.get_symbols_of_type("var")[0]
+
+    def propose(self, X, y, seed=None):
+        return [Candidate(["C", "*", self._variable], values=[y[0] / X[0, 0]], fixed=True)]
+
+
+class TestCandidateValues:
+    """How values of a Candidate reach the evaluator."""
+
+    def test_fixed_values_are_scored_as_given(self):
+        """Fixed values are not fitted and may lie outside the bounds [-5, 5]. (clause)"""
+        (model,) = _propose(Candidate(["C", "*", "X_0", "+", "C"], values=[2, 9], fixed=True)).models
+        assert model.error == pytest.approx(9.0)  # 2x + 9 - 2x
+        np.testing.assert_array_equal(model.parameters, [2.0, 9.0])
+
+    @pytest.mark.parametrize(
+        "kwargs, values, starts",
+        [
+            ({}, [9, -0.5], [5.0, -0.5]),
+            ({"default_constant": uniform_default((-1.0, 3.0))}, [9, -9], [3.0, -1.0]),
+        ],
+        ids=["default-bounds", "own-bounds"],
+    )
+    def test_free_values_start_the_fit(self, kwargs, values, starts):
+        """Free values are the first starting point, moved into the task's bounds; the fit goes on. (clause)"""
+        (model,) = _propose(Candidate(["C", "*", "X_0", "+", "C"], values=values), **kwargs).models
+        assert [(c.value, c.fixed) for c in model.free_constants] == [(start, False) for start in starts]
+        assert model.error == pytest.approx(0.0, abs=1e-6)
+
+    def test_values_follow_the_parameter_labels(self):
+        """A repeated label takes one value; bare constants get labels it does not use. (clause)"""
+        expr = ["C_0", "*", "X_0", "+", "C", "-", "C_0"]
+        (model,) = _propose(Candidate(Expression(expr), values=[2, 3], fixed=True)).models
+        assert model.expr == ["C_0", "*", "X_0", "+", "C_1", "-", "C_0"]
+        assert model.error == pytest.approx(1.0)  # 2x + 3 - 2 - 2x
+
+    def test_fixed_values_count_toward_max_constants(self):
+        """Fixed constants count like free ones. (clause)"""
+        candidate = Candidate(["C", "*", "X_0", "+", "C"], values=[2, 1], fixed=True)
+        (model,) = _propose(candidate, required_constraints=[MaxConstants(1)]).models
+        assert (model.status, model.status_detail) == ("rejected", "MaxConstants: 2 constants, limit 1")
+
+    @pytest.mark.parametrize("values", [[], [1, 2]], ids=["too-few", "too-many"])
+    def test_wrong_number_of_values_raises(self, values):
+        """The error names both numbers. (clause)"""
+        with pytest.raises(ValueError, match=f"has 1 constants, but values has {len(values)}"):
+            _propose(Candidate(["C", "*", "X_0"], values=values))
+
+    def test_malformed_expression_is_scored_invalid(self):
+        """Values do not turn a malformed expression into an error of the run. (detail)"""
+        (model,) = _propose(Candidate(["C", "*"], values=[1, 2])).models
+        assert model.status == "invalid"
+
+    def test_step_loop_uses_values_also_for_skips(self):
+        """ask can give values; a skip with them finds the model evaluated with them. (clause)"""
+        approach = _Script([[Candidate(["C", "*", "X_0"], values=[3], fixed=True)],
+                            [Candidate(["C", "*", "X_0"], skip="evaluated", values=[3], fixed=True)]])  # fmt: skip
+        se = _se()
+        approach.run(se)
+        assert (se.total_evaluations, se.skips) == (1, {"evaluated": 1})
+        [(_, [model]), (_, [again])] = approach.told
+        assert again == model

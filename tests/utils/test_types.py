@@ -897,6 +897,7 @@ def old_format(result, version, skips):
         "counts",
         "deterministic",
         "targets_accessed",
+        "single_pass",
         *(["symbol_library"] if version == 4 else []),
     ):
         del data[name]
@@ -936,6 +937,7 @@ def full_result():
         symbol_library=SymbolLibrary.from_symbol_list(["+", "*", "C"], 1),
         deterministic=False,
         targets_accessed=True,
+        single_pass=True,
     )
 
 
@@ -969,6 +971,7 @@ class TestSpecEvalResultSerialization:
             "deterministic",
             "ranking",
             "targets_accessed",
+            "single_pass",
         ):
             assert getattr(back, name) == getattr(result, name), name
         np.testing.assert_equal(back.history.step_times, result.history.step_times)  # not compared by ==
@@ -1007,7 +1010,7 @@ class TestSpecEvalResultSerialization:
         assert (back.trace(), back.skips) == ([0, 1, 0, 2, 3, 4], {"evaluated": 2})
         assert back.counts == {"generated": None, "proposed": 6, "unique": 5, "scored": None, "steps": 0}
         assert (back.symbol_library is None, back.deterministic) == (True, True)
-        assert back.targets_accessed is None
+        assert (back.targets_accessed, back.single_pass) == (None, None)
         # max_evaluations became the budget's limit on calls; negative was no limit.
         assert [segment.pop("budget") for segment in back.limits] == [Budget(proposed=50).to_dict(), Budget().to_dict()]
         assert back.limits[1] == {

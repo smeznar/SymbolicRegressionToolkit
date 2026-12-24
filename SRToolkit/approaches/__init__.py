@@ -2,7 +2,11 @@
 
 Modules:
     approach: [Approach][SRToolkit.approaches.approach.Approach] — abstract base class
-        for all SR approaches, [Candidate][SRToolkit.approaches.approach.Candidate], and
+        for all SR approaches,
+        [SinglePassApproach][SRToolkit.approaches.approach.SinglePassApproach] — base class for
+        those that compute their expressions from the data at once,
+        [Candidate][SRToolkit.approaches.approach.Candidate] — a proposed expression, optionally
+        with values for its constants, and
         [check_dependencies][SRToolkit.approaches.approach.check_dependencies], which an approach
         calls to fail early when its optional dependencies are missing.
     ProGED: [ProGED][SRToolkit.approaches.ProGED.ProGED] — probabilistic grammar-based equation
@@ -18,11 +22,11 @@ import sys as _sys
 import types as _types
 from typing import Any
 
-from .approach import Approach, Candidate, check_dependencies
+from .approach import Approach, Candidate, SinglePassApproach, check_dependencies
 from .ProGED import ProGED
 
 # EDHiE is defined lazily by __getattr__ below.
-__all__ = ["Approach", "Candidate", "ProGED", "EDHiE", "check_dependencies"]  # noqa: F822
+__all__ = ["Approach", "Candidate", "SinglePassApproach", "ProGED", "EDHiE", "check_dependencies"]  # noqa: F822
 
 _LAZY_EDHIE = ("EDHiE",)
 _INSTALL_HINT = (

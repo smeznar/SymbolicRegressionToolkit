@@ -223,6 +223,7 @@ the file (about 8 s: simplify and the Hypothesis tests dominate).
 - deterministic is False iff the ranking is not. → `result_deterministic_follows_ranking[default]`, `result_deterministic_follows_ranking[nondet-ranking]` (a non-deterministic estimator through the Evaluator is covered in the results map)
 - A resumed run stays not deterministic once a session was not. → `resumed_run_stays_not_deterministic` (one case: both values)
 - targets_accessed tells whether y was read. (covered) by the tests of Evaluator.y
+- single_pass tells whether a SinglePassApproach made the run. (covered) by `test_run_is_marked_and_the_mark_is_kept` and `test_other_runs_are_not_marked` in tests/approaches/test_approach.py
 
 **Raises**
 - ValueError: compact results with top_k not positive. → `compact_rejects_nonpositive_top_k`

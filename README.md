@@ -111,7 +111,7 @@ pip install git+https://github.com/smeznar/SymbolicRegressionToolkit
 - [x] Better constant fitting and custom optimisers: the default finds good constants more often.
 - [x] Symbolic derivatives of expressions (also works with custom symbols).
 - [x] Whole run history, and flexible budgets: limit runs by evaluations, scored expressions, steps or time.
-- [ ] A simpler interface for approaches that propose all their candidates at once.
+- [x] A simpler interface for approaches that propose all their candidates at once (SinglePassApproach).
 - [ ] More built-in approaches.
 - [ ] Visualisations of results and of comparisons between approaches.
 

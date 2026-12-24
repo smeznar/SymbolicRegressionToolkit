@@ -6,13 +6,17 @@ title: Implementing a Custom Approach
 
 An approach is a subclass of [Approach][SRToolkit.approaches.approach.Approach]. It proposes
 expressions; the framework scores them, keeps the results, enforces the budget and saves
-checkpoints. There are two ways to write the search:
+checkpoints. There are three ways to write the search. Two of them search step by step:
 
 | | `search` | step interface: `start`, `ask`, `tell` |
 |---|---|---|
 | You write | the whole loop | one step: propose expressions, learn from their errors |
 | Good for | wrapping a library that runs its own loop; simple searches | searches with a state you can name (a population, a best-so-far) |
 | A stopped run | starts again from the beginning | continues from its last snapshot, also with a larger budget ([extend_run][SRToolkit.dataset.dataset.Dataset.extend_run]) |
+
+The third is for methods that compute their answer from the data at once, such as sparse regression
+or a pretrained transformer: they implement only `propose` (see
+[A single-pass approach](#a-single-pass-approach)).
 
 The details are in [Approaches](../concepts/approaches.md); this guide builds one of each.
 
@@ -191,6 +195,93 @@ Keep everything the run learns in the state, not on the approach object, and dra
 from a generator in the state: then a resumed run equals an uninterrupted one. `ask` must not call
 `evaluate_expr`; it may use `get_model` and `check_constraints`.
 
+## A single-pass approach
+
+A [SinglePassApproach][SRToolkit.approaches.approach.SinglePassApproach] implements
+`propose(X, y, seed)`, which returns a list of expressions; the framework scores them. This one fits
+`y` as a sum of a few terms by least squares, dropping terms with small coefficients, in the style
+of SINDy. The terms depend on the task's symbols, so it builds them in `adapt` (see
+[below](#adapting-before-the-search)):
+
+```python
+import itertools
+
+import numpy as np
+
+from SRToolkit.approaches import Candidate, SinglePassApproach
+from SRToolkit.utils import compile_expr
+
+
+class SparseRegression(SinglePassApproach):
+    """Fits y as a sum of a few terms: sequentially thresholded least squares, for several thresholds."""
+
+    def __init__(self, thresholds=(0.5, 0.1, 0.02), name: str = "SparseRegression"):
+        super().__init__(name)
+        self.thresholds = thresholds
+
+    @property
+    def adaptation_scope(self):
+        return "experiment"  # the terms depend on the task's symbols
+
+    def adapt(self, X, background_knowledge, required_constraints):
+        library = background_knowledge.symbol_library
+        variables = library.get_symbols_of_type("var")
+        self._terms = [[v] for v in variables]
+        self._terms += [[v, p] for v in variables for p in ("^2", "^3", "^4", "^5") if p in library.symbols]
+        self._terms += [[f, "(", v, ")"] for v in variables for f in ("sin", "cos", "exp") if f in library.symbols]
+        self._terms += [[a, "*", b] for a, b in itertools.combinations(variables, 2)]
+        self._functions = [compile_expr(term, library) for term in self._terms]
+
+    def propose(self, X, y, seed=None):
+        columns = [np.broadcast_to(f(X, None), y.shape) for f in self._functions]
+        A = np.column_stack([*columns, np.ones_like(y)])  # the last column is the intercept
+        parts = [["C", "*", *term] for term in self._terms] + [["C"]]
+        candidates = []
+        for threshold in self.thresholds:
+            active = np.arange(A.shape[1])
+            while len(active):
+                coefficients = np.linalg.lstsq(A[:, active], y)[0]
+                keep = np.abs(coefficients) > threshold
+                if keep.all():
+                    tokens = [token for i in active for token in ["+", *parts[i]]][1:]
+                    # Least squares is already the best fit, so score these values as they are.
+                    candidates.append(Candidate(tokens, values=coefficients, fixed=True))
+                    break
+                active = active[keep]
+        return candidates
+```
+
+`Candidate(..., values=..., fixed=True)` scores the expression with the coefficients least squares
+found. Without `fixed=True`, the evaluator starts its own fit from them, within the bounds of the
+task's constants.
+
+```python
+from SRToolkit.dataset import Dataset
+from SRToolkit.utils import SymbolLibrary
+
+dataset = Dataset.from_samplers(
+    ["1.5", "*", "X_0", "-", "0.7", "*", "X_0", "*", "X_1", "+", "12", "*", "sin", "(", "X_1", ")"],
+    [(-3, 3), (-3, 3)],
+    symbol_library=SymbolLibrary.default_symbols(2),
+    n_samples=500,
+    seed=0,
+    max_constants=20,
+)
+result = dataset.evaluate_approach(SparseRegression(), num_experiments=1)[0]
+print(result.best_expr, result.success, result.single_pass)
+```
+
+```
+C_0*X_0+C_1*sin(X_1)+C_2*X_0*X_1 True True
+```
+
+An expression may have at most 8 constants by default, fixed ones included, so raise the dataset's `max_constants`
+for approaches that return long sums. The task's symbols must also include `C`, which those of the
+Nguyen benchmark do not. The results are marked with `single_pass=True` (and
+`targets_accessed=True`). The budget does not cover what `propose` computes, so do not compare these
+runs with those of other approaches by the number of evaluations. Compare their final error, success
+and wall time, and state that they are single-pass.
+
 ## Using what the task tells
 
 Besides the data, an approach gets the task's
@@ -317,5 +408,6 @@ class MyNeuralSearch(Approach):
 - Run it next to the built-in approaches on whole benchmarks: [Running Experiments](experiments.md).
 - Sample expressions from your own grammar: [Grammar-Guided Generation](grammars.md).
 - Give the approach to others as a bundle: [Sharing](sharing.md).
-- Complete scripts: [`examples/custom_approach_random_search.py`](https://github.com/smeznar/SymbolicRegressionToolkit/blob/master/examples/custom_approach_random_search.py)
-  and [`examples/custom_approach_step_interface.py`](https://github.com/smeznar/SymbolicRegressionToolkit/blob/master/examples/custom_approach_step_interface.py).
+- Complete scripts: [`examples/custom_approach_random_search.py`](https://github.com/smeznar/SymbolicRegressionToolkit/blob/master/examples/custom_approach_random_search.py),
+  [`examples/custom_approach_step_interface.py`](https://github.com/smeznar/SymbolicRegressionToolkit/blob/master/examples/custom_approach_step_interface.py)
+  and [`examples/custom_approach_single_pass.py`](https://github.com/smeznar/SymbolicRegressionToolkit/blob/master/examples/custom_approach_single_pass.py).

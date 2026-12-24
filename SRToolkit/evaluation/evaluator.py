@@ -191,7 +191,8 @@ An approach should evaluate its expressions only through
 [evaluate_expr][SRToolkit.evaluation.evaluator.Evaluator.evaluate_expr], so that the budget and the
 history cover all of them. Reading the targets ``y`` is allowed but discouraged, because the budget
 does not limit what an approach computes from them. Read them only for what ``evaluate_expr`` cannot
-give, e.g. to scale proposals or as the input of a pretrained model, not to score expressions.
+give, e.g. to scale proposals or as the input of a pretrained model, not to score expressions. A method that computes its expressions
+from the targets at once is a [single-pass approach][SRToolkit.approaches.approach].
 
 Such reads are recorded: [EvalResult.targets_accessed][SRToolkit.utils.types.EvalResult] is ``True``
 if ``y`` was read before evaluation stopped. Report these runs separately. Only reads of the
@@ -790,6 +791,7 @@ class Evaluator:
         self.X = X
         self._y = y
         self._targets_accessed: bool | None = False  # None: resumed from a checkpoint that does not say
+        self._single_pass: bool | None = False  # as above
 
         # The callbacks' saved state, restored before the first evaluation event after a resume.
         self._callback_states: list[dict] | None = None
@@ -853,6 +855,7 @@ class Evaluator:
                 "deterministic", True
             )
             self._targets_accessed = self._store.get_header("results", {}).get("targets_accessed")
+            self._single_pass = self._store.get_header("results", {}).get("single_pass")
             saved_reason = self._store.get_header("stop_reason")
             if saved_reason not in (None, "interrupted"):  # finished: kept whole, and stays stopped
                 self.stop_reason = saved_reason
@@ -945,7 +948,14 @@ class Evaluator:
             "deterministic": self._deterministic,
             "ranking": self.ranking.name,
             "targets_accessed": self._targets_accessed,
+            "single_pass": self._single_pass,
         }
+
+    def _mark_single_pass(self) -> None:
+        # Called by SinglePassApproach; recorded in the results.
+        self._single_pass = True
+        if self.checkpoint is not None:
+            self._store.set_header("results", self._results_header())  # saved with the next commit
 
     @property
     def y(self) -> np.ndarray | None:
@@ -2102,7 +2112,9 @@ class Evaluator:
             ``"returned"`` if evaluation has not stopped, and its ``deterministic`` is ``False`` if
             the ranking of any session of the run was not deterministic. Its ``targets_accessed`` is
             ``True`` if ``y`` was read before evaluation stopped, in any session (see
-            [Reading the targets][SRToolkit.evaluation.evaluator]).
+            [Reading the targets][SRToolkit.evaluation.evaluator]), and its ``single_pass`` is
+            ``True`` if a [SinglePassApproach][SRToolkit.approaches.approach.SinglePassApproach]
+            made the run.
 
         Raises:
             ValueError: If ``keep_all_models`` is ``False`` and ``top_k <= 0``.
@@ -2148,6 +2160,7 @@ class Evaluator:
         results.results[-1].deterministic = self._deterministic
         results.results[-1].ranking = self.ranking.name
         results.results[-1].targets_accessed = self._targets_accessed
+        results.results[-1].single_pass = self._single_pass
         if self._reevaluated:
             # In the order of evaluation, which breaks ties.
             changed = [copy.deepcopy(model) for _, model in sorted(self._reevaluated.items(), key=lambda item: item[0])]

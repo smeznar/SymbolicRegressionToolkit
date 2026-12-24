@@ -1817,7 +1817,8 @@ class TestGridRecipe:
         d["approaches"][1]["extra"] = {"ranking_class": "rmse", "sampler_class": "missing_mod.B"}
         with pytest.warns(UserWarning, match="could not be imported") as record:
             ExperimentGrid.from_dict(d, results_dir=run)
-        assert re.findall(r"^  - (\S+)$", str(record[0].message), re.MULTILINE) == ["missing_mod.A", "missing_mod.B"]
+        message = str(record.pop(UserWarning).message)  # not a ResourceWarning of another test
+        assert re.findall(r"^  - (\S+)$", message, re.MULTILINE) == ["missing_mod.A", "missing_mod.B"]
 
 
 def _bed_dataset():

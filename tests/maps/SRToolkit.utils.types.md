@@ -240,7 +240,7 @@ own; their tests are listed under CheckResult.
 **Behaviour**
 - A JSON round trip restores every field, full or compact. → `eval_result_json_round_trip_restores_every_field`
 - to_dict holds format_version 6 and the derived summaries; nan is written as NaN. → `to_dict_holds_version_and_summaries`
-- Formats 4 (SRToolkit 2.0) and 5 load: calls kept, skips unplaced, scored from the status, targets_accessed None. → `from_dict_reads_old_formats`
+- Formats 4 (SRToolkit 2.0) and 5 load: calls kept, skips unplaced, scored from the status, targets_accessed and single_pass None. → `from_dict_reads_old_formats`
 - An old compact result knows its calls and unique models, and without skips what was generated. → `from_dict_reads_old_compact_result`
 - == ignores symbol_library, so a reloaded result equals the original. → `reloaded_result_with_library_equals_original`
 - from_dict derives the summaries again, ignoring the saved ones. → `from_dict_recomputes_summaries`

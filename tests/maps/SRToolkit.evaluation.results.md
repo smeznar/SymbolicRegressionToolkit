@@ -94,6 +94,7 @@ Tested through `Evaluator.get_results` and `Results.from_checkpoint`.
 - Metadata is printed only with `detailed`. → `prints_each_field_of_a_result`
 - A run that is not deterministic is marked as not reproducible. → `marks_not_reproducible_run`
 - A run that read the targets is marked. → `marks_run_that_read_the_targets`
+- A single-pass run is marked, instead of the line on the targets. → `marks_single_pass_run`
 
 **Edge cases**
 - "all" on a compact result raises before anything is printed; only printed results are checked. → `model_scope_all_on_compact_raises_before_printing`, `model_scope_all_skips_check_for_unprinted_compact`
@@ -168,7 +169,7 @@ Tested through `Evaluator.get_results` and `Results.from_checkpoint`.
 - A run with a non-deterministic ranking stays marked. → `from_checkpoint_keeps_not_deterministic`
 
 **Edge cases**
-- Missing header entries: symbol_library None, deterministic True, targets_accessed None. → `from_checkpoint_without_saved_library`
+- Missing header entries: symbol_library None, deterministic True, targets_accessed and single_pass None. → `from_checkpoint_without_saved_library`
 - Nothing committed: no skips, no wall time, empty trace. → `from_checkpoint_before_any_commit`
 
 **Raises**

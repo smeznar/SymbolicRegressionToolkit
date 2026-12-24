@@ -727,6 +727,11 @@ class EvalResult:
             stopped (in any session), so the budget does not cover all use of them (see
             [Reading the targets][SRToolkit.evaluation.evaluator]). ``None`` if it was not recorded
             (e.g. results saved by SRToolkit 2.0).
+        single_pass: Whether a [SinglePassApproach][SRToolkit.approaches.approach.SinglePassApproach]
+            made the run. The budget does not cover what it computes from the targets, so do not
+            compare such a run with others by the number of evaluations (see
+            [Single-pass approaches][SRToolkit.approaches.approach]). ``None`` if it was not recorded
+            (e.g. results saved by SRToolkit 2.0).
 
     See Also:
         - [Results][SRToolkit.evaluation.results.Results]: the results of several runs.
@@ -762,6 +767,7 @@ class EvalResult:
     deterministic: bool = True
     ranking: str | None = None
     targets_accessed: bool | None = None
+    single_pass: bool | None = None
 
     def _ranking(self) -> list[int]:
         # Indices into all_models from best to worst. The sort is stable, so models that tie on
@@ -1373,6 +1379,7 @@ class EvalResult:
             "deterministic": bool(self.deterministic),
             "ranking": self.ranking,
             "targets_accessed": self.targets_accessed,
+            "single_pass": self.single_pass,
         }
 
     @classmethod
@@ -1418,7 +1425,7 @@ class EvalResult:
         if fmt != 6:
             data = _upgrade_result(data)
         # Results saved before 2.1.0 have none of these; every estimator then was deterministic.
-        data = {"deterministic": True, "ranking": None, "targets_accessed": None, **data}
+        data = {"deterministic": True, "ranking": None, "targets_accessed": None, "single_pass": None, **data}
 
         _check_fields(data, cls, "EvalResult.from_dict")
         default = data["default_constant"]
@@ -1449,4 +1456,5 @@ class EvalResult:
             deterministic=bool(data["deterministic"]),
             ranking=data["ranking"],
             targets_accessed=data["targets_accessed"],
+            single_pass=data["single_pass"],
         )
