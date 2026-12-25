@@ -3232,6 +3232,8 @@
       
         
       
+        
+      
     
     
     
@@ -3327,6 +3329,34 @@
     
   
     ProGED
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="references/approaches/GP/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    GP
   
 
     
@@ -3956,9 +3986,10 @@ budgets and scoring, or use the expression tools on their own.</p>
   BED), with callbacks, checkpoints, and runs that can be resumed or extended.</li>
 <li><strong>Background knowledge:</strong> variables with physical units, required and advisory constraints,
   priors on constants, and a text description of the task for LLM-based approaches.</li>
-<li><strong>Approaches:</strong> a small interface, as one <code>search</code> method or step by step; ProGED and EDHiE
-  are included, and the <a href="https://smeznar.github.io/SymbolicRegressionToolkit/latest/approaches/">Approaches page</a>
-  lists them with their status.</li>
+<li><strong>Approaches:</strong> a small interface, as one <code>search</code> method or step by step; ProGED,
+  genetic programming and EDHiE are included, and the
+  <a href="https://smeznar.github.io/SymbolicRegressionToolkit/latest/approaches/">Approaches page</a> lists
+  them with their status.</li>
 <li><strong>Experiments:</strong> grids of datasets × approaches × seeds, run locally or on a cluster from the
   command line, resumed after crashes.</li>
 <li><strong>Results:</strong> top models, Pareto fronts, anytime curves, held-out scores and other post-hoc
@@ -4023,6 +4054,11 @@ SRToolkit needs Python 3.12 or newer.</p>
 <td>Approach</td>
 <td>ProGED: probabilistic grammars</td>
 <td>Brence et al., <em>Knowledge-Based Systems</em>, 2021</td>
+</tr>
+<tr>
+<td>Approach</td>
+<td>GeneticProgramming: evolved expression trees</td>
+<td>Koza, <em>Genetic Programming</em>, MIT Press, 1992</td>
 </tr>
 <tr>
 <td>Approach</td>

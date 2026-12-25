@@ -3365,6 +3365,8 @@
       
         
       
+        
+      
     
     
     
@@ -3460,6 +3462,34 @@
     
   
     ProGED
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../references/approaches/GP/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    GP
   
 
     
@@ -4240,12 +4270,12 @@
 <td>Apply one rule; raises if wrong lhs or already complete</td>
 </tr>
 <tr>
-<td><code>d.sample()</code></td>
+<td><code>d.sample(rng=None)</code></td>
 <td><code>None</code></td>
 <td>Apply one rule sampled by weight; <code>DerivationError</code> at a dead end</td>
 </tr>
 <tr>
-<td><code>d.generate(max_steps=1000)</code></td>
+<td><code>d.generate(max_steps=1000, rng=None)</code></td>
 <td><code>list[str]</code></td>
 <td>Sample to completion, return token list; <code>DerivationError</code> at a dead end or after <code>max_steps</code></td>
 </tr>

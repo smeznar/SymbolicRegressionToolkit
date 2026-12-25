@@ -3210,6 +3210,8 @@
       
         
       
+        
+      
     
     
     
@@ -3305,6 +3307,34 @@
     
   
     ProGED
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../references/approaches/GP/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    GP
   
 
     
@@ -3966,8 +3996,9 @@ the rules of a non-terminal; otherwise it is a PCFG and rules are sampled in pro
 weights, normalised per non-terminal.</p>
 <h3 id="SRToolkit.utils.grammar.grammar--randomness">Randomness</h3>
 <p>Sampling (<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;generate_one&lt;/span&gt;" href="../../references/utils/grammar/grammar/#SRToolkit.utils.grammar.grammar.Grammar.generate_one">generate_one</a>,
-<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;generate&lt;/span&gt;" href="../../references/utils/grammar/derivation/#SRToolkit.utils.grammar.derivation.Derivation.generate">Derivation.generate</a>) uses NumPy's global
-random state; seed it with <code>np.random.seed</code> for reproducible samples.</p>
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;generate&lt;/span&gt;" href="../../references/utils/grammar/derivation/#SRToolkit.utils.grammar.derivation.Derivation.generate">Derivation.generate</a>) draws from the
+<code>numpy.random.Generator</code> passed as <code>rng</code>. Without one it uses NumPy's global random state; seed
+it with <code>np.random.seed</code> for reproducible samples.</p>
 <h3 id="SRToolkit.utils.grammar.grammar--grammar-notation">Grammar notation</h3>
 <p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;from_grammar_string&lt;/span&gt;
 
@@ -4075,7 +4106,7 @@ leftmost unexpanded non-terminal. To control each choice (e.g. in a custom searc
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;options&lt;/span&gt;" href="../../references/utils/grammar/derivation/#SRToolkit.utils.grammar.derivation.Derivation.options">options</a> → choose a rule →
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;apply&lt;/span&gt;" href="../../references/utils/grammar/derivation/#SRToolkit.utils.grammar.derivation.Derivation.apply">apply</a>; to choose at random by rule weight,
 use <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;sample&lt;/span&gt;" href="../../references/utils/grammar/derivation/#SRToolkit.utils.grammar.derivation.Derivation.sample">sample</a> or
-<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;generate&lt;/span&gt;" href="../../references/utils/grammar/derivation/#SRToolkit.utils.grammar.derivation.Derivation.generate">generate</a> (NumPy's global random state; see
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;generate&lt;/span&gt;" href="../../references/utils/grammar/derivation/#SRToolkit.utils.grammar.derivation.Derivation.generate">generate</a> (see Randomness in
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.utils.grammar.grammar&lt;/span&gt;" href="../../references/utils/grammar/grammar/#SRToolkit.utils.grammar.grammar">SRToolkit.utils.grammar.grammar</a>).</p>
 <p>The grammar's constraints filter <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;options&lt;/span&gt;" href="../../references/utils/grammar/derivation/#SRToolkit.utils.grammar.derivation.Derivation.options">options</a>.
 Each derivation keeps its own constraint state, so one grammar can run many derivations at once. See

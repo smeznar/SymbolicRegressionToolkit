@@ -3225,6 +3225,8 @@
       
         
       
+        
+      
     
     
     
@@ -3320,6 +3322,34 @@
     
   
     ProGED
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../../approaches/GP/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    GP
   
 
     
@@ -3858,7 +3888,7 @@ leftmost unexpanded non-terminal. To control each choice (e.g. in a custom searc
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;options&lt;/span&gt;" href="#SRToolkit.utils.grammar.derivation.Derivation.options">options</a> → choose a rule →
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;apply&lt;/span&gt;" href="#SRToolkit.utils.grammar.derivation.Derivation.apply">apply</a>; to choose at random by rule weight,
 use <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;sample&lt;/span&gt;" href="#SRToolkit.utils.grammar.derivation.Derivation.sample">sample</a> or
-<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;generate&lt;/span&gt;" href="#SRToolkit.utils.grammar.derivation.Derivation.generate">generate</a> (NumPy's global random state; see
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;generate&lt;/span&gt;" href="#SRToolkit.utils.grammar.derivation.Derivation.generate">generate</a> (see Randomness in
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.utils.grammar.grammar&lt;/span&gt;" href="../grammar/#SRToolkit.utils.grammar.grammar">SRToolkit.utils.grammar.grammar</a>).</p>
 <p>The grammar's constraints filter <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;options&lt;/span&gt;" href="#SRToolkit.utils.grammar.derivation.Derivation.options">options</a>.
 Each derivation keeps its own constraint state, so one grammar can run many derivations at once. See
@@ -4538,15 +4568,29 @@ returns the wrong number of child states.</p>
 
 
 </h3>
-<div class="doc-signature highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">sample</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span>
+<div class="doc-signature highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">sample</span><span class="p">(</span><span class="n">rng</span><span class="p">:</span> <span class="n"><span title="numpy.random.Generator">Generator</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
 
         <p>Apply one rule from <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;options&lt;/span&gt;" href="#SRToolkit.utils.grammar.derivation.Derivation.options">options</a>, chosen at random by weight.</p>
 <p>Each rule is chosen with probability proportional to its weight; rules of weight 0 are never
-chosen. Uses NumPy's global random state; seed it with <code>np.random.seed</code> for reproducible
-samples.</p>
+chosen.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <ul>
+        <li class="doc-section-item field-body">
+            <b><code>rng</code></b>
+              (<code><span title="numpy.random.Generator">Generator</span> | None</code>, default:
+                  <code>None</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Generator to draw from. If <code>None</code>, NumPy's global random state is used.</p>
+          </div>
+        </li>
+    </ul>
 
 
 <p><span class="doc-section-title">Raises:</span></p>
@@ -4588,25 +4632,31 @@ samples.</p>
 <span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-226">226</a></span>
 <span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-227">227</a></span>
 <span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-228">228</a></span>
-<span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-229">229</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-211" name="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-211"></a><span class="k">def</span><span class="w"> </span><span class="nf">sample</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-229">229</a></span>
+<span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-230">230</a></span>
+<span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-231">231</a></span>
+<span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-232">232</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-211" name="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-211"></a><span class="k">def</span><span class="w"> </span><span class="nf">sample</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">rng</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">Generator</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
 <a id="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-212" name="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-212"></a><span class="w">    </span><span class="sd">"""Apply one rule from [options][SRToolkit.utils.grammar.derivation.Derivation.options], chosen at random by weight.</span>
 <a id="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-213" name="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-213"></a>
 <a id="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-214" name="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-214"></a><span class="sd">    Each rule is chosen with probability proportional to its weight; rules of weight 0 are never</span>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-215" name="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-215"></a><span class="sd">    chosen. Uses NumPy's global random state; seed it with ``np.random.seed`` for reproducible</span>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-216" name="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-216"></a><span class="sd">    samples.</span>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-217" name="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-217"></a>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-218" name="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-218"></a><span class="sd">    Raises:</span>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-219" name="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-219"></a><span class="sd">        DerivationError: If no rule of positive weight is allowed (a dead end).</span>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-220" name="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-220"></a><span class="sd">        RuntimeError: If the derivation is already complete.</span>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-221" name="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-221"></a><span class="sd">    """</span>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-222" name="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-222"></a>    <span class="n">candidates</span> <span class="o">=</span> <span class="p">[</span><span class="n">r</span> <span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">options</span><span class="p">()</span> <span class="k">if</span> <span class="n">r</span><span class="o">.</span><span class="n">weight</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">]</span>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-223" name="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-223"></a>    <span class="k">if</span> <span class="ow">not</span> <span class="n">candidates</span><span class="p">:</span>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-224" name="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-224"></a>        <span class="k">raise</span> <span class="n">DerivationError</span><span class="p">(</span>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-225" name="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-225"></a>            <span class="sa">f</span><span class="s2">"No allowed rule of positive weight for '</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">_frames</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span><span class="o">.</span><span class="n">node</span><span class="o">.</span><span class="n">symbol</span><span class="si">}</span><span class="s2">' (dead end)."</span>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-226" name="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-226"></a>        <span class="p">)</span>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-227" name="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-227"></a>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-228" name="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-228"></a>    <span class="n">weights</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="nb">float</span><span class="p">(</span><span class="n">r</span><span class="o">.</span><span class="n">weight</span><span class="p">)</span> <span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="n">candidates</span><span class="p">])</span>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-229" name="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-229"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">apply</span><span class="p">(</span><span class="n">candidates</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">choice</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">candidates</span><span class="p">),</span> <span class="n">p</span><span class="o">=</span><span class="n">weights</span> <span class="o">/</span> <span class="n">weights</span><span class="o">.</span><span class="n">sum</span><span class="p">())])</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-215" name="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-215"></a><span class="sd">    chosen.</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-216" name="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-216"></a>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-217" name="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-217"></a><span class="sd">    Args:</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-218" name="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-218"></a><span class="sd">        rng: Generator to draw from. If ``None``, NumPy's global random state is used.</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-219" name="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-219"></a>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-220" name="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-220"></a><span class="sd">    Raises:</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-221" name="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-221"></a><span class="sd">        DerivationError: If no rule of positive weight is allowed (a dead end).</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-222" name="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-222"></a><span class="sd">        RuntimeError: If the derivation is already complete.</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-223" name="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-223"></a><span class="sd">    """</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-224" name="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-224"></a>    <span class="n">candidates</span> <span class="o">=</span> <span class="p">[</span><span class="n">r</span> <span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">options</span><span class="p">()</span> <span class="k">if</span> <span class="n">r</span><span class="o">.</span><span class="n">weight</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">]</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-225" name="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-225"></a>    <span class="k">if</span> <span class="ow">not</span> <span class="n">candidates</span><span class="p">:</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-226" name="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-226"></a>        <span class="k">raise</span> <span class="n">DerivationError</span><span class="p">(</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-227" name="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-227"></a>            <span class="sa">f</span><span class="s2">"No allowed rule of positive weight for '</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">_frames</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span><span class="o">.</span><span class="n">node</span><span class="o">.</span><span class="n">symbol</span><span class="si">}</span><span class="s2">' (dead end)."</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-228" name="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-228"></a>        <span class="p">)</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-229" name="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-229"></a>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-230" name="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-230"></a>    <span class="n">weights</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="nb">float</span><span class="p">(</span><span class="n">r</span><span class="o">.</span><span class="n">weight</span><span class="p">)</span> <span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="n">candidates</span><span class="p">])</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-231" name="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-231"></a>    <span class="n">src</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span> <span class="k">if</span> <span class="n">rng</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">rng</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-232" name="SRToolkit.utils.grammar.derivation.Derivation.sample--source--__codelineno-0-232"></a>    <span class="bp">self</span><span class="o">.</span><span class="n">apply</span><span class="p">(</span><span class="n">candidates</span><span class="p">[</span><span class="n">src</span><span class="o">.</span><span class="n">choice</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">candidates</span><span class="p">),</span> <span class="n">p</span><span class="o">=</span><span class="n">weights</span> <span class="o">/</span> <span class="n">weights</span><span class="o">.</span><span class="n">sum</span><span class="p">())])</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
@@ -4621,7 +4671,7 @@ samples.</p>
 
 
 </h3>
-<div class="doc-signature highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">generate</span><span class="p">(</span><span class="n">max_steps</span><span class="p">:</span> <span class="n"><span title="int">int</span></span> <span class="o">=</span> <span class="mi">1000</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><span title="list">list</span></span><span class="p">[</span><span class="n"><span title="str">str</span></span><span class="p">]</span>
+<div class="doc-signature highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nf">generate</span><span class="p">(</span><span class="n">max_steps</span><span class="p">:</span> <span class="n"><span title="int">int</span></span> <span class="o">=</span> <span class="mi">1000</span><span class="p">,</span> <span class="n">rng</span><span class="p">:</span> <span class="n"><span title="numpy.random.Generator">Generator</span></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n"><span title="list">list</span></span><span class="p">[</span><span class="n"><span title="str">str</span></span><span class="p">]</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -4641,6 +4691,16 @@ samples.</p>
           <div class="doc-md-description">
             <p>Maximum number of steps taken by this call (earlier steps do not count). A
 negative value means unlimited.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>rng</code></b>
+              (<code><span title="numpy.random.Generator">Generator</span> | None</code>, default:
+                  <code>None</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>Generator to draw from. If <code>None</code>, NumPy's global random state is used.</p>
           </div>
         </li>
     </ul>
@@ -4690,10 +4750,7 @@ negative value means unlimited.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>SRToolkit/utils/grammar/derivation.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-231">231</a></span>
-<span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-232">232</a></span>
-<span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-233">233</a></span>
-<span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-234">234</a></span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-234">234</a></span>
 <span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-235">235</a></span>
 <span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-236">236</a></span>
 <span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-237">237</a></span>
@@ -4723,40 +4780,45 @@ negative value means unlimited.</p>
 <span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-261">261</a></span>
 <span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-262">262</a></span>
 <span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-263">263</a></span>
-<span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-264">264</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-231" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-231"></a><span class="k">def</span><span class="w"> </span><span class="nf">generate</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">max_steps</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1000</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-232" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-232"></a><span class="w">    </span><span class="sd">"""Complete the derivation by repeated [sample][SRToolkit.utils.grammar.derivation.Derivation.sample] and return its tokens.</span>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-233" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-233"></a>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-234" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-234"></a><span class="sd">    Continues from the current state, so rules applied earlier are kept.</span>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-235" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-235"></a>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-236" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-236"></a><span class="sd">    Args:</span>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-237" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-237"></a><span class="sd">        max_steps: Maximum number of steps taken by this call (earlier steps do not count). A</span>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-238" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-238"></a><span class="sd">            negative value means unlimited.</span>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-239" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-239"></a>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-240" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-240"></a><span class="sd">    Returns:</span>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-241" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-241"></a><span class="sd">        The terminal tokens of the expression, left to right.</span>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-242" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-242"></a>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-243" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-243"></a><span class="sd">    Raises:</span>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-244" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-244"></a><span class="sd">        DerivationError: If a dead end is reached or the derivation does not complete within</span>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-245" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-245"></a><span class="sd">            ``max_steps`` steps.</span>
+<span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-264">264</a></span>
+<span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-265">265</a></span>
+<span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-266">266</a></span>
+<span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-267">267</a></span>
+<span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-268">268</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-234" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-234"></a><span class="k">def</span><span class="w"> </span><span class="nf">generate</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">max_steps</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1000</span><span class="p">,</span> <span class="n">rng</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">Generator</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-235" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-235"></a><span class="w">    </span><span class="sd">"""Complete the derivation by repeated [sample][SRToolkit.utils.grammar.derivation.Derivation.sample] and return its tokens.</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-236" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-236"></a>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-237" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-237"></a><span class="sd">    Continues from the current state, so rules applied earlier are kept.</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-238" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-238"></a>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-239" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-239"></a><span class="sd">    Args:</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-240" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-240"></a><span class="sd">        max_steps: Maximum number of steps taken by this call (earlier steps do not count). A</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-241" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-241"></a><span class="sd">            negative value means unlimited.</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-242" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-242"></a><span class="sd">        rng: Generator to draw from. If ``None``, NumPy's global random state is used.</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-243" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-243"></a>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-244" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-244"></a><span class="sd">    Returns:</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-245" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-245"></a><span class="sd">        The terminal tokens of the expression, left to right.</span>
 <a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-246" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-246"></a>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-247" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-247"></a><span class="sd">    See Also:</span>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-248" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-248"></a><span class="sd">        - [Grammar.generate_one][SRToolkit.utils.grammar.grammar.Grammar.generate_one]: sample an</span>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-249" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-249"></a><span class="sd">          expression, retrying after dead ends.</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-247" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-247"></a><span class="sd">    Raises:</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-248" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-248"></a><span class="sd">        DerivationError: If a dead end is reached or the derivation does not complete within</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-249" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-249"></a><span class="sd">            ``max_steps`` steps.</span>
 <a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-250" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-250"></a>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-251" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-251"></a><span class="sd">    Examples:</span>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-252" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-252"></a><span class="sd">        &gt;&gt;&gt; from SRToolkit.utils.grammar import Grammar, Rule</span>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-253" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-253"></a><span class="sd">        &gt;&gt;&gt; g = Grammar()</span>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-254" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-254"></a><span class="sd">        &gt;&gt;&gt; g.add_rule(Rule("E", ["x"]))</span>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-255" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-255"></a><span class="sd">        &gt;&gt;&gt; g.start_derivation("E").generate()</span>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-256" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-256"></a><span class="sd">        ['x']</span>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-257" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-257"></a><span class="sd">    """</span>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-258" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-258"></a>    <span class="n">steps</span> <span class="o">=</span> <span class="mi">0</span>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-259" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-259"></a>    <span class="k">while</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">complete</span><span class="p">:</span>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-260" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-260"></a>        <span class="k">if</span> <span class="n">steps</span> <span class="o">&gt;=</span> <span class="n">max_steps</span> <span class="o">&gt;=</span> <span class="mi">0</span><span class="p">:</span>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-261" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-261"></a>            <span class="k">raise</span> <span class="n">DerivationError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Derivation did not complete within max_steps=</span><span class="si">{</span><span class="n">max_steps</span><span class="si">}</span><span class="s2"> steps."</span><span class="p">)</span>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-262" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-262"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">sample</span><span class="p">()</span>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-263" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-263"></a>        <span class="n">steps</span> <span class="o">+=</span> <span class="mi">1</span>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-264" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-264"></a>    <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">to_token_list</span><span class="p">()</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-251" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-251"></a><span class="sd">    See Also:</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-252" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-252"></a><span class="sd">        - [Grammar.generate_one][SRToolkit.utils.grammar.grammar.Grammar.generate_one]: sample an</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-253" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-253"></a><span class="sd">          expression, retrying after dead ends.</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-254" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-254"></a>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-255" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-255"></a><span class="sd">    Examples:</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-256" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-256"></a><span class="sd">        &gt;&gt;&gt; from SRToolkit.utils.grammar import Grammar, Rule</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-257" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-257"></a><span class="sd">        &gt;&gt;&gt; g = Grammar()</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-258" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-258"></a><span class="sd">        &gt;&gt;&gt; g.add_rule(Rule("E", ["x"]))</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-259" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-259"></a><span class="sd">        &gt;&gt;&gt; g.start_derivation("E").generate()</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-260" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-260"></a><span class="sd">        ['x']</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-261" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-261"></a><span class="sd">    """</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-262" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-262"></a>    <span class="n">steps</span> <span class="o">=</span> <span class="mi">0</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-263" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-263"></a>    <span class="k">while</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">complete</span><span class="p">:</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-264" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-264"></a>        <span class="k">if</span> <span class="n">steps</span> <span class="o">&gt;=</span> <span class="n">max_steps</span> <span class="o">&gt;=</span> <span class="mi">0</span><span class="p">:</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-265" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-265"></a>            <span class="k">raise</span> <span class="n">DerivationError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Derivation did not complete within max_steps=</span><span class="si">{</span><span class="n">max_steps</span><span class="si">}</span><span class="s2"> steps."</span><span class="p">)</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-266" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-266"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">sample</span><span class="p">(</span><span class="n">rng</span><span class="p">)</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-267" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-267"></a>        <span class="n">steps</span> <span class="o">+=</span> <span class="mi">1</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-268" name="SRToolkit.utils.grammar.derivation.Derivation.generate--source--__codelineno-0-268"></a>    <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">to_token_list</span><span class="p">()</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
@@ -4793,23 +4855,23 @@ negative value means unlimited.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>SRToolkit/utils/grammar/derivation.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.to_token_list--source--__codelineno-0-266">266</a></span>
-<span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.to_token_list--source--__codelineno-0-267">267</a></span>
-<span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.to_token_list--source--__codelineno-0-268">268</a></span>
-<span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.to_token_list--source--__codelineno-0-269">269</a></span>
-<span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.to_token_list--source--__codelineno-0-270">270</a></span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.to_token_list--source--__codelineno-0-270">270</a></span>
 <span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.to_token_list--source--__codelineno-0-271">271</a></span>
 <span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.to_token_list--source--__codelineno-0-272">272</a></span>
 <span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.to_token_list--source--__codelineno-0-273">273</a></span>
-<span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.to_token_list--source--__codelineno-0-274">274</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.utils.grammar.derivation.Derivation.to_token_list--source--__codelineno-0-266" name="SRToolkit.utils.grammar.derivation.Derivation.to_token_list--source--__codelineno-0-266"></a><span class="k">def</span><span class="w"> </span><span class="nf">to_token_list</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.to_token_list--source--__codelineno-0-267" name="SRToolkit.utils.grammar.derivation.Derivation.to_token_list--source--__codelineno-0-267"></a><span class="w">    </span><span class="sd">"""Return the tokens of the completed expression, left to right.</span>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.to_token_list--source--__codelineno-0-268" name="SRToolkit.utils.grammar.derivation.Derivation.to_token_list--source--__codelineno-0-268"></a>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.to_token_list--source--__codelineno-0-269" name="SRToolkit.utils.grammar.derivation.Derivation.to_token_list--source--__codelineno-0-269"></a><span class="sd">    Raises:</span>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.to_token_list--source--__codelineno-0-270" name="SRToolkit.utils.grammar.derivation.Derivation.to_token_list--source--__codelineno-0-270"></a><span class="sd">        RuntimeError: If the derivation is not complete.</span>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.to_token_list--source--__codelineno-0-271" name="SRToolkit.utils.grammar.derivation.Derivation.to_token_list--source--__codelineno-0-271"></a><span class="sd">    """</span>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.to_token_list--source--__codelineno-0-272" name="SRToolkit.utils.grammar.derivation.Derivation.to_token_list--source--__codelineno-0-272"></a>    <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">complete</span><span class="p">:</span>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.to_token_list--source--__codelineno-0-273" name="SRToolkit.utils.grammar.derivation.Derivation.to_token_list--source--__codelineno-0-273"></a>        <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span><span class="s2">"Derivation is not yet complete."</span><span class="p">)</span>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.to_token_list--source--__codelineno-0-274" name="SRToolkit.utils.grammar.derivation.Derivation.to_token_list--source--__codelineno-0-274"></a>    <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">to_parse_tree</span><span class="p">()</span><span class="o">.</span><span class="n">to_token_list</span><span class="p">()</span>
+<span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.to_token_list--source--__codelineno-0-274">274</a></span>
+<span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.to_token_list--source--__codelineno-0-275">275</a></span>
+<span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.to_token_list--source--__codelineno-0-276">276</a></span>
+<span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.to_token_list--source--__codelineno-0-277">277</a></span>
+<span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.to_token_list--source--__codelineno-0-278">278</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.utils.grammar.derivation.Derivation.to_token_list--source--__codelineno-0-270" name="SRToolkit.utils.grammar.derivation.Derivation.to_token_list--source--__codelineno-0-270"></a><span class="k">def</span><span class="w"> </span><span class="nf">to_token_list</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.to_token_list--source--__codelineno-0-271" name="SRToolkit.utils.grammar.derivation.Derivation.to_token_list--source--__codelineno-0-271"></a><span class="w">    </span><span class="sd">"""Return the tokens of the completed expression, left to right.</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.to_token_list--source--__codelineno-0-272" name="SRToolkit.utils.grammar.derivation.Derivation.to_token_list--source--__codelineno-0-272"></a>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.to_token_list--source--__codelineno-0-273" name="SRToolkit.utils.grammar.derivation.Derivation.to_token_list--source--__codelineno-0-273"></a><span class="sd">    Raises:</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.to_token_list--source--__codelineno-0-274" name="SRToolkit.utils.grammar.derivation.Derivation.to_token_list--source--__codelineno-0-274"></a><span class="sd">        RuntimeError: If the derivation is not complete.</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.to_token_list--source--__codelineno-0-275" name="SRToolkit.utils.grammar.derivation.Derivation.to_token_list--source--__codelineno-0-275"></a><span class="sd">    """</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.to_token_list--source--__codelineno-0-276" name="SRToolkit.utils.grammar.derivation.Derivation.to_token_list--source--__codelineno-0-276"></a>    <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">complete</span><span class="p">:</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.to_token_list--source--__codelineno-0-277" name="SRToolkit.utils.grammar.derivation.Derivation.to_token_list--source--__codelineno-0-277"></a>        <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span><span class="s2">"Derivation is not yet complete."</span><span class="p">)</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.to_token_list--source--__codelineno-0-278" name="SRToolkit.utils.grammar.derivation.Derivation.to_token_list--source--__codelineno-0-278"></a>    <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">to_parse_tree</span><span class="p">()</span><span class="o">.</span><span class="n">to_token_list</span><span class="p">()</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
@@ -4854,11 +4916,7 @@ negative value means unlimited.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>SRToolkit/utils/grammar/derivation.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-276">276</a></span>
-<span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-277">277</a></span>
-<span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-278">278</a></span>
-<span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-279">279</a></span>
-<span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-280">280</a></span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-280">280</a></span>
 <span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-281">281</a></span>
 <span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-282">282</a></span>
 <span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-283">283</a></span>
@@ -4866,19 +4924,23 @@ negative value means unlimited.</p>
 <span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-285">285</a></span>
 <span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-286">286</a></span>
 <span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-287">287</a></span>
-<span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-288">288</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-276" name="SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-276"></a><span class="k">def</span><span class="w"> </span><span class="nf">to_parse_tree</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">ParseTree</span><span class="p">:</span>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-277" name="SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-277"></a><span class="w">    </span><span class="sd">"""Return the parse tree of the completed derivation, rooted at the start symbol.</span>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-278" name="SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-278"></a>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-279" name="SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-279"></a><span class="sd">    Raises:</span>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-280" name="SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-280"></a><span class="sd">        RuntimeError: If the derivation is not complete.</span>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-281" name="SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-281"></a>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-282" name="SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-282"></a><span class="sd">    See Also:</span>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-283" name="SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-283"></a><span class="sd">        - [Grammar.validate][SRToolkit.utils.grammar.grammar.Grammar.validate]: check a parse tree</span>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-284" name="SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-284"></a><span class="sd">          against a grammar.</span>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-285" name="SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-285"></a><span class="sd">    """</span>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-286" name="SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-286"></a>    <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">complete</span><span class="p">:</span>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-287" name="SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-287"></a>        <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span><span class="s2">"Derivation is not yet complete."</span><span class="p">)</span>
-<a id="SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-288" name="SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-288"></a>    <span class="k">return</span> <span class="n">ParseTree</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_root</span><span class="p">)</span>
+<span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-288">288</a></span>
+<span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-289">289</a></span>
+<span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-290">290</a></span>
+<span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-291">291</a></span>
+<span class="normal"><a href="#SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-292">292</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-280" name="SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-280"></a><span class="k">def</span><span class="w"> </span><span class="nf">to_parse_tree</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">ParseTree</span><span class="p">:</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-281" name="SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-281"></a><span class="w">    </span><span class="sd">"""Return the parse tree of the completed derivation, rooted at the start symbol.</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-282" name="SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-282"></a>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-283" name="SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-283"></a><span class="sd">    Raises:</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-284" name="SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-284"></a><span class="sd">        RuntimeError: If the derivation is not complete.</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-285" name="SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-285"></a>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-286" name="SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-286"></a><span class="sd">    See Also:</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-287" name="SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-287"></a><span class="sd">        - [Grammar.validate][SRToolkit.utils.grammar.grammar.Grammar.validate]: check a parse tree</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-288" name="SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-288"></a><span class="sd">          against a grammar.</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-289" name="SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-289"></a><span class="sd">    """</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-290" name="SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-290"></a>    <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">complete</span><span class="p">:</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-291" name="SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-291"></a>        <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span><span class="s2">"Derivation is not yet complete."</span><span class="p">)</span>
+<a id="SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-292" name="SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree--source--__codelineno-0-292"></a>    <span class="k">return</span> <span class="n">ParseTree</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_root</span><span class="p">)</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>

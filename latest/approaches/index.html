@@ -1730,6 +1730,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#approach-gp" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        GeneticProgramming
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#approach-edhie" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3185,6 +3196,8 @@
       
         
       
+        
+      
     
     
     
@@ -3280,6 +3293,34 @@
     
   
     ProGED
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../references/approaches/GP/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    GP
   
 
     
@@ -3706,6 +3747,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#approach-gp" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        GeneticProgramming
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#approach-edhie" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3794,6 +3846,13 @@ differently.</p>
 <td>Samples expressions from a probabilistic grammar</td>
 <td>Native</td>
 <td>Endorsed</td>
+<td>In the library</td>
+</tr>
+<tr>
+<td><a href="#approach-gp">GeneticProgramming</a></td>
+<td>Evolves a population of expression trees</td>
+<td>Textbook</td>
+<td>–</td>
 <td>In the library</td>
 </tr>
 <tr>
@@ -3893,6 +3952,65 @@ search.</p>
 </details>
 <p>In a paper, write "ProGED as implemented in SRToolkit", with the version you used, and cite both the
 paper above and <a class="autorefs autorefs-internal" title="Citing SRToolkit" href="../citations/#cite-srtoolkit">SRToolkit</a>.</p>
+<h3 id="approach-gp">GeneticProgramming</h3>
+<p>Evolves a population of expression trees. Expressions with a lower error are more likely to become
+parents, and crossover and mutation of their subtrees make the next generation. Most steps can be
+changed with an option, and a subclass can replace or add operations.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Class</td>
+<td><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;GeneticProgramming&lt;/span&gt;" href="../references/approaches/GP/#SRToolkit.approaches.GP.GeneticProgramming">GeneticProgramming</a></td>
+</tr>
+<tr>
+<td>Book</td>
+<td><a class="autorefs autorefs-internal" title="Genetic programming" href="../citations/#cite-gp">Koza (1992)</a></td>
+</tr>
+<tr>
+<td>Fidelity</td>
+<td>Textbook</td>
+</tr>
+<tr>
+<td>Authors</td>
+<td>–</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Same as in the book:</strong> generations of 500 expressions, subtree crossover with probability 0.9 that
+prefers operators and functions over leaves, and trees at most 17 levels high; a child over the limit
+is replaced by its parent.</p>
+<p><strong>Main differences</strong>, each with the option that gives the book's version:</p>
+<ul>
+<li><em>Constants</em> are fitted by SRToolkit. In the book they are random numbers that only crossover moves
+  around: <code>constants="evolve"</code>.</li>
+<li><em>The first population</em> is sampled from the task's grammar instead of built by ramped half-and-half:
+  <code>init="half_and_half"</code>.</li>
+<li><em>Parents</em> are chosen by tournaments of 7 instead of in proportion to their fitness:
+  <code>selection="roulette"</code>.</li>
+<li><em>Mutation</em> is the operation in 10% of the draws, in which the book copies a parent instead:
+  <code>p_subtree_mutation=0</code>.</li>
+<li><em>The best expression</em> always stays in the population: <code>elites=0</code>.</li>
+</ul>
+<details class="note">
+<summary>Implementation differences</summary>
+<ul>
+<li>Functions are not protected: an expression that is undefined on the data, e.g. through a
+  division by zero, is not scored and counts as the worst.</li>
+<li>An expression that was evaluated before keeps its error and does not use up the budget.</li>
+<li>Children that break the task's required constraints are skipped, by default those with more
+  than 8 constants.</li>
+<li>Half-and-half draws the depth and the kind of each tree at random. The book makes equally many
+  of each.</li>
+</ul>
+</details>
+<p>In a paper, write "genetic programming as implemented in SRToolkit", with the version and the options
+you used, and cite both the book above and <a class="autorefs autorefs-internal" title="Citing SRToolkit" href="../citations/#cite-srtoolkit">SRToolkit</a>.</p>
 <h3 id="approach-edhie">EDHiE</h3>
 <p>Trains a hierarchical variational autoencoder (HVAE) on expressions sampled from the task's grammar,
 so that similar expressions lie close together in its latent space. A genetic algorithm then searches
