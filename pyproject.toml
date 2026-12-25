@@ -95,6 +95,7 @@ ignore-one-line-docstrings = true
 "tests/**" = ["D", "DOC"]
 "scripts/**" = ["D", "DOC"]
 "examples/**" = ["D", "DOC"]
+"bundles/**/test_*.py" = ["D", "DOC"]
 "docs/**" = ["D", "DOC"]
 "setup.py" = ["D", "DOC"]
 # Overridden constraint methods inherit their docstrings from GrammarConstraint.
