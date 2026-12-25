@@ -24,7 +24,7 @@ from SRToolkit.approaches.EDHiE import EDHiE, _LICrossover  # noqa: E402
 from SRToolkit.dataset.background_knowledge import BackgroundKnowledge  # noqa: E402
 from SRToolkit.evaluation import Evaluator  # noqa: E402
 from SRToolkit.evaluation.results import Results  # noqa: E402
-from SRToolkit.utils.expression_constraints import MaxConstants, MaxTokens, RequiredVariables  # noqa: E402
+from SRToolkit.utils.expression_constraints import MaxConstants, MaxTreeSize, RequiredVariables  # noqa: E402
 from SRToolkit.utils.expression_tree import tokens_to_tree  # noqa: E402
 from SRToolkit.utils.grammar.grammar import Grammar, Rule  # noqa: E402
 from SRToolkit.utils.settings import Settings  # noqa: E402
@@ -71,7 +71,7 @@ def _products_bk(lib=None):
 
 @pytest.mark.parametrize(
     "max_length, constraints, expected",
-    [(3, lambda lib: (), {_P1, _P2}), (10, lambda lib: (_set_up(MaxTokens(1), lib),), {_P1})],
+    [(3, lambda lib: (), {_P1, _P2}), (10, lambda lib: (_set_up(MaxTreeSize(1), lib),), {_P1})],
     ids=["length-cap", "constraint"],
 )
 def test_training_expressions_keep_short_valid_samples(max_length, constraints, expected):
@@ -119,7 +119,7 @@ def test_training_expressions_from_symbol_library_are_unique():
         warnings.simplefilter("error", UserWarning)
         expressions = approach.training_expressions(BackgroundKnowledge(lib), ())
     assert len({tuple(e) for e in expressions}) == 30 == len(expressions)
-    assert all(len(e) <= 10 for e in expressions)
+    assert all(sum(t not in "()" for t in e) <= 10 for e in expressions)
     allowed = set(lib.symbols2index()) | {"(", ")"}
     assert {t for e in expressions for t in e} <= allowed
 
@@ -187,7 +187,7 @@ def test_adapt_trains_and_keeps_scope_once():
     # A reused instance must train again for the next task, not keep this model.
     lib = _lib()
     approach = _trainer(training_seed=1)
-    approach.adapt(np.empty((0, 9)), BackgroundKnowledge(lib), (_set_up(MaxTokens(10), lib),))
+    approach.adapt(np.empty((0, 9)), BackgroundKnowledge(lib), (_set_up(MaxTreeSize(10), lib),))
     assert approach.model is not None
     assert approach.adaptation_scope == "once"
 
@@ -301,7 +301,7 @@ def _evaluator(**kwargs):
         symbol_library=_lib(),
         budget=30,
         success_threshold=-1,
-        required_constraints=[MaxTokens(7)],
+        required_constraints=[MaxTreeSize(7)],
         **kwargs,
     )
 
@@ -419,7 +419,7 @@ def _rejecting_evaluator(**kwargs):
         symbol_library=_lib(),
         budget=30,
         success_threshold=-1,
-        required_constraints=[MaxTokens(0)],  # rejects everything
+        required_constraints=[MaxTreeSize(0)],  # rejects everything
         **kwargs,
     )
 
@@ -843,7 +843,7 @@ _SESSION = textwrap.dedent(
         lib = SymbolLibrary.from_symbol_list(["+", "*", "C"], num_variables=2)
         approach = EDHiE(latent_size=8, max_expression_length=10, population_size=10, verbose=False,
                          weights_path=weights)  # a fresh object each session
-        # No MaxTokens: with it the tiny model runs out of new expressions before the budget.
+        # No MaxTreeSize: with it the tiny model runs out of new expressions before the budget.
         se = Evaluator(X, X[:, 0], symbol_library=lib, budget=40, seed=0, success_threshold=-1,
                           checkpoint=checkpoint, resume=resume, snapshot_interval=snapshot_interval)
         for n in signals:
@@ -863,9 +863,9 @@ _SESSION = textwrap.dedent(
         session(weights, checkpoint, resume=mode == "resume", signals=signals).close()
     """
 )
-# Inside a step: with seed 0, steps end after evaluations ..., 21, 22, 24, ... (most generations evaluate
-# one new expression and look up the rest), so the step with the 23rd evaluation also does the 24th.
-_N = 23
+# Inside a step: with seed 0, steps end after evaluations ..., 22, 23, 25, ... (most generations evaluate
+# one new expression and look up the rest), so the step with the 24th evaluation also does the 25th.
+_N = 24
 
 
 def _session(*args, **kwargs):

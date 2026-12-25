@@ -90,7 +90,7 @@ class EDHiE(Approach):
         latent_size: Dimension of the HVAE latent space. Ignored with ``weights_path``: the file
             fixes the architecture, also for a later ``adapt``.
         num_expressions: Number of training expressions; at least ``batch_size``.
-        max_expression_length: Longest expression, in tokens, both for training and for decoding in
+        max_expression_length: Longest expression, in symbols without brackets, both for training and for decoding in
             the search (also with ``weights_path``); a longer decoded tree is proposed as ``None``.
         only_unique_expressions: Train on distinct expressions while the grammar yields new ones
             (see [training_expressions][SRToolkit.approaches.EDHiE.EDHiE.training_expressions]).
@@ -213,7 +213,7 @@ class EDHiE(Approach):
         Raises:
             ValueError: If ``max_training_skips`` sampled expressions in a row break a required
                 constraint, or the grammar cannot produce expressions of at most
-                ``max_expression_length`` tokens.
+                ``max_expression_length`` symbols.
         """
         # Seed this training only: the global states are restored afterwards, so later unseeded
         # searches stay random.
@@ -252,7 +252,7 @@ class EDHiE(Approach):
         """Sample the expressions the HVAE is trained on.
 
         Samples from [sampling_grammar][SRToolkit.dataset.background_knowledge.BackgroundKnowledge.sampling_grammar]
-        and keeps those of at most ``max_expression_length`` tokens that pass the pre-checks of
+        and keeps those of at most ``max_expression_length`` symbols that pass the pre-checks of
         ``required_constraints``. With ``only_unique_expressions``, they are distinct until
         ``max_training_skips`` kept samples in a row are repeats; then repeats fill the rest, with a
         warning. Not seeded: use ``adapt`` with ``training_seed`` for a reproducible set.
@@ -267,7 +267,7 @@ class EDHiE(Approach):
         Raises:
             ValueError: If ``max_training_skips`` samples in a row break a required constraint
                 (too long samples are dropped and do not count), or if the grammar cannot produce
-                expressions of at most ``max_expression_length`` tokens.
+                expressions of at most ``max_expression_length`` symbols.
         """
         grammar = background_knowledge.sampling_grammar()
         symbol_library = background_knowledge.symbol_library
@@ -290,7 +290,7 @@ class EDHiE(Approach):
             except RuntimeError as error:  # every derivation in a row was too long
                 raise ValueError(
                     f"[EDHiE] The grammar cannot produce expressions of at most max_expression_length="
-                    f"{self.max_expression_length} tokens."
+                    f"{self.max_expression_length} symbols."
                 ) from error
             for expr in batch:
                 # The HVAE's vocabulary has only the library's symbols, so labelled constants become bare.
@@ -405,7 +405,7 @@ class EDHiE(Approach):
         See [ask][SRToolkit.approaches.approach.Approach.ask]. Each individual is proposed as the first of
         these that applies:
 
-        1. ``None`` if it decodes to no tree or to more than ``max_expression_length`` tokens;
+        1. ``None`` if it decodes to no tree or to more than ``max_expression_length`` symbols;
         2. a skip ``"evaluated"`` if its expression was evaluated before or proposed for evaluation
            earlier in this generation (compared by
            [stored_tokens][SRToolkit.evaluation.evaluator.Evaluator.stored_tokens]);

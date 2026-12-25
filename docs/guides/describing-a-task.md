@@ -134,11 +134,11 @@ The built-in constraints:
 
 | Constraint | Requires |
 |---|---|
-| [MaxTokens][SRToolkit.utils.expression_constraints.MaxTokens], [MaxTreeSize][SRToolkit.utils.expression_constraints.MaxTreeSize], [MaxTreeDepth][SRToolkit.utils.expression_constraints.MaxTreeDepth] | a limit on the expression's length, number of nodes or depth |
+| [MaxTreeSize][SRToolkit.utils.expression_constraints.MaxTreeSize], [MaxTreeDepth][SRToolkit.utils.expression_constraints.MaxTreeDepth] | a limit on the number of symbols (brackets not counted) or on the depth of the expression tree |
 | [MaxConstants][SRToolkit.utils.expression_constraints.MaxConstants] | at most this many free constants |
 | [MaxSymbolCount][SRToolkit.utils.expression_constraints.MaxSymbolCount] | a symbol, or a group of symbols, at most this often |
 | [NoNesting][SRToolkit.utils.expression_constraints.NoNesting] | no symbol of a group inside another of the group (e.g. no `sin(sin(...))`) |
-| [RequiredVariables][SRToolkit.utils.expression_constraints.RequiredVariables] | the given variables occur in the expression |
+| [RequiredVariables][SRToolkit.utils.expression_constraints.RequiredVariables] | the given variables occur in the expression; with `max_size`, also a limit on the number of symbols |
 | [ConsistentUnits][SRToolkit.utils.expression_constraints.ConsistentUnits] | dimensional consistency, with the target's unit |
 | [OutputBounds][SRToolkit.utils.expression_constraints.OutputBounds] | the fitted model's output stays within bounds at given points |
 

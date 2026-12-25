@@ -44,8 +44,8 @@ from SRToolkit.evaluation.results import Results
 from SRToolkit.utils.expression import Expression
 from SRToolkit.utils.expression_constraints import (
     MaxConstants,
-    MaxTokens,
     MaxTreeDepth,
+    MaxTreeSize,
     NoNesting,
     RequiredVariables,
 )
@@ -556,11 +556,11 @@ class TestDatasetInit:
             ({"max_constants": 3}, [MaxConstants(3)]),
             ({"max_constants": -1}, []),
             ({"max_constants": 0}, [MaxConstants(0)]),
-            ({"max_expr_length": 10}, [MaxConstants(8), MaxTokens(10)]),
+            ({"max_expr_length": 10}, [MaxConstants(8), MaxTreeSize(10)]),
             ({"max_expr_length": -1}, [MaxConstants(8)]),
             ({"required_constraints": [MaxConstants(5)]}, [MaxConstants(5)]),
             ({"max_constants": 5, "required_constraints": [MaxConstants(5)]}, [MaxConstants(5)]),
-            ({"max_expr_length": -3, "required_constraints": [MaxTokens(4)]}, [MaxConstants(8), MaxTokens(4)]),
+            ({"max_expr_length": -3, "required_constraints": [MaxTreeSize(4)]}, [MaxConstants(8), MaxTreeSize(4)]),
             ({"required_constraints": [NoNesting("sin")]}, [NoNesting("sin"), MaxConstants(8)]),
         ],
         ids=[
@@ -603,7 +603,7 @@ class TestDatasetInit:
             ({"X": np.zeros((6, 3))}, r"\bX\b"),
             ({"budget": 0}, "proposed"),
             ({"max_constants": 3, "required_constraints": [MaxConstants(5)]}, "max_constants"),
-            ({"max_expr_length": 3, "required_constraints": [MaxTokens(4)]}, "max_expr_length"),
+            ({"max_expr_length": 3, "required_constraints": [MaxTreeSize(4)]}, "max_expr_length"),
             ({"settings": Settings(evaluator={"max_constants": 3})}, "max_constants"),
             ({"settings": Settings(evaluator={"max_expr_length": 3})}, "max_expr_length"),
             ({"ground_truth": np.array(_GT)}, "ground_truth"),
@@ -655,7 +655,7 @@ class TestDatasetInit:
     @pytest.mark.parametrize(
         "kwargs, match",
         [
-            ({"required_constraints": ["MaxTokens"]}, "required_constraints"),
+            ({"required_constraints": ["MaxTreeSize"]}, "required_constraints"),
             ({"settings": {"evaluator": {}}}, "settings"),
             ({"ranking_resample": "yes"}, "ranking_resample"),
             ({"ground_truth": 5}, "ground_truth"),

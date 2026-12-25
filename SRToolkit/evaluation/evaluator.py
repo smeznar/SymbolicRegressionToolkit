@@ -151,7 +151,7 @@ library on its own copies, so the instances passed in are not changed.
   ``"ok"`` score. The first failure gives ``"rejected"`` with the ``status_detail``
   ``"<ClassName>: <message>"``, e.g. ``"MaxConstants: 9 constants, limit 8"``, and the later checks
   of that stage are not run. The settings ``evaluator.max_constants`` (default 8) and
-  ``evaluator.max_expr_length`` add a ``MaxConstants`` and a ``MaxTokens`` in front of the list,
+  ``evaluator.max_expr_length`` add a ``MaxConstants`` and a ``MaxTreeSize`` in front of the list,
   unless a negative setting disables them or the list already has one of that class (a setting
   changed from its default to another limit than the listed one raises ``ValueError``), so ``[]``
   still allows at most 8 constants.
@@ -249,7 +249,7 @@ it with ``resume=True``. A resume must match the saved run in:
 
 - the data, ranking, symbols, ground truth and seed;
 - the constraints (``evaluator.max_constants`` and ``evaluator.max_expr_length`` are compared as
-  the ``MaxConstants`` / ``MaxTokens`` they add to the required constraints);
+  the ``MaxConstants`` / ``MaxTreeSize`` they add to the required constraints);
 - ``default_constant``, ``constant_bounds``, ``samplers`` and the ground truth's specs (compared
   in any order);
 - ``budget`` and ``success_threshold``, which only
@@ -339,7 +339,7 @@ from SRToolkit.utils.expression_compiler import compile_expr
 from SRToolkit.utils.expression_constraints import (
     ExpressionConstraint,
     MaxConstants,
-    MaxTokens,
+    MaxTreeSize,
     _set_up_copy,
     _validate_limit,
 )
@@ -467,14 +467,14 @@ def _as_constraint_tuple(constraints: Any, name: str) -> tuple[ExpressionConstra
 def _add_limit_constraints(
     constraints: tuple[ExpressionConstraint, ...], limits: Mapping[str, Any]
 ) -> tuple[ExpressionConstraint, ...]:
-    # MaxConstants then MaxTokens from the max_constants / max_expr_length settings (negative = none),
+    # MaxConstants then MaxTreeSize from the max_constants / max_expr_length settings (negative = none),
     # followed by the given constraints. A setting adds nothing when the list already has a
     # constraint of its class; a given non-negative setting with a different limit is a ValueError.
     built: list[ExpressionConstraint] = []
-    for key, cls in (("max_constants", MaxConstants), ("max_expr_length", MaxTokens)):
+    for key, cls in (("max_constants", MaxConstants), ("max_expr_length", MaxTreeSize)):
         value = _validate_limit(limits.get(key, getattr(EvaluatorSettings(), key)), key, allow_negative=True)
-        # cls is MaxConstants or MaxTokens, so every listed constraint has a limit.
-        listed = cast(list[MaxConstants | MaxTokens], [c for c in constraints if isinstance(c, cls)])
+        # cls is MaxConstants or MaxTreeSize, so every listed constraint has a limit.
+        listed = cast(list[MaxConstants | MaxTreeSize], [c for c in constraints if isinstance(c, cls)])
         if not listed:
             if value >= 0:
                 built.append(cls(value))
@@ -586,9 +586,9 @@ class Evaluator:
             [EvalResult.dataset_name][SRToolkit.utils.types.EvalResult].
         required_constraints: [ExpressionConstraint][SRToolkit.utils.expression_constraints.ExpressionConstraint]s
             every evaluated expression must satisfy. ``None``: none, apart from the
-            ``MaxConstants`` (default 8) and ``MaxTokens`` the settings ``evaluator.max_constants``
+            ``MaxConstants`` (default 8) and ``MaxTreeSize`` the settings ``evaluator.max_constants``
             and ``evaluator.max_expr_length`` add in front. A listed ``MaxConstants`` or
-            ``MaxTokens`` replaces the one from its setting, unless that setting is set to another
+            ``MaxTreeSize`` replaces the one from its setting, unless that setting is set to another
             value than its default and differs from the listed limit: that raises ``ValueError``.
         advisory_constraints: Constraints whose failed checks are recorded in each model's
             ``advisory_violations`` without changing its error.
@@ -1347,7 +1347,7 @@ class Evaluator:
     def required_constraints(self) -> tuple[ExpressionConstraint, ...]:
         """The set-up copies of the required constraints, in the order they are checked.
 
-        The ``MaxConstants`` and ``MaxTokens`` added by the settings (if any) come first. Passing
+        The ``MaxConstants`` and ``MaxTreeSize`` added by the settings (if any) come first. Passing
         this tuple back as ``required_constraints`` with the same settings gives the same ones.
         """
         return self._required_constraints

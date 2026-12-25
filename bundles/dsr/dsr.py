@@ -13,8 +13,7 @@ risk-seeking policy gradient)::
 
 The symbols and the constraints come from the task; its reference grammar is not used. These
 constraints exclude symbols while an expression is written: ``MaxConstants``, ``MaxSymbolCount``,
-``MaxTokens`` (without counting brackets), ``MaxTreeDepth``, ``MaxTreeSize``, ``NoNesting`` and
-``RequiredVariables``. The other required constraints, custom ones included, are checked on the
+``MaxTreeDepth``, ``MaxTreeSize``, ``NoNesting`` and ``RequiredVariables``. The other required constraints, custom ones included, are checked on the
 finished expression: one that fails is skipped and gets the reward 0. Other advisory constraints are
 ignored.
 
@@ -50,7 +49,6 @@ from SRToolkit.utils.expression_constraints import (
     ExpressionConstraint,
     MaxConstants,
     MaxSymbolCount,
-    MaxTokens,
     MaxTreeDepth,
     MaxTreeSize,
     NoNesting,
@@ -127,9 +125,8 @@ class DSR(Approach):
             same reward at every symbol.
         hidden_size: Units of the LSTM, the recurrent network.
         max_length: Largest number of symbols in an expression, brackets not counted. ``None`` for the
-            task's limit (``MaxTreeSize`` or ``MaxTokens``), or 64 if it has none. If both are given,
-            the smaller holds. ``MaxTokens`` also counts brackets, so an expression can still break it;
-            prefer ``MaxTreeSize``.
+            task's limit (``MaxTreeSize`` or the ``max_size`` of ``RequiredVariables``), or 64 if it
+            has none. If several are given, the smallest holds.
         max_constants: Largest number of free constants in an expression. ``None`` for the task's limit
             (``MaxConstants``), or 8 if it has none. If both are given, the smaller holds.
         use_advisory: Whether to follow the task's advisory constraints too, not only the required
@@ -239,8 +236,9 @@ class DSR(Approach):
             limits = [c.limit for c in constraints if isinstance(c, kinds)]  # type: ignore[attr-defined]
             return min([*limits, *([] if own is None else [own])], default=fallback)
 
-        # An expression has at least as many tokens as symbols, so MaxTokens limits the symbols too.
-        self._max_length = max(1, smallest((MaxTreeSize, MaxTokens), self.max_length, _MAX_LENGTH))
+        max_length = smallest((MaxTreeSize,), self.max_length, _MAX_LENGTH)
+        sizes = [c.max_size for c in constraints if isinstance(c, RequiredVariables) and c.max_size is not None]
+        self._max_length = max(1, min([max_length, *sizes]))
         self._soft_length = (min(10, self._max_length / 2), 5) if self.soft_length == "auto" else self.soft_length
         self._max_depth = smallest((MaxTreeDepth,), None, self._max_length)
         max_constants = smallest((MaxConstants,), self.max_constants, _MAX_CONSTANTS)

@@ -29,7 +29,7 @@ the file (about 8 s: simplify and the Hypothesis tests dominate).
 - success_threshold None takes the ranking's default; negative never stops; equal does not. → `success_threshold_default_negative_and_equal`
 - RMSE without y scores against y generated from ground_truth. → `rmse_generates_y_from_ground_truth`
 - Ranking setup gets ground truth, bk, settings and the seed (ranking_seed wins). → `ranking_setup_gets_task_facts_and_settings`
-- Settings add MaxConstants / MaxTokens first unless off or listed. → `required_constraints_prefix`
+- Settings add MaxConstants / MaxTreeSize first unless off or listed. → `required_constraints_prefix`
 - The background knowledge is built from the arguments. → `background_knowledge_built_from_arguments`
 - samplers takes (low, high) pairs, as BackgroundKnowledge does. → `sampler_pairs_accepted`
 - A constraint set is copied and set up on the evaluator's library. → `constraints_are_set_up_copies`

@@ -16,7 +16,7 @@ from SRToolkit.evaluation import Evaluator
 from SRToolkit.evaluation.callbacks import Callback
 from SRToolkit.evaluation.results import Results
 from SRToolkit.utils import expression
-from SRToolkit.utils.expression_constraints import MaxTokens, MaxTreeDepth
+from SRToolkit.utils.expression_constraints import MaxTreeDepth, MaxTreeSize
 from SRToolkit.utils.expression_tree import tokens_to_tree
 from SRToolkit.utils.grammar.constraints import MaxDepth
 from SRToolkit.utils.grammar.grammar import Grammar, Rule
@@ -187,11 +187,11 @@ class TestAdapt:
     )
     def test_adapt_samples_like_the_sampling_grammar(self, reference, expected_grammar):
         """adapt samples from the reference or the generic library grammar. (clause)"""
-        required = MaxTokens(1)  # constraints do not shape the sampling grammar (detail)
+        required = MaxTreeSize(1)  # constraints do not shape the sampling grammar (detail)
         required.setup(_lib())
         adapted = ProGED()
         adapted.adapt(
-            _X, BackgroundKnowledge(_lib(), constraints=[MaxTokens(1)], reference_grammar=reference), (required,)
+            _X, BackgroundKnowledge(_lib(), constraints=[MaxTreeSize(1)], reference_grammar=reference), (required,)
         )
         expected = _samples(ProGED(expected_grammar), _ev(), 7, 20)
         assert _samples(adapted, _ev(), 7, 20) == expected
@@ -260,7 +260,7 @@ class TestAsk:
 
     def test_ask_marks_constraint_breaker(self):
         """A pre-check breaker is the skip 'rejected'. (clause)"""
-        se = _ev(required_constraints=[MaxTokens(2)])
+        se = _ev(required_constraints=[MaxTreeSize(2)])
         approach = ProGED(_g("E -> 'X_0' '+' 'X_0' [1.0]"))
         (candidate,) = approach.ask(se, approach.start(se, seed=0))
         assert (list(candidate.expr.tokens), candidate.skip) == (["X_0", "+", "X_0"], "rejected")
@@ -312,7 +312,7 @@ class TestAsk:
 
     def test_ask_evaluated_repeat_that_breaks_constraint_is_evaluated_skip(self):
         """A repeat that also breaks a constraint is the skip 'evaluated'. (detail)"""
-        se = _ev(required_constraints=[MaxTokens(2)])
+        se = _ev(required_constraints=[MaxTreeSize(2)])
         se.evaluate_expr(["X_0", "+", "X_0"])
         approach = ProGED(_g("E -> 'X_0' '+' 'X_0' [1.0]"))
         (candidate,) = approach.ask(se, approach.start(se, seed=0))
@@ -329,11 +329,11 @@ class TestAsk:
 
     @pytest.mark.parametrize(
         "required_constraints, skip",
-        [(None, None), ([MaxTokens(50)], "rejected")],
-        ids=["no-constraint", "max-tokens-rejects"],
+        [(None, None), ([MaxTreeSize(50)], "rejected")],
+        ids=["no-constraint", "max-tree-size-rejects"],
     )
     def test_ask_proposes_long_samples(self, required_constraints, skip):
-        """A 51-token sample is proposed, not redrawn; MaxTokens(50) rejects it. (regression)"""
+        """A 51-token sample is proposed, not redrawn; MaxTreeSize(50) rejects it. (regression)"""
         se = _ev(required_constraints=required_constraints)
         approach = ProGED(_LONG_GRAMMAR)
         (candidate,) = approach.ask(se, approach.start(se, seed=0))
@@ -359,7 +359,7 @@ class TestRun:
 
     def test_rejected_samples_are_never_evaluated(self):
         """Constraint breakers are skipped, so none is among the models. (clause)"""
-        se = _ev(budget=5, skips=50, required_constraints=[MaxTokens(2)])
+        se = _ev(budget=5, skips=50, required_constraints=[MaxTreeSize(2)])
         grammar = _g("E -> E '+' 'X_0' [0.5] | 'X_0' '+' 'X_0' [0.5]")
         ProGED(grammar).search(se, seed=0)
         assert (se.stop_reason, se.skips, se.models) == ("max_consecutive_skips", {"rejected": 50}, [])

@@ -248,7 +248,7 @@ class Benchmark:
             reference_grammar: A grammar an approach may start from, as for ``Dataset``.
             max_constants: Limit on free constants, as for ``Dataset`` (negative: no limit;
                 ``None``: 8, unless ``required_constraints`` lists a ``MaxConstants``).
-            max_expr_length: Limit on tokens, as for ``Dataset`` (negative or ``None``: no limit).
+            max_expr_length: Limit on symbols, as for ``Dataset`` (negative or ``None``: no limit).
             required_constraints: Further constraints every expression must satisfy, as for
                 ``Dataset``.
             advisory_constraints: Hints about the search space, as for ``Dataset``.
@@ -488,7 +488,7 @@ class Benchmark:
             reference_grammar: A grammar an approach may start from, as for ``Dataset``.
             max_constants: Limit on free constants, as for ``Dataset`` (negative: no limit;
                 ``None``: 8, unless ``required_constraints`` lists a ``MaxConstants``).
-            max_expr_length: Limit on tokens, as for ``Dataset`` (negative or ``None``: no limit).
+            max_expr_length: Limit on symbols, as for ``Dataset`` (negative or ``None``: no limit).
             required_constraints: Further constraints every expression must satisfy, as for
                 ``Dataset``.
             advisory_constraints: Hints about the search space, as for ``Dataset``.

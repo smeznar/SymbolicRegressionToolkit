@@ -67,6 +67,8 @@ class Expression:
     See Also:
         - [Constant][SRToolkit.utils.free_constants.Constant]: the spec type of ``free_constants``.
         - [canonicalise][SRToolkit.utils.expression.canonicalise]: one form for the constants.
+        - [PartialExpression][SRToolkit.utils.partial_expression.PartialExpression]: an unfinished
+          expression, built one symbol at a time.
 
     Examples:
         >>> sl = SymbolLibrary.default_symbols(2)

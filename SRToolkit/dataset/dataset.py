@@ -34,7 +34,7 @@ budget of each run and the ``required_constraints``. An expression that breaks a
 is rejected with error ``+inf``. The ``max_constants`` (8 by default) and ``max_expr_length`` (no
 limit by default) arguments are added to ``required_constraints`` as
 [MaxConstants][SRToolkit.utils.expression_constraints.MaxConstants] and
-[MaxTokens][SRToolkit.utils.expression_constraints.MaxTokens]. The other settings of the evaluator,
+[MaxTreeSize][SRToolkit.utils.expression_constraints.MaxTreeSize]. The other settings of the evaluator,
 the ranking and parameter estimation are one [Settings][SRToolkit.utils.settings.Settings].
 [replace][SRToolkit.dataset.dataset.Dataset.replace] gives a copy with another ranking, threshold,
 budget or settings, e.g. of a benchmark dataset.
@@ -288,8 +288,8 @@ class Dataset:
             start from.
         max_constants: Limit on free constants, added as ``MaxConstants`` unless
             ``required_constraints`` lists one. Negative: no limit; ``None``: the default, 8.
-        max_expr_length: Limit on tokens, added as ``MaxTokens`` unless ``required_constraints``
-            lists one. Negative: no limit; ``None``: the default, no limit.
+        max_expr_length: Limit on symbols, without brackets, added as ``MaxTreeSize`` unless
+            ``required_constraints`` lists one. Negative: no limit; ``None``: the default, no limit.
         required_constraints: Further constraints every expression must satisfy; ``None`` for none.
         advisory_constraints: Hints about the search space: violations are recorded, the score is
             not changed; ``None`` for none.
@@ -303,7 +303,7 @@ class Dataset:
         ValueError: If ``X`` or ``test_X`` is not 2-D with one column per variable of the symbol
             library; ``y`` or ``test_y`` is not 1-D with one entry per row of its ``X``;
             ``max_constants`` / ``max_expr_length`` disagrees with a listed ``MaxConstants`` /
-            ``MaxTokens``; ``settings`` sets ``evaluator.max_constants`` or
+            ``MaxTreeSize``; ``settings`` sets ``evaluator.max_constants`` or
             ``evaluator.max_expr_length`` (use the arguments); or another argument is invalid (the
             message names it).
         TypeError: If an argument has the wrong type (the message names it).

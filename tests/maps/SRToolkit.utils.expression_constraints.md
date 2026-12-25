@@ -48,6 +48,7 @@ ParameterEstimator reviews).
 
 **Edge cases**
 - Every `from_dict` ignores keys it does not use. → `from_dict_ignores_extra_keys`
+- A `MaxTokens` saved by version 2.0 loads as a `MaxTreeSize`, with a warning. → `saved_max_tokens_loads_as_max_tree_size`
 
 **Raises**
 - ImportError: class path not importable, or module without the class. → `base_from_dict_error_contract[not-importable]`, `base_from_dict_error_contract[unknown-class]`
@@ -55,20 +56,18 @@ ParameterEstimator reviews).
 - NotImplementedError: the class does not override `from_dict`. → `base_from_dict_error_contract[no-from_dict]`
 - KeyError: no `constraint_class` key. → `base_from_dict_error_contract[no-class-key]`
 
-## MaxConstants, MaxConstants.pre_check, MaxConstants.describe, MaxConstants.to_dict, MaxConstants.from_dict, MaxTokens, MaxTokens.pre_check, MaxTokens.describe, MaxTokens.to_dict, MaxTokens.from_dict, MaxTreeDepth, MaxTreeDepth.pre_check, MaxTreeDepth.describe, MaxTreeDepth.to_dict, MaxTreeDepth.from_dict, MaxTreeSize, MaxTreeSize.pre_check, MaxTreeSize.describe, MaxTreeSize.to_dict, MaxTreeSize.from_dict
+## MaxConstants, MaxConstants.pre_check, MaxConstants.describe, MaxConstants.to_dict, MaxConstants.from_dict, MaxTreeDepth, MaxTreeDepth.pre_check, MaxTreeDepth.describe, MaxTreeDepth.to_dict, MaxTreeDepth.from_dict, MaxTreeSize, MaxTreeSize.pre_check, MaxTreeSize.describe, MaxTreeSize.to_dict, MaxTreeSize.from_dict
 
 **Behaviour**
 - Constants: bare ones count each, labelled ones once, in the library's const symbol. → `max_constants_pre_check`
-- Tokens, brackets included, are counted against the limit. → `max_tokens_pre_check`
 - Tree height (leaf = 1) is checked against the limit. → `max_tree_depth_pre_check`
 - Tree nodes, brackets excluded, are counted against the limit. → `max_tree_size_pre_check`
-- An Expression built from a tree carries only the needed brackets. → `expression_from_tree_has_no_redundant_brackets`
 
 **Guarantees**
 - With limit 0 the amount equals the documented measure. → `amounts_match_reference_measures`
 
 **Edge cases**
-- A limit of 0 forbids everything; a count at the limit passes. → `max_constants_pre_check[zero-forbids]`, `max_tokens_pre_check[at-limit]`, `max_tree_depth_pre_check[at-limit]`
+- A limit of 0 forbids everything; a count at the limit passes. → `max_constants_pre_check[zero-forbids]`, `max_tree_depth_pre_check[at-limit]`
 - A numpy integer limit is accepted and stored as int. → `limit_constructors_accept_numpy_int`
 
 **Raises**
@@ -79,12 +78,14 @@ ParameterEstimator reviews).
 **Behaviour**
 - Missing variables are listed in order and counted in the amount. → `required_variables_pre_check`
 - `variables` is a tuple without duplicates, or None for all. → `required_variables_normalises_variables`
+- `max_size` limits the nodes; missing variables are reported first. → `required_variables_max_size`
 
 **Edge cases**
 - With None the order is the library's, not sorted. → `required_variables_pre_check[library-order-not-sorted]`
 
 **Raises**
 - ValueError: `setup` with a name that is not a variable. → `required_variables_setup_rejects_non_variables`
+- ValueError: a `max_size` that is not a non-negative int. → `limit_constructors_reject_invalid_limits`
 
 **Regressions**
 - An empty `variables` sequence was accepted. → `required_variables_rejects_empty`
@@ -148,3 +149,24 @@ ParameterEstimator reviews).
 - TypeError: a unit that is not a Unit, naming the argument. → `consistent_units_constructor_rejects_non_units`
 - ValueError: `setup` naming every unit that does not fit the library. → `consistent_units_setup_rejects_units_not_fitting_library`
 - ValueError: background knowledge missing a unit. → `consistent_units_from_background_knowledge_errors`
+
+## allowed_symbols, ExpressionConstraint.partial_check, ExpressionConstraint.allowed_symbols, MaxConstants.partial_check, MaxConstants.allowed_symbols, MaxTreeDepth.partial_check, MaxTreeDepth.allowed_symbols, MaxTreeSize.partial_check, MaxTreeSize.allowed_symbols, RequiredVariables.partial_check, RequiredVariables.allowed_symbols, MaxSymbolCount.partial_check, MaxSymbolCount.allowed_symbols, NoNesting.partial_check, NoNesting.allowed_symbols, ConsistentUnits.partial_check, ConsistentUnits.allowed_symbols
+
+**Behaviour**
+- What cannot follow is excluded already now (worked out by hand). → `symbols_excluded_by_hand`
+- A larger valid expression is not ruled out either, whatever is still open. → `large_valid_expressions_stay_possible`
+
+**Guarantees**
+- On every expression up to a small size, with holes in all places: no valid one is ruled out, finished ones agree with `pre_check`, and the fast `allowed_symbols` equals trying every symbol. Except for units and RequiredVariables without `max_size`, what passes can also become valid. → `every_small_expression`
+
+**Edge cases**
+- Only a number can be the exponent of a base with a unit. → `number_exponent_can_still_follow`
+- A `power(0)` function has no unit, whatever its argument. → `function_that_removes_the_unit`
+- `OutputBounds` takes no part. → `output_bounds_takes_no_part`
+
+**Raises**
+- RuntimeError: before `setup`. → `setup_is_needed`
+
+**Not tested, on purpose**
+- Combining constraints, a missing hole and the base `partial_check`. (covered) `test_partial_expression.py::TestAllowedSymbols`
+- A unit rule replaced in the library after a `partial_check`: the old result is still used. (decided: ignored)

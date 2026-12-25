@@ -142,9 +142,9 @@ class GeneticProgramming(Approach):
         p_inner_node: Probability that an operation picks an operator or function rather than a
             variable or constant.
         max_depth: Largest depth of an expression, counted as for ``init_depth``.
-        max_length: Largest number of tokens of an expression, brackets included (``(X_0+X_1)*X_0``
-            has 7), or ``None`` for no limit.
-        parsimony: Penalty per token, added to the errors when parents are chosen. It favours short
+        max_length: Largest number of symbols in an expression, brackets not counted
+            (``(X_0+X_1)*X_0`` has 5), or ``None`` for no limit.
+        parsimony: Penalty per symbol, added to the errors when parents are chosen. It favours short
             expressions; which ones survive depends on the errors alone. It is in the units of the
             error: for RMSE, start with 0.0001 to 0.001 times the standard deviation of ``y``.
         constants: ``"fit"`` lets the evaluator fit the constants of each expression. ``"evolve"``
@@ -509,7 +509,7 @@ class GeneticProgramming(Approach):
         return nodes[rng.integers(len(nodes))]
 
     def _fits(self, expr: Expression) -> bool:
-        if self.max_length is not None and len(expr.tokens) > self.max_length:
+        if self.max_length is not None and len(expr.tree) > self.max_length:
             return False
         return expr.tree.height() <= self.max_depth
 
@@ -574,7 +574,7 @@ class GeneticProgramming(Approach):
         size = self.population_size
         if state.population:
             size = 1 if self.replacement == "steady_state" else size - self.elites
-        scores = [error + self.parsimony * len(expr.tokens) for expr, error in zip(state.population, state.errors)]
+        scores = [error + self.parsimony * len(expr.tree) for expr, error in zip(state.population, state.errors)]
         retries = _RETRIES * size if self.retry_repeats else 0
         candidates: list[Candidate | list[str] | Expression | None] = []
         proposed: set[tuple] = set()  # identities of the expressions to be evaluated

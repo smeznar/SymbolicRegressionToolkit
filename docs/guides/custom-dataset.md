@@ -57,7 +57,7 @@ The main arguments:
 | `success_threshold` | error below which an expression counts as found. The default `1e-7` suits exact data; with noisy data, set it near the noise level, as here |
 | `budget` | when each run ends: the most calls to `evaluate_expr`, or a [Budget][SRToolkit.utils.types.Budget] with other limits, e.g. on time; `None` (default) for no limit |
 | `max_constants` | most free constants an expression may have; expressions with more are rejected. Default 8 (the "at most 8 free constants" above); negative for no limit |
-| `max_expr_length` | most tokens an expression may have; default and negative: no limit |
+| `max_expr_length` | most symbols an expression may have, brackets not counted; default and negative: no limit |
 | `seed` | the default seed of runs on this dataset |
 
 The dataset is ready to run, e.g. `dataset.evaluate_approach(ProGED())` (see

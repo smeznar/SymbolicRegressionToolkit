@@ -216,6 +216,7 @@ nav:
           - expression_compiler: references/utils/expression_compiler.md
           - expression_simplifier: references/utils/expression_simplifier.md
           - expression_constraints: references/utils/expression_constraints.md
+          - partial_expression: references/utils/partial_expression.md
           - expression_generator: references/utils/expression_generator.md
           - free_constants: references/utils/free_constants.md
           - measures: references/utils/measures.md

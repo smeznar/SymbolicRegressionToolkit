@@ -330,6 +330,13 @@ class TestNodeSize:
         assert tree.height() == height
         assert len(tree) == size
 
+    def test_height_and_len_of_a_deep_tree(self):
+        """A tree deeper than Python's recursion limit has a height and a length. (regression)"""
+        tree = Node("X_0")
+        for _ in range(5000):
+            tree = Node("+", left=tree, right=Node("C"))
+        assert (tree.height(), len(tree)) == (5001, 10001)
+
 
 class TestNodeStr:
     def test_str_joins_infix_tokens(self, sl):

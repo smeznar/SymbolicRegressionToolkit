@@ -6,6 +6,7 @@ choices, so they use no global RNG.
 """
 
 import copy
+import itertools
 import json
 from fractions import Fraction
 
@@ -22,14 +23,15 @@ from SRToolkit.utils.expression_constraints import (
     ExpressionConstraint,
     MaxConstants,
     MaxSymbolCount,
-    MaxTokens,
     MaxTreeDepth,
     MaxTreeSize,
     NoNesting,
     OutputBounds,
     RequiredVariables,
+    allowed_symbols,
 )
 from SRToolkit.utils.expression_tree import ExpressionParseError, tokens_to_tree
+from SRToolkit.utils.partial_expression import PartialExpression
 from SRToolkit.utils.serialization import to_json_safe
 from SRToolkit.utils.symbol_library import SymbolLibrary
 from SRToolkit.utils.types import CheckResult, ModelResult
@@ -134,7 +136,6 @@ def _units(target, named=None):
 
 BUILTINS = [
     pytest.param(lambda: MaxConstants(1), "pre_check", id="MaxConstants"),
-    pytest.param(lambda: MaxTokens(3), "pre_check", id="MaxTokens"),
     pytest.param(lambda: MaxTreeDepth(3), "pre_check", id="MaxTreeDepth"),
     pytest.param(lambda: MaxTreeSize(3), "pre_check", id="MaxTreeSize"),
     pytest.param(lambda: RequiredVariables(), "pre_check", id="RequiredVariables"),
@@ -185,7 +186,6 @@ class TestExpressionConstraint:
         "make, failing, passing",
         [
             (lambda: MaxConstants(1), "C * X_0 + C", "C * X_0"),
-            (lambda: MaxTokens(3), "X_0 + X_1 + C", "X_0 + C"),
             (lambda: MaxTreeDepth(2), "sin ( X_0 + C )", "X_0 + C"),
             (lambda: MaxTreeSize(3), "sin ( X_0 + C )", "X_0 + C"),
             (lambda: RequiredVariables(), "X_0", "X_0 + X_1"),
@@ -195,7 +195,6 @@ class TestExpressionConstraint:
         ],
         ids=[
             "MaxConstants",
-            "MaxTokens",
             "MaxTreeDepth",
             "MaxTreeSize",
             "RequiredVariables",
@@ -278,7 +277,6 @@ class TestExpressionConstraint:
         "constraint, text, record",
         [
             (MaxConstants(4), "at most 4 free constants", {"kind": "max_constants", "limit": 4}),
-            (MaxTokens(4), "at most 4 tokens", {"kind": "max_tokens", "limit": 4}),
             (MaxTreeDepth(4), "expression tree at most 4 levels deep", {"kind": "max_tree_depth", "limit": 4}),
             (MaxTreeSize(4), "at most 4 nodes in the expression tree", {"kind": "max_tree_size", "limit": 4}),
             (
@@ -287,6 +285,11 @@ class TestExpressionConstraint:
                 {"kind": "required_variables", "variables": ["X_0", "X_2"]},
             ),
             (RequiredVariables(), "uses every variable", {"kind": "required_variables", "variables": None}),
+            (
+                RequiredVariables(max_size=7),
+                "uses every variable and has at most 7 nodes in the expression tree",
+                {"kind": "required_variables", "variables": None, "max_size": 7},
+            ),
             (
                 MaxSymbolCount("sin", 2),
                 "sin at most 2 times",
@@ -330,11 +333,11 @@ class TestExpressionConstraint:
         ],
         ids=[
             "MaxConstants",
-            "MaxTokens",
             "MaxTreeDepth",
             "MaxTreeSize",
             "RequiredVariables-listed",
             "RequiredVariables-all",
+            "RequiredVariables-max-size",
             "MaxSymbolCount-single",
             "MaxSymbolCount-group",
             "NoNesting",
@@ -360,13 +363,11 @@ class TestExpressionConstraint:
         "phrase, expected",
         [
             (lambda: MaxConstants(1).describe(), "at most 1 free constant"),
-            (lambda: MaxTokens(1).describe(), "at most 1 token"),
             (lambda: MaxTreeDepth(1).describe(), "expression tree at most 1 level deep"),
             (lambda: MaxTreeSize(1).describe(), "at most 1 node in the expression tree"),
             (lambda: MaxSymbolCount("sin", 1).describe(), "sin at most 1 time"),
             (lambda: MaxSymbolCount(["sin", "cos"], 1).describe(), "cos and sin together at most 1 time"),
             (lambda: set_up(MaxConstants(0), lib(1)).pre_check(["C"]).message, "1 constant, limit 0"),
-            (lambda: set_up(MaxTokens(0), lib(1)).pre_check(["X_0"]).message, "1 token, limit 0"),
             (lambda: set_up(MaxTreeSize(0), lib(1)).pre_check(["X_0"]).message, "1 node, limit 0"),
             (
                 lambda: set_up(MaxSymbolCount("X_0", 0), lib(1)).pre_check(["X_0"]).message,
@@ -398,13 +399,11 @@ class TestExpressionConstraint:
         ],
         ids=[
             "MaxConstants-describe",
-            "MaxTokens-describe",
             "MaxTreeDepth-describe",
             "MaxTreeSize-describe",
             "MaxSymbolCount-describe",
             "MaxSymbolCount-group-describe",
             "MaxConstants-message",
-            "MaxTokens-message",
             "MaxTreeSize-message",
             "MaxSymbolCount-message",
             "MaxSymbolCount-group-message",
@@ -424,7 +423,6 @@ class TestSerialisation:
         "constraint, expected",
         [
             (MaxConstants(4), {"constraint_class": f"{_EC}.MaxConstants", "limit": 4}),
-            (MaxTokens(4), {"constraint_class": f"{_EC}.MaxTokens", "limit": 4}),
             (MaxTreeDepth(4), {"constraint_class": f"{_EC}.MaxTreeDepth", "limit": 4}),
             (MaxTreeSize(4), {"constraint_class": f"{_EC}.MaxTreeSize", "limit": 4}),
             (
@@ -432,6 +430,10 @@ class TestSerialisation:
                 {"constraint_class": f"{_EC}.RequiredVariables", "variables": ["X_1", "X_0"]},
             ),
             (RequiredVariables(), {"constraint_class": f"{_EC}.RequiredVariables", "variables": None}),
+            (
+                RequiredVariables(max_size=7),
+                {"constraint_class": f"{_EC}.RequiredVariables", "variables": None, "max_size": 7},
+            ),
             (
                 MaxSymbolCount(["sin", "cos"], 2),
                 {"constraint_class": f"{_EC}.MaxSymbolCount", "symbols": ["cos", "sin"], "limit": 2},
@@ -458,11 +460,11 @@ class TestSerialisation:
         ],
         ids=[
             "MaxConstants",
-            "MaxTokens",
             "MaxTreeDepth",
             "MaxTreeSize",
             "RequiredVariables-listed",
             "RequiredVariables-all",
+            "RequiredVariables-max-size",
             "MaxSymbolCount",
             "NoNesting",
             "OutputBounds",
@@ -477,10 +479,10 @@ class TestSerialisation:
         "make",
         [
             lambda: MaxConstants(4),
-            lambda: MaxTokens(4),
             lambda: MaxTreeDepth(4),
             lambda: MaxTreeSize(4),
             lambda: RequiredVariables(["X_1"]),
+            lambda: RequiredVariables(max_size=7),
             lambda: MaxSymbolCount(["sin", "cos"], 2),
             lambda: NoNesting(["sin", "cos"]),
             lambda: OutputBounds([[0.0, 1.0], [2.0, 3.0]], lower=0.0),
@@ -491,10 +493,10 @@ class TestSerialisation:
         ],
         ids=[
             "MaxConstants",
-            "MaxTokens",
             "MaxTreeDepth",
             "MaxTreeSize",
             "RequiredVariables",
+            "RequiredVariables-max-size",
             "MaxSymbolCount",
             "NoNesting",
             "OutputBounds-scalar",
@@ -537,7 +539,6 @@ class TestSerialisation:
         "cls, d, error, match",
         [
             (MaxConstants, {}, KeyError, "limit"),
-            (MaxTokens, {}, KeyError, "limit"),
             (MaxTreeDepth, {}, KeyError, "limit"),
             (MaxTreeSize, {}, KeyError, "limit"),
             (RequiredVariables, {}, KeyError, "variables"),
@@ -559,7 +560,6 @@ class TestSerialisation:
         ],
         ids=[
             "MaxConstants-missing",
-            "MaxTokens-missing",
             "MaxTreeDepth-missing",
             "MaxTreeSize-missing",
             "RequiredVariables-missing",
@@ -590,13 +590,19 @@ class TestSerialisation:
         original = make()
         assert ExpressionConstraint.from_dict(original.to_dict() | {"extra": 1}).to_dict() == original.to_dict()
 
+    def test_saved_max_tokens_loads_as_max_tree_size(self):
+        """A MaxTokens saved by version 2.0 becomes a MaxTreeSize, with a warning. (detail)"""
+        with pytest.warns(UserWarning, match="brackets"):
+            loaded = ExpressionConstraint.from_dict({"constraint_class": f"{_EC}.MaxTokens", "limit": 4})
+        assert loaded.to_dict() == MaxTreeSize(4).to_dict()
+
 
 LIMIT_MAKERS = [
-    pytest.param(MaxConstants, id="MaxConstants"),
-    pytest.param(MaxTokens, id="MaxTokens"),
-    pytest.param(MaxTreeDepth, id="MaxTreeDepth"),
-    pytest.param(MaxTreeSize, id="MaxTreeSize"),
-    pytest.param(lambda limit: MaxSymbolCount("X_0", limit), id="MaxSymbolCount"),
+    pytest.param(MaxConstants, "limit", id="MaxConstants"),
+    pytest.param(MaxTreeDepth, "limit", id="MaxTreeDepth"),
+    pytest.param(MaxTreeSize, "limit", id="MaxTreeSize"),
+    pytest.param(lambda limit: MaxSymbolCount("X_0", limit), "limit", id="MaxSymbolCount"),
+    pytest.param(lambda limit: RequiredVariables(max_size=limit), "max_size", id="RequiredVariables"),
 ]
 
 
@@ -606,31 +612,36 @@ class TestLimits:
     @pytest.mark.parametrize(
         "make, measure",
         [
-            (MaxTokens, len),
             (MaxTreeSize, lambda t: len([s for s in t if s not in ("(", ")")])),
             (MaxTreeDepth, lambda t: tokens_to_tree(t, lib(2)).height()),
         ],
-        ids=["MaxTokens-length", "MaxTreeSize-nodes", "MaxTreeDepth-height"],
+        ids=["MaxTreeSize-nodes", "MaxTreeDepth-height"],
     )
     def test_amounts_match_reference_measures(self, make, measure, tokens):
         """With limit 0 the amount is the documented measure. (implied)"""
         # infix_expressions brackets every subtree, so the non-bracket tokens are the tree nodes.
         assert set_up(make(0), lib(2)).pre_check(tokens).amount == float(measure(tokens))
 
-    @pytest.mark.parametrize("limit", [-1, 2.0, "3", None, True], ids=["negative", "float", "str", "None", "bool"])
-    @pytest.mark.parametrize("make", LIMIT_MAKERS)
-    def test_limit_constructors_reject_invalid_limits(self, make, limit):
-        """A limit that is not a non-negative int raises ValueError. (clause)"""
+    @pytest.mark.parametrize(
+        "make, argument, limit",
+        [
+            pytest.param(*maker.values, limit, id=f"{maker.id}-{name}")
+            for maker in LIMIT_MAKERS
+            for name, limit in {"negative": -1, "float": 2.0, "str": "3", "None": None, "bool": True}.items()
+            if (maker.id, name) != ("RequiredVariables", "None")  # max_size=None means no limit
+        ],
+    )
+    def test_limit_constructors_reject_invalid_limits(self, make, argument, limit):
+        """A limit that is not a non-negative int raises ValueError, naming the argument. (clause)"""
         name = type(make(1)).__name__
-        with pytest.raises(ValueError, match=rf"(?s)(?=.*{name})(?=.*limit)(?=.*non-negative int)"):
+        with pytest.raises(ValueError, match=rf"(?s)(?=.*{name})(?=.*{argument})(?=.*non-negative int)"):
             make(limit)
 
-    @pytest.mark.parametrize("make", LIMIT_MAKERS)
-    def test_limit_constructors_accept_numpy_int(self, make):
+    @pytest.mark.parametrize("make, argument", LIMIT_MAKERS)
+    def test_limit_constructors_accept_numpy_int(self, make, argument):
         """A numpy integer limit is accepted and stored as int. (detail)"""
-        constraint = make(np.int64(3))
-        assert constraint.limit == 3
-        assert type(constraint.limit) is int
+        stored = getattr(make(np.int64(3)), argument)
+        assert (stored, type(stored)) == (3, int)
 
 
 class TestMaxConstants:
@@ -649,27 +660,6 @@ class TestMaxConstants:
     def test_max_constants_pre_check(self, make_lib, limit, expr, expected):
         """Bare constants count each, labelled ones once, of the library. (clause)"""
         assert_result(set_up(MaxConstants(limit), make_lib()).pre_check(tok(expr)), expected)
-
-
-class TestMaxTokens:
-    @pytest.mark.parametrize(
-        "limit, expr, expected",
-        [
-            (3, "( X_0 + C )", fail("5 tokens, limit 3", 2.0)),
-            (3, "X_0 + C", PASS),
-            (0, "X_0 + C", fail("3 tokens, limit 0", 3.0)),
-        ],
-        ids=["brackets-count", "at-limit", "zero-rejects"],
-    )
-    def test_max_tokens_pre_check(self, limit, expr, expected):
-        """Tokens, brackets included, are counted against the limit. (clause)"""
-        assert_result(set_up(MaxTokens(limit), lib(1)).pre_check(tok(expr)), expected)
-
-    def test_expression_from_tree_has_no_redundant_brackets(self):
-        """An Expression from a tree carries only the needed brackets. (clause)"""
-        library = lib(1)
-        expr = Expression.from_tree(tokens_to_tree(tok("( ( X_0 + C ) )"), library), library)
-        assert set_up(MaxTokens(3), library).pre_check(expr) == PASS
 
 
 class TestMaxTreeDepth:
@@ -728,6 +718,19 @@ class TestRequiredVariables:
         assert_result(set_up(RequiredVariables(variables), make_lib()).pre_check(tok(expr)), expected)
 
     @pytest.mark.parametrize(
+        "expr, expected",
+        [
+            ("X_0 + X_1", PASS),
+            ("X_0 + X_1 + C", fail("5 nodes, limit 4", 1.0)),
+            ("C + C + C", fail("missing X_0, X_1", 2.0)),
+        ],
+        ids=["fits", "too-large", "missing-is-reported-first"],
+    )
+    def test_required_variables_max_size(self, expr, expected):
+        """max_size limits the nodes; missing variables come first. (clause)"""
+        assert_result(set_up(RequiredVariables(max_size=4), lib(2)).pre_check(tok(expr)), expected)
+
+    @pytest.mark.parametrize(
         "variables, expected",
         [("X_0", ("X_0",)), (["X_1", "X_0", "X_1"], ("X_1", "X_0")), (None, None)],
         ids=["string-is-one", "duplicates-dropped", "None-all"],
@@ -766,9 +769,10 @@ class TestMaxSymbolCount:
             ("X_0", 2, "X_0 * X_0", PASS),
             (["sin", "cos"], 1, "sin ( X_0 ) + cos ( X_0 )", fail("'cos', 'sin' occur 2 times together, limit 1", 1.0)),
             ("C", 1, "C_1 * X_0 + C_1 * X_1 + C", fail("'C' occurs 2 times, limit 1", 1.0)),
+            (["C_1", "C_2"], 1, "C_1 * C_1 + C_2", fail("'C_1', 'C_2' occur 2 times together, limit 1", 1.0)),
             ("(", 1, "( ( X_0 ) )", fail("'(' occurs 2 times, limit 1", 1.0)),
         ],
-        ids=["single", "at-limit", "group-together", "free-constants", "brackets-as-given"],
+        ids=["single", "at-limit", "group-together", "free-constants", "labels", "brackets-as-given"],
     )
     def test_max_symbol_count_pre_check(self, symbols, limit, expr, expected):
         """Occurrences of the group are summed and checked. (clause)"""
@@ -1139,3 +1143,157 @@ class TestConsistentUnits:
         constraint = set_up(ConsistentUnits({"X_0": u.m}, u.m), library)
         library.add_symbol("cbrt", "fn", 1000, "np.cbrt({})", unit_rule=UnitRule.power(Fraction(1, 3)))
         assert constraint.pre_check(tok("cbrt ( X_0 * X_0 * X_0 )")) == PASS
+
+
+# ── Unfinished expressions ───────────────────────────────────────────────────────────────────
+
+
+def _trees(symbols, library, max_size):
+    """Every expression tree of up to max_size nodes, as nested tuples (symbol, *operands)."""
+    arity = {s: {"op": 2, "fn": 1}.get(getattr(library.get(s), "type", None), 0) for s in symbols}
+    by_size = {1: [(s,) for s in symbols if arity[s] == 0]}
+    for size in range(2, max_size + 1):
+        by_size[size] = [(s, a) for s in symbols if arity[s] == 1 for a in by_size[size - 1]]
+        for left in range(1, size - 1):
+            pairs = list(itertools.product(by_size[left], by_size[size - 1 - left]))
+            by_size[size] += [(s, a, b) for s in symbols if arity[s] == 2 for a, b in pairs]
+    return [tree for trees in by_size.values() for tree in trees]
+
+
+def _with_holes(tree):
+    """The tree with every choice of its parts replaced by holes, itself included."""
+    return [("?",), *((tree[0], *operands) for operands in itertools.product(*map(_with_holes, tree[1:])))]
+
+
+def _prefix(tree):
+    return [tree[0], *(token for operand in tree[1:] for token in _prefix(operand))]
+
+
+TRIG = ["+", "sin", "cos", "X_0", "C"]
+BRACKETS = ["-", "*", "^", "sin", "^2", "X_0", "-2"]
+UNITS = ["+", "*", "/", "^", "sin", "sqrt", "X_0", "X_1", "2"]
+
+
+class TestUnfinished:
+    @pytest.mark.parametrize(
+        "constraint, symbols, max_size, exact",
+        [
+            (MaxConstants(1), ["+", "sin", "X_0", "C", "C_1"], 5, True),
+            (MaxTreeDepth(2), TRIG, 5, True),
+            (MaxTreeSize(3), TRIG, 5, True),
+            (RequiredVariables(), ["+", "sin", "X_0", "X_1"], 5, False),
+            (RequiredVariables("X_1", max_size=3), ["+", "sin", "X_0", "X_1"], 5, True),
+            (RequiredVariables(max_size=5), ["*", "sin", "X_0", "X_1", "X_2"], 5, True),
+            (MaxSymbolCount(["sin", "C"], 1), ["+", "sin", "X_0", "C", "C_1"], 5, True),
+            (MaxSymbolCount("C_1", 0), ["+", "sin", "X_0", "C", "C_1"], 5, True),
+            (MaxSymbolCount("(", 1), BRACKETS, 4, True),
+            (NoNesting(["sin", "cos"]), TRIG, 5, True),
+            (NoNesting(["sin", "C"]), ["+", "sin", "X_0", "C", "C_1"], 5, True),
+            (_units(MS), UNITS, 4, False),
+            (_units(MS, {"pi": u.s**-1}), ["+", "*", "sin", "X_0", "X_1", "pi"], 4, False),
+            (_units(Unit()), UNITS, 4, False),
+            (_units(u.m**2), ["^", "^2", "*", "X_0", "X_1", "2"], 5, False),
+        ],
+        ids=lambda value: type(value).__name__ if isinstance(value, ExpressionConstraint) else "",
+    )
+    def test_every_small_expression(self, constraint, symbols, max_size, exact):
+        """No valid expression is ruled out, and the fast allowed_symbols is right. (property)
+
+        Goes through all expressions of up to max_size nodes, with holes in all places. With exact,
+        a partial expression that can become valid can do so within max_size nodes, so one that
+        passes must have a valid completion. Otherwise a larger one may be the first valid one.
+        """
+        num_variables = sum(s.startswith("X_") for s in symbols)
+        known = [s for s in symbols if lib(1).get(s) is not None and s not in ("X_0", "C_1")]
+        library = SymbolLibrary.from_symbol_list(known, num_variables=num_variables)
+        set_up(constraint, library)
+        can_be_valid = {}
+        for tree in _trees(symbols, library, max_size):
+            finished = PartialExpression.from_list(_prefix(tree), library, "prefix")
+            valid = constraint.pre_check(finished.to_expression()).passed
+            assert constraint.partial_check(finished).passed == valid, str(finished)
+            for partial in _with_holes(tree):
+                can_be_valid[partial] = can_be_valid.get(partial, False) or valid
+        for tree, valid in can_be_valid.items():
+            partial = PartialExpression.from_list(_prefix(tree), library, "prefix")
+            passed = constraint.partial_check(partial).passed
+            assert passed == valid or (passed and not exact), str(partial)
+            for hole in range(partial.num_holes):
+                args = (partial, hole) if hole > 0 else (partial,)  # 0 is the default
+                expected = ExpressionConstraint.allowed_symbols(constraint, *args)
+                assert constraint.allowed_symbols(*args) == expected, (str(partial), hole)
+
+    @pytest.mark.parametrize(
+        "constraint, expr",
+        [
+            (_units(MS), "sqrt ( X_0 * X_0 / ( X_1 * X_1 ) )"),
+            (_units(MS), "sqrt ( X_0 / X_1 ) ^ 2"),
+            (_units(Unit()), "sin ( X_0 * ( 2 / X_0 ) )"),
+            (RequiredVariables(), "sin ( sin ( sin ( X_0 + X_1 ) ) )"),
+        ],
+        ids=["units-sqrt", "units-power", "units-cancel", "variables-deep"],
+    )
+    def test_large_valid_expressions_stay_possible(self, constraint, expr):
+        """A valid expression is never ruled out on the way to it. (clause)"""
+        set_up(constraint, lib(2))
+        assert constraint.pre_check(tok(expr)) == PASS
+        tree = PartialExpression.from_list(tok(expr), lib(2)).aggregate(lambda s, operands: (s, *operands), None)
+        partials = [PartialExpression.from_list(_prefix(t), lib(2), "prefix") for t in _with_holes(tree)]
+        assert [str(p) for p in partials if not constraint.partial_check(p).passed] == []
+
+    @pytest.mark.parametrize(
+        "constraint, expr, hole, excluded",
+        [
+            (MaxConstants(1), "C + ?", 0, "C"),
+            (MaxConstants(2), "C_1 * C_1 + ?", 0, ""),
+            (MaxTreeDepth(2), "X_0 + ?", 0, "+ * ^ sin cos ^2"),
+            (MaxTreeSize(4), "X_0 + ?", 0, "+ * ^"),
+            (RequiredVariables(), "X_0 + ?", 0, "X_0 C"),
+            (RequiredVariables(max_size=3), "?", 0, "sin cos ^2 X_0 X_1 C"),
+            (MaxSymbolCount(["sin", "cos"], 1), "sin ( X_0 ) + ?", 0, "sin cos"),
+            (MaxSymbolCount("(", 1), "sin ( ? )", 0, "sin cos"),
+            (NoNesting(["sin", "cos"]), "sin ( ? ) + ?", 0, "sin cos"),
+            (NoNesting(["sin", "cos"]), "sin ( ? ) + ?", 1, ""),
+            (_units(MS), "X_0 * ?", 0, "X_0 X_1 C sin cos"),
+            (_units(Unit()), "sin ( ? )", 0, "X_0 X_1"),
+        ],
+    )
+    def test_symbols_excluded_by_hand(self, constraint, expr, hole, excluded):
+        """What cannot follow is excluded already now. (clause)"""
+        library = SymbolLibrary.from_symbol_list(["+", "*", "^", "sin", "cos", "^2", "C"], num_variables=2)
+        partial = PartialExpression.from_list(tok(expr), library)
+        assert set(library) - allowed_symbols([set_up(constraint, library)], partial, hole) == set(tok(excluded))
+
+    def test_function_that_removes_the_unit(self):
+        """A power(0) function has no unit, whatever its argument. (boundary)"""
+        library = lib(2)
+        library.add_symbol("sign", "fn", 5, "np.sign({})", unit_rule=UnitRule.power(0))
+        partial = PartialExpression.from_list(tok("sign ( ? )"), library)
+        assert [set_up(_units(unit), library).partial_check(partial).passed for unit in (Unit(), u.m)] == [True, False]
+
+    def test_number_exponent_can_still_follow(self):
+        """Only a number can be the exponent of a base with a unit. (clause)"""
+        constraint = set_up(_units(u.m**2), lib(2))
+        partial = PartialExpression.from_list(tok("X_0 ^ ?"), lib(2))
+        passed = [constraint.partial_check(p).passed for p in (partial, *map(partial.fill, ("2", "3", "C", "+")))]
+        assert passed == [True, True, False, False, False]
+
+    @pytest.mark.parametrize("method", ["partial_check", "allowed_symbols"])
+    @pytest.mark.parametrize(
+        "constraint",
+        [MaxConstants(1), MaxTreeDepth(1), MaxTreeSize(1), RequiredVariables(), MaxSymbolCount("sin", 1)]
+        + [NoNesting("sin"), _units(MS)],
+        ids=lambda constraint: type(constraint).__name__,
+    )
+    def test_setup_is_needed(self, constraint, method):
+        """Without setup, both methods raise RuntimeError. (clause)"""
+        with pytest.raises(RuntimeError, match=type(constraint).__name__):
+            getattr(copy.deepcopy(constraint), method)(PartialExpression(lib(2)))
+
+    def test_output_bounds_takes_no_part(self):
+        """OutputBounds needs the fitted model. (clause)"""
+        library = lib(1)
+        constraint = set_up(OutputBounds(P3, lower=0.0), library)
+        partial = PartialExpression(library)
+        assert not constraint.partial_check(partial).implemented
+        assert allowed_symbols([constraint], partial) == set(library)

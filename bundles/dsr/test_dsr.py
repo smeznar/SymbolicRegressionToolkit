@@ -22,7 +22,6 @@ from SRToolkit.utils.expression_constraints import (
     ExpressionConstraint,
     MaxConstants,
     MaxSymbolCount,
-    MaxTokens,
     MaxTreeDepth,
     MaxTreeSize,
     NoNesting,
@@ -170,12 +169,13 @@ class TestConstraints:
         "required, options, length, constants",
         [
             ([MaxConstants(12)], {}, 64, 12),
-            ([MaxTokens(30), MaxTreeSize(40)], {}, 30, 8),
+            ([MaxTreeSize(30), MaxTreeSize(40)], {}, 30, 8),
             ([MaxTreeSize(90)], {}, 90, 8),
+            ([RequiredVariables(max_size=20)], {}, 20, 8),
             ([MaxTreeSize(30), MaxConstants(5)], {"max_length": 20, "max_constants": 3}, 20, 3),
             ([MaxTreeSize(30), MaxConstants(5)], {"max_length": 50, "max_constants": 9}, 30, 5),
         ],
-        ids=["fallback-length", "tokens", "above-fallback", "own-smaller", "task-smaller"],
+        ids=["fallback-length", "two-limits", "above-fallback", "required-variables", "own-smaller", "task-smaller"],
     )
     def test_limits_come_from_the_task(self, required, options, length, constants):
         """The smaller of the task's limit and the option holds, and is reached. (clause)"""

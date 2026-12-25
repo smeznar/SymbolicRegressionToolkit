@@ -14,6 +14,8 @@ Modules:
     expression_constraints: Constraints on candidate expressions:
         [ExpressionConstraint][SRToolkit.utils.expression_constraints.ExpressionConstraint] and
         the built-in ones.
+    partial_expression: [PartialExpression][SRToolkit.utils.partial_expression.PartialExpression]:
+        an unfinished expression, for approaches that write one symbol at a time.
     expression_generator: Monte-Carlo sampling of expressions from a grammar or symbol library.
     grammar: CFG/PCFG representation, constraint protocol, and stateful derivation —
         [Rule][SRToolkit.utils.grammar.grammar.Rule],
@@ -45,12 +47,12 @@ from .expression_constraints import (
     ExpressionConstraint,
     MaxConstants,
     MaxSymbolCount,
-    MaxTokens,
     MaxTreeDepth,
     MaxTreeSize,
     NoNesting,
     OutputBounds,
     RequiredVariables,
+    allowed_symbols,
 )
 from .expression_generator import generate_n_expressions
 from .expression_simplifier import (
@@ -97,6 +99,7 @@ from .measures import (
     rmse,
     tree_edit_distance,
 )
+from .partial_expression import PartialExpression
 from .serialization import from_json_safe, to_json_safe
 from .settings import (
     BEDSettings,
@@ -155,7 +158,6 @@ __all__ = [
     "DimensionalConsistency",
     "ExpressionConstraint",
     "MaxConstants",
-    "MaxTokens",
     "MaxTreeDepth",
     "MaxTreeSize",
     "MaxSymbolCount",
@@ -163,6 +165,8 @@ __all__ = [
     "OutputBounds",
     "RequiredVariables",
     "ConsistentUnits",
+    "allowed_symbols",
+    "PartialExpression",
     "Unit",
     "UnitRule",
     "CheckResult",

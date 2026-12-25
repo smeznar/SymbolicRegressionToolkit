@@ -153,7 +153,7 @@ class TestSample:
 
     @pytest.mark.parametrize(
         "limit, size",
-        [({"max_depth": 3}, lambda e: e.tree.height()), ({"max_length": 5}, lambda e: len(e.tokens))],
+        [({"max_depth": 3}, lambda e: e.tree.height()), ({"max_length": 5}, lambda e: len(e.tree))],
         ids=["depth", "length"],
     )
     def test_stays_within_the_limits(self, limit, size):
@@ -386,13 +386,14 @@ class TestSelect:
         # The standard deviation of a share is about 0.01.
         assert [chosen[t] / 3000 for t in ("X_0", "X_1", "C")] == pytest.approx(expected, abs=0.03)
 
-    def test_parsimony_changes_parents_not_elites(self):
-        """The penalty per token decides who becomes a parent; the elites follow the errors. (clause)"""
+    @pytest.mark.parametrize("parsimony, parent", [(0.2, 0), (0.3, 1)], ids=["too-low", "high-enough"])
+    def test_parsimony_changes_parents_not_elites(self, parsimony, parent):
+        """The penalty per symbol, not bracket, decides who becomes a parent; the elites follow the errors. (clause)"""
         long, short = _e("( X_0 + X_1 ) * X_0"), _e("X_1")
-        gp = _gp(population_size=2, tournament_size=50, parsimony=0.2, **_NO_OPERATIONS)
-        state = _state(gp, [long, short], [1.0, 2.0])  # 3.5 and 2.5 with the penalty
+        gp = _gp(population_size=2, tournament_size=50, parsimony=parsimony, **_NO_OPERATIONS)
+        state = _state(gp, [long, short], [1.0, 2.0])  # with the penalty 2.0 and 2.2, or 2.5 and 2.3
         candidates = gp.ask(_ev(), state)
-        assert [c.expr for c in candidates] == [short]
+        assert [c.expr for c in candidates] == [[long, short][parent]]
         gp.tell(_ev(), state, candidates, [ModelResult(["X_1"], 2.0)])
         assert state.population[0] is long
         assert state.errors == [1.0, 2.0]
@@ -446,7 +447,7 @@ class TestAsk:
         assert [e.tokens for e in state.population] == [("X_1",), ("X_0", "+", "X_1")] + [("C",)] * 3
         assert state.errors == [1.0, 2.0, 5.0, 5.0, 5.0]
 
-    @pytest.mark.parametrize("limit", [{"max_length": 5}, {"max_depth": 2}], ids=["length", "depth"])
+    @pytest.mark.parametrize("limit", [{"max_length": 4}, {"max_depth": 2}], ids=["length", "depth"])
     def test_child_over_a_limit_becomes_its_own_parent(self, limit):
         """A too large child is replaced by the parent in its place; the other child is kept. (clause)"""
         big, small = _e("( X_0 + X_0 ) * X_0"), _e("X_0 + X_0")

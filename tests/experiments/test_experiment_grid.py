@@ -40,7 +40,7 @@ from SRToolkit.evaluation.model_store import ModelStore
 from SRToolkit.evaluation.results import Results
 from SRToolkit.experiments import ExperimentGrid, ExperimentInfo, ExperimentJob
 from SRToolkit.utils import SymbolLibrary
-from SRToolkit.utils.expression_constraints import MaxConstants, MaxTokens, MaxTreeDepth
+from SRToolkit.utils.expression_constraints import MaxConstants, MaxTreeDepth, MaxTreeSize
 from SRToolkit.utils.settings import Settings
 from SRToolkit.utils.types import Budget
 
@@ -53,7 +53,7 @@ class _OnceProGED(ProGED):
         return "once"
 
 
-_TASK_REQUIRED = [MaxConstants(8), MaxTokens(20), MaxTreeDepth(5)]
+_TASK_REQUIRED = [MaxConstants(8), MaxTreeSize(20), MaxTreeDepth(5)]
 
 
 def _task_dataset():

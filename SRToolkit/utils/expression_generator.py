@@ -44,7 +44,8 @@ def generate_n_expressions(
         num_expressions: Number of expressions to return.
         unique: If ``True``, no two returned expressions have the same token list (equivalent
             expressions such as ``x+y`` and ``y+x`` may still both appear).
-        max_expression_length: Maximum number of tokens per expression; ``<= 0`` means unbounded.
+        max_expression_length: Maximum number of tokens per expression, brackets not counted; ``<= 0`` means
+            unbounded.
         verbose: Show a progress bar.
         max_consecutive_generation_failures: Number of derivation attempts in a row that fail or
             exceed ``max_expression_length`` after which generation is aborted.
@@ -112,7 +113,9 @@ def generate_n_expressions(
             expr = grammar.generate_one(start=start, max_retries=1, max_steps=max_derivation_steps)
             total_attempts += 1
 
-            if expr is None or (max_expression_length > 0 and len(expr) > max_expression_length):
+            if expr is None or (
+                max_expression_length > 0 and sum(t not in ("(", ")") for t in expr) > max_expression_length
+            ):
                 total_invalid += 1
                 consecutive_generation_failures += 1
 

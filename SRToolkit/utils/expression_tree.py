@@ -300,10 +300,11 @@ class Node:
             >>> Node("+", left=Node("X_0"), right=Node("1")).height()
             2
         """
-        return 1 + max(
-            (self.left.height() if self.left is not None else 0),
-            (self.right.height() if self.right is not None else 0),
-        )
+        height, level = 0, [self]
+        while level:
+            height += 1
+            level = [child for node in level for child in (node.left, node.right) if child is not None]
+        return height
 
     def __len__(self) -> int:
         """Return the number of nodes in the tree rooted at this node.
@@ -315,7 +316,11 @@ class Node:
             >>> len(Node("+", left=Node("X_0"), right=Node("1")))
             3
         """
-        return 1 + (len(self.left) if self.left is not None else 0) + (len(self.right) if self.right is not None else 0)
+        size, level = 0, [self]
+        while level:
+            size += len(level)
+            level = [child for node in level for child in (node.left, node.right) if child is not None]
+        return size
 
     def __str__(self) -> str:
         """Return the infix tokens of the expression joined without spaces.

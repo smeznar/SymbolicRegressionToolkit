@@ -15,7 +15,7 @@ the [quickstart](../guides/quickstart.md) shows the whole loop.
 | make a task from your own data | [Dataset][SRToolkit.dataset.dataset.Dataset] |
 | make a synthetic task from a ground truth | [Dataset.from_samplers][SRToolkit.dataset.dataset.Dataset.from_samplers] and the [samplers][SRToolkit.dataset.sampling] |
 | tell approaches about the task (variables, units, hints) | [BackgroundKnowledge][SRToolkit.dataset.background_knowledge.BackgroundKnowledge], [VariableInfo][SRToolkit.dataset.background_knowledge.VariableInfo], [Unit][SRToolkit.utils.units.Unit] |
-| restrict which expressions count | [expression constraints][SRToolkit.utils.expression_constraints], e.g. [MaxTokens][SRToolkit.utils.expression_constraints.MaxTokens], [ConsistentUnits][SRToolkit.utils.expression_constraints.ConsistentUnits] |
+| restrict which expressions count | [expression constraints][SRToolkit.utils.expression_constraints], e.g. [MaxTreeSize][SRToolkit.utils.expression_constraints.MaxTreeSize], [ConsistentUnits][SRToolkit.utils.expression_constraints.ConsistentUnits] |
 | build your own benchmark | [Benchmark][SRToolkit.dataset.benchmark.Benchmark] |
 
 **Runs and results**

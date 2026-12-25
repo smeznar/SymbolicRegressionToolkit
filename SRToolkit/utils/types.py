@@ -319,8 +319,8 @@ class CheckResult:
             not implemented.
         message: Why the check failed (e.g. ``"9 constants, limit 8"``); may be empty.
         amount: How far outside the constraint the expression is, in the constraint's own unit
-            (e.g. ``1.0`` for one constant too many). The built-in constraints return ``0.0`` when
-            the check passes and a positive value when it fails.
+            (e.g. ``1.0`` for one constant too many). ``pre_check`` and ``post_check`` of the
+            built-in constraints return ``0.0`` when they pass and a positive value when they fail.
         implemented: ``False`` if the constraint has no such check.
         constraint: The class name of the constraint that produced it, filled in by the
             evaluator; ``""`` otherwise.

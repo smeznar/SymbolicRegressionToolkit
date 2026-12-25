@@ -224,8 +224,8 @@ class EvaluatorSettings(SettingsSection):
             [MaxConstants][SRToolkit.utils.expression_constraints.MaxConstants]; negative for no
             limit. Default ``8``.
         max_expr_length: Shorthand for the required constraint
-            [MaxTokens][SRToolkit.utils.expression_constraints.MaxTokens] (infix tokens, brackets
-            included); negative for no limit. Default ``-1``.
+            [MaxTreeSize][SRToolkit.utils.expression_constraints.MaxTreeSize] (symbols in the
+            expression, without brackets); negative for no limit. Default ``-1``.
         backend: How expressions are compiled, by every ranking and the parameter estimator:
             ``"stack"`` (Cython stack machine), ``"codegen"`` (generated NumPy source) or
             ``"stack_py"`` (pure-Python stack machine, faster with many custom symbols).

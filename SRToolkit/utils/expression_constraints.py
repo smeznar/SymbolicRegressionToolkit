@@ -41,6 +41,25 @@ describes how the error is recorded. Penalties are not part of the evaluator: a 
 [RankingFunction][SRToolkit.evaluation.ranking.RankingFunction] can hold constraints and combine
 their ``amount``s into its score.
 
+## Unfinished expressions
+
+An approach that writes an expression one symbol at a time would like to know which symbols can still
+lead to a valid one. ``pre_check`` cannot tell: an expression that must contain every variable fails
+until its last variable is written. For this, a constraint can implement a third, optional check:
+[partial_check][SRToolkit.utils.expression_constraints.ExpressionConstraint.partial_check] looks at a
+[PartialExpression][SRToolkit.utils.partial_expression.PartialExpression], a tree with holes, and
+fails only if **no** way of filling the holes gives an expression that passes ``pre_check``.
+
+If in doubt, let it pass. A ``partial_check`` that passes too often only wastes some work, since the
+finished expression is still checked. One that fails too often hides valid expressions from the
+search, and nothing in the results shows it.
+
+[allowed_symbols][SRToolkit.utils.expression_constraints.allowed_symbols] turns the checks of several
+constraints into the symbols that may be written next. Every built-in constraint takes part except
+[OutputBounds][SRToolkit.utils.expression_constraints.OutputBounds], which needs the fitted model.
+Constraints without a ``partial_check`` allow every symbol. Each constraint is judged on its own, so
+all of them together may leave no symbol, and the approach decides what to do then.
+
 ## Input forms of pre_check
 
 The evaluator passes ``pre_check`` an [Expression][SRToolkit.utils.expression.Expression]. A
@@ -61,10 +80,9 @@ come from the library.
 | Constraint | Check | Fails when |
 |---|---|---|
 | [MaxConstants][SRToolkit.utils.expression_constraints.MaxConstants] | pre | more free constants (bare constants plus distinct labelled constants) than the limit |
-| [MaxTokens][SRToolkit.utils.expression_constraints.MaxTokens] | pre | more infix tokens, brackets included, than the limit |
 | [MaxTreeDepth][SRToolkit.utils.expression_constraints.MaxTreeDepth] | pre | the tree is higher than the limit (a single leaf has height 1) |
-| [MaxTreeSize][SRToolkit.utils.expression_constraints.MaxTreeSize] | pre | the tree has more nodes than the limit |
-| [RequiredVariables][SRToolkit.utils.expression_constraints.RequiredVariables] | pre | a required variable does not occur |
+| [MaxTreeSize][SRToolkit.utils.expression_constraints.MaxTreeSize] | pre | the tree has more nodes (symbols, without brackets) than the limit |
+| [RequiredVariables][SRToolkit.utils.expression_constraints.RequiredVariables] | pre | a required variable does not occur, or the tree has more nodes than ``max_size``, if given |
 | [MaxSymbolCount][SRToolkit.utils.expression_constraints.MaxSymbolCount] | pre | a symbol, or a group of symbols together, occurs more often than the limit |
 | [NoNesting][SRToolkit.utils.expression_constraints.NoNesting] | pre | a symbol of a group occurs below a symbol of the group, the same symbol included |
 | [OutputBounds][SRToolkit.utils.expression_constraints.OutputBounds] | post | the fitted model's output leaves the bounds at one of the given points |
@@ -72,14 +90,14 @@ come from the library.
 
 Expression constraints are separate from the
 [GrammarConstraint][SRToolkit.utils.grammar.constraints.GrammarConstraint]s that prune a grammar's
-derivations: an expression constraint checks a finished expression and is part of the task, a
+derivations: an expression constraint checks the expression itself and is part of the task, a
 grammar constraint is a tool of an approach that generates expressions from a grammar.
 
 ## Writing your own constraint
 
 Subclass [ExpressionConstraint][SRToolkit.utils.expression_constraints.ExpressionConstraint] and
-implement ``pre_check``, ``post_check`` or both. To save it with a dataset or an experiment, also
-override ``to_dict`` and ``from_dict``, as the built-in constraints do: see
+implement ``pre_check``, ``post_check`` or both, and optionally ``partial_check``. To save it with a
+dataset or an experiment, also override ``to_dict`` and ``from_dict``, as the built-in constraints do: see
 [MaxSymbolCount][SRToolkit.utils.expression_constraints.MaxSymbolCount] for plain arguments and
 [OutputBounds][SRToolkit.utils.expression_constraints.OutputBounds] for an array, saved through
 [serialization][SRToolkit.utils.serialization]:
@@ -98,6 +116,9 @@ class ForbidSymbol(ExpressionConstraint):
         if n == 0:
             return CheckResult()
         return CheckResult(passed=False, message=f"uses {self.symbol!r}", amount=n)
+
+    def partial_check(self, partial):  # optional
+        return CheckResult(passed=partial.count(self.symbol) == 0)
 
     def to_dict(self):
         return {**super().to_dict(), "symbol": self.symbol}
@@ -118,9 +139,10 @@ import copy
 import math
 import re
 import warnings
-from collections.abc import Mapping, Sequence
+from collections import Counter
+from collections.abc import Iterable, Mapping, Sequence
 from fractions import Fraction
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 import numpy as np
 
@@ -128,6 +150,7 @@ from ..bundle._relocate import _auto_bind, _import_class
 from .expression import Expression, _as_expression
 from .expression_compiler import compile_expr
 from .expression_tree import Node, _constant_indices, is_float
+from .partial_expression import _ARITY, PartialExpression
 from .serialization import from_json_safe, to_json_safe
 from .symbol_library import SymbolLibrary
 from .types import LIT, VAR, CheckResult, ModelResult
@@ -162,6 +185,27 @@ def _leaf_unit(token: str, variable_units: Mapping[str, Unit], named_constant_un
 def _count(n: int, word: str) -> str:
     # "<n> <word>", with an "s" added unless n is 1: _count(1, "token") -> "1 token".
     return f"{n} {word}" if n == 1 else f"{n} {word}s"
+
+
+def _arity(token: str, symbol_library: SymbolLibrary) -> int:
+    # Number of operands of a symbol of the library.
+    return _ARITY.get(symbol_library[token].type, 0)
+
+
+def _occurrences(counts: Mapping[str, int], symbols: Iterable[str | None], symbol_library: SymbolLibrary) -> int:
+    # How often the symbols occur together, given how often each token occurs. A labelled constant
+    # (C_1) counts once however often it occurs, whether symbols lists it or the free constant (C).
+    symbols = set(symbols)
+    n = 0
+    for token, count in counts.items():
+        symbol = symbol_library.get(token)
+        if symbol is None or symbol.type != "const":
+            n += count if token in symbols else 0
+        elif symbol_library.constant_symbol in symbols:
+            n += count if token in symbol_library.symbols else 1
+        elif token in symbols:
+            n += 1
+    return n
 
 
 def _predict(model: ModelResult, points: np.ndarray, symbol_library: SymbolLibrary) -> np.ndarray | str:
@@ -227,16 +271,16 @@ def _bound(value: Any, unbounded: float, name: str, n_points: int) -> float | np
     return None if np.all(bound == unbounded) else bound
 
 
-def _validate_limit(limit: int, name: str, allow_negative: bool = False) -> int:
+def _validate_limit(limit: int, name: str, allow_negative: bool = False, what: str = "the limit") -> int:
     # Returns ``limit`` as an int if it is an int or numpy integer (bool rejected) and, unless
     # ``allow_negative``, non-negative; else raises ValueError naming ``name`` (the constraint class
     # or setting). Shared by the built-in limits and, with allow_negative=True (a negative value
     # disables the limit), by Evaluator for max_constants / max_expr_length.
     if isinstance(limit, (bool, np.bool_)) or not isinstance(limit, (int, np.integer)):
         kind = "an int (a negative value disables the limit)" if allow_negative else "a non-negative int"
-        raise ValueError(f"{name}: the limit must be {kind}, got {limit!r}.")
+        raise ValueError(f"{name}: {what} must be {kind}, got {limit!r}.")
     if limit < 0 and not allow_negative:
-        raise ValueError(f"{name}: the limit must be a non-negative int, got {limit!r}.")
+        raise ValueError(f"{name}: {what} must be a non-negative int, got {limit!r}.")
     return int(limit)
 
 
@@ -245,7 +289,8 @@ class ExpressionConstraint:
 
     Subclasses take the data they own as constructor arguments and implement
     [pre_check][SRToolkit.utils.expression_constraints.ExpressionConstraint.pre_check],
-    [post_check][SRToolkit.utils.expression_constraints.ExpressionConstraint.post_check] or both.
+    [post_check][SRToolkit.utils.expression_constraints.ExpressionConstraint.post_check] or both, and
+    optionally [partial_check][SRToolkit.utils.expression_constraints.ExpressionConstraint.partial_check].
     A subclass constructor need not call ``super().__init__()``. See
     [expression_constraints][SRToolkit.utils.expression_constraints] for the roles a constraint can
     play and how to write one.
@@ -321,6 +366,51 @@ class ExpressionConstraint:
         """
         return CheckResult(implemented=False, message=f"{type(self).__name__} implements no post_check")
 
+    def partial_check(self, partial: PartialExpression) -> CheckResult:
+        """Check whether an unfinished expression can still become valid.
+
+        Must fail only if no way of filling the holes gives an expression that passes ``pre_check``;
+        if in doubt, let it pass. Without holes it must agree with ``pre_check`` on
+        ``partial.to_expression()``.
+
+        Args:
+            partial: The unfinished expression.
+
+        Returns:
+            The outcome. Only ``passed`` matters; the built-in constraints give no message or amount.
+            The base implementation checks nothing and returns a result with ``implemented=False``.
+
+        Raises:
+            RuntimeError: If the constraint needs the symbol library and
+                [setup][SRToolkit.utils.expression_constraints.ExpressionConstraint.setup] has not
+                been called.
+
+        See Also:
+            - [PartialExpression.aggregate][SRToolkit.utils.partial_expression.PartialExpression.aggregate]:
+              collect information about the whole expression.
+        """
+        return CheckResult(implemented=False, message=f"{type(self).__name__} implements no partial_check")
+
+    def allowed_symbols(self, partial: PartialExpression, hole: int = 0) -> set[str]:
+        """Return the symbols of the library that this constraint allows in a hole.
+
+        The base implementation tries every symbol with ``partial_check``. Override it only to be
+        faster; the result must be the same, so it is empty if ``partial`` fails already.
+
+        Args:
+            partial: The unfinished expression.
+            hole: The number of the hole.
+
+        Returns:
+            The allowed symbols, all of them if the constraint has no ``partial_check``. Numbers and
+            labelled constants are never listed, even if they are allowed; to check one, call
+            ``partial_check`` on ``partial.fill(symbol, hole)``.
+        """
+        symbols = set(partial.symbol_library)
+        if type(self).partial_check is ExpressionConstraint.partial_check:
+            return symbols
+        return {s for s in symbols if self.partial_check(partial.fill(s, hole)).passed}
+
     def describe(self) -> str:
         """Return a short phrase saying what the constraint requires, for people and LLM prompts.
 
@@ -387,6 +477,10 @@ class ExpressionConstraint:
         that class's ``from_dict``, so built-in and user-defined constraints load the same way.
         Subclasses must override it. The rebuilt constraint is not set up.
 
+        A ``MaxTokens`` constraint saved by version 2.0 is loaded as a
+        [MaxTreeSize][SRToolkit.utils.expression_constraints.MaxTreeSize] with the same limit, which
+        does not count brackets, and a ``UserWarning`` says so.
+
         Args:
             d: A dictionary produced by ``to_dict``, possibly after a JSON round trip.
 
@@ -399,14 +493,52 @@ class ExpressionConstraint:
             NotImplementedError: If the subclass does not override ``from_dict``.
 
         Examples:
-            >>> c = ExpressionConstraint.from_dict(MaxTokens(20).to_dict())
+            >>> c = ExpressionConstraint.from_dict(MaxTreeSize(20).to_dict())
             >>> type(c).__name__, c.limit
-            ('MaxTokens', 20)
+            ('MaxTreeSize', 20)
         """
         if cls is ExpressionConstraint:
             d = _auto_bind(d)
+            if d["constraint_class"] == f"{__name__}.MaxTokens":  # saved by version 2.0
+                warnings.warn(
+                    f"MaxTokens({d['limit']}) is loaded as MaxTreeSize({d['limit']}), which does not count brackets.",
+                    UserWarning,
+                    stacklevel=2,
+                )
+                return MaxTreeSize(d["limit"])
             return _import_class(d["constraint_class"], "constraint", ExpressionConstraint).from_dict(d)
         raise NotImplementedError(f"{cls.__name__}.from_dict is not implemented.")
+
+
+def allowed_symbols(constraints: Iterable[ExpressionConstraint], partial: PartialExpression, hole: int = 0) -> set[str]:
+    """Return the symbols that every constraint allows in a hole of an unfinished expression.
+
+    Args:
+        constraints: The constraints, already set up. Those without a ``partial_check`` allow every symbol.
+        partial: The unfinished expression.
+        hole: The number of the hole; the default is the next one in prefix order.
+
+    Returns:
+        The allowed symbols of ``partial.symbol_library``; empty if no symbol satisfies all
+        constraints. Numbers and labelled constants are never listed, even if they are allowed.
+
+    Raises:
+        IndexError: If there is no such hole, e.g. because the expression is finished.
+
+    Examples:
+        >>> library = SymbolLibrary.from_symbol_list(["+", "sin", "C"], num_variables=1)
+        >>> constraints = [MaxConstants(1), MaxTreeSize(4)]
+        >>> for constraint in constraints:
+        ...     constraint.setup(library)
+        >>> partial = PartialExpression.from_list(["C", "+", "?"], library)
+        >>> sorted(allowed_symbols(constraints, partial))
+        ['X_0', 'sin']
+    """
+    partial.ancestors(hole)  # raises if there is no such hole; not every constraint looks at it
+    allowed = set(partial.symbol_library)
+    for constraint in constraints:
+        allowed &= constraint.allowed_symbols(partial, hole)
+    return allowed
 
 
 class MaxConstants(ExpressionConstraint):
@@ -466,6 +598,21 @@ class MaxConstants(ExpressionConstraint):
             passed=False, message=f"{_count(n, 'constant')}, limit {self.limit}", amount=float(n - self.limit)
         )
 
+    def partial_check(self, partial: PartialExpression) -> CheckResult:
+        """Fail if there are more than ``limit`` free constants already."""
+        symbol_library = _require_setup(self)
+        n = _occurrences(partial.counts, {symbol_library.constant_symbol}, symbol_library)
+        return CheckResult(passed=n <= self.limit)
+
+    def allowed_symbols(self, partial: PartialExpression, hole: int = 0) -> set[str]:
+        """Return all symbols, without the free constant if there are ``limit`` already; none if there are more."""
+        symbol_library = _require_setup(self)
+        constant = symbol_library.constant_symbol
+        n = _occurrences(partial.counts, {constant}, symbol_library)
+        if n > self.limit:
+            return set()
+        return {s for s in partial.symbol_library if not (n == self.limit and s == constant)}
+
     def describe(self) -> str:
         """Return ``"at most <limit> free constants"`` (``"constant"`` for a limit of 1).
 
@@ -484,95 +631,6 @@ class MaxConstants(ExpressionConstraint):
 
     @classmethod
     def from_dict(cls, d: dict) -> MaxConstants:
-        """Rebuild the constraint from the output of ``to_dict``.
-
-        Args:
-            d: A dictionary with the key ``"limit"``.
-
-        Returns:
-            The rebuilt constraint.
-
-        Raises:
-            KeyError: If ``d`` has no ``"limit"``.
-            ValueError: If the limit is invalid.
-        """
-        return cls(d["limit"])
-
-
-class MaxTokens(ExpressionConstraint):
-    """Limit the length of an expression in infix tokens, brackets included.
-
-    Tokens are counted as given; an expression built from a tree with
-    [Expression.from_tree][SRToolkit.utils.expression.Expression.from_tree] has only the brackets
-    that are needed. This is the check behind the evaluator's ``max_expr_length`` setting.
-
-    Args:
-        limit: The largest number of tokens allowed. ``0`` rejects every expression.
-
-    Raises:
-        ValueError: If ``limit`` is not a non-negative ``int``.
-
-    Attributes:
-        limit: The largest number of tokens allowed, as an ``int``.
-
-    See Also:
-        - [MaxTreeSize][SRToolkit.utils.expression_constraints.MaxTreeSize]: limit the length in
-          tree nodes, without brackets.
-
-    Examples:
-        >>> from SRToolkit.utils import SymbolLibrary
-        >>> c = MaxTokens(3)
-        >>> c.setup(SymbolLibrary.default_symbols(1))
-        >>> c.pre_check(["(", "X_0", "+", "C", ")"]).message
-        '5 tokens, limit 3'
-        >>> c.pre_check(["X_0", "+", "C"]).passed
-        True
-    """
-
-    def __init__(self, limit: int) -> None:
-        self.limit = _validate_limit(limit, "MaxTokens")
-
-    def pre_check(self, expr: list[str] | Expression) -> CheckResult:
-        """Fail if the expression has more than ``limit`` tokens.
-
-        Args:
-            expr: A well-formed expression, as a token list or an ``Expression``.
-
-        Returns:
-            Passed if there are at most ``limit`` tokens; otherwise failed with the message
-            ``"<n> tokens, limit <limit>"`` (``"1 token"`` for one) and
-            ``amount = float(n - limit)``.
-
-        Raises:
-            RuntimeError: If [setup][SRToolkit.utils.expression_constraints.ExpressionConstraint.setup]
-                has not been called.
-        """
-        symbol_library = _require_setup(self)
-        n = len(_as_expression(expr, symbol_library).tokens)
-        if n <= self.limit:
-            return CheckResult()
-        return CheckResult(
-            passed=False, message=f"{_count(n, 'token')}, limit {self.limit}", amount=float(n - self.limit)
-        )
-
-    def describe(self) -> str:
-        """Return ``"at most <limit> tokens"`` (``"token"`` for a limit of 1).
-
-        Returns:
-            The phrase.
-        """
-        return f"at most {_count(self.limit, 'token')}"
-
-    def to_dict(self) -> dict:
-        """Return ``{"constraint_class": ..., "limit": limit}``.
-
-        Returns:
-            The saved form of this constraint.
-        """
-        return {**super().to_dict(), "limit": self.limit}
-
-    @classmethod
-    def from_dict(cls, d: dict) -> MaxTokens:
         """Rebuild the constraint from the output of ``to_dict``.
 
         Args:
@@ -643,6 +701,20 @@ class MaxTreeDepth(ExpressionConstraint):
             return CheckResult()
         return CheckResult(passed=False, message=f"depth {n}, limit {self.limit}", amount=float(n - self.limit))
 
+    def partial_check(self, partial: PartialExpression) -> CheckResult:
+        """Fail if the tree is higher than ``limit`` already."""
+        _require_setup(self)
+        return CheckResult(passed=partial.min_height <= self.limit)
+
+    def allowed_symbols(self, partial: PartialExpression, hole: int = 0) -> set[str]:
+        """Return all symbols, or only those without operands if the hole is at the lowest level allowed."""
+        library = _require_setup(self)
+        if partial.min_height > self.limit:
+            return set()
+        if len(partial.ancestors(hole)) + 1 < self.limit:
+            return set(library)
+        return {s for s in library if _arity(s, library) == 0}
+
     def describe(self) -> str:
         """Return ``"expression tree at most <limit> levels deep"`` (``"level"`` for a limit of 1).
 
@@ -681,7 +753,8 @@ class MaxTreeSize(ExpressionConstraint):
 
     Every operator, function, variable, constant and number is one node; brackets are not nodes.
     Unlike the grammar constraint [MaxNodes][SRToolkit.utils.grammar.constraints.MaxNodes], which
-    counts rule applications, it does not depend on how a grammar derives the expression.
+    counts rule applications, it does not depend on how a grammar derives the expression. This is the
+    check behind the evaluator's ``max_expr_length`` setting.
 
     Args:
         limit: The largest number of nodes allowed. ``0`` rejects every expression.
@@ -695,8 +768,6 @@ class MaxTreeSize(ExpressionConstraint):
     See Also:
         - [MaxTreeDepth][SRToolkit.utils.expression_constraints.MaxTreeDepth]: limit the height of
           the tree.
-        - [MaxTokens][SRToolkit.utils.expression_constraints.MaxTokens]: limit the length in infix
-          tokens, brackets included.
 
     Examples:
         >>> from SRToolkit.utils import SymbolLibrary
@@ -735,6 +806,18 @@ class MaxTreeSize(ExpressionConstraint):
             passed=False, message=f"{_count(n, 'node')}, limit {self.limit}", amount=float(n - self.limit)
         )
 
+    def partial_check(self, partial: PartialExpression) -> CheckResult:
+        """Fail if there are more than ``limit`` nodes even with a single node in every hole."""
+        _require_setup(self)
+        return CheckResult(passed=partial.min_size <= self.limit)
+
+    def allowed_symbols(self, partial: PartialExpression, hole: int = 0) -> set[str]:
+        """Return the symbols whose operands still fit into ``limit`` nodes."""
+        library = _require_setup(self)
+        if partial.min_size + 2 <= self.limit:  # no symbol has more than two operands
+            return set(library)
+        return {s for s in library if partial.min_size + _arity(s, library) <= self.limit}
+
     def describe(self) -> str:
         """Return ``"at most <limit> nodes in the expression tree"`` (``"node"`` for a limit of 1).
 
@@ -771,18 +854,25 @@ class MaxTreeSize(ExpressionConstraint):
 class RequiredVariables(ExpressionConstraint):
     """Require that given variables occur in the expression.
 
+    ``max_size`` also limits the size of the expression, like
+    [MaxTreeSize][SRToolkit.utils.expression_constraints.MaxTreeSize]. Set it here for approaches
+    that write expressions one symbol at a time: they then keep enough room for the variables that
+    are still missing, which a separate ``MaxTreeSize`` cannot ensure.
+
     Args:
         variables: The variable tokens that must occur; a single string is one variable. ``None``
             requires every variable of the symbol library given to
             [setup][SRToolkit.utils.expression_constraints.RequiredVariables.setup], which also
             checks that every listed token is a variable of the library.
+        max_size: The largest number of nodes of the expression tree; ``None`` for no limit.
 
     Raises:
-        ValueError: If ``variables`` is empty.
+        ValueError: If ``variables`` is empty, or ``max_size`` is not a non-negative ``int``.
 
     Attributes:
         variables: The required variable tokens as a tuple, or ``None`` for all variables of the
             library.
+        max_size: The largest number of nodes, or ``None``.
 
     Examples:
         >>> from SRToolkit.utils import SymbolLibrary
@@ -792,7 +882,8 @@ class RequiredVariables(ExpressionConstraint):
         'missing X_1'
     """
 
-    def __init__(self, variables: str | Sequence[str] | None = None) -> None:
+    def __init__(self, variables: str | Sequence[str] | None = None, max_size: int | None = None) -> None:
+        self.max_size = None if max_size is None else _validate_limit(max_size, "RequiredVariables", what="max_size")
         if variables is None:
             self.variables: tuple[str, ...] | None = None
         elif isinstance(variables, str):
@@ -823,63 +914,102 @@ class RequiredVariables(ExpressionConstraint):
         super().setup(symbol_library)
 
     def pre_check(self, expr: list[str] | Expression) -> CheckResult:
-        """Fail if a required variable does not occur in the expression.
+        """Fail if a required variable does not occur in the expression, or it has too many nodes.
 
         Args:
             expr: A well-formed expression, as a token list or an ``Expression``.
 
         Returns:
-            Passed if every required variable occurs; otherwise failed with the message
-            ``"missing <tokens>"``, the missing tokens joined by ``", "``, and ``amount`` = the
-            number of missing variables, as a ``float``.
+            Failed with the message ``"missing <tokens>"``, the missing tokens joined by ``", "``,
+            and ``amount`` = the number of missing variables, as a ``float``, if there are any.
+            Otherwise the result of ``MaxTreeSize(max_size)``, or passed if ``max_size`` is ``None``.
 
         Raises:
             RuntimeError: If [setup][SRToolkit.utils.expression_constraints.ExpressionConstraint.setup]
                 has not been called.
+            ExpressionParseError: If ``expr`` is malformed and ``max_size`` is set.
         """
-        symbol_library = _require_setup(self)
-        present = set(_as_expression(expr, symbol_library).variables)
-        if self.variables is not None:
-            required: Sequence[str] = self.variables
-        else:
-            required = symbol_library.get_symbols_of_type(VAR)
-        missing = [v for v in required if v not in present]
-        if not missing:
+        expr = _as_expression(expr, _require_setup(self))
+        missing = self._missing(expr.variables)
+        if missing:
+            return CheckResult(passed=False, message="missing " + ", ".join(missing), amount=float(len(missing)))
+        if self.max_size is None:
             return CheckResult()
-        return CheckResult(passed=False, message="missing " + ", ".join(missing), amount=float(len(missing)))
+        size = MaxTreeSize(self.max_size)
+        size.setup(_require_setup(self))
+        return size.pre_check(expr)
+
+    def partial_check(self, partial: PartialExpression) -> CheckResult:
+        """Fail if the missing variables no longer fit: no hole is left, or they need more than ``max_size`` nodes."""
+        missing = len(self._missing(partial.counts))
+        return CheckResult(passed=self._fits(partial.min_size, partial.num_holes, missing))
+
+    def allowed_symbols(self, partial: PartialExpression, hole: int = 0) -> set[str]:
+        """Return the symbols that leave room for the variables that are still missing."""
+        library = partial.symbol_library
+        missing = self._missing(partial.counts)
+        # Even a function, or a leaf that is not missing, leaves enough room and a hole.
+        if partial.num_holes > 1 or not missing:
+            if self._fits(partial.min_size + 2, partial.num_holes - 1, len(missing)):
+                return set(library)
+        allowed = set()
+        for symbol in library:
+            arity = _arity(symbol, library)
+            still_missing = len(missing) - (symbol in missing)
+            if self._fits(partial.min_size + arity, partial.num_holes - 1 + arity, still_missing):
+                allowed.add(symbol)
+        return allowed
+
+    def _missing(self, present: Iterable[str]) -> list[str]:
+        # The required variables that are not among the present symbols.
+        symbol_library = _require_setup(self)
+        required = symbol_library.get_symbols_of_type(VAR) if self.variables is None else self.variables
+        present = set(present)
+        return [v for v in required if v not in present]
+
+    def _fits(self, min_size: int, num_holes: int, num_missing: int) -> bool:
+        # Every hole takes one missing variable; each one more needs an operator and a leaf.
+        if num_holes == 0 and num_missing > 0:
+            return False
+        return self.max_size is None or min_size + 2 * max(num_missing - num_holes, 0) <= self.max_size
 
     def describe(self) -> str:
         """Return ``"uses each of <v1>, <v2>, ..."``, or ``"uses every variable"`` for all of them.
 
+        With ``max_size``, ``" and has at most <max_size> nodes in the expression tree"`` follows.
+
         Returns:
             The phrase.
         """
-        if self.variables is None:
-            return "uses every variable"
-        return "uses each of " + ", ".join(self.variables)
+        phrase = "uses every variable" if self.variables is None else "uses each of " + ", ".join(self.variables)
+        if self.max_size is None:
+            return phrase
+        return f"{phrase} and has {MaxTreeSize(self.max_size).describe()}"
 
     def to_dict(self) -> dict:
-        """Return ``{"constraint_class": ..., "variables": [...] or None}``.
+        """Return ``{"constraint_class": ..., "variables": [...] or None}``, and ``"max_size"`` if it is set.
 
         Returns:
             The saved form of this constraint.
         """
-        return {**super().to_dict(), "variables": None if self.variables is None else list(self.variables)}
+        d = {**super().to_dict(), "variables": None if self.variables is None else list(self.variables)}
+        return d if self.max_size is None else {**d, "max_size": self.max_size}
 
     @classmethod
     def from_dict(cls, d: dict) -> RequiredVariables:
         """Rebuild the constraint from the output of ``to_dict``.
 
         Args:
-            d: A dictionary with the key ``"variables"``.
+            d: A dictionary with the key ``"variables"``, and optionally ``"max_size"``.
 
         Returns:
             The rebuilt constraint.
 
         Raises:
             KeyError: If ``d`` has no ``"variables"``.
+            ValueError: If ``max_size`` is invalid.
         """
-        return cls(d["variables"])
+        return cls(d["variables"], d.get("max_size"))
 
 
 def _check_symbols(constraint: ExpressionConstraint, symbols: frozenset, symbol_library: SymbolLibrary) -> None:
@@ -979,19 +1109,7 @@ class MaxSymbolCount(ExpressionConstraint):
                 has not been called.
         """
         symbol_library = _require_setup(self)
-        expr = _as_expression(expr, symbol_library)
-        tokens = expr.tokens
-        if symbol_library.constant_symbol in self.symbols:
-            n = expr.num_parameters
-            n += sum(
-                1
-                for token in tokens
-                if token in self.symbols and ((s := symbol_library.get(token)) is None or s.type != "const")
-            )
-        else:
-            # A listed labelled constant (e.g. C_1) is one constant however often it occurs.
-            const = {token for token in tokens if (s := symbol_library.get(token)) is not None and s.type == "const"}
-            n = len(const & self.symbols) + sum(1 for token in tokens if token in self.symbols and token not in const)
+        n = _occurrences(Counter(_as_expression(expr, symbol_library).tokens), self.symbols, symbol_library)
         if n <= self.limit:
             return CheckResult()
         names = ", ".join(repr(symbol) for symbol in sorted(self.symbols))
@@ -1002,6 +1120,26 @@ class MaxSymbolCount(ExpressionConstraint):
             message=f"{names} {verb} {_count(n, 'time')}{together}, limit {self.limit}",
             amount=float(n - self.limit),
         )
+
+    def partial_check(self, partial: PartialExpression) -> CheckResult:
+        """Fail if the symbols occur more than ``limit`` times already."""
+        return CheckResult(passed=self._occurrences_so_far(partial) <= self.limit)
+
+    def allowed_symbols(self, partial: PartialExpression, hole: int = 0) -> set[str]:
+        """Return all symbols, without the group if it occurs ``limit`` times already; none if more often."""
+        if not self.symbols.isdisjoint(("(", ")")):  # a symbol can bring brackets with it
+            return super().allowed_symbols(partial, hole)
+        n = self._occurrences_so_far(partial)
+        if n > self.limit:
+            return set()
+        symbols = set(partial.symbol_library)
+        return symbols if n < self.limit else symbols - self.symbols
+
+    def _occurrences_so_far(self, partial: PartialExpression) -> int:
+        # Brackets are not in the tree; only a group that lists them needs the tokens.
+        brackets = not self.symbols.isdisjoint(("(", ")"))
+        counts = Counter(partial.to_list()) if brackets else partial.counts
+        return _occurrences(counts, self.symbols, _require_setup(self))
 
     def describe(self) -> str:
         """Return ``"<s> at most <limit> times"`` or ``"<s1> and <s2> together at most <limit> times"``.
@@ -1124,13 +1262,43 @@ class NoNesting(ExpressionConstraint):
         # Appends (inner, outer) for every group symbol that has a group symbol above it.
         if node is None:
             return
-        is_const = (s := symbol_library.get(node.symbol)) is not None and s.type == "const"
-        if node.symbol in self.symbols or (is_const and symbol_library.constant_symbol in self.symbols):
+        if self._in_group(node.symbol, symbol_library):
             if outer is not None:
                 nested.append((node.symbol, outer))
             outer = node.symbol
         self._collect_nested(node.left, outer, nested, symbol_library)
         self._collect_nested(node.right, outer, nested, symbol_library)
+
+    def _in_group(self, symbol: str, symbol_library: SymbolLibrary) -> bool:
+        # Whether the group lists the symbol; listing the free constant (C) includes labelled ones (C_1).
+        if symbol in self.symbols:
+            return True
+        known = symbol_library.get(symbol)
+        return known is not None and known.type == "const" and symbol_library.constant_symbol in self.symbols
+
+    def partial_check(self, partial: PartialExpression) -> CheckResult:
+        """Fail if a group symbol is below a group symbol already."""
+        if _occurrences(partial.counts, self.symbols, _require_setup(self)) < 2:  # faster than looking at the tree
+            return CheckResult()
+        _, nested = partial.aggregate(self._nesting, (False, False))
+        return CheckResult(passed=not nested)
+
+    def allowed_symbols(self, partial: PartialExpression, hole: int = 0) -> set[str]:
+        """Return all symbols, without the group if the hole is below one of its symbols; none if nested already."""
+        symbol_library = _require_setup(self)
+        if not self.partial_check(partial).passed:
+            return set()
+        symbols = set(partial.symbol_library)
+        if any(self._in_group(symbol, symbol_library) for symbol in partial.ancestors(hole)):
+            return {s for s in symbols if not self._in_group(s, symbol_library)}
+        return symbols
+
+    def _nesting(self, symbol: str, operands: tuple[tuple[bool, bool], ...]) -> tuple[bool, bool]:
+        # Whether a part of the expression has a symbol of the group, and whether it has a nested one.
+        in_group = self._in_group(symbol, _require_setup(self))
+        below = any(has_group for has_group, _ in operands)
+        nested = any(is_nested for _, is_nested in operands) or (in_group and below)
+        return in_group or below, nested
 
     def describe(self) -> str:
         """Return ``"no <group> inside another <group>"``, the symbols sorted and joined by ``or``.
@@ -1392,6 +1560,51 @@ def _check_units_fit(
         raise ValueError(f"{owner}: does not fit the symbol library; {'; '.join(problems)}.")
 
 
+def _combine_units(
+    rule: UnitRule, units: Sequence[Unit | None], exponent: Fraction | None, exponent_is_hole: bool = False
+) -> Unit | None:
+    # Unit of an operator or function applied to arguments with these units: [left] for a function,
+    # [left, right] for an operator. exponent is the value of the right argument if it is a number.
+    # None is a unit that is not known yet, because it depends on a hole. Raises _UnitConflict if the
+    # arguments break the rule whatever the unknown units are.
+    if rule == UnitRule.EXPONENT:
+        if exponent is not None:
+            return None if units[0] is None else units[0] ** exponent
+        if exponent_is_hole and units[0] != _DIMENSIONLESS:  # a number may still follow
+            return None
+    if rule == UnitRule.SAME:
+        known = [unit for unit in units if unit is not None]
+        if len(known) == 2 and known[0] != known[1]:
+            raise _UnitConflict(f"operands have units {known[0]} and {known[1]}")
+        return known[0] if known else None
+    if rule in (UnitRule.MULTIPLY, UnitRule.DIVIDE):
+        left, right = units
+        if left is None or right is None:
+            return None
+        return left * right if rule == UnitRule.MULTIPLY else left / right
+    if rule.exponent is not None:  # power(k)
+        if rule.exponent == 0:
+            return _DIMENSIONLESS
+        return None if units[0] is None else units[0] ** rule.exponent
+    # What is left (DIMENSIONLESS, or EXPONENT with an exponent that is not a number) needs every
+    # argument to be dimensionless; the labels only name the argument in the message.
+    if rule == UnitRule.EXPONENT:
+        labels: tuple[str, ...] = ("base", "exponent")
+    elif len(units) == 1:
+        labels = ("argument",)
+    else:
+        labels = ("left operand", "right operand")
+    for label, unit in zip(labels, units):
+        if unit is not None and unit != _DIMENSIONLESS:
+            raise _UnitConflict(f"{label} has unit {unit}")
+    return _DIMENSIONLESS
+
+
+def _unit_rule(token: str, symbol_library: SymbolLibrary) -> UnitRule:
+    # Unit rule of an operator or function; one without a rule needs dimensionless arguments.
+    return getattr(symbol_library.get(token), "unit_rule", None) or UnitRule.DIMENSIONLESS
+
+
 def _expression_unit(
     node: Node,
     symbol_library: SymbolLibrary,
@@ -1403,40 +1616,29 @@ def _expression_unit(
     # DimensionalConsistency.
     if node.left is None and node.right is None:
         return _leaf_unit(node.symbol, variable_units, named_constant_units)
-    rule = getattr(symbol_library.get(node.symbol), "unit_rule", None) or UnitRule.DIMENSIONLESS
-    # Units of the arguments: [left] for a function, [left, right] for an operator.
     units = [
         _expression_unit(c, symbol_library, variable_units, named_constant_units)
         for c in (node.left, node.right)
         if c is not None
     ]
-    exponent = node.right
-    if rule == UnitRule.EXPONENT and exponent is not None and _number_token(exponent):
-        return units[0] ** Fraction(exponent.symbol)
-    if rule == UnitRule.SAME:
-        if len(units) == 2 and units[0] != units[1]:
-            where = "".join(node.to_list(symbol_library))  # built only for the message
-            raise _UnitConflict(f"{where}: operands have units {units[0]} and {units[1]}")
-        return units[0]
-    if rule == UnitRule.MULTIPLY:
-        return units[0] * units[1]
-    if rule == UnitRule.DIVIDE:
-        return units[0] / units[1]
-    if rule.exponent is not None:  # power(k)
-        return units[0] ** rule.exponent
-    # What is left (DIMENSIONLESS, or EXPONENT with an exponent that is not a number) needs every
-    # argument to be dimensionless; the labels only name the argument in the message.
-    if rule == UnitRule.EXPONENT:
-        labels: tuple[str, ...] = ("base", "exponent")
-    elif len(units) == 1:
-        labels = ("argument",)
-    else:
-        labels = ("left operand", "right operand")
-    for label, u in zip(labels, units):
-        if u != _DIMENSIONLESS:
-            where = "".join(node.to_list(symbol_library))  # built only for the message
-            raise _UnitConflict(f"{where}: {label} has unit {u}")
-    return _DIMENSIONLESS
+    exponent = Fraction(node.right.symbol) if node.right is not None and _number_token(node.right) else None
+    try:
+        unit = _combine_units(_unit_rule(node.symbol, symbol_library), units, exponent)
+    except _UnitConflict as conflict:
+        raise _UnitConflict(f"{''.join(node.to_list(symbol_library))}: {conflict}") from None
+    assert unit is not None  # there are no holes
+    return unit
+
+
+class _PartialUnit(NamedTuple):
+    # What ConsistentUnits knows about a part of an unfinished expression: its unit (None: not known
+    # yet), its value if it is a number, and whether it is a hole.
+    unit: Unit | None
+    number: Fraction | None = None
+    is_hole: bool = False
+
+
+_HOLE_UNIT = _PartialUnit(None, is_hole=True)
 
 
 class ConsistentUnits(ExpressionConstraint):
@@ -1538,6 +1740,12 @@ class ConsistentUnits(ExpressionConstraint):
         """
         _check_units_fit("ConsistentUnits", symbol_library, self.variable_units, self.named_constant_units)
         super().setup(symbol_library)
+        # Symbols that give the same unit make no difference to the nodes above them.
+        alike: dict[_PartialUnit, list[str]] = {}
+        for symbol in symbol_library:
+            holes = (_HOLE_UNIT,) * _arity(symbol, symbol_library)
+            alike.setdefault(self._partial_unit(symbol, holes), []).append(symbol)
+        self._alike = list(alike.values())
 
     def pre_check(self, expr: list[str] | Expression) -> CheckResult:
         """Fail if the expression has a unit conflict (see the class docstring).
@@ -1565,6 +1773,33 @@ class ConsistentUnits(ExpressionConstraint):
         if unit != self.target_unit:
             return CheckResult(passed=False, message=f"result has unit {unit}, target {self.target_unit}", amount=1.0)
         return CheckResult()
+
+    def partial_check(self, partial: PartialExpression) -> CheckResult:
+        """Fail if the units known so far conflict, or the expression already has another unit than the target's."""
+        _require_setup(self)
+        try:
+            unit = partial.aggregate(self._partial_unit, _HOLE_UNIT).unit
+        except _UnitConflict:
+            return CheckResult(passed=False)
+        return CheckResult(passed=unit is None or unit == self.target_unit)
+
+    def allowed_symbols(self, partial: PartialExpression, hole: int = 0) -> set[str]:
+        """Return the symbols that cause no conflict with the units that are known already."""
+        _require_setup(self)
+        return {
+            symbol
+            for symbols in self._alike
+            if self.partial_check(partial.fill(symbols[0], hole)).passed
+            for symbol in symbols
+        }
+
+    def _partial_unit(self, symbol: str, operands: tuple[_PartialUnit, ...]) -> _PartialUnit:
+        if not operands:
+            number = Fraction(symbol) if _number_token(Node(symbol)) else None
+            return _PartialUnit(_leaf_unit(symbol, self.variable_units, self.named_constant_units), number)
+        rule = _unit_rule(symbol, _require_setup(self))
+        exponent = operands[-1]
+        return _PartialUnit(_combine_units(rule, [o.unit for o in operands], exponent.number, exponent.is_hole))
 
     def describe(self) -> str:
         """Return ``"dimensionally consistent, with unit <target>"``.

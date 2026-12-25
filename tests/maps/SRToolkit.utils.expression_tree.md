@@ -83,6 +83,7 @@ equivalent mutants (`None` for `False`, the unused `""` child default, padding);
 
 **Edge cases**
 - A leaf has height 1 and length 1. → `height_and_len[leaf]`
+- Trees deeper than Python's recursion limit work too. → `height_and_len_of_a_deep_tree`
 
 ## Node.__str__
 

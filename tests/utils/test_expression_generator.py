@@ -86,12 +86,12 @@ class TestGenerateNExpressions:
         assert result == [["X_0"], ["X_0"], ["X_0"]]
 
     def test_max_expression_length_bounds_tokens(self):
-        """Only expressions with at most max_expression_length tokens. (clause)"""
+        """Only expressions with at most max_expression_length tokens, brackets not counted. (clause)"""
         np.random.seed(0)
         result = generate_n_expressions(
-            "E -> 'x' '+' E [0.5] | 'x' [0.5]", 2, start="E", verbose=False, max_expression_length=3
+            "E -> '(' 'x' ')' '+' E [0.5] | 'x' [0.5]", 2, start="E", verbose=False, max_expression_length=3
         )
-        assert sorted(result) == [["x"], ["x", "+", "x"]]
+        assert sorted(result) == [["(", "x", ")", "+", "x"], ["x"]]
 
     @pytest.mark.parametrize("max_len", [0, -1], ids=["zero", "negative"])
     def test_nonpositive_max_length_is_unbounded(self, max_len):

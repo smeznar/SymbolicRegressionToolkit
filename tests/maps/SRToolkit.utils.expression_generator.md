@@ -12,7 +12,7 @@ a user needs, e.g. `expression_description`, `max_consecutive_generation_failure
 - Library samples are distinct and parse as infix. → `library_samples_are_unique_parseable_infix`
 - Uniqueness is on the token list, not the joined string (regression: `['1','2']` and `['12']` collided). → `unique_keys_on_token_list`
 - `unique=False` allows duplicates. → `unique_false_allows_duplicates`
-- `max_expression_length` caps the token count. → `max_expression_length_bounds_tokens`
+- `max_expression_length` caps the token count, brackets not counted. → `max_expression_length_bounds_tokens`
 - `max_expression_length <= 0` means no cap. → `nonpositive_max_length_is_unbounded`
 - `max_derivation_steps` limits rule applications; negative means unlimited. → `max_derivation_steps_limits_rule_applications`
 - `start=None` uses the grammar's start (regression: the default `'E'` overrode a `# start:` line); a value overrides it for every input. → `start_selects_nonterminal`

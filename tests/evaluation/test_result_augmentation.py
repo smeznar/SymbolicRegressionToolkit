@@ -28,7 +28,7 @@ from SRToolkit.evaluation.result_augmentation import (
     Refit,
 )
 from SRToolkit.utils.expression import Expression
-from SRToolkit.utils.expression_constraints import ExpressionConstraint, MaxTokens, OutputBounds
+from SRToolkit.utils.expression_constraints import ExpressionConstraint, MaxTreeSize, OutputBounds
 from SRToolkit.utils.expression_simplifier import DefaultRules, simplify
 from SRToolkit.utils.free_constants import Constant, uniform_default
 from SRToolkit.utils.settings import Settings
@@ -243,7 +243,7 @@ _AUGMENTERS = {
         (_XH, _Y_OFF),
         **{"background_knowledge": BackgroundKnowledge(_sl), "settings": _estimator(_FixedEstimator), **kw},
     ),
-    "filter": lambda **kw: ConstraintFilter([MaxTokens(9)], **{"symbol_library": _sl, **kw}),
+    "filter": lambda **kw: ConstraintFilter([MaxTreeSize(9)], **{"symbol_library": _sl, **kw}),
 }
 _DEFAULT_AUGMENTERS = {
     "latex": lambda: ExpressionToLatex(_sl),
@@ -1649,7 +1649,7 @@ class TestConstraintFilter:
         result = _ranked_models()
         # C is 5, above the bound; X_0 and X_1 are 1 and 2 at the point.
         bounds = OutputBounds(np.array([[1.0, 2.0]]), upper=1.5)
-        ConstraintFilter([bounds, MaxTokens(3)]).write_results(result)
+        ConstraintFilter([bounds, MaxTreeSize(3)]).write_results(result)
         entries = {m.expr[0]: m.augmentations["constraints"] for m in result.all_models if m.augmentations}
         failed = {
             "passed": False,
@@ -1668,11 +1668,11 @@ class TestConstraintFilter:
         """Pre-checks run before any post-check; the first failure is stored. (clause)"""
         long = ModelResult(["C_0", "*", "X_1"], 0.1, free_constants=(_fix("C_0", 2.0),))
         constraint, later = _Recorder(), _Recorder()
-        ConstraintFilter([constraint, MaxTokens(2), MaxTokens(1), later]).write_results(_result_of(long))
+        ConstraintFilter([constraint, MaxTreeSize(2), MaxTreeSize(1), later]).write_results(_result_of(long))
         assert later.pre == []
         assert (constraint.pre, constraint.post) == (["C_0"], [])
         assert constraint.specs == [long.free_constants]
-        assert long.augmentations["constraints"]["message"] == "3 tokens, limit 2"
+        assert long.augmentations["constraints"]["message"] == "3 nodes, limit 2"
 
     @pytest.mark.parametrize("scope", ["top", ["best", "top"]], ids=["top", "best-and-top"])
     def test_top_includes_the_best_model_without_top_models(self, scope):
@@ -1759,7 +1759,7 @@ class TestConstraintFilter:
     def test_round_trip(self, library):
         """A JSON round trip keeps every setting and writes the same data. (clause)"""
         bounds = OutputBounds(np.array([[1.0, 2.0]]), upper=1.5)
-        augmenter = ConstraintFilter([bounds, MaxTokens(3)], "all", 2, 3, library, name="rules")
+        augmenter = ConstraintFilter([bounds, MaxTreeSize(3)], "all", 2, 3, library, name="rules")
         loaded = ConstraintFilter.from_dict(json.loads(json.dumps(augmenter.to_dict("", ""))))
         results = _ranked_models(), _ranked_models()
         for each, result in zip((augmenter, loaded), results):
@@ -1778,10 +1778,10 @@ class TestConstraintFilter:
         "args, error, match",
         [
             (([],), ValueError, "empty"),
-            ((MaxTokens(3),), TypeError, "constraints"),
-            (([MaxTokens],), TypeError, "constraints"),
-            (([MaxTokens(3)], "top", 0), ValueError, "expressions"),
-            (([MaxTokens(3)], "top", 1, 0), ValueError, "max_checked"),
+            ((MaxTreeSize(3),), TypeError, "constraints"),
+            (([MaxTreeSize],), TypeError, "constraints"),
+            (([MaxTreeSize(3)], "top", 0), ValueError, "expressions"),
+            (([MaxTreeSize(3)], "top", 1, 0), ValueError, "max_checked"),
         ],
         ids=["empty", "not-a-list", "class", "expressions-0", "max-checked-0"],
     )

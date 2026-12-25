@@ -40,8 +40,8 @@ from SRToolkit.utils.expression import Expression, canonicalise
 from SRToolkit.utils.expression_constraints import (
     ExpressionConstraint,
     MaxConstants,
-    MaxTokens,
     MaxTreeDepth,
+    MaxTreeSize,
     OutputBounds,
     RequiredVariables,
 )
@@ -698,24 +698,28 @@ class TestEvaluator:
             (
                 {"max_constants": 3, "max_expr_length": 20},
                 [MaxTreeDepth(4)],
-                [("MaxConstants", 3), ("MaxTokens", 20), ("MaxTreeDepth", 4)],
+                [("MaxConstants", 3), ("MaxTreeSize", 20), ("MaxTreeDepth", 4)],
             ),
-            ({"max_expr_length": 10}, [MaxTreeDepth(4)], [("MaxConstants", 8), ("MaxTokens", 10), ("MaxTreeDepth", 4)]),
+            (
+                {"max_expr_length": 10},
+                [MaxTreeDepth(4)],
+                [("MaxConstants", 8), ("MaxTreeSize", 10), ("MaxTreeDepth", 4)],
+            ),
             ({"max_constants": -1}, [MaxTreeDepth(4)], [("MaxTreeDepth", 4)]),
             ({"max_constants": -5}, [MaxTreeDepth(4)], [("MaxTreeDepth", 4)]),
             ({"max_constants": 0}, [MaxTreeDepth(4)], [("MaxConstants", 0), ("MaxTreeDepth", 4)]),
-            ({"max_constants": -1, "max_expr_length": 0}, [], [("MaxTokens", 0)]),
+            ({"max_constants": -1, "max_expr_length": 0}, [], [("MaxTreeSize", 0)]),
             ({"max_constants": np.int64(2)}, [], [("MaxConstants", 2)]),
             ({}, [], [("MaxConstants", 8)]),
             ({}, None, [("MaxConstants", 8)]),
             ({}, [MaxTreeDepth(4), MaxConstants(3)], [("MaxTreeDepth", 4), ("MaxConstants", 3)]),
             ({"max_constants": 2}, [MaxConstants(2)], [("MaxConstants", 2)]),
-            ({}, [MaxTokens(4)], [("MaxConstants", 8), ("MaxTokens", 4)]),
-            ({"max_expr_length": 0}, [MaxTokens(0)], [("MaxConstants", 8), ("MaxTokens", 0)]),
+            ({}, [MaxTreeSize(4)], [("MaxConstants", 8), ("MaxTreeSize", 4)]),
+            ({"max_expr_length": 0}, [MaxTreeSize(0)], [("MaxConstants", 8), ("MaxTreeSize", 0)]),
             (
                 {"max_constants": -1, "max_expr_length": -1},
-                [MaxConstants(3), MaxTokens(4)],
-                [("MaxConstants", 3), ("MaxTokens", 4)],
+                [MaxConstants(3), MaxTreeSize(4)],
+                [("MaxConstants", 3), ("MaxTreeSize", 4)],
             ),
             ({"max_constants": 8}, [MaxConstants(3)], [("MaxConstants", 3)]),
         ],
@@ -732,14 +736,14 @@ class TestEvaluator:
             "none-is-empty-list",
             "listed-replaces-default",
             "agreeing-setting",
-            "list-MaxTokens-default-setting",
+            "list-MaxTreeSize-default-setting",
             "agreeing-zero-limit",
             "negative-settings-keep-listed",
             "default-written-keeps-listed",
         ],
     )
     def test_required_constraints_prefix(self, evaluator_settings, listed, expected):
-        """Settings add MaxConstants/MaxTokens first unless off or listed. (clause)"""
+        """Settings add MaxConstants/MaxTreeSize first unless off or listed. (clause)"""
         run_settings = Settings(evaluator=evaluator_settings)
         se = _ev(required_constraints=listed, settings=run_settings)
         rebuilt = _ev(required_constraints=se.required_constraints, settings=run_settings)
@@ -838,11 +842,11 @@ class TestEvaluator:
                 r"contains a free constant \(C, C_1\)",
             ),
             ({"ranking_function": "invalid"}, ValueError, "'invalid' is not supported"),
-            ({"required_constraints": MaxTokens(5)}, TypeError, "required_constraints"),
+            ({"required_constraints": MaxTreeSize(5)}, TypeError, "required_constraints"),
             ({"advisory_constraints": [3]}, TypeError, "advisory_constraints"),
             ({"required_constraints": [MaxDepth(3)]}, TypeError, "MaxDepth"),
             ({"advisory_constraints": [MaxNodes(3)]}, TypeError, "MaxNodes"),
-            ({"required_constraints": "MaxTokens"}, TypeError, "M"),
+            ({"required_constraints": "MaxTreeSize"}, TypeError, "M"),
             (
                 {"required_constraints": [MaxDepth(3)], "settings": Settings(evaluator={"max_constants": 3})},
                 TypeError,
@@ -875,7 +879,7 @@ class TestEvaluator:
                 "max_constants",
             ),
             (
-                {"settings": Settings(evaluator={"max_expr_length": 5}), "required_constraints": [MaxTokens(4)]},
+                {"settings": Settings(evaluator={"max_expr_length": 5}), "required_constraints": [MaxTreeSize(4)]},
                 ValueError,
                 "max_expr_length",
             ),
@@ -1539,7 +1543,7 @@ class TestStopping:
             ([], np.nan, ["X_0"], "undefined", True),
             ([], RuntimeError("boom"), ["X_0"], "error", True),
             ([], 1.0, ["X_0", "+"], "invalid", False),
-            ([MaxTokens(1)], 1.0, ["X_0", "+", "X_0"], "rejected", False),
+            ([MaxTreeSize(1)], 1.0, ["X_0", "+", "X_0"], "rejected", False),
             ([_LogCheck("c", post_ok=False)], 1.0, ["X_0"], "rejected", True),
             ([_Boom()], 1.0, ["X_0"], "error", False),
             ([_BoomPost()], 1.0, ["X_0"], "error", True),
@@ -1822,13 +1826,13 @@ class TestConstraints:
 class TestCheckConstraints:
     def test_check_constraints_reports_all_failures(self):
         """Every failed pre-check is reported, split by role, at no cost. (clause)"""
-        # C * sin(X_0 + C): 2 constants, 8 tokens, height 4. OutputBounds has no pre-check.
+        # C * sin(X_0 + C): 2 constants, 6 nodes, height 4. OutputBounds has no pre-check.
         recorder = _Recorder()
         se = Evaluator(
             _X1,
             _y,
             symbol_library=_LIB1(),
-            required_constraints=[MaxConstants(1), MaxTokens(3), OutputBounds([[1.0]], lower=0.0)],
+            required_constraints=[MaxConstants(1), MaxTreeSize(3), OutputBounds([[1.0]], lower=0.0)],
             advisory_constraints=[MaxTreeDepth(2), RequiredVariables()],
         )
         se.register_callbacks(recorder)
@@ -1836,7 +1840,7 @@ class TestCheckConstraints:
         assert se.check_constraints(expr) == (
             [
                 _violation("MaxConstants", "pre", "2 constants, limit 1", 1.0),
-                _violation("MaxTokens", "pre", "8 tokens, limit 3", 5.0),
+                _violation("MaxTreeSize", "pre", "6 nodes, limit 3", 3.0),
             ],
             [_violation("MaxTreeDepth", "pre", "depth 4, limit 2", 2.0)],
         )
@@ -1855,7 +1859,7 @@ class TestCheckConstraints:
             symbol_library=library,
             ranking_function=_FixedRanking(RankingResult(score=0.0)),
             success_threshold=-1,
-            required_constraints=[MaxConstants(1), MaxTreeDepth(3), MaxTokens(9)],
+            required_constraints=[MaxConstants(1), MaxTreeDepth(3), MaxTreeSize(9)],
         )
         expr = Expression.from_tree(tokens_to_tree(tokens, library), library) if as_tree else tokens
         failed, _ = se.check_constraints(expr)
@@ -1916,7 +1920,7 @@ class TestCheckConstraints:
             _X1,
             _y,
             symbol_library=_LIB1(),
-            required_constraints=[check(), MaxTokens(0)],
+            required_constraints=[check(), MaxTreeSize(0)],
             advisory_constraints=[check()],
             settings=Settings(evaluator={"max_constants": -1}),
         )
@@ -1924,7 +1928,7 @@ class TestCheckConstraints:
             required, advisory = se.check_constraints(["X_0"])
         assert len([w for w in record if issubclass(w.category, UserWarning)]) == 2
         assert (required, advisory) == (
-            [_raised(check.__name__, "pre", error), _violation("MaxTokens", "pre", "1 token, limit 0", 1.0)],
+            [_raised(check.__name__, "pre", error), _violation("MaxTreeSize", "pre", "1 node, limit 0", 1.0)],
             [_raised(check.__name__, "pre", error)],
         )
 
@@ -2475,7 +2479,7 @@ class TestSkips:
         calls = [["X_0"], ["X_0"], ["X_0", "+", "X_0", "+", "X_0"]]  # a new model, a repeat, a rejected one
         seen = []
         for n in (1, 2, 3):
-            se, log = _ckpt_se(budget=budget, required_constraints=[MaxTokens(3)]), _SkipLog()
+            se, log = _ckpt_se(budget=budget, required_constraints=[MaxTreeSize(3)]), _SkipLog()
             se.register_callbacks(log)
             _evaluate(se, calls[:n])
             se.count_skip("x")
@@ -3039,9 +3043,9 @@ class TestReevaluate:
     )
     def test_reevaluate_updates_advisory_post_violations(self, bounds, before, after):
         """Post-check violations are those of the new constants. (clause)"""
-        # At x = 1 the output is 1 in the search and 2 after, 0.5 from the bound; 3 tokens exceed the limit by 1.
+        # At x = 1 the output is 1 in the search and 2 after, 0.5 from the bound; 3 nodes exceed the limit by 1.
         amounts = [1.0, 0.5]
-        se = _bounded_se([_CX0], advisory_constraints=[MaxTokens(2), OutputBounds([[1.0]], **bounds)])
+        se = _bounded_se([_CX0], advisory_constraints=[MaxTreeSize(2), OutputBounds([[1.0]], **bounds)])
         se.reevaluate(_CX0, [2.0])
         searched, final = se.get_model(_CX0), se.get_results()[0].all_models[0]
         assert [v.stage for v in searched.advisory_violations] == before
@@ -3416,7 +3420,7 @@ class TestCheckpoints:
                 {"settings": Settings(estimation={"estimator_class": "minimize", "num_starts": 1})},
                 r"estimation\.num_starts",
             ),
-            # The limits are compared as the MaxConstants / MaxTokens they add, not as settings; the
+            # The limits are compared as the MaxConstants / MaxTreeSize they add, not as settings; the
             # settings after them are still compared.
             (
                 {},

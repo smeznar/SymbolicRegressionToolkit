@@ -154,11 +154,11 @@ initial population and its mutation.
   `EDHiE` function raises it to 1, because it passes `verbose` in the place of `max_beta`.
 
 ??? note "Implementation differences"
-    - Decoded expressions are limited to `max_expression_length` tokens. The original limits only the
+    - Decoded expressions are limited to `max_expression_length` symbols, brackets not counted. The original limits only the
       height of the tree.
     - Training expressions and candidates that break the task's required constraints are skipped.
     - The defaults follow the example scripts of the original, not its `EDHiE` function: 20,000
-      training expressions instead of 50,000, of at most 30 tokens instead of 35, 20 epochs instead
+      training expressions instead of 50,000, of at most 30 symbols instead of 35 tokens, 20 epochs instead
       of 40, and a population of 40 instead of 200. Trees can be 20 levels high instead of 10.
     - Left out: HVAR, the random search in the same latent space.
 
