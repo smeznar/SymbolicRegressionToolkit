@@ -115,6 +115,7 @@ mutation survivors of the review (69 after the bug fixes).
 
 **Guarantees**
 - Same NumPy seed, same samples. → `generate_one_reproducible_with_np_seed`
+- With `rng`, samples depend only on it and leave the global state alone. → `generate_one_draws_from_rng`
 
 **Edge cases**
 - Default max_steps is 1000 rule applications. → `generate_one_default_max_steps`

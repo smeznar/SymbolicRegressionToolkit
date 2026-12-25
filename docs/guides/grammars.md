@@ -99,8 +99,8 @@ tree   = d2.to_parse_tree()          # ParseTree for structural analysis
 |---|---|---|
 | `d.options()` | `list[Rule]` | Constraint-filtered candidates for the current slot |
 | `d.apply(rule)` | `None` | Apply one rule; raises if wrong lhs or already complete |
-| `d.sample()` | `None` | Apply one rule sampled by weight; `DerivationError` at a dead end |
-| `d.generate(max_steps=1000)` | `list[str]` | Sample to completion, return token list; `DerivationError` at a dead end or after `max_steps` |
+| `d.sample(rng=None)` | `None` | Apply one rule sampled by weight; `DerivationError` at a dead end |
+| `d.generate(max_steps=1000, rng=None)` | `list[str]` | Sample to completion, return token list; `DerivationError` at a dead end or after `max_steps` |
 | `d.to_token_list()` | `list[str]` | Token list of a *completed* derivation |
 | `d.to_parse_tree()` | `ParseTree` | Parse tree of a *completed* derivation |
 | `d.complete` | `bool` | `True` when no unexpanded non-terminals remain |

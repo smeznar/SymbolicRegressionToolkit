@@ -11,6 +11,8 @@ Modules:
         calls to fail early when its optional dependencies are missing.
     ProGED: [ProGED][SRToolkit.approaches.ProGED.ProGED] — probabilistic grammar-based equation
         discovery by Brence et al.
+    GP: [GeneticProgramming][SRToolkit.approaches.GP.GeneticProgramming] — genetic programming on
+        expression trees.
     EDHiE: [EDHiE][SRToolkit.approaches.EDHiE.EDHiE] — equation discovery with hierarchical
         variational autoencoders by Mežnar et al. Requires PyTorch and pymoo
         (``pip install 'symbolic-regression-toolkit[approaches]'``); without them, ``EDHiE`` raises
@@ -23,10 +25,19 @@ import types as _types
 from typing import Any
 
 from .approach import Approach, Candidate, SinglePassApproach, check_dependencies
+from .GP import GeneticProgramming
 from .ProGED import ProGED
 
 # EDHiE is defined lazily by __getattr__ below.
-__all__ = ["Approach", "Candidate", "SinglePassApproach", "ProGED", "EDHiE", "check_dependencies"]  # noqa: F822
+__all__ = [  # noqa: F822
+    "Approach",
+    "Candidate",
+    "SinglePassApproach",
+    "ProGED",
+    "GeneticProgramming",
+    "EDHiE",
+    "check_dependencies",
+]
 
 _LAZY_EDHIE = ("EDHiE",)
 _INSTALL_HINT = (

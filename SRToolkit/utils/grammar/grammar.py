@@ -15,8 +15,9 @@ weights, normalised per non-terminal.
 ## Randomness
 
 Sampling ([generate_one][SRToolkit.utils.grammar.grammar.Grammar.generate_one],
-[Derivation.generate][SRToolkit.utils.grammar.derivation.Derivation.generate]) uses NumPy's global
-random state; seed it with ``np.random.seed`` for reproducible samples.
+[Derivation.generate][SRToolkit.utils.grammar.derivation.Derivation.generate]) draws from the
+``numpy.random.Generator`` passed as ``rng``. Without one it uses NumPy's global random state; seed
+it with ``np.random.seed`` for reproducible samples.
 
 ## Grammar notation
 
@@ -82,6 +83,8 @@ from ..symbol_library import SymbolLibrary
 from ..types import CONST, FN, FN_POSTFIX, FN_PREFIX, LIT, OP, OP_ADDITIVE, OP_MULTIPLICATIVE, OP_POWER, VAR
 
 if TYPE_CHECKING:
+    import numpy as np
+
     from .constraints import GrammarConstraint
     from .derivation import Derivation
 
@@ -538,19 +541,20 @@ class Grammar:
         start: str | None = None,
         max_steps: int = 1000,
         max_retries: int = 10,
+        rng: np.random.Generator | None = None,
     ) -> list[str] | None:
         """Sample one expression from the grammar.
 
         An attempt fails when it needs more than ``max_steps`` rule applications or reaches a
         point where the constraints allow no rule (a
         [DerivationError][SRToolkit.utils.grammar.derivation.DerivationError]); it is then restarted
-        from scratch. Any other exception, e.g. one raised by a constraint, propagates. Sampling
-        uses NumPy's global random state; seed it with ``np.random.seed`` for reproducible samples.
+        from scratch. Any other exception, e.g. one raised by a constraint, propagates.
 
         Args:
             start: Start non-terminal; ``None`` uses ``self.start``.
             max_steps: Maximum rule applications per attempt; negative means unlimited.
             max_retries: Maximum number of attempts; values below ``1`` act as ``1``.
+            rng: Generator to draw from. If ``None``, NumPy's global random state is used.
 
         Returns:
             The expression's tokens in left-to-right order, or ``None`` if every attempt failed
@@ -577,7 +581,7 @@ class Grammar:
 
         for _ in range(max(1, max_retries)):
             try:
-                return self.start_derivation(start).generate(max_steps=max_steps)
+                return self.start_derivation(start).generate(max_steps=max_steps, rng=rng)
             except DerivationError:
                 continue
         return None

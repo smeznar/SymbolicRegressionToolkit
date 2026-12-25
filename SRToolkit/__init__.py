@@ -22,7 +22,7 @@ the [quickstart](../guides/quickstart.md) shows the whole loop.
 
 | To ... | use |
 |---|---|
-| run an approach on a task | [Dataset.evaluate_approach][SRToolkit.dataset.dataset.Dataset.evaluate_approach] with [ProGED][SRToolkit.approaches.ProGED.ProGED] or [EDHiE][SRToolkit.approaches.EDHiE.EDHiE] |
+| run an approach on a task | [Dataset.evaluate_approach][SRToolkit.dataset.dataset.Dataset.evaluate_approach] with [ProGED][SRToolkit.approaches.ProGED.ProGED], [GeneticProgramming][SRToolkit.approaches.GP.GeneticProgramming] or [EDHiE][SRToolkit.approaches.EDHiE.EDHiE] |
 | watch or stop a run (progress, time limit, log) | [callbacks][SRToolkit.evaluation.callbacks] |
 | resume or extend a run | checkpoints ([evaluator][SRToolkit.evaluation.evaluator]), [Dataset.extend_run][SRToolkit.dataset.dataset.Dataset.extend_run] |
 | choose how expressions are scored | [RMSERanking][SRToolkit.evaluation.ranking.RMSERanking], [BEDRanking][SRToolkit.evaluation.ranking.BEDRanking], [Settings][SRToolkit.utils.settings.Settings] |

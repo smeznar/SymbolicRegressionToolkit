@@ -14,6 +14,7 @@ constraint sees and the constraint scope are covered in `tests/utils/grammar/tes
 
 **Not tested, on purpose**
 - Same seed gives the same samples. (covered: `tests/utils/grammar/test_grammar.py`, `generate_one_reproducible_with_np_seed`)
+- `sample` and `generate` draw from `rng`. (covered: `tests/utils/grammar/test_grammar.py`, `generate_one_draws_from_rng`)
 
 ## DerivationError
 

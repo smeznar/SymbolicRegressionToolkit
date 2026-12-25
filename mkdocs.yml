@@ -253,6 +253,7 @@ nav:
           - references/approaches/index.md
           - approach: references/approaches/approach.md
           - ProGED: references/approaches/ProGED.md
+          - GP: references/approaches/GP.md
           - EDHiE: references/approaches/EDHiE.md
       - experiments:
           - references/experiments/index.md

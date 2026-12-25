@@ -432,6 +432,23 @@ class TestGenerateSpec:
         assert first == again
         assert seed1 != seed2
 
+    def test_generate_one_draws_from_rng(self):
+        """With ``rng``, the samples depend only on it, and NumPy's global state is not used. (clause)"""
+        g = Grammar([Rule("E", ["E", "+", "x"], weight=0.4), Rule("E", ["x"], weight=0.6)], start="E")
+
+        def samples(seed):
+            rng = np.random.default_rng(seed)
+            return [g.generate_one(rng=rng) for _ in range(20)]
+
+        np.random.seed(1)
+        before = np.random.get_state()[1:3]
+        first = samples(7)
+        after = np.random.get_state()[1:3]
+        assert np.array_equal(before[0], after[0]) and before[1] == after[1]
+        np.random.seed(2)
+        assert samples(7) == first
+        assert samples(8) != first
+
     @pytest.mark.parametrize("method", ["start_derivation", "generate_one"], ids=["start_derivation", "generate_one"])
     @pytest.mark.parametrize(
         "grammar_start, start, match",

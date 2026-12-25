@@ -17,6 +17,7 @@ differently.
 | Approach | Idea | Fidelity | Authors | Get it |
 |---|---|---|---|---|
 | [ProGED](#approach-proged) | Samples expressions from a probabilistic grammar | Native | Endorsed | In the library |
+| [GeneticProgramming](#approach-gp) | Evolves a population of expression trees | Textbook | – | In the library |
 | [EDHiE](#approach-edhie) | Genetic search in a learned latent space of expressions | Native | Maintained by an author | In the library, `approaches` extra |
 
 ## What the statuses mean { #approach-statuses }
@@ -85,6 +86,47 @@ search.
 
 In a paper, write "ProGED as implemented in SRToolkit", with the version you used, and cite both the
 paper above and [SRToolkit][cite-srtoolkit].
+
+### GeneticProgramming { #approach-gp }
+
+Evolves a population of expression trees. Expressions with a lower error are more likely to become
+parents, and crossover and mutation of their subtrees make the next generation. Most steps can be
+changed with an option, and a subclass can replace or add operations.
+
+| | |
+|---|---|
+| Class | [GeneticProgramming][SRToolkit.approaches.GP.GeneticProgramming] |
+| Book | [Koza (1992)][cite-gp] |
+| Fidelity | Textbook |
+| Authors | – |
+
+**Same as in the book:** generations of 500 expressions, subtree crossover with probability 0.9 that
+prefers operators and functions over leaves, and trees at most 17 levels high; a child over the limit
+is replaced by its parent.
+
+**Main differences**, each with the option that gives the book's version:
+
+- *Constants* are fitted by SRToolkit. In the book they are random numbers that only crossover moves
+  around: `constants="evolve"`.
+- *The first population* is sampled from the task's grammar instead of built by ramped half-and-half:
+  `init="half_and_half"`.
+- *Parents* are chosen by tournaments of 7 instead of in proportion to their fitness:
+  `selection="roulette"`.
+- *Mutation* is the operation in 10% of the draws, in which the book copies a parent instead:
+  `p_subtree_mutation=0`.
+- *The best expression* always stays in the population: `elites=0`.
+
+??? note "Implementation differences"
+    - Functions are not protected: an expression that is undefined on the data, e.g. through a
+      division by zero, is not scored and counts as the worst.
+    - An expression that was evaluated before keeps its error and does not use up the budget.
+    - Children that break the task's required constraints are skipped, by default those with more
+      than 8 constants.
+    - Half-and-half draws the depth and the kind of each tree at random. The book makes equally many
+      of each.
+
+In a paper, write "genetic programming as implemented in SRToolkit", with the version and the options
+you used, and cite both the book above and [SRToolkit][cite-srtoolkit].
 
 ### EDHiE { #approach-edhie }
 

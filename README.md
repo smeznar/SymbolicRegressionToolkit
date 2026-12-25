@@ -26,9 +26,10 @@ budgets and scoring, or use the expression tools on their own.
   BED), with callbacks, checkpoints, and runs that can be resumed or extended.
 - **Background knowledge:** variables with physical units, required and advisory constraints,
   priors on constants, and a text description of the task for LLM-based approaches.
-- **Approaches:** a small interface, as one `search` method or step by step; ProGED and EDHiE
-  are included, and the [Approaches page](https://smeznar.github.io/SymbolicRegressionToolkit/latest/approaches/)
-  lists them with their status.
+- **Approaches:** a small interface, as one `search` method or step by step; ProGED,
+  genetic programming and EDHiE are included, and the
+  [Approaches page](https://smeznar.github.io/SymbolicRegressionToolkit/latest/approaches/) lists
+  them with their status.
 - **Experiments:** grids of datasets × approaches × seeds, run locally or on a cluster from the
   command line, resumed after crashes.
 - **Results:** top models, Pareto fronts, anytime curves, held-out scores and other post-hoc
@@ -83,6 +84,7 @@ The [Quickstart](https://smeznar.github.io/SymbolicRegressionToolkit/latest/guid
 | Benchmark | Feynman (100 tasks) | Udrescu and Tegmark, *Science Advances*, 2020 |
 | Benchmark | SRSD-Feynman (120 tasks) | Matsubara et al., *Journal of Data-centric Machine Learning Research*, 2024 |
 | Approach | ProGED: probabilistic grammars | Brence et al., *Knowledge-Based Systems*, 2021 |
+| Approach | GeneticProgramming: evolved expression trees | Koza, *Genetic Programming*, MIT Press, 1992 |
 | Approach | EDHiE: search in a learned latent space | Mežnar et al., *Machine Learning*, 2023 |
 
 BibTeX entries are on the [Citations page](https://smeznar.github.io/SymbolicRegressionToolkit/latest/citations/).

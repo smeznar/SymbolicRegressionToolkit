@@ -1,4 +1,4 @@
-"""ProGED: symbolic regression by sampling from a probabilistic grammar (Brence et al.).
+"""ProGED: random search that samples expressions from a probabilistic grammar (Brence et al.).
 
 [ProGED][SRToolkit.approaches.ProGED.ProGED] draws random expressions from a probabilistic
 context-free grammar. The rule weights bias sampling toward likely expressions, and the grammar's
@@ -36,7 +36,7 @@ if TYPE_CHECKING:
 
 
 class ProGED(Approach):
-    """Random sampling from a probabilistic context-free grammar (a slimmed-down ProGED).
+    """Random search: samples expressions from a probabilistic grammar (a slimmed-down ProGED).
 
     Each step of the [step interface][SRToolkit.approaches.approach] proposes one sample from the
     grammar, and a stopped run can be resumed. Resume with the same grammar: a different one is not

@@ -164,6 +164,22 @@ To cite a specific version of the software, use:
     }
     ```
 
+### Genetic programming { #cite-gp }
+
+??? quote "Koza (1992) — Genetic Programming: On the Programming of Computers by Means of Natural Selection"
+    Koza, J. R. (1992). MIT Press. ISBN 0-262-11170-5.
+
+    ```bibtex
+    @book{Koza1992GP,
+      title     = {{Genetic Programming: On the Programming of Computers by Means of Natural Selection}},
+      author    = {Koza, John R.},
+      publisher = {MIT Press},
+      address   = {Cambridge, MA},
+      year      = {1992},
+      isbn      = {0-262-11170-5}
+    }
+    ```
+
 ### EDHiE { #cite-edhie }
 
 ??? quote "Mežnar et al. (2023) — Efficient generator of mathematical expressions for symbolic regression"

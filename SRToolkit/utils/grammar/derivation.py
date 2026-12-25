@@ -6,7 +6,7 @@ leftmost unexpanded non-terminal. To control each choice (e.g. in a custom searc
 [options][SRToolkit.utils.grammar.derivation.Derivation.options] → choose a rule →
 [apply][SRToolkit.utils.grammar.derivation.Derivation.apply]; to choose at random by rule weight,
 use [sample][SRToolkit.utils.grammar.derivation.Derivation.sample] or
-[generate][SRToolkit.utils.grammar.derivation.Derivation.generate] (NumPy's global random state; see
+[generate][SRToolkit.utils.grammar.derivation.Derivation.generate] (see Randomness in
 [SRToolkit.utils.grammar.grammar][]).
 
 The grammar's constraints filter [options][SRToolkit.utils.grammar.derivation.Derivation.options].
@@ -208,12 +208,14 @@ class Derivation:
         self._frames.extend(reversed(child_frames))
         self._steps += 1
 
-    def sample(self) -> None:
+    def sample(self, rng: np.random.Generator | None = None) -> None:
         """Apply one rule from [options][SRToolkit.utils.grammar.derivation.Derivation.options], chosen at random by weight.
 
         Each rule is chosen with probability proportional to its weight; rules of weight 0 are never
-        chosen. Uses NumPy's global random state; seed it with ``np.random.seed`` for reproducible
-        samples.
+        chosen.
+
+        Args:
+            rng: Generator to draw from. If ``None``, NumPy's global random state is used.
 
         Raises:
             DerivationError: If no rule of positive weight is allowed (a dead end).
@@ -226,9 +228,10 @@ class Derivation:
             )
 
         weights = np.array([float(r.weight) for r in candidates])
-        self.apply(candidates[np.random.choice(len(candidates), p=weights / weights.sum())])
+        src = np.random if rng is None else rng
+        self.apply(candidates[src.choice(len(candidates), p=weights / weights.sum())])
 
-    def generate(self, max_steps: int = 1000) -> list[str]:
+    def generate(self, max_steps: int = 1000, rng: np.random.Generator | None = None) -> list[str]:
         """Complete the derivation by repeated [sample][SRToolkit.utils.grammar.derivation.Derivation.sample] and return its tokens.
 
         Continues from the current state, so rules applied earlier are kept.
@@ -236,6 +239,7 @@ class Derivation:
         Args:
             max_steps: Maximum number of steps taken by this call (earlier steps do not count). A
                 negative value means unlimited.
+            rng: Generator to draw from. If ``None``, NumPy's global random state is used.
 
         Returns:
             The terminal tokens of the expression, left to right.
@@ -259,7 +263,7 @@ class Derivation:
         while not self.complete:
             if steps >= max_steps >= 0:
                 raise DerivationError(f"Derivation did not complete within max_steps={max_steps} steps.")
-            self.sample()
+            self.sample(rng)
             steps += 1
         return self.to_token_list()
 
