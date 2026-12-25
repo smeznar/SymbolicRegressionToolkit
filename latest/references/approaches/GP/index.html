@@ -1779,6 +1779,8 @@
       
         
       
+        
+      
     
     
     
@@ -2034,6 +2036,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../utils/partial_expression/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    partial_expression
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../utils/expression_generator/" class="md-nav__link">
         
   
@@ -2253,7 +2283,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_2_16" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_2_17" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -2275,14 +2305,14 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_5_2_16" id="__nav_5_2_16_label" tabindex="0">
+              <label class="md-nav__link " for="__nav_5_2_17" id="__nav_5_2_17_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_5_2_16_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_5_2_16">
+        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_5_2_17_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_2_17">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -4326,8 +4356,8 @@ variable or constant.</p>
 )
           –
           <div class="doc-md-description">
-            <p>Largest number of tokens of an expression, brackets included (<code>(X_0+X_1)*X_0</code>
-has 7), or <code>None</code> for no limit.</p>
+            <p>Largest number of symbols in an expression, brackets not counted
+(<code>(X_0+X_1)*X_0</code> has 5), or <code>None</code> for no limit.</p>
           </div>
         </li>
         <li class="doc-section-item field-body">
@@ -4337,7 +4367,7 @@ has 7), or <code>None</code> for no limit.</p>
 )
           –
           <div class="doc-md-description">
-            <p>Penalty per token, added to the errors when parents are chosen. It favours short
+            <p>Penalty per symbol, added to the errors when parents are chosen. It favours short
 expressions; which ones survive depends on the errors alone. It is in the units of the
 error: for RMSE, start with 0.0001 to 0.001 times the standard deviation of <code>y</code>.</p>
           </div>
@@ -5911,7 +5941,7 @@ required constraint is a skip <code>"rejected"</code>.</p>
 <a id="SRToolkit.approaches.GP.GeneticProgramming.ask--source--__codelineno-0-574" name="SRToolkit.approaches.GP.GeneticProgramming.ask--source--__codelineno-0-574"></a>    <span class="n">size</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">population_size</span>
 <a id="SRToolkit.approaches.GP.GeneticProgramming.ask--source--__codelineno-0-575" name="SRToolkit.approaches.GP.GeneticProgramming.ask--source--__codelineno-0-575"></a>    <span class="k">if</span> <span class="n">state</span><span class="o">.</span><span class="n">population</span><span class="p">:</span>
 <a id="SRToolkit.approaches.GP.GeneticProgramming.ask--source--__codelineno-0-576" name="SRToolkit.approaches.GP.GeneticProgramming.ask--source--__codelineno-0-576"></a>        <span class="n">size</span> <span class="o">=</span> <span class="mi">1</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">replacement</span> <span class="o">==</span> <span class="s2">"steady_state"</span> <span class="k">else</span> <span class="n">size</span> <span class="o">-</span> <span class="bp">self</span><span class="o">.</span><span class="n">elites</span>
-<a id="SRToolkit.approaches.GP.GeneticProgramming.ask--source--__codelineno-0-577" name="SRToolkit.approaches.GP.GeneticProgramming.ask--source--__codelineno-0-577"></a>    <span class="n">scores</span> <span class="o">=</span> <span class="p">[</span><span class="n">error</span> <span class="o">+</span> <span class="bp">self</span><span class="o">.</span><span class="n">parsimony</span> <span class="o">*</span> <span class="nb">len</span><span class="p">(</span><span class="n">expr</span><span class="o">.</span><span class="n">tokens</span><span class="p">)</span> <span class="k">for</span> <span class="n">expr</span><span class="p">,</span> <span class="n">error</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">state</span><span class="o">.</span><span class="n">population</span><span class="p">,</span> <span class="n">state</span><span class="o">.</span><span class="n">errors</span><span class="p">)]</span>
+<a id="SRToolkit.approaches.GP.GeneticProgramming.ask--source--__codelineno-0-577" name="SRToolkit.approaches.GP.GeneticProgramming.ask--source--__codelineno-0-577"></a>    <span class="n">scores</span> <span class="o">=</span> <span class="p">[</span><span class="n">error</span> <span class="o">+</span> <span class="bp">self</span><span class="o">.</span><span class="n">parsimony</span> <span class="o">*</span> <span class="nb">len</span><span class="p">(</span><span class="n">expr</span><span class="o">.</span><span class="n">tree</span><span class="p">)</span> <span class="k">for</span> <span class="n">expr</span><span class="p">,</span> <span class="n">error</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">state</span><span class="o">.</span><span class="n">population</span><span class="p">,</span> <span class="n">state</span><span class="o">.</span><span class="n">errors</span><span class="p">)]</span>
 <a id="SRToolkit.approaches.GP.GeneticProgramming.ask--source--__codelineno-0-578" name="SRToolkit.approaches.GP.GeneticProgramming.ask--source--__codelineno-0-578"></a>    <span class="n">retries</span> <span class="o">=</span> <span class="n">_RETRIES</span> <span class="o">*</span> <span class="n">size</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">retry_repeats</span> <span class="k">else</span> <span class="mi">0</span>
 <a id="SRToolkit.approaches.GP.GeneticProgramming.ask--source--__codelineno-0-579" name="SRToolkit.approaches.GP.GeneticProgramming.ask--source--__codelineno-0-579"></a>    <span class="n">candidates</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">Candidate</span> <span class="o">|</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="n">Expression</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
 <a id="SRToolkit.approaches.GP.GeneticProgramming.ask--source--__codelineno-0-580" name="SRToolkit.approaches.GP.GeneticProgramming.ask--source--__codelineno-0-580"></a>    <span class="n">proposed</span><span class="p">:</span> <span class="nb">set</span><span class="p">[</span><span class="nb">tuple</span><span class="p">]</span> <span class="o">=</span> <span class="nb">set</span><span class="p">()</span>  <span class="c1"># identities of the expressions to be evaluated</span>

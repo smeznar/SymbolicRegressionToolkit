@@ -1969,6 +1969,8 @@
       
         
       
+        
+      
     
     
     
@@ -2224,6 +2226,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../references/utils/partial_expression/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    partial_expression
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../references/utils/expression_generator/" class="md-nav__link">
         
   
@@ -2443,7 +2473,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_2_16" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_2_17" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -2465,14 +2495,14 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_5_2_16" id="__nav_5_2_16_label" tabindex="0">
+              <label class="md-nav__link " for="__nav_5_2_17" id="__nav_5_2_17_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_5_2_16_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_5_2_16">
+        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_5_2_17_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_2_17">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -4132,7 +4162,7 @@ library on its own copies, so the instances passed in are not changed.</p>
   <code>"ok"</code> score. The first failure gives <code>"rejected"</code> with the <code>status_detail</code>
   <code>"&lt;ClassName&gt;: &lt;message&gt;"</code>, e.g. <code>"MaxConstants: 9 constants, limit 8"</code>, and the later checks
   of that stage are not run. The settings <code>evaluator.max_constants</code> (default 8) and
-  <code>evaluator.max_expr_length</code> add a <code>MaxConstants</code> and a <code>MaxTokens</code> in front of the list,
+  <code>evaluator.max_expr_length</code> add a <code>MaxConstants</code> and a <code>MaxTreeSize</code> in front of the list,
   unless a negative setting disables them or the list already has one of that class (a setting
   changed from its default to another limit than the listed one raises <code>ValueError</code>), so <code>[]</code>
   still allows at most 8 constants.</li>
@@ -4266,7 +4296,7 @@ it with <code>resume=True</code>. A resume must match the saved run in:</p>
 <ul>
 <li>the data, ranking, symbols, ground truth and seed;</li>
 <li>the constraints (<code>evaluator.max_constants</code> and <code>evaluator.max_expr_length</code> are compared as
-  the <code>MaxConstants</code> / <code>MaxTokens</code> they add to the required constraints);</li>
+  the <code>MaxConstants</code> / <code>MaxTreeSize</code> they add to the required constraints);</li>
 <li><code>default_constant</code>, <code>constant_bounds</code>, <code>samplers</code> and the ground truth's specs (compared
   in any order);</li>
 <li><code>budget</code> and <code>success_threshold</code>, which only

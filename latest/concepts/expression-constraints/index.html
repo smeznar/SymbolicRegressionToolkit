@@ -1490,6 +1490,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#SRToolkit.utils.expression_constraints--unfinished-expressions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Unfinished expressions
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#SRToolkit.utils.expression_constraints--input-forms-of-pre_check" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1881,6 +1892,8 @@
       
         
       
+        
+      
     
     
     
@@ -2136,6 +2149,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../references/utils/partial_expression/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    partial_expression
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../references/utils/expression_generator/" class="md-nav__link">
         
   
@@ -2355,7 +2396,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_2_16" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_2_17" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -2377,14 +2418,14 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_5_2_16" id="__nav_5_2_16_label" tabindex="0">
+              <label class="md-nav__link " for="__nav_5_2_17" id="__nav_5_2_17_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_5_2_16_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_5_2_16">
+        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_5_2_17_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_2_17">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -3708,6 +3749,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#SRToolkit.utils.expression_constraints--unfinished-expressions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Unfinished expressions
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#SRToolkit.utils.expression_constraints--input-forms-of-pre_check" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3822,6 +3874,21 @@ implemented checks raise <code>RuntimeError</code>.</p>
 describes how the error is recorded. Penalties are not part of the evaluator: a custom
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;RankingFunction&lt;/span&gt;" href="../../references/evaluation/ranking/#SRToolkit.evaluation.ranking.RankingFunction">RankingFunction</a> can hold constraints and combine
 their <code>amount</code>s into its score.</p>
+<h2 id="SRToolkit.utils.expression_constraints--unfinished-expressions">Unfinished expressions</h2>
+<p>An approach that writes an expression one symbol at a time would like to know which symbols can still
+lead to a valid one. <code>pre_check</code> cannot tell: an expression that must contain every variable fails
+until its last variable is written. For this, a constraint can implement a third, optional check:
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;partial_check&lt;/span&gt;" href="../../references/utils/expression_constraints/#SRToolkit.utils.expression_constraints.ExpressionConstraint.partial_check">partial_check</a> looks at a
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;PartialExpression&lt;/span&gt;" href="../../references/utils/partial_expression/#SRToolkit.utils.partial_expression.PartialExpression">PartialExpression</a>, a tree with holes, and
+fails only if <strong>no</strong> way of filling the holes gives an expression that passes <code>pre_check</code>.</p>
+<p>If in doubt, let it pass. A <code>partial_check</code> that passes too often only wastes some work, since the
+finished expression is still checked. One that fails too often hides valid expressions from the
+search, and nothing in the results shows it.</p>
+<p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;allowed_symbols&lt;/span&gt;" href="../../references/utils/expression_constraints/#SRToolkit.utils.expression_constraints.allowed_symbols">allowed_symbols</a> turns the checks of several
+constraints into the symbols that may be written next. Every built-in constraint takes part except
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;OutputBounds&lt;/span&gt;" href="../../references/utils/expression_constraints/#SRToolkit.utils.expression_constraints.OutputBounds">OutputBounds</a>, which needs the fitted model.
+Constraints without a <code>partial_check</code> allow every symbol. Each constraint is judged on its own, so
+all of them together may leave no symbol, and the approach decides what to do then.</p>
 <h2 id="SRToolkit.utils.expression_constraints--input-forms-of-pre_check">Input forms of pre_check</h2>
 <p>The evaluator passes <code>pre_check</code> an <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Expression&lt;/span&gt;" href="../../references/utils/expression/#SRToolkit.utils.expression.Expression">Expression</a>. A
 constraint reads what it needs from it, e.g. <code>expr.tokens</code>, <code>expr.tree</code> or
@@ -3850,11 +3917,6 @@ come from the library.</p>
 <td>more free constants (bare constants plus distinct labelled constants) than the limit</td>
 </tr>
 <tr>
-<td><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;MaxTokens&lt;/span&gt;" href="../../references/utils/expression_constraints/#SRToolkit.utils.expression_constraints.MaxTokens">MaxTokens</a></td>
-<td>pre</td>
-<td>more infix tokens, brackets included, than the limit</td>
-</tr>
-<tr>
 <td><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;MaxTreeDepth&lt;/span&gt;" href="../../references/utils/expression_constraints/#SRToolkit.utils.expression_constraints.MaxTreeDepth">MaxTreeDepth</a></td>
 <td>pre</td>
 <td>the tree is higher than the limit (a single leaf has height 1)</td>
@@ -3862,12 +3924,12 @@ come from the library.</p>
 <tr>
 <td><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;MaxTreeSize&lt;/span&gt;" href="../../references/utils/expression_constraints/#SRToolkit.utils.expression_constraints.MaxTreeSize">MaxTreeSize</a></td>
 <td>pre</td>
-<td>the tree has more nodes than the limit</td>
+<td>the tree has more nodes (symbols, without brackets) than the limit</td>
 </tr>
 <tr>
 <td><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;RequiredVariables&lt;/span&gt;" href="../../references/utils/expression_constraints/#SRToolkit.utils.expression_constraints.RequiredVariables">RequiredVariables</a></td>
 <td>pre</td>
-<td>a required variable does not occur</td>
+<td>a required variable does not occur, or the tree has more nodes than <code>max_size</code>, if given</td>
 </tr>
 <tr>
 <td><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;MaxSymbolCount&lt;/span&gt;" href="../../references/utils/expression_constraints/#SRToolkit.utils.expression_constraints.MaxSymbolCount">MaxSymbolCount</a></td>
@@ -3893,12 +3955,12 @@ come from the library.</p>
 </table>
 <p>Expression constraints are separate from the
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;GrammarConstraint&lt;/span&gt;" href="../../references/utils/grammar/constraints/#SRToolkit.utils.grammar.constraints.GrammarConstraint">GrammarConstraint</a>s that prune a grammar's
-derivations: an expression constraint checks a finished expression and is part of the task, a
+derivations: an expression constraint checks the expression itself and is part of the task, a
 grammar constraint is a tool of an approach that generates expressions from a grammar.</p>
 <h2 id="SRToolkit.utils.expression_constraints--writing-your-own-constraint">Writing your own constraint</h2>
 <p>Subclass <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ExpressionConstraint&lt;/span&gt;" href="../../references/utils/expression_constraints/#SRToolkit.utils.expression_constraints.ExpressionConstraint">ExpressionConstraint</a> and
-implement <code>pre_check</code>, <code>post_check</code> or both. To save it with a dataset or an experiment, also
-override <code>to_dict</code> and <code>from_dict</code>, as the built-in constraints do: see
+implement <code>pre_check</code>, <code>post_check</code> or both, and optionally <code>partial_check</code>. To save it with a
+dataset or an experiment, also override <code>to_dict</code> and <code>from_dict</code>, as the built-in constraints do: see
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;MaxSymbolCount&lt;/span&gt;" href="../../references/utils/expression_constraints/#SRToolkit.utils.expression_constraints.MaxSymbolCount">MaxSymbolCount</a> for plain arguments and
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;OutputBounds&lt;/span&gt;" href="../../references/utils/expression_constraints/#SRToolkit.utils.expression_constraints.OutputBounds">OutputBounds</a> for an array, saved through
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.utils.serialization&lt;/span&gt;" href="../../references/utils/serialization/#SRToolkit.utils.serialization">serialization</a>:</p>
@@ -3916,12 +3978,15 @@ override <code>to_dict</code> and <code>from_dict</code>, as the built-in constr
 <a id="SRToolkit.utils.expression_constraints--__codelineno-0-12" name="SRToolkit.utils.expression_constraints--__codelineno-0-12" href="#SRToolkit.utils.expression_constraints--__codelineno-0-12"></a>            <span class="k">return</span> <span class="n">CheckResult</span><span class="p">()</span>
 <a id="SRToolkit.utils.expression_constraints--__codelineno-0-13" name="SRToolkit.utils.expression_constraints--__codelineno-0-13" href="#SRToolkit.utils.expression_constraints--__codelineno-0-13"></a>        <span class="k">return</span> <span class="n">CheckResult</span><span class="p">(</span><span class="n">passed</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">message</span><span class="o">=</span><span class="sa">f</span><span class="s2">"uses </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">symbol</span><span class="si">!r}</span><span class="s2">"</span><span class="p">,</span> <span class="n">amount</span><span class="o">=</span><span class="n">n</span><span class="p">)</span>
 <a id="SRToolkit.utils.expression_constraints--__codelineno-0-14" name="SRToolkit.utils.expression_constraints--__codelineno-0-14" href="#SRToolkit.utils.expression_constraints--__codelineno-0-14"></a>
-<a id="SRToolkit.utils.expression_constraints--__codelineno-0-15" name="SRToolkit.utils.expression_constraints--__codelineno-0-15" href="#SRToolkit.utils.expression_constraints--__codelineno-0-15"></a>    <span class="k">def</span><span class="w"> </span><span class="nf">to_dict</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<a id="SRToolkit.utils.expression_constraints--__codelineno-0-16" name="SRToolkit.utils.expression_constraints--__codelineno-0-16" href="#SRToolkit.utils.expression_constraints--__codelineno-0-16"></a>        <span class="k">return</span> <span class="p">{</span><span class="o">**</span><span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">to_dict</span><span class="p">(),</span> <span class="s2">"symbol"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">symbol</span><span class="p">}</span>
+<a id="SRToolkit.utils.expression_constraints--__codelineno-0-15" name="SRToolkit.utils.expression_constraints--__codelineno-0-15" href="#SRToolkit.utils.expression_constraints--__codelineno-0-15"></a>    <span class="k">def</span><span class="w"> </span><span class="nf">partial_check</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">partial</span><span class="p">):</span>  <span class="c1"># optional</span>
+<a id="SRToolkit.utils.expression_constraints--__codelineno-0-16" name="SRToolkit.utils.expression_constraints--__codelineno-0-16" href="#SRToolkit.utils.expression_constraints--__codelineno-0-16"></a>        <span class="k">return</span> <span class="n">CheckResult</span><span class="p">(</span><span class="n">passed</span><span class="o">=</span><span class="n">partial</span><span class="o">.</span><span class="n">count</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">symbol</span><span class="p">)</span> <span class="o">==</span> <span class="mi">0</span><span class="p">)</span>
 <a id="SRToolkit.utils.expression_constraints--__codelineno-0-17" name="SRToolkit.utils.expression_constraints--__codelineno-0-17" href="#SRToolkit.utils.expression_constraints--__codelineno-0-17"></a>
-<a id="SRToolkit.utils.expression_constraints--__codelineno-0-18" name="SRToolkit.utils.expression_constraints--__codelineno-0-18" href="#SRToolkit.utils.expression_constraints--__codelineno-0-18"></a>    <span class="nd">@classmethod</span>
-<a id="SRToolkit.utils.expression_constraints--__codelineno-0-19" name="SRToolkit.utils.expression_constraints--__codelineno-0-19" href="#SRToolkit.utils.expression_constraints--__codelineno-0-19"></a>    <span class="k">def</span><span class="w"> </span><span class="nf">from_dict</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">d</span><span class="p">):</span>
-<a id="SRToolkit.utils.expression_constraints--__codelineno-0-20" name="SRToolkit.utils.expression_constraints--__codelineno-0-20" href="#SRToolkit.utils.expression_constraints--__codelineno-0-20"></a>        <span class="k">return</span> <span class="bp">cls</span><span class="p">(</span><span class="n">d</span><span class="p">[</span><span class="s2">"symbol"</span><span class="p">])</span>
+<a id="SRToolkit.utils.expression_constraints--__codelineno-0-18" name="SRToolkit.utils.expression_constraints--__codelineno-0-18" href="#SRToolkit.utils.expression_constraints--__codelineno-0-18"></a>    <span class="k">def</span><span class="w"> </span><span class="nf">to_dict</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+<a id="SRToolkit.utils.expression_constraints--__codelineno-0-19" name="SRToolkit.utils.expression_constraints--__codelineno-0-19" href="#SRToolkit.utils.expression_constraints--__codelineno-0-19"></a>        <span class="k">return</span> <span class="p">{</span><span class="o">**</span><span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">to_dict</span><span class="p">(),</span> <span class="s2">"symbol"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">symbol</span><span class="p">}</span>
+<a id="SRToolkit.utils.expression_constraints--__codelineno-0-20" name="SRToolkit.utils.expression_constraints--__codelineno-0-20" href="#SRToolkit.utils.expression_constraints--__codelineno-0-20"></a>
+<a id="SRToolkit.utils.expression_constraints--__codelineno-0-21" name="SRToolkit.utils.expression_constraints--__codelineno-0-21" href="#SRToolkit.utils.expression_constraints--__codelineno-0-21"></a>    <span class="nd">@classmethod</span>
+<a id="SRToolkit.utils.expression_constraints--__codelineno-0-22" name="SRToolkit.utils.expression_constraints--__codelineno-0-22" href="#SRToolkit.utils.expression_constraints--__codelineno-0-22"></a>    <span class="k">def</span><span class="w"> </span><span class="nf">from_dict</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">d</span><span class="p">):</span>
+<a id="SRToolkit.utils.expression_constraints--__codelineno-0-23" name="SRToolkit.utils.expression_constraints--__codelineno-0-23" href="#SRToolkit.utils.expression_constraints--__codelineno-0-23"></a>        <span class="k">return</span> <span class="bp">cls</span><span class="p">(</span><span class="n">d</span><span class="p">[</span><span class="s2">"symbol"</span><span class="p">])</span>
 </code></pre></div>
 <p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;from_dict&lt;/span&gt;
 

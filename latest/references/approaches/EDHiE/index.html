@@ -1779,6 +1779,8 @@
       
         
       
+        
+      
     
     
     
@@ -2034,6 +2036,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../utils/partial_expression/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    partial_expression
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../utils/expression_generator/" class="md-nav__link">
         
   
@@ -2253,7 +2283,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_2_16" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_2_17" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -2275,14 +2305,14 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_5_2_16" id="__nav_5_2_16_label" tabindex="0">
+              <label class="md-nav__link " for="__nav_5_2_17" id="__nav_5_2_17_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_5_2_16_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_5_2_16">
+        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_5_2_17_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_2_17">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -4038,7 +4068,7 @@ fixes the architecture, also for a later <code>adapt</code>.</p>
 )
           –
           <div class="doc-md-description">
-            <p>Longest expression, in tokens, both for training and for decoding in
+            <p>Longest expression, in symbols without brackets, both for training and for decoding in
 the search (also with <code>weights_path</code>); a longer decoded tree is proposed as <code>None</code>.</p>
           </div>
         </li>
@@ -4497,7 +4527,7 @@ restored afterwards.</p>
           <div class="doc-md-description">
             <p>If <code>max_training_skips</code> sampled expressions in a row break a required
 constraint, or the grammar cannot produce expressions of at most
-<code>max_expression_length</code> tokens.</p>
+<code>max_expression_length</code> symbols.</p>
           </div>
         </li>
     </ul>
@@ -4574,7 +4604,7 @@ constraint, or the grammar cannot produce expressions of at most
 <a id="SRToolkit.approaches.EDHiE.EDHiE.adapt--source--__codelineno-0-213" name="SRToolkit.approaches.EDHiE.EDHiE.adapt--source--__codelineno-0-213"></a><span class="sd">    Raises:</span>
 <a id="SRToolkit.approaches.EDHiE.EDHiE.adapt--source--__codelineno-0-214" name="SRToolkit.approaches.EDHiE.EDHiE.adapt--source--__codelineno-0-214"></a><span class="sd">        ValueError: If ``max_training_skips`` sampled expressions in a row break a required</span>
 <a id="SRToolkit.approaches.EDHiE.EDHiE.adapt--source--__codelineno-0-215" name="SRToolkit.approaches.EDHiE.EDHiE.adapt--source--__codelineno-0-215"></a><span class="sd">            constraint, or the grammar cannot produce expressions of at most</span>
-<a id="SRToolkit.approaches.EDHiE.EDHiE.adapt--source--__codelineno-0-216" name="SRToolkit.approaches.EDHiE.EDHiE.adapt--source--__codelineno-0-216"></a><span class="sd">            ``max_expression_length`` tokens.</span>
+<a id="SRToolkit.approaches.EDHiE.EDHiE.adapt--source--__codelineno-0-216" name="SRToolkit.approaches.EDHiE.EDHiE.adapt--source--__codelineno-0-216"></a><span class="sd">            ``max_expression_length`` symbols.</span>
 <a id="SRToolkit.approaches.EDHiE.EDHiE.adapt--source--__codelineno-0-217" name="SRToolkit.approaches.EDHiE.EDHiE.adapt--source--__codelineno-0-217"></a><span class="sd">    """</span>
 <a id="SRToolkit.approaches.EDHiE.EDHiE.adapt--source--__codelineno-0-218" name="SRToolkit.approaches.EDHiE.EDHiE.adapt--source--__codelineno-0-218"></a>    <span class="c1"># Seed this training only: the global states are restored afterwards, so later unseeded</span>
 <a id="SRToolkit.approaches.EDHiE.EDHiE.adapt--source--__codelineno-0-219" name="SRToolkit.approaches.EDHiE.EDHiE.adapt--source--__codelineno-0-219"></a>    <span class="c1"># searches stay random.</span>
@@ -4630,7 +4660,7 @@ constraint, or the grammar cannot produce expressions of at most
 
         <p>Sample the expressions the HVAE is trained on.</p>
 <p>Samples from <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;sampling_grammar&lt;/span&gt;" href="../../dataset/background_knowledge/#SRToolkit.dataset.background_knowledge.BackgroundKnowledge.sampling_grammar">sampling_grammar</a>
-and keeps those of at most <code>max_expression_length</code> tokens that pass the pre-checks of
+and keeps those of at most <code>max_expression_length</code> symbols that pass the pre-checks of
 <code>required_constraints</code>. With <code>only_unique_expressions</code>, they are distinct until
 <code>max_training_skips</code> kept samples in a row are repeats; then repeats fill the rest, with a
 warning. Not seeded: use <code>adapt</code> with <code>training_seed</code> for a reproducible set.</p>
@@ -4682,7 +4712,7 @@ warning. Not seeded: use <code>adapt</code> with <code>training_seed</code> for 
           <div class="doc-md-description">
             <p>If <code>max_training_skips</code> samples in a row break a required constraint
 (too long samples are dropped and do not count), or if the grammar cannot produce
-expressions of at most <code>max_expression_length</code> tokens.</p>
+expressions of at most <code>max_expression_length</code> symbols.</p>
           </div>
         </li>
     </ul>
@@ -4773,7 +4803,7 @@ expressions of at most <code>max_expression_length</code> tokens.</p>
 <a id="SRToolkit.approaches.EDHiE.EDHiE.training_expressions--source--__codelineno-0-252" name="SRToolkit.approaches.EDHiE.EDHiE.training_expressions--source--__codelineno-0-252"></a><span class="w">    </span><span class="sd">"""Sample the expressions the HVAE is trained on.</span>
 <a id="SRToolkit.approaches.EDHiE.EDHiE.training_expressions--source--__codelineno-0-253" name="SRToolkit.approaches.EDHiE.EDHiE.training_expressions--source--__codelineno-0-253"></a>
 <a id="SRToolkit.approaches.EDHiE.EDHiE.training_expressions--source--__codelineno-0-254" name="SRToolkit.approaches.EDHiE.EDHiE.training_expressions--source--__codelineno-0-254"></a><span class="sd">    Samples from [sampling_grammar][SRToolkit.dataset.background_knowledge.BackgroundKnowledge.sampling_grammar]</span>
-<a id="SRToolkit.approaches.EDHiE.EDHiE.training_expressions--source--__codelineno-0-255" name="SRToolkit.approaches.EDHiE.EDHiE.training_expressions--source--__codelineno-0-255"></a><span class="sd">    and keeps those of at most ``max_expression_length`` tokens that pass the pre-checks of</span>
+<a id="SRToolkit.approaches.EDHiE.EDHiE.training_expressions--source--__codelineno-0-255" name="SRToolkit.approaches.EDHiE.EDHiE.training_expressions--source--__codelineno-0-255"></a><span class="sd">    and keeps those of at most ``max_expression_length`` symbols that pass the pre-checks of</span>
 <a id="SRToolkit.approaches.EDHiE.EDHiE.training_expressions--source--__codelineno-0-256" name="SRToolkit.approaches.EDHiE.EDHiE.training_expressions--source--__codelineno-0-256"></a><span class="sd">    ``required_constraints``. With ``only_unique_expressions``, they are distinct until</span>
 <a id="SRToolkit.approaches.EDHiE.EDHiE.training_expressions--source--__codelineno-0-257" name="SRToolkit.approaches.EDHiE.EDHiE.training_expressions--source--__codelineno-0-257"></a><span class="sd">    ``max_training_skips`` kept samples in a row are repeats; then repeats fill the rest, with a</span>
 <a id="SRToolkit.approaches.EDHiE.EDHiE.training_expressions--source--__codelineno-0-258" name="SRToolkit.approaches.EDHiE.EDHiE.training_expressions--source--__codelineno-0-258"></a><span class="sd">    warning. Not seeded: use ``adapt`` with ``training_seed`` for a reproducible set.</span>
@@ -4788,7 +4818,7 @@ expressions of at most <code>max_expression_length</code> tokens.</p>
 <a id="SRToolkit.approaches.EDHiE.EDHiE.training_expressions--source--__codelineno-0-267" name="SRToolkit.approaches.EDHiE.EDHiE.training_expressions--source--__codelineno-0-267"></a><span class="sd">    Raises:</span>
 <a id="SRToolkit.approaches.EDHiE.EDHiE.training_expressions--source--__codelineno-0-268" name="SRToolkit.approaches.EDHiE.EDHiE.training_expressions--source--__codelineno-0-268"></a><span class="sd">        ValueError: If ``max_training_skips`` samples in a row break a required constraint</span>
 <a id="SRToolkit.approaches.EDHiE.EDHiE.training_expressions--source--__codelineno-0-269" name="SRToolkit.approaches.EDHiE.EDHiE.training_expressions--source--__codelineno-0-269"></a><span class="sd">            (too long samples are dropped and do not count), or if the grammar cannot produce</span>
-<a id="SRToolkit.approaches.EDHiE.EDHiE.training_expressions--source--__codelineno-0-270" name="SRToolkit.approaches.EDHiE.EDHiE.training_expressions--source--__codelineno-0-270"></a><span class="sd">            expressions of at most ``max_expression_length`` tokens.</span>
+<a id="SRToolkit.approaches.EDHiE.EDHiE.training_expressions--source--__codelineno-0-270" name="SRToolkit.approaches.EDHiE.EDHiE.training_expressions--source--__codelineno-0-270"></a><span class="sd">            expressions of at most ``max_expression_length`` symbols.</span>
 <a id="SRToolkit.approaches.EDHiE.EDHiE.training_expressions--source--__codelineno-0-271" name="SRToolkit.approaches.EDHiE.EDHiE.training_expressions--source--__codelineno-0-271"></a><span class="sd">    """</span>
 <a id="SRToolkit.approaches.EDHiE.EDHiE.training_expressions--source--__codelineno-0-272" name="SRToolkit.approaches.EDHiE.EDHiE.training_expressions--source--__codelineno-0-272"></a>    <span class="n">grammar</span> <span class="o">=</span> <span class="n">background_knowledge</span><span class="o">.</span><span class="n">sampling_grammar</span><span class="p">()</span>
 <a id="SRToolkit.approaches.EDHiE.EDHiE.training_expressions--source--__codelineno-0-273" name="SRToolkit.approaches.EDHiE.EDHiE.training_expressions--source--__codelineno-0-273"></a>    <span class="n">symbol_library</span> <span class="o">=</span> <span class="n">background_knowledge</span><span class="o">.</span><span class="n">symbol_library</span>
@@ -4811,7 +4841,7 @@ expressions of at most <code>max_expression_length</code> tokens.</p>
 <a id="SRToolkit.approaches.EDHiE.EDHiE.training_expressions--source--__codelineno-0-290" name="SRToolkit.approaches.EDHiE.EDHiE.training_expressions--source--__codelineno-0-290"></a>        <span class="k">except</span> <span class="ne">RuntimeError</span> <span class="k">as</span> <span class="n">error</span><span class="p">:</span>  <span class="c1"># every derivation in a row was too long</span>
 <a id="SRToolkit.approaches.EDHiE.EDHiE.training_expressions--source--__codelineno-0-291" name="SRToolkit.approaches.EDHiE.EDHiE.training_expressions--source--__codelineno-0-291"></a>            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
 <a id="SRToolkit.approaches.EDHiE.EDHiE.training_expressions--source--__codelineno-0-292" name="SRToolkit.approaches.EDHiE.EDHiE.training_expressions--source--__codelineno-0-292"></a>                <span class="sa">f</span><span class="s2">"[EDHiE] The grammar cannot produce expressions of at most max_expression_length="</span>
-<a id="SRToolkit.approaches.EDHiE.EDHiE.training_expressions--source--__codelineno-0-293" name="SRToolkit.approaches.EDHiE.EDHiE.training_expressions--source--__codelineno-0-293"></a>                <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">max_expression_length</span><span class="si">}</span><span class="s2"> tokens."</span>
+<a id="SRToolkit.approaches.EDHiE.EDHiE.training_expressions--source--__codelineno-0-293" name="SRToolkit.approaches.EDHiE.EDHiE.training_expressions--source--__codelineno-0-293"></a>                <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">max_expression_length</span><span class="si">}</span><span class="s2"> symbols."</span>
 <a id="SRToolkit.approaches.EDHiE.EDHiE.training_expressions--source--__codelineno-0-294" name="SRToolkit.approaches.EDHiE.EDHiE.training_expressions--source--__codelineno-0-294"></a>            <span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">error</span>
 <a id="SRToolkit.approaches.EDHiE.EDHiE.training_expressions--source--__codelineno-0-295" name="SRToolkit.approaches.EDHiE.EDHiE.training_expressions--source--__codelineno-0-295"></a>        <span class="k">for</span> <span class="n">expr</span> <span class="ow">in</span> <span class="n">batch</span><span class="p">:</span>
 <a id="SRToolkit.approaches.EDHiE.EDHiE.training_expressions--source--__codelineno-0-296" name="SRToolkit.approaches.EDHiE.EDHiE.training_expressions--source--__codelineno-0-296"></a>            <span class="c1"># The HVAE's vocabulary has only the library's symbols, so labelled constants become bare.</span>
@@ -5198,7 +5228,7 @@ in the same order, are required).</p>
 <p>See <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;ask&lt;/span&gt;" href="../approach/#SRToolkit.approaches.approach.Approach.ask">ask</a>. Each individual is proposed as the first of
 these that applies:</p>
 <ol>
-<li><code>None</code> if it decodes to no tree or to more than <code>max_expression_length</code> tokens;</li>
+<li><code>None</code> if it decodes to no tree or to more than <code>max_expression_length</code> symbols;</li>
 <li>a skip <code>"evaluated"</code> if its expression was evaluated before or proposed for evaluation
    earlier in this generation (compared by
    <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;stored_tokens&lt;/span&gt;" href="../../evaluation/evaluator/#SRToolkit.evaluation.evaluator.Evaluator.stored_tokens">stored_tokens</a>);</li>
@@ -5296,7 +5326,7 @@ these that applies:</p>
 <a id="SRToolkit.approaches.EDHiE.EDHiE.ask--source--__codelineno-0-405" name="SRToolkit.approaches.EDHiE.EDHiE.ask--source--__codelineno-0-405"></a><span class="sd">    See [ask][SRToolkit.approaches.approach.Approach.ask]. Each individual is proposed as the first of</span>
 <a id="SRToolkit.approaches.EDHiE.EDHiE.ask--source--__codelineno-0-406" name="SRToolkit.approaches.EDHiE.EDHiE.ask--source--__codelineno-0-406"></a><span class="sd">    these that applies:</span>
 <a id="SRToolkit.approaches.EDHiE.EDHiE.ask--source--__codelineno-0-407" name="SRToolkit.approaches.EDHiE.EDHiE.ask--source--__codelineno-0-407"></a>
-<a id="SRToolkit.approaches.EDHiE.EDHiE.ask--source--__codelineno-0-408" name="SRToolkit.approaches.EDHiE.EDHiE.ask--source--__codelineno-0-408"></a><span class="sd">    1. ``None`` if it decodes to no tree or to more than ``max_expression_length`` tokens;</span>
+<a id="SRToolkit.approaches.EDHiE.EDHiE.ask--source--__codelineno-0-408" name="SRToolkit.approaches.EDHiE.EDHiE.ask--source--__codelineno-0-408"></a><span class="sd">    1. ``None`` if it decodes to no tree or to more than ``max_expression_length`` symbols;</span>
 <a id="SRToolkit.approaches.EDHiE.EDHiE.ask--source--__codelineno-0-409" name="SRToolkit.approaches.EDHiE.EDHiE.ask--source--__codelineno-0-409"></a><span class="sd">    2. a skip ``"evaluated"`` if its expression was evaluated before or proposed for evaluation</span>
 <a id="SRToolkit.approaches.EDHiE.EDHiE.ask--source--__codelineno-0-410" name="SRToolkit.approaches.EDHiE.EDHiE.ask--source--__codelineno-0-410"></a><span class="sd">       earlier in this generation (compared by</span>
 <a id="SRToolkit.approaches.EDHiE.EDHiE.ask--source--__codelineno-0-411" name="SRToolkit.approaches.EDHiE.EDHiE.ask--source--__codelineno-0-411"></a><span class="sd">       [stored_tokens][SRToolkit.evaluation.evaluator.Evaluator.stored_tokens]);</span>

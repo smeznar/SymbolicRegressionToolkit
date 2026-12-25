@@ -1781,6 +1781,8 @@
       
         
       
+        
+      
     
     
     
@@ -2199,6 +2201,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../partial_expression/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    partial_expression
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../expression_generator/" class="md-nav__link">
         
   
@@ -2418,7 +2448,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_2_16" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_2_17" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -2440,14 +2470,14 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_5_2_16" id="__nav_5_2_16_label" tabindex="0">
+              <label class="md-nav__link " for="__nav_5_2_17" id="__nav_5_2_17_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_5_2_16_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_5_2_16">
+        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_5_2_17_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_2_17">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -4648,7 +4678,8 @@ the active library.</p>
 <span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.height--source--__codelineno-0-303">303</a></span>
 <span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.height--source--__codelineno-0-304">304</a></span>
 <span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.height--source--__codelineno-0-305">305</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.height--source--__codelineno-0-306">306</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.utils.expression_tree.Node.height--source--__codelineno-0-293" name="SRToolkit.utils.expression_tree.Node.height--source--__codelineno-0-293"></a><span class="k">def</span><span class="w"> </span><span class="nf">height</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+<span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.height--source--__codelineno-0-306">306</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.height--source--__codelineno-0-307">307</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.utils.expression_tree.Node.height--source--__codelineno-0-293" name="SRToolkit.utils.expression_tree.Node.height--source--__codelineno-0-293"></a><span class="k">def</span><span class="w"> </span><span class="nf">height</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
 <a id="SRToolkit.utils.expression_tree.Node.height--source--__codelineno-0-294" name="SRToolkit.utils.expression_tree.Node.height--source--__codelineno-0-294"></a><span class="w">    </span><span class="sd">"""Return the height of the tree rooted at this node.</span>
 <a id="SRToolkit.utils.expression_tree.Node.height--source--__codelineno-0-295" name="SRToolkit.utils.expression_tree.Node.height--source--__codelineno-0-295"></a>
 <a id="SRToolkit.utils.expression_tree.Node.height--source--__codelineno-0-296" name="SRToolkit.utils.expression_tree.Node.height--source--__codelineno-0-296"></a><span class="sd">    Returns:</span>
@@ -4658,10 +4689,11 @@ the active library.</p>
 <a id="SRToolkit.utils.expression_tree.Node.height--source--__codelineno-0-300" name="SRToolkit.utils.expression_tree.Node.height--source--__codelineno-0-300"></a><span class="sd">        &gt;&gt;&gt; Node("+", left=Node("X_0"), right=Node("1")).height()</span>
 <a id="SRToolkit.utils.expression_tree.Node.height--source--__codelineno-0-301" name="SRToolkit.utils.expression_tree.Node.height--source--__codelineno-0-301"></a><span class="sd">        2</span>
 <a id="SRToolkit.utils.expression_tree.Node.height--source--__codelineno-0-302" name="SRToolkit.utils.expression_tree.Node.height--source--__codelineno-0-302"></a><span class="sd">    """</span>
-<a id="SRToolkit.utils.expression_tree.Node.height--source--__codelineno-0-303" name="SRToolkit.utils.expression_tree.Node.height--source--__codelineno-0-303"></a>    <span class="k">return</span> <span class="mi">1</span> <span class="o">+</span> <span class="nb">max</span><span class="p">(</span>
-<a id="SRToolkit.utils.expression_tree.Node.height--source--__codelineno-0-304" name="SRToolkit.utils.expression_tree.Node.height--source--__codelineno-0-304"></a>        <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">left</span><span class="o">.</span><span class="n">height</span><span class="p">()</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">left</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="mi">0</span><span class="p">),</span>
-<a id="SRToolkit.utils.expression_tree.Node.height--source--__codelineno-0-305" name="SRToolkit.utils.expression_tree.Node.height--source--__codelineno-0-305"></a>        <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">right</span><span class="o">.</span><span class="n">height</span><span class="p">()</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">right</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="mi">0</span><span class="p">),</span>
-<a id="SRToolkit.utils.expression_tree.Node.height--source--__codelineno-0-306" name="SRToolkit.utils.expression_tree.Node.height--source--__codelineno-0-306"></a>    <span class="p">)</span>
+<a id="SRToolkit.utils.expression_tree.Node.height--source--__codelineno-0-303" name="SRToolkit.utils.expression_tree.Node.height--source--__codelineno-0-303"></a>    <span class="n">height</span><span class="p">,</span> <span class="n">level</span> <span class="o">=</span> <span class="mi">0</span><span class="p">,</span> <span class="p">[</span><span class="bp">self</span><span class="p">]</span>
+<a id="SRToolkit.utils.expression_tree.Node.height--source--__codelineno-0-304" name="SRToolkit.utils.expression_tree.Node.height--source--__codelineno-0-304"></a>    <span class="k">while</span> <span class="n">level</span><span class="p">:</span>
+<a id="SRToolkit.utils.expression_tree.Node.height--source--__codelineno-0-305" name="SRToolkit.utils.expression_tree.Node.height--source--__codelineno-0-305"></a>        <span class="n">height</span> <span class="o">+=</span> <span class="mi">1</span>
+<a id="SRToolkit.utils.expression_tree.Node.height--source--__codelineno-0-306" name="SRToolkit.utils.expression_tree.Node.height--source--__codelineno-0-306"></a>        <span class="n">level</span> <span class="o">=</span> <span class="p">[</span><span class="n">child</span> <span class="k">for</span> <span class="n">node</span> <span class="ow">in</span> <span class="n">level</span> <span class="k">for</span> <span class="n">child</span> <span class="ow">in</span> <span class="p">(</span><span class="n">node</span><span class="o">.</span><span class="n">left</span><span class="p">,</span> <span class="n">node</span><span class="o">.</span><span class="n">right</span><span class="p">)</span> <span class="k">if</span> <span class="n">child</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">]</span>
+<a id="SRToolkit.utils.expression_tree.Node.height--source--__codelineno-0-307" name="SRToolkit.utils.expression_tree.Node.height--source--__codelineno-0-307"></a>    <span class="k">return</span> <span class="n">height</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
@@ -4704,8 +4736,7 @@ the active library.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>SRToolkit/utils/expression_tree.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-308">308</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-309">309</a></span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-309">309</a></span>
 <span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-310">310</a></span>
 <span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-311">311</a></span>
 <span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-312">312</a></span>
@@ -4714,17 +4745,26 @@ the active library.</p>
 <span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-315">315</a></span>
 <span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-316">316</a></span>
 <span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-317">317</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-318">318</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-308" name="SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-308"></a><span class="k">def</span><span class="w"> </span><span class="fm">__len__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
-<a id="SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-309" name="SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-309"></a><span class="w">    </span><span class="sd">"""Return the number of nodes in the tree rooted at this node.</span>
-<a id="SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-310" name="SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-310"></a>
-<a id="SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-311" name="SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-311"></a><span class="sd">    Returns:</span>
-<a id="SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-312" name="SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-312"></a><span class="sd">        The node count, including this node.</span>
-<a id="SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-313" name="SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-313"></a>
-<a id="SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-314" name="SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-314"></a><span class="sd">    Examples:</span>
-<a id="SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-315" name="SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-315"></a><span class="sd">        &gt;&gt;&gt; len(Node("+", left=Node("X_0"), right=Node("1")))</span>
-<a id="SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-316" name="SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-316"></a><span class="sd">        3</span>
-<a id="SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-317" name="SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-317"></a><span class="sd">    """</span>
-<a id="SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-318" name="SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-318"></a>    <span class="k">return</span> <span class="mi">1</span> <span class="o">+</span> <span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">left</span><span class="p">)</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">left</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="mi">0</span><span class="p">)</span> <span class="o">+</span> <span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">right</span><span class="p">)</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">right</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="mi">0</span><span class="p">)</span>
+<span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-318">318</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-319">319</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-320">320</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-321">321</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-322">322</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-323">323</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-309" name="SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-309"></a><span class="k">def</span><span class="w"> </span><span class="fm">__len__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+<a id="SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-310" name="SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-310"></a><span class="w">    </span><span class="sd">"""Return the number of nodes in the tree rooted at this node.</span>
+<a id="SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-311" name="SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-311"></a>
+<a id="SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-312" name="SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-312"></a><span class="sd">    Returns:</span>
+<a id="SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-313" name="SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-313"></a><span class="sd">        The node count, including this node.</span>
+<a id="SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-314" name="SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-314"></a>
+<a id="SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-315" name="SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-315"></a><span class="sd">    Examples:</span>
+<a id="SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-316" name="SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-316"></a><span class="sd">        &gt;&gt;&gt; len(Node("+", left=Node("X_0"), right=Node("1")))</span>
+<a id="SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-317" name="SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-317"></a><span class="sd">        3</span>
+<a id="SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-318" name="SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-318"></a><span class="sd">    """</span>
+<a id="SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-319" name="SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-319"></a>    <span class="n">size</span><span class="p">,</span> <span class="n">level</span> <span class="o">=</span> <span class="mi">0</span><span class="p">,</span> <span class="p">[</span><span class="bp">self</span><span class="p">]</span>
+<a id="SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-320" name="SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-320"></a>    <span class="k">while</span> <span class="n">level</span><span class="p">:</span>
+<a id="SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-321" name="SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-321"></a>        <span class="n">size</span> <span class="o">+=</span> <span class="nb">len</span><span class="p">(</span><span class="n">level</span><span class="p">)</span>
+<a id="SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-322" name="SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-322"></a>        <span class="n">level</span> <span class="o">=</span> <span class="p">[</span><span class="n">child</span> <span class="k">for</span> <span class="n">node</span> <span class="ow">in</span> <span class="n">level</span> <span class="k">for</span> <span class="n">child</span> <span class="ow">in</span> <span class="p">(</span><span class="n">node</span><span class="o">.</span><span class="n">left</span><span class="p">,</span> <span class="n">node</span><span class="o">.</span><span class="n">right</span><span class="p">)</span> <span class="k">if</span> <span class="n">child</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">]</span>
+<a id="SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-323" name="SRToolkit.utils.expression_tree.Node.__len__--source--__codelineno-0-323"></a>    <span class="k">return</span> <span class="n">size</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
@@ -4757,12 +4797,7 @@ the active library.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>SRToolkit/utils/expression_tree.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-320">320</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-321">321</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-322">322</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-323">323</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-324">324</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-325">325</a></span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-325">325</a></span>
 <span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-326">326</a></span>
 <span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-327">327</a></span>
 <span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-328">328</a></span>
@@ -4771,21 +4806,26 @@ the active library.</p>
 <span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-331">331</a></span>
 <span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-332">332</a></span>
 <span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-333">333</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-334">334</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-320" name="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-320"></a><span class="k">def</span><span class="w"> </span><span class="fm">__str__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
-<a id="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-321" name="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-321"></a><span class="w">    </span><span class="sd">"""Return the infix tokens of the expression joined without spaces.</span>
-<a id="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-322" name="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-322"></a>
-<a id="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-323" name="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-323"></a><span class="sd">    Uses the active library if there is one; otherwise brackets as</span>
-<a id="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-324" name="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-324"></a><span class="sd">    [to_list][SRToolkit.utils.expression_tree.Node.to_list] does without a library. Never warns.</span>
-<a id="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-325" name="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-325"></a>
-<a id="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-326" name="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-326"></a><span class="sd">    Examples:</span>
-<a id="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-327" name="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-327"></a><span class="sd">        &gt;&gt;&gt; str(Node("+", left=Node("X_0"), right=Node("1")))</span>
-<a id="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-328" name="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-328"></a><span class="sd">        'X_0+1'</span>
-<a id="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-329" name="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-329"></a><span class="sd">    """</span>
-<a id="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-330" name="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-330"></a>    <span class="k">try</span><span class="p">:</span>
-<a id="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-331" name="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-331"></a>        <span class="n">symbol_library</span> <span class="o">=</span> <span class="n">SymbolLibrary</span><span class="o">.</span><span class="n">get_active</span><span class="p">()</span>
-<a id="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-332" name="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-332"></a>    <span class="k">except</span> <span class="ne">RuntimeError</span><span class="p">:</span>
-<a id="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-333" name="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-333"></a>        <span class="n">symbol_library</span> <span class="o">=</span> <span class="kc">None</span>
-<a id="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-334" name="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-334"></a>    <span class="k">return</span> <span class="s2">""</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_infix</span><span class="p">(</span><span class="n">symbol_library</span><span class="p">))</span>
+<span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-334">334</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-335">335</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-336">336</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-337">337</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-338">338</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-339">339</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-325" name="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-325"></a><span class="k">def</span><span class="w"> </span><span class="fm">__str__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<a id="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-326" name="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-326"></a><span class="w">    </span><span class="sd">"""Return the infix tokens of the expression joined without spaces.</span>
+<a id="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-327" name="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-327"></a>
+<a id="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-328" name="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-328"></a><span class="sd">    Uses the active library if there is one; otherwise brackets as</span>
+<a id="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-329" name="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-329"></a><span class="sd">    [to_list][SRToolkit.utils.expression_tree.Node.to_list] does without a library. Never warns.</span>
+<a id="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-330" name="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-330"></a>
+<a id="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-331" name="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-331"></a><span class="sd">    Examples:</span>
+<a id="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-332" name="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-332"></a><span class="sd">        &gt;&gt;&gt; str(Node("+", left=Node("X_0"), right=Node("1")))</span>
+<a id="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-333" name="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-333"></a><span class="sd">        'X_0+1'</span>
+<a id="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-334" name="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-334"></a><span class="sd">    """</span>
+<a id="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-335" name="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-335"></a>    <span class="k">try</span><span class="p">:</span>
+<a id="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-336" name="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-336"></a>        <span class="n">symbol_library</span> <span class="o">=</span> <span class="n">SymbolLibrary</span><span class="o">.</span><span class="n">get_active</span><span class="p">()</span>
+<a id="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-337" name="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-337"></a>    <span class="k">except</span> <span class="ne">RuntimeError</span><span class="p">:</span>
+<a id="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-338" name="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-338"></a>        <span class="n">symbol_library</span> <span class="o">=</span> <span class="kc">None</span>
+<a id="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-339" name="SRToolkit.utils.expression_tree.Node.__str__--source--__codelineno-0-339"></a>    <span class="k">return</span> <span class="s2">""</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_infix</span><span class="p">(</span><span class="n">symbol_library</span><span class="p">))</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
@@ -4822,12 +4862,7 @@ the active library.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>SRToolkit/utils/expression_tree.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-336">336</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-337">337</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-338">338</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-339">339</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-340">340</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-341">341</a></span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-341">341</a></span>
 <span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-342">342</a></span>
 <span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-343">343</a></span>
 <span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-344">344</a></span>
@@ -4836,21 +4871,26 @@ the active library.</p>
 <span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-347">347</a></span>
 <span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-348">348</a></span>
 <span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-349">349</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-350">350</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-336" name="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-336"></a><span class="k">def</span><span class="w"> </span><span class="nf">__copy__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="s2">"Node"</span><span class="p">:</span>
-<a id="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-337" name="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-337"></a><span class="w">    </span><span class="sd">"""Return a deep copy of the tree rooted at this node.</span>
-<a id="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-338" name="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-338"></a>
-<a id="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-339" name="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-339"></a><span class="sd">    Returns:</span>
-<a id="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-340" name="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-340"></a><span class="sd">        An independent copy: changing it leaves the original untouched.</span>
-<a id="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-341" name="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-341"></a><span class="sd">    """</span>
-<a id="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-342" name="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-342"></a>    <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">left</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-<a id="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-343" name="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-343"></a>        <span class="n">left</span> <span class="o">=</span> <span class="n">copy</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">left</span><span class="p">)</span>
-<a id="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-344" name="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-344"></a>    <span class="k">else</span><span class="p">:</span>
-<a id="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-345" name="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-345"></a>        <span class="n">left</span> <span class="o">=</span> <span class="kc">None</span>
-<a id="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-346" name="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-346"></a>    <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">right</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-<a id="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-347" name="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-347"></a>        <span class="n">right</span> <span class="o">=</span> <span class="n">copy</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">right</span><span class="p">)</span>
-<a id="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-348" name="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-348"></a>    <span class="k">else</span><span class="p">:</span>
-<a id="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-349" name="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-349"></a>        <span class="n">right</span> <span class="o">=</span> <span class="kc">None</span>
-<a id="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-350" name="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-350"></a>    <span class="k">return</span> <span class="n">Node</span><span class="p">(</span><span class="n">copy</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">symbol</span><span class="p">),</span> <span class="n">left</span><span class="o">=</span><span class="n">left</span><span class="p">,</span> <span class="n">right</span><span class="o">=</span><span class="n">right</span><span class="p">)</span>
+<span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-350">350</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-351">351</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-352">352</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-353">353</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-354">354</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-355">355</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-341" name="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-341"></a><span class="k">def</span><span class="w"> </span><span class="nf">__copy__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="s2">"Node"</span><span class="p">:</span>
+<a id="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-342" name="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-342"></a><span class="w">    </span><span class="sd">"""Return a deep copy of the tree rooted at this node.</span>
+<a id="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-343" name="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-343"></a>
+<a id="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-344" name="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-344"></a><span class="sd">    Returns:</span>
+<a id="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-345" name="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-345"></a><span class="sd">        An independent copy: changing it leaves the original untouched.</span>
+<a id="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-346" name="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-346"></a><span class="sd">    """</span>
+<a id="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-347" name="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-347"></a>    <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">left</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+<a id="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-348" name="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-348"></a>        <span class="n">left</span> <span class="o">=</span> <span class="n">copy</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">left</span><span class="p">)</span>
+<a id="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-349" name="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-349"></a>    <span class="k">else</span><span class="p">:</span>
+<a id="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-350" name="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-350"></a>        <span class="n">left</span> <span class="o">=</span> <span class="kc">None</span>
+<a id="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-351" name="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-351"></a>    <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">right</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+<a id="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-352" name="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-352"></a>        <span class="n">right</span> <span class="o">=</span> <span class="n">copy</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">right</span><span class="p">)</span>
+<a id="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-353" name="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-353"></a>    <span class="k">else</span><span class="p">:</span>
+<a id="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-354" name="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-354"></a>        <span class="n">right</span> <span class="o">=</span> <span class="kc">None</span>
+<a id="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-355" name="SRToolkit.utils.expression_tree.Node.__copy__--source--__codelineno-0-355"></a>    <span class="k">return</span> <span class="n">Node</span><span class="p">(</span><span class="n">copy</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">symbol</span><span class="p">),</span> <span class="n">left</span><span class="o">=</span><span class="n">left</span><span class="p">,</span> <span class="n">right</span><span class="o">=</span><span class="n">right</span><span class="p">)</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
@@ -4920,12 +4960,7 @@ the active library.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>SRToolkit/utils/expression_tree.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-378">378</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-379">379</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-380">380</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-381">381</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-382">382</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-383">383</a></span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-383">383</a></span>
 <span class="normal"><a href="#SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-384">384</a></span>
 <span class="normal"><a href="#SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-385">385</a></span>
 <span class="normal"><a href="#SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-386">386</a></span>
@@ -4942,29 +4977,34 @@ the active library.</p>
 <span class="normal"><a href="#SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-397">397</a></span>
 <span class="normal"><a href="#SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-398">398</a></span>
 <span class="normal"><a href="#SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-399">399</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-400">400</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-378" name="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-378"></a><span class="k">def</span><span class="w"> </span><span class="nf">is_float</span><span class="p">(</span><span class="n">element</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-<a id="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-379" name="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-379"></a><span class="w">    </span><span class="sd">"""Return whether ``element`` is a number, such as a numeric literal token.</span>
-<a id="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-380" name="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-380"></a>
-<a id="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-381" name="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-381"></a><span class="sd">    Args:</span>
-<a id="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-382" name="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-382"></a><span class="sd">        element: The value to test, usually a token.</span>
-<a id="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-383" name="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-383"></a>
-<a id="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-384" name="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-384"></a><span class="sd">    Returns:</span>
-<a id="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-385" name="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-385"></a><span class="sd">        ``True`` if ``float(element)`` succeeds, so numeric strings such as ``"1e-3"`` and</span>
-<a id="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-386" name="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-386"></a><span class="sd">        ``"nan"`` count; ``False`` otherwise. Note that ``tokens_to_tree`` rejects ``nan`` tokens.</span>
-<a id="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-387" name="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-387"></a>
-<a id="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-388" name="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-388"></a><span class="sd">    Examples:</span>
-<a id="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-389" name="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-389"></a><span class="sd">        &gt;&gt;&gt; is_float("1.5")</span>
-<a id="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-390" name="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-390"></a><span class="sd">        True</span>
-<a id="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-391" name="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-391"></a><span class="sd">        &gt;&gt;&gt; is_float(2)</span>
-<a id="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-392" name="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-392"></a><span class="sd">        True</span>
-<a id="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-393" name="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-393"></a><span class="sd">        &gt;&gt;&gt; is_float("X_0")</span>
-<a id="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-394" name="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-394"></a><span class="sd">        False</span>
-<a id="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-395" name="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-395"></a><span class="sd">    """</span>
-<a id="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-396" name="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-396"></a>    <span class="k">try</span><span class="p">:</span>
-<a id="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-397" name="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-397"></a>        <span class="nb">float</span><span class="p">(</span><span class="n">element</span><span class="p">)</span>
-<a id="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-398" name="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-398"></a>        <span class="k">return</span> <span class="kc">True</span>
-<a id="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-399" name="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-399"></a>    <span class="k">except</span> <span class="p">(</span><span class="ne">ValueError</span><span class="p">,</span> <span class="ne">TypeError</span><span class="p">):</span>
-<a id="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-400" name="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-400"></a>        <span class="k">return</span> <span class="kc">False</span>
+<span class="normal"><a href="#SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-400">400</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-401">401</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-402">402</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-403">403</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-404">404</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-405">405</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-383" name="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-383"></a><span class="k">def</span><span class="w"> </span><span class="nf">is_float</span><span class="p">(</span><span class="n">element</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+<a id="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-384" name="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-384"></a><span class="w">    </span><span class="sd">"""Return whether ``element`` is a number, such as a numeric literal token.</span>
+<a id="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-385" name="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-385"></a>
+<a id="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-386" name="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-386"></a><span class="sd">    Args:</span>
+<a id="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-387" name="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-387"></a><span class="sd">        element: The value to test, usually a token.</span>
+<a id="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-388" name="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-388"></a>
+<a id="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-389" name="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-389"></a><span class="sd">    Returns:</span>
+<a id="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-390" name="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-390"></a><span class="sd">        ``True`` if ``float(element)`` succeeds, so numeric strings such as ``"1e-3"`` and</span>
+<a id="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-391" name="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-391"></a><span class="sd">        ``"nan"`` count; ``False`` otherwise. Note that ``tokens_to_tree`` rejects ``nan`` tokens.</span>
+<a id="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-392" name="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-392"></a>
+<a id="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-393" name="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-393"></a><span class="sd">    Examples:</span>
+<a id="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-394" name="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-394"></a><span class="sd">        &gt;&gt;&gt; is_float("1.5")</span>
+<a id="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-395" name="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-395"></a><span class="sd">        True</span>
+<a id="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-396" name="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-396"></a><span class="sd">        &gt;&gt;&gt; is_float(2)</span>
+<a id="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-397" name="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-397"></a><span class="sd">        True</span>
+<a id="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-398" name="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-398"></a><span class="sd">        &gt;&gt;&gt; is_float("X_0")</span>
+<a id="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-399" name="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-399"></a><span class="sd">        False</span>
+<a id="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-400" name="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-400"></a><span class="sd">    """</span>
+<a id="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-401" name="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-401"></a>    <span class="k">try</span><span class="p">:</span>
+<a id="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-402" name="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-402"></a>        <span class="nb">float</span><span class="p">(</span><span class="n">element</span><span class="p">)</span>
+<a id="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-403" name="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-403"></a>        <span class="k">return</span> <span class="kc">True</span>
+<a id="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-404" name="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-404"></a>    <span class="k">except</span> <span class="p">(</span><span class="ne">ValueError</span><span class="p">,</span> <span class="ne">TypeError</span><span class="p">):</span>
+<a id="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-405" name="SRToolkit.utils.expression_tree.is_float--source--__codelineno-0-405"></a>        <span class="k">return</span> <span class="kc">False</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
@@ -5092,12 +5132,7 @@ well-formed expression (a missing operand, unbalanced brackets, ...).</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>SRToolkit/utils/expression_tree.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-465">465</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-466">466</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-467">467</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-468">468</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-469">469</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-470">470</a></span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-470">470</a></span>
 <span class="normal"><a href="#SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-471">471</a></span>
 <span class="normal"><a href="#SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-472">472</a></span>
 <span class="normal"><a href="#SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-473">473</a></span>
@@ -5138,53 +5173,58 @@ well-formed expression (a missing operand, unbalanced brackets, ...).</p>
 <span class="normal"><a href="#SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-508">508</a></span>
 <span class="normal"><a href="#SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-509">509</a></span>
 <span class="normal"><a href="#SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-510">510</a></span>
-<span class="normal"><a href="#SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-511">511</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-465" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-465"></a><span class="k">def</span><span class="w"> </span><span class="nf">tokens_to_tree</span><span class="p">(</span><span class="n">tokens</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">symbol_library</span><span class="p">:</span> <span class="n">SymbolLibrary</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">notation</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"infix"</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Node</span><span class="p">:</span>
-<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-466" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-466"></a><span class="w">    </span><span class="sd">"""Parse a token list into an expression tree.</span>
-<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-467" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-467"></a>
-<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-468" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-468"></a><span class="sd">    Infix follows the conventions in the</span>
-<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-469" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-469"></a><span class="sd">    [module docstring][SRToolkit.utils.expression_tree], some of which differ from usual</span>
-<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-470" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-470"></a><span class="sd">    mathematical notation (``^`` is left-associative, for one).</span>
-<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-471" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-471"></a>
-<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-472" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-472"></a><span class="sd">    Args:</span>
-<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-473" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-473"></a><span class="sd">        tokens: The tokens of the expression, numbers included as strings (``"1.5"``).</span>
-<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-474" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-474"></a><span class="sd">        symbol_library: Library giving the symbols' types and precedences. ``None`` uses the</span>
-<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-475" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-475"></a><span class="sd">            active library.</span>
-<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-476" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-476"></a><span class="sd">        notation: Notation of ``tokens``: ``"infix"``, ``"prefix"`` or ``"postfix"``.</span>
-<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-477" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-477"></a>
-<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-478" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-478"></a><span class="sd">    Returns:</span>
-<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-479" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-479"></a><span class="sd">        The root [Node][SRToolkit.utils.expression_tree.Node] of the tree.</span>
-<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-480" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-480"></a>
-<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-481" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-481"></a><span class="sd">    Raises:</span>
-<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-482" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-482"></a><span class="sd">        TypeError: If ``tokens`` is not a list of strings.</span>
-<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-483" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-483"></a><span class="sd">        ExpressionParseError: If a token is not in the library, or the tokens are not a</span>
-<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-484" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-484"></a><span class="sd">            well-formed expression (a missing operand, unbalanced brackets, ...).</span>
-<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-485" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-485"></a><span class="sd">        ValueError: If ``notation`` is not one of the accepted values.</span>
-<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-486" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-486"></a><span class="sd">        RuntimeError: If ``symbol_library`` is ``None`` and no library is active.</span>
-<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-487" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-487"></a>
-<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-488" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-488"></a><span class="sd">    See Also:</span>
-<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-489" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-489"></a><span class="sd">        - [Node.to_list][SRToolkit.utils.expression_tree.Node.to_list]: the inverse, tree to</span>
-<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-490" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-490"></a><span class="sd">          tokens.</span>
-<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-491" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-491"></a><span class="sd">        - [Expression][SRToolkit.utils.expression.Expression]: parses once and caches the tree.</span>
+<span class="normal"><a href="#SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-511">511</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-512">512</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-513">513</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-514">514</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-515">515</a></span>
+<span class="normal"><a href="#SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-516">516</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-470" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-470"></a><span class="k">def</span><span class="w"> </span><span class="nf">tokens_to_tree</span><span class="p">(</span><span class="n">tokens</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">symbol_library</span><span class="p">:</span> <span class="n">SymbolLibrary</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">notation</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"infix"</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Node</span><span class="p">:</span>
+<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-471" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-471"></a><span class="w">    </span><span class="sd">"""Parse a token list into an expression tree.</span>
+<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-472" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-472"></a>
+<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-473" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-473"></a><span class="sd">    Infix follows the conventions in the</span>
+<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-474" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-474"></a><span class="sd">    [module docstring][SRToolkit.utils.expression_tree], some of which differ from usual</span>
+<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-475" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-475"></a><span class="sd">    mathematical notation (``^`` is left-associative, for one).</span>
+<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-476" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-476"></a>
+<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-477" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-477"></a><span class="sd">    Args:</span>
+<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-478" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-478"></a><span class="sd">        tokens: The tokens of the expression, numbers included as strings (``"1.5"``).</span>
+<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-479" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-479"></a><span class="sd">        symbol_library: Library giving the symbols' types and precedences. ``None`` uses the</span>
+<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-480" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-480"></a><span class="sd">            active library.</span>
+<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-481" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-481"></a><span class="sd">        notation: Notation of ``tokens``: ``"infix"``, ``"prefix"`` or ``"postfix"``.</span>
+<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-482" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-482"></a>
+<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-483" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-483"></a><span class="sd">    Returns:</span>
+<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-484" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-484"></a><span class="sd">        The root [Node][SRToolkit.utils.expression_tree.Node] of the tree.</span>
+<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-485" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-485"></a>
+<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-486" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-486"></a><span class="sd">    Raises:</span>
+<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-487" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-487"></a><span class="sd">        TypeError: If ``tokens`` is not a list of strings.</span>
+<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-488" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-488"></a><span class="sd">        ExpressionParseError: If a token is not in the library, or the tokens are not a</span>
+<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-489" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-489"></a><span class="sd">            well-formed expression (a missing operand, unbalanced brackets, ...).</span>
+<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-490" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-490"></a><span class="sd">        ValueError: If ``notation`` is not one of the accepted values.</span>
+<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-491" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-491"></a><span class="sd">        RuntimeError: If ``symbol_library`` is ``None`` and no library is active.</span>
 <a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-492" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-492"></a>
-<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-493" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-493"></a><span class="sd">    Examples:</span>
-<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-494" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-494"></a><span class="sd">        &gt;&gt;&gt; sl = SymbolLibrary.default_symbols()</span>
-<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-495" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-495"></a><span class="sd">        &gt;&gt;&gt; tokens_to_tree(["X_0", "-", "sin", "(", "X_1", ")"], sl).to_list(notation="prefix")</span>
-<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-496" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-496"></a><span class="sd">        ['-', 'X_0', 'sin', 'X_1']</span>
-<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-497" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-497"></a><span class="sd">        &gt;&gt;&gt; tokens_to_tree(["-", "X_0", "1"], sl, notation="prefix").to_list(sl)</span>
-<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-498" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-498"></a><span class="sd">        ['X_0', '-', '1']</span>
-<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-499" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-499"></a><span class="sd">        &gt;&gt;&gt; tokens_to_tree(["X_0", "1", "-"], sl, notation="postfix").to_list(sl)</span>
-<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-500" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-500"></a><span class="sd">        ['X_0', '-', '1']</span>
-<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-501" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-501"></a><span class="sd">    """</span>
-<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-502" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-502"></a>    <span class="n">_check_tokens</span><span class="p">(</span><span class="n">tokens</span><span class="p">,</span> <span class="s2">"tokens"</span><span class="p">)</span>
-<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-503" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-503"></a>    <span class="k">if</span> <span class="n">symbol_library</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-504" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-504"></a>        <span class="n">symbol_library</span> <span class="o">=</span> <span class="n">SymbolLibrary</span><span class="o">.</span><span class="n">get_active</span><span class="p">()</span>
-<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-505" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-505"></a>
-<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-506" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-506"></a>    <span class="k">if</span> <span class="n">notation</span> <span class="o">==</span> <span class="s2">"infix"</span><span class="p">:</span>
-<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-507" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-507"></a>        <span class="k">return</span> <span class="n">_infix_to_tree</span><span class="p">(</span><span class="n">tokens</span><span class="p">,</span> <span class="n">symbol_library</span><span class="p">)</span>
-<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-508" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-508"></a>    <span class="k">elif</span> <span class="n">notation</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"prefix"</span><span class="p">,</span> <span class="s2">"postfix"</span><span class="p">):</span>
-<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-509" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-509"></a>        <span class="k">return</span> <span class="n">_prefix_postfix_to_tree</span><span class="p">(</span><span class="n">tokens</span><span class="p">,</span> <span class="n">symbol_library</span><span class="p">,</span> <span class="n">notation</span><span class="p">)</span>
-<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-510" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-510"></a>    <span class="k">else</span><span class="p">:</span>
-<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-511" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-511"></a>        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"notation must be 'infix', 'prefix' or 'postfix', got </span><span class="si">{</span><span class="n">notation</span><span class="si">!r}</span><span class="s2">."</span><span class="p">)</span>
+<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-493" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-493"></a><span class="sd">    See Also:</span>
+<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-494" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-494"></a><span class="sd">        - [Node.to_list][SRToolkit.utils.expression_tree.Node.to_list]: the inverse, tree to</span>
+<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-495" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-495"></a><span class="sd">          tokens.</span>
+<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-496" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-496"></a><span class="sd">        - [Expression][SRToolkit.utils.expression.Expression]: parses once and caches the tree.</span>
+<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-497" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-497"></a>
+<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-498" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-498"></a><span class="sd">    Examples:</span>
+<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-499" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-499"></a><span class="sd">        &gt;&gt;&gt; sl = SymbolLibrary.default_symbols()</span>
+<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-500" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-500"></a><span class="sd">        &gt;&gt;&gt; tokens_to_tree(["X_0", "-", "sin", "(", "X_1", ")"], sl).to_list(notation="prefix")</span>
+<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-501" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-501"></a><span class="sd">        ['-', 'X_0', 'sin', 'X_1']</span>
+<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-502" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-502"></a><span class="sd">        &gt;&gt;&gt; tokens_to_tree(["-", "X_0", "1"], sl, notation="prefix").to_list(sl)</span>
+<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-503" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-503"></a><span class="sd">        ['X_0', '-', '1']</span>
+<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-504" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-504"></a><span class="sd">        &gt;&gt;&gt; tokens_to_tree(["X_0", "1", "-"], sl, notation="postfix").to_list(sl)</span>
+<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-505" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-505"></a><span class="sd">        ['X_0', '-', '1']</span>
+<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-506" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-506"></a><span class="sd">    """</span>
+<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-507" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-507"></a>    <span class="n">_check_tokens</span><span class="p">(</span><span class="n">tokens</span><span class="p">,</span> <span class="s2">"tokens"</span><span class="p">)</span>
+<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-508" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-508"></a>    <span class="k">if</span> <span class="n">symbol_library</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-509" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-509"></a>        <span class="n">symbol_library</span> <span class="o">=</span> <span class="n">SymbolLibrary</span><span class="o">.</span><span class="n">get_active</span><span class="p">()</span>
+<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-510" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-510"></a>
+<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-511" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-511"></a>    <span class="k">if</span> <span class="n">notation</span> <span class="o">==</span> <span class="s2">"infix"</span><span class="p">:</span>
+<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-512" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-512"></a>        <span class="k">return</span> <span class="n">_infix_to_tree</span><span class="p">(</span><span class="n">tokens</span><span class="p">,</span> <span class="n">symbol_library</span><span class="p">)</span>
+<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-513" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-513"></a>    <span class="k">elif</span> <span class="n">notation</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"prefix"</span><span class="p">,</span> <span class="s2">"postfix"</span><span class="p">):</span>
+<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-514" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-514"></a>        <span class="k">return</span> <span class="n">_prefix_postfix_to_tree</span><span class="p">(</span><span class="n">tokens</span><span class="p">,</span> <span class="n">symbol_library</span><span class="p">,</span> <span class="n">notation</span><span class="p">)</span>
+<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-515" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-515"></a>    <span class="k">else</span><span class="p">:</span>
+<a id="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-516" name="SRToolkit.utils.expression_tree.tokens_to_tree--source--__codelineno-0-516"></a>        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"notation must be 'infix', 'prefix' or 'postfix', got </span><span class="si">{</span><span class="n">notation</span><span class="si">!r}</span><span class="s2">."</span><span class="p">)</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>

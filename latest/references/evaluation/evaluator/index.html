@@ -1779,6 +1779,8 @@
       
         
       
+        
+      
     
     
     
@@ -2034,6 +2036,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../utils/partial_expression/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    partial_expression
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../utils/expression_generator/" class="md-nav__link">
         
   
@@ -2253,7 +2283,7 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_2_16" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_2_17" >
         
           
           <div class="md-nav__link md-nav__container">
@@ -2275,14 +2305,14 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_5_2_16" id="__nav_5_2_16_label" tabindex="0">
+              <label class="md-nav__link " for="__nav_5_2_17" id="__nav_5_2_17_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_5_2_16_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_5_2_16">
+        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_5_2_17_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_2_17">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -4808,7 +4838,7 @@ library on its own copies, so the instances passed in are not changed.</p>
   <code>"ok"</code> score. The first failure gives <code>"rejected"</code> with the <code>status_detail</code>
   <code>"&lt;ClassName&gt;: &lt;message&gt;"</code>, e.g. <code>"MaxConstants: 9 constants, limit 8"</code>, and the later checks
   of that stage are not run. The settings <code>evaluator.max_constants</code> (default 8) and
-  <code>evaluator.max_expr_length</code> add a <code>MaxConstants</code> and a <code>MaxTokens</code> in front of the list,
+  <code>evaluator.max_expr_length</code> add a <code>MaxConstants</code> and a <code>MaxTreeSize</code> in front of the list,
   unless a negative setting disables them or the list already has one of that class (a setting
   changed from its default to another limit than the listed one raises <code>ValueError</code>), so <code>[]</code>
   still allows at most 8 constants.</li>
@@ -4942,7 +4972,7 @@ it with <code>resume=True</code>. A resume must match the saved run in:</p>
 <ul>
 <li>the data, ranking, symbols, ground truth and seed;</li>
 <li>the constraints (<code>evaluator.max_constants</code> and <code>evaluator.max_expr_length</code> are compared as
-  the <code>MaxConstants</code> / <code>MaxTokens</code> they add to the required constraints);</li>
+  the <code>MaxConstants</code> / <code>MaxTreeSize</code> they add to the required constraints);</li>
 <li><code>default_constant</code>, <code>constant_bounds</code>, <code>samplers</code> and the ground truth's specs (compared
   in any order);</li>
 <li><code>budget</code> and <code>success_threshold</code>, which only
@@ -5231,9 +5261,9 @@ with the results. NumPy's global random state is not touched.</p>
           <div class="doc-md-description">
             <p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ExpressionConstraint&lt;/span&gt;" href="../../utils/expression_constraints/#SRToolkit.utils.expression_constraints.ExpressionConstraint">ExpressionConstraint</a>s
 every evaluated expression must satisfy. <code>None</code>: none, apart from the
-<code>MaxConstants</code> (default 8) and <code>MaxTokens</code> the settings <code>evaluator.max_constants</code>
+<code>MaxConstants</code> (default 8) and <code>MaxTreeSize</code> the settings <code>evaluator.max_constants</code>
 and <code>evaluator.max_expr_length</code> add in front. A listed <code>MaxConstants</code> or
-<code>MaxTokens</code> replaces the one from its setting, unless that setting is set to another
+<code>MaxTreeSize</code> replaces the one from its setting, unless that setting is set to another
 value than its default and differs from the listed limit: that raises <code>ValueError</code>.</p>
           </div>
         </li>
@@ -6473,7 +6503,7 @@ progress.</p>
     <div class="doc doc-contents ">
 
         <p>The set-up copies of the required constraints, in the order they are checked.</p>
-<p>The <code>MaxConstants</code> and <code>MaxTokens</code> added by the settings (if any) come first. Passing
+<p>The <code>MaxConstants</code> and <code>MaxTreeSize</code> added by the settings (if any) come first. Passing
 this tuple back as <code>required_constraints</code> with the same settings gives the same ones.</p>
 
     </div>
