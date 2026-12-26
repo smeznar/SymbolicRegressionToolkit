@@ -87,6 +87,8 @@ The [Quickstart](https://smeznar.github.io/SymbolicRegressionToolkit/latest/guid
 | Approach | GeneticProgramming: evolved expression trees | Koza, *Genetic Programming*, MIT Press, 1992 |
 | Approach | EDHiE: search in a learned latent space | Mežnar et al., *Machine Learning*, 2023 |
 
+Other approaches are shared as bundles, so far DSR (Petersen et al., *ICLR*, 2021): see the
+[Approaches page](https://smeznar.github.io/SymbolicRegressionToolkit/latest/approaches/).
 BibTeX entries are on the [Citations page](https://smeznar.github.io/SymbolicRegressionToolkit/latest/citations/).
 
 ## Documentation
@@ -115,7 +117,7 @@ pip install git+https://github.com/smeznar/SymbolicRegressionToolkit
 - [x] Symbolic derivatives of expressions (also works with custom symbols).
 - [x] Whole run history, and flexible budgets: limit runs by evaluations, scored expressions, steps or time.
 - [x] A simpler interface for approaches that propose all their candidates at once (SinglePassApproach).
-- [ ] Constraints that guide approaches while they write an expression, custom constraints included.
+- [x] Constraints that guide approaches while they write an expression, custom constraints included.
 - [ ] More built-in approaches.
 - [ ] Visualisations of results and of comparisons between approaches.
 

@@ -198,3 +198,38 @@ To cite a specific version of the software, use:
       doi     = {10.1007/s10994-023-06400-2}
     }
     ```
+
+### DSR { #cite-dsr }
+
+??? quote "Petersen et al. (2021) — Deep symbolic regression: Recovering mathematical expressions from data via risk-seeking policy gradients"
+    Petersen, B. K., Landajuela, M., Mundhenk, T. N., Santiago, C. P., Kim, S. K. & Kim, J. T. (2021).
+    *International Conference on Learning Representations*.
+    [:material-link-variant: https://openreview.net/forum?id=m5Qsh0kBQG](https://openreview.net/forum?id=m5Qsh0kBQG)
+
+    ```bibtex
+    @inproceedings{Petersen2021DSR,
+      title     = {Deep symbolic regression: Recovering mathematical expressions from
+                   data via risk-seeking policy gradients},
+      author    = {Petersen, Brenden K and Landajuela, Mikel and Mundhenk, T Nathan and
+                   Santiago, Claudio P and Kim, Soo K and Kim, Joanne T},
+      booktitle = {International Conference on Learning Representations},
+      year      = {2021},
+      url       = {https://openreview.net/forum?id=m5Qsh0kBQG}
+    }
+    ```
+
+??? quote "Mundhenk et al. (2021) — Symbolic Regression via Neural-Guided Genetic Programming Population Seeding"
+    Mundhenk, T. N., Landajuela, M., Glatt, R., Santiago, C. P., Faissol, D. M. & Petersen, B. K. (2021).
+    *Advances in Neural Information Processing Systems*. Describes DSR's option `gp`.
+    [:material-link-variant: https://proceedings.neurips.cc/paper/2021/hash/d073bb8d0c47f317dd39de9c9f004e9d-Abstract.html](https://proceedings.neurips.cc/paper/2021/hash/d073bb8d0c47f317dd39de9c9f004e9d-Abstract.html)
+
+    ```bibtex
+    @inproceedings{Mundhenk2021Seeding,
+      title     = {Symbolic Regression via Neural-Guided Genetic Programming Population Seeding},
+      author    = {Mundhenk, T. Nathan and Landajuela, Mikel and Glatt, Ruben and
+                   Santiago, Claudio P. and Faissol, Daniel M. and Petersen, Brenden K.},
+      booktitle = {Advances in Neural Information Processing Systems},
+      year      = {2021},
+      url       = {https://proceedings.neurips.cc/paper/2021/hash/d073bb8d0c47f317dd39de9c9f004e9d-Abstract.html}
+    }
+    ```

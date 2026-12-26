@@ -19,6 +19,7 @@ differently.
 | [ProGED](#approach-proged) | Samples expressions from a probabilistic grammar | Native | Endorsed | In the library |
 | [GeneticProgramming](#approach-gp) | Evolves a population of expression trees | Textbook | – | In the library |
 | [EDHiE](#approach-edhie) | Genetic search in a learned latent space of expressions | Native | Maintained by an author | In the library, `approaches` extra |
+| [DSR](#approach-dsr) | Trains a recurrent network to write better expressions | Adapted | – | [Bundle](https://github.com/smeznar/SymbolicRegressionToolkit/raw/master/bundles/dsr/dsr.srtk) |
 
 ## What the statuses mean { #approach-statuses }
 
@@ -168,9 +169,62 @@ implemented in SRToolkit", with the version you used, and cite both the paper ab
 
 ## Bundles
 
-None are listed yet. A bundle is a single `.srtk` file with the approach's code, installed with
+A bundle is a single `.srtk` file with the approach's code, installed with
 [install][SRToolkit.bundle.install]. Installed bundles run their author's code on your computer, so
 install only those you trust.
+
+### DSR { #approach-dsr }
+
+Trains a recurrent network that writes expressions one symbol at a time, so that the best expressions
+become more likely (deep symbolic regression). With the option `gp`, genetic programming continues from
+each batch of the network for a few generations before the network is trained.
+
+| | |
+|---|---|
+| Class | `DSR` in [`dsr.py`](https://github.com/smeznar/SymbolicRegressionToolkit/blob/master/bundles/dsr/dsr.py) |
+| Download | [`dsr.srtk`](https://github.com/smeznar/SymbolicRegressionToolkit/raw/master/bundles/dsr/dsr.srtk), needs PyTorch and SRToolkit 2.1 |
+| Paper | [Petersen et al. (2021)][cite-dsr]; for `gp`, [Mundhenk et al. (2021)][cite-dsr] |
+| Original code | [dso-org/deep-symbolic-optimization-pytorch](https://github.com/dso-org/deep-symbolic-optimization-pytorch), and the older [TensorFlow version](https://github.com/dso-org/deep-symbolic-optimization) |
+| Fidelity | Adapted |
+| Authors | – |
+| Comparison with the original | Not done yet |
+
+```python
+from SRToolkit.bundle import install
+
+install("dsr.srtk")  # the downloaded file; asks for confirmation
+from srtk_bundles.dsr_0_1_0.dsr import DSR
+```
+
+**Same:** the network and its inputs (the parent and the left sibling of the next symbol), the
+risk-seeking policy gradient with the entropy bonus, the priority queue
+(`training="priority_queue"`, the default with `gp`), the reward `1 / (1 + NRMSE)`, and the preferences
+for the length, for equal use of operators, functions and operands, and against redundant symbols.
+
+**Main differences:**
+
+- *Rules* come from the task, custom constraints included. The original has its own: expressions of 4 to
+  64 symbols, at most 3 constants, no nested trigonometric functions. Without a limit from the task,
+  this version allows 1 to 64 symbols and 8 constants.
+- *Batches* are smaller, for smaller budgets: 100 expressions with a learning rate of 0.0025. The
+  original uses 1,000 with 0.0005: `DSR(batch_size=1000, learning_rate=0.0005)`.
+- *Genetic programming* (`gp`) is SRToolkit's [GeneticProgramming][SRToolkit.approaches.GP.GeneticProgramming],
+  with one kind of mutation by default where the original mixes several. It follows the task's required
+  constraints but not its advisory ones or the redundancy rules. It is off by default, but in our
+  experiments with small budgets (10,000 to 20,000 evaluations), DSR performed much better with it.
+- *Left out:* the polynomial token and the pretraining of the later uDSR (Landajuela et al., 2022),
+  training by proximal policy optimisation, the language-model prior and the search for control policies.
+
+??? note "Implementation differences"
+    - Constants are fitted by SRToolkit. An expression that was evaluated before counts for the training
+      again, with its earlier result, and uses up only a budget on `generated`.
+    - A constraint that would leave no symbol gives way, advisory ones before required ones. The others
+      still hold.
+    - The weights of the network start at random, as in the original's PyTorch version; in its TensorFlow
+      version they start at zero.
+
+In a paper, write "DSR as implemented in SRToolkit", with the version and the options you used, and cite
+both the paper above (with `gp`, both papers) and [SRToolkit][cite-srtoolkit].
 
 ## Add an approach
 
