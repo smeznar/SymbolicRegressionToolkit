@@ -29,7 +29,9 @@ Every subcommand takes ``--grid PATH``, the ``grid.json`` written by
 ``--seed``, ``--noise`` and ``--noise-kind``, each taking one or more values, as
 [ExperimentGrid.jobs][SRToolkit.experiments.experiment_grid.ExperimentGrid.jobs] does; a state is
 written ``not-started`` here, and ``--state all`` selects every state. In ``progress``, ``--state``
-chooses only the listed jobs; the counts and table cover every selected job.
+chooses only the listed jobs; the counts and table cover every selected job. ``progress`` shows dataset
+names without the data hash at their end (``I.16.6_bbc1dafb`` as ``I.16.6``), and ``--dataset`` of both
+takes these names too.
 
 Usage errors (a missing or invalid option, ``--force`` without a pair) exit with status 2. Any
 other error (an unknown name or seed, an invalid grid, a failing search) ends with a traceback

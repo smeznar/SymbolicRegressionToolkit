@@ -1584,6 +1584,43 @@ class TestGridCommands:
         )
 
     @pytest.mark.parametrize(
+        "names, shown",
+        [
+            (["a_0123abcd", "b_89ef4567"], ["a", "b"]),
+            (["a_0123abcd", "a_89ef4567", "b_0123abcd"], ["a_0123abcd", "a_89ef4567", "b"]),
+            (["a", "a_0123abcd"], ["a", "a_0123abcd"]),
+            (["a_0123abc", "b_0123abcg", "c_0123abcd_x"], ["a_0123abc", "b_0123abcg", "c_0123abcd_x"]),
+        ],
+        ids=["hashes", "same-base", "base-in-grid", "no-hash"],
+    )
+    def test_progress_shortens_dataset_names(self, tmp_path, monkeypatch, capsys, names, shown):
+        """The data hash is left out in table and list, unless names would collide, whatever the filter. (clause)"""
+        monkeypatch.setenv("COLUMNS", "200")
+        grid = make_grid(
+            str(tmp_path / "run"), datasets=[make_dataset(name) for name in names], approaches=[ScriptedApproach()],
+            num_experiments=1,
+        )  # fmt: skip
+        capsys.readouterr()
+        grid.progress(state=None)
+        lines = [line.split() for line in capsys.readouterr().out.splitlines()]
+        assert [words[0] for words in lines if words[1:] == ["0/1"] and words[0] != "Total"] == shown
+        assert [words[2] for words in lines if words[:2] == ["not", "started"]] == shown
+        grid.progress(state=None, dataset=names[0])
+        assert capsys.readouterr().out.splitlines()[-1].split()[2] == shown[0]
+
+    def test_jobs_takes_short_dataset_names(self, tmp_path):
+        """The dataset filter takes a name as progress shows it or whole, and an ambiguous one raises. (clause)"""
+        names = ["a_0123abcd", "a_89ef4567", "b_0123abcd"]
+        grid = make_grid(
+            str(tmp_path / "run"), datasets=[make_dataset(name) for name in names], approaches=[ScriptedApproach()],
+            num_experiments=1,
+        )  # fmt: skip
+        for chosen in ("b", "b_0123abcd", ["b", "b_0123abcd"]):
+            assert [job.dataset_name for job in grid.jobs(dataset=chosen)] == ["b_0123abcd"]
+        with pytest.raises(ValueError, match="dataset"):
+            grid.jobs(dataset="a")
+
+    @pytest.mark.parametrize(
         "by, columns, long",
         [(None, "200", True), ("approach", "17", True), ("approach", "18", False)],
         ids=["by-none", "too-wide", "fits"],

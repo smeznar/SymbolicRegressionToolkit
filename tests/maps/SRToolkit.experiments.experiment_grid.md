@@ -214,6 +214,8 @@ the `stacklevel` of warnings; the indentation of `grid.json`;
 - state keeps jobs in the named states; "unfinished" and "remaining" expand; a list combines. → `jobs_filters_by_state`
 - dataset / approach / seed / noise take a value or a list; noise=0 selects the clean jobs. → `jobs_filters_by_axis`
 - noise_kind keeps the jobs without noise. → `jobs_filters_by_axis[kind-keeps-clean]`
+- dataset takes whole names and those progress shows; a short name of two datasets raises.
+  → `jobs_takes_short_dataset_names`
 - Covers every noise condition. → `noise_conditions_jobs_and_paths`
 - Neither adapts nor loads data. → `data_is_cached_unless_disabled[jobs]`
 
@@ -268,6 +270,8 @@ the `stacklevel` of warnings; the indentation of `grid.json`;
 - With several noise conditions: a noise axis, "N noise conditions", noise labels in the list, a Total row.
   → `noise_commands_and_progress`
 - by="noise" puts the noise conditions in columns, dataset and approach in rows. → `noise_commands_and_progress`
+- Dataset names without the data hash, unless two would be the same (decided by the whole grid, not the filter).
+  → `progress_shortens_dataset_names`
 
 **Edge cases**
 - No job selected: prints only "No jobs selected.". (decided) → `empty_filter_selects_no_job`

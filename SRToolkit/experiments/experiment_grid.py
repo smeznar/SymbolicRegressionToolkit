@@ -59,6 +59,7 @@ import dataclasses
 import json
 import numbers
 import os
+import re
 import shlex
 import shutil
 import sqlite3
@@ -1076,6 +1077,12 @@ class ExperimentGrid:
         )
         return ExperimentJob(dataset=dataset_dict, approach=approach_config, info=info, callbacks=self.callback_configs)
 
+    def _short_names(self) -> dict[str, str]:
+        # Each dataset's name without the data hash at its end, or whole if another dataset's would be the same.
+        short = {name: re.sub(r"(?<=.)_[0-9a-f]{8}$", "", name) for name in self.datasets}
+        counts = Counter(short.values())
+        return {name: s if counts[s] == 1 else name for name, s in short.items()}
+
     def _select(
         self,
         state: str | Sequence[str] | None,
@@ -1099,6 +1106,10 @@ class ExperimentGrid:
             # The grid's own equal values (7.0 -> 7), each once, so job paths and seeds keep their types.
             return None if values is None else list(dict.fromkeys(allowed[allowed.index(v)] for v in values))
 
+        if dataset is not None:
+            full_names = {short: name for name, short in self._short_names().items()}
+            dataset = [dataset] if isinstance(dataset, str) else dataset
+            dataset = [name if name in self.datasets else full_names.get(name, name) for name in dataset]
         datasets = wanted("dataset", dataset, list(self.datasets))
         approaches = wanted("approach", approach, approach_names)
         seeds_wanted = wanted("seed", seed, seeds)
@@ -1144,7 +1155,8 @@ class ExperimentGrid:
                 ``"unfinished"`` (interrupted and crashed) and ``"remaining"`` (not started,
                 interrupted and crashed: the jobs to run, since running an unfinished job resumes
                 it).
-            dataset: Dataset names.
+            dataset: Dataset names, whole or as
+                [progress][SRToolkit.experiments.experiment_grid.ExperimentGrid.progress] shows them.
             approach: Approach names.
             seed: Seeds.
             noise: Noise levels; ``0`` selects the jobs without noise.
@@ -1292,6 +1304,10 @@ class ExperimentGrid:
         limit, that one is shown too, e.g. ``120/200 scored``. The numbers come from the job's
         checkpoint, if it has one (a running job's lag by up to 30 seconds).
 
+        Dataset names are shown without the data hash at their end (``I.16.6_bbc1dafb`` as ``I.16.6``),
+        unless two datasets would then share a name. Any name ending in ``_`` and 8 hex digits is
+        shortened.
+
         Args:
             state: States of the listed jobs, as in ``jobs``; the summary and table count every
                 selected job. Default: running, interrupted and crashed jobs. ``None``: every
@@ -1339,12 +1355,13 @@ class ExperimentGrid:
         conditions = self._conditions()
         approach_names = [config["name"] for config in self.approach_configs]
         dataset_names = list(self.datasets)
+        short_names = self._short_names()
         shown = ["dataset", "noise", "approach"] if len(conditions) > 1 else ["dataset", "approach"]
         entries = []
         for job, status in selected:
             level, kind = job.info.noise_level, job.info.noise_kind
             values = {
-                "dataset": (dataset_names.index(job.dataset_name), job.dataset_name),
+                "dataset": (dataset_names.index(job.dataset_name), short_names[job.dataset_name]),
                 "noise": (
                     conditions.index((level, kind) if level else conditions[0]),
                     f"{kind} {level:g}" if level else "none",
