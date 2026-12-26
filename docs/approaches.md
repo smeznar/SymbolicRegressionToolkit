@@ -80,8 +80,8 @@ search.
       symbol library. The original builds it from a template, by default `universal`.
     - Samples that break the task's required constraints are skipped, by default those with more than
       8 constants. The original does not fit models with more than 5 by default.
-    - Expressions with consistent units come from a grammar constraint,
-      [DimensionalConsistency][SRToolkit.utils.grammar.constraints.DimensionalConsistency]. The
+    - Expressions with consistent units come from adding
+      [ConsistentUnits][SRToolkit.utils.expression_constraints.ConsistentUnits] to the grammar. The
       original has a grammar template for them.
 
 In a paper, write "ProGED as implemented in SRToolkit", with the version you used, and cite both the

@@ -73,7 +73,26 @@ mutation survivors of the review (69 after the bug fixes).
 ## Grammar.add_constraint
 
 **Behaviour**
-- Constraints restrict validate and sampling. → `validate_applies_constraints`, `generate_one_dead_end_returns_none`
+- Constraints restrict validate and sampling. → `validate_applies_constraints`, `generate_one_dead_end_returns_none`, `validate_checks_expression_constraints`
+- With an expression constraint, exactly the valid expressions are generated; one without `partial_check` too. → `generates_exactly_the_valid_expressions`
+- A rule counts as the piece of the expression tree it stands for. → `rules_with_several_symbols`
+- Labelled constants and numbers are terminals too. → `labelled_constants_and_numbers_as_terminals`
+- Compound units are found, an unreachable unit gives None. → `units_guide_a_grammar_from_a_library`
+
+**Edge cases**
+- A grammar without brackets generates nothing invalid. → `grammar_without_brackets_generates_nothing_invalid`
+- A rule added later can turn a terminal into a non-terminal. → `rules_can_be_added_after_a_derivation`
+
+**Raises**
+- ValueError: not set up, no `pre_check`, or another library. → `add_constraint_invalid_raises`
+
+**Regressions**
+- An expression nested too deeply to check raised RecursionError instead of being rejected. → `too_deep_expression_is_a_dead_end`
+- Setting the constraint up again for another library broke the grammar. → `setting_up_a_constraint_again_does_not_change_the_grammar`
+- A constraint with only `partial_check` was accepted but not enforced at the end. → `add_constraint_invalid_raises[only-partial-check]`
+
+**Not tested, on purpose**
+- That valid expressions can be left out without brackets. (documented limitation)
 
 ## Grammar.unknown_tokens
 
@@ -124,6 +143,7 @@ mutation survivors of the review (69 after the bug fixes).
 
 **Raises**
 - ValueError: no start, unknown start, terminal start. → `start_symbol_errors`
+- ValueError: a rule that is no piece of an expression, only with expression constraints; also from `validate`. → `rule_that_is_no_piece_of_an_expression_raises`
 
 **Not tested, on purpose**
 - All-zero weights of one non-terminal make sampling raise ZeroDivisionError. (decided: belongs to derivation.py)
@@ -133,6 +153,10 @@ mutation survivors of the review (69 after the bug fixes).
 **Behaviour**
 - Rules, start and constraints survive a JSON round trip. → `grammar_dict_round_trip`
 - A user constraint with from_dict survives. → `grammar_dict_round_trip_custom_constraint`
+- Expression constraints survive, set up, custom ones too. → `expression_constraints_round_trip`
+
+**Raises**
+- ValueError: a removed constraint of version 2.0, naming its replacement. ImportError: any other unknown one. → `constraint_that_cannot_be_loaded_raises`
 
 **Edge cases**
 - An empty grammar round-trips. → `grammar_dict_round_trip_empty`

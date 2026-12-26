@@ -9,6 +9,18 @@ import numpy as np
 import pytest
 
 from SRToolkit.utils import tokens_to_tree
+from SRToolkit.utils import units as u
+from SRToolkit.utils.expression import Expression
+from SRToolkit.utils.expression_constraints import (
+    ConsistentUnits,
+    ExpressionConstraint,
+    MaxConstants,
+    MaxSymbolCount,
+    MaxTreeDepth,
+    NoNesting,
+    OutputBounds,
+    RequiredVariables,
+)
 from SRToolkit.utils.grammar import (
     DerivationError,
     Grammar,
@@ -20,6 +32,7 @@ from SRToolkit.utils.grammar import (
     Rule,
 )
 from SRToolkit.utils.symbol_library import LEAF, SymbolLibrary
+from SRToolkit.utils.types import CheckResult
 
 
 def _leaf(symbol: str) -> ParseTreeNode:
@@ -850,3 +863,262 @@ class TestGrammarStringSpec:
         """A terminal containing a single quote raises ValueError (decided). (detail)"""
         with pytest.raises(ValueError, match="it's a"):
             Grammar([Rule("E", ["it's a"])], start="E").to_grammar_string()
+
+
+# ---------------------------------------------------------------------------
+# Expression constraints
+# ---------------------------------------------------------------------------
+
+_LIB = SymbolLibrary.from_symbol_list(["+", "*", "/", "sin", "^2", "C"], num_variables=2)
+
+_BRACKETS = """
+E -> '(' E '+' E ')' | '(' E '+' 'sin' '(' E ')' ')' | 'sin' '(' E ')' | '(' E ')' '^2' | '(' E '/' 'X_1' ')' | '(' '(' F '+' F ')' '/' 'X_1' ')' | F
+F -> 'X_0' | 'X_1' | 'C' '*' 'X_0'
+"""
+
+
+class _NoDoubleX(ExpressionConstraint):
+    """A custom constraint without partial_check: no X_0 + X_0."""
+
+    def pre_check(self, expr):
+        assert len(expr.symbol_library) == len(_LIB)
+        return CheckResult(passed="X_0+X_0" not in str(expr))
+
+    @classmethod
+    def from_dict(cls, d):
+        return cls()
+
+
+class _OnlyPartialCheck(ExpressionConstraint):
+    def partial_check(self, partial):
+        return CheckResult(passed=partial.count("X_1") == 0)
+
+
+def _units(target):
+    return ConsistentUnits({"X_0": u.m, "X_1": u.s}, target)
+
+
+def _set_up(constraint, library=_LIB):
+    constraint.setup(library)
+    return constraint
+
+
+def _grammar(rules, *constraints):
+    g = Grammar.from_grammar_string(rules, start="E") if isinstance(rules, str) else rules
+    for c in constraints:
+        g.add_constraint(c)
+    return g
+
+
+def _language(g, start="E"):
+    """The tokens of every complete derivation, sorted, and the number of dead ends."""
+    d, found, dead_ends = g.start_derivation(start), [], 0
+
+    def walk():
+        nonlocal dead_ends
+        if d.complete:
+            found.append(" ".join(d.to_token_list()))
+            return
+        options = d.options()
+        dead_ends += not options
+        for rule in options:
+            d.apply(rule)
+            walk()
+            d.undo()
+
+    walk()
+    return sorted(found), dead_ends
+
+
+class TestExpressionConstraintLanguage:
+    @pytest.mark.parametrize(
+        "constraint",
+        [
+            NoNesting("sin"),
+            NoNesting(["sin", "^2"]),
+            MaxSymbolCount("X_0", 1),
+            MaxTreeDepth(2),
+            RequiredVariables(),
+            _units(u.m),
+            _units(u.m / u.s),
+            _units(u.Unit()),
+            _NoDoubleX(),
+        ],
+        ids=[
+            "nesting",
+            "nesting-group",
+            "count",
+            "depth",
+            "required",
+            "units-m",
+            "units-m/s",
+            "units-none",
+            "only-pre-check",
+        ],
+    )
+    @pytest.mark.parametrize("layered", [False, True], ids=["brackets", "from-library"])
+    def test_generates_exactly_the_valid_expressions(self, layered, constraint):
+        """The same expressions remain as when the finished ones are filtered. (clause)"""
+        _set_up(constraint)
+
+        def make():
+            library = SymbolLibrary.from_symbol_list(["+", "/", "sin", "^2"], num_variables=2)
+            g = Grammar.from_symbol_library(library) if layered else _BRACKETS
+            return _grammar(g, MaxNodes(12 if layered else 7))
+
+        everything, _ = _language(make())
+        valid = [text for text in everything if constraint.pre_check(Expression(text.split(), _LIB)).passed]
+        assert 0 < len(valid) < len(everything)
+        assert _language(_grammar(make(), constraint))[0] == valid
+
+    def test_grammar_without_brackets_generates_nothing_invalid(self):
+        """X_1 * X_0 + X_0 can be derived as s * (m + m) but means (s * m) + m. (boundary)"""
+        rules = "E -> E '+' E | E '*' E | 'X_0' | 'X_1'"
+        constraint = _set_up(_units(u.m * u.s))
+        found, _ = _language(_grammar(rules, MaxNodes(5), constraint))
+        assert "X_0 * X_1" in found
+        assert "X_1 * X_0 + X_0" not in found
+        assert all(constraint.pre_check(text.split()).passed for text in found)
+
+
+class TestExpressionConstraintOptions:
+    @pytest.mark.parametrize(
+        "constraint, steps, expected",
+        [
+            (NoNesting("sin"), ["sin ( E ) + F"], ["X_0", "( E )"]),
+            (NoNesting("sin"), ["sin ( E ) + F", "X_0"], ["sin ( X_0 )", "X_1"]),
+            (NoNesting("sin"), ["sin ( E ) + F", "( E )"], ["X_0", "( E )"]),
+            (MaxTreeDepth(3), [], ["sin ( E ) + F", "X_0", "( E )"]),
+            (MaxTreeDepth(2), [], ["X_0", "( E )"]),
+        ],
+        ids=["inside", "beside", "brackets-change-nothing", "depth-fits", "depth-too-small"],
+    )
+    def test_rules_with_several_symbols(self, constraint, steps, expected):
+        """A rule counts as the piece of the expression tree it stands for. (clause)"""
+        g = Grammar(
+            [
+                Rule("E", ["sin", "(", "E", ")", "+", "F"]),
+                Rule("E", ["X_0"]),
+                Rule("E", ["(", "E", ")"]),
+                Rule("F", ["sin", "(", "X_0", ")"]),
+                Rule("F", ["X_1"]),
+            ]
+        )
+        d = _grammar(g, _set_up(constraint)).start_derivation("E")
+        for step in steps:
+            d.apply(next(rule for rule in d.options() if rule.rhs == step.split()))
+        assert [" ".join(rule.rhs) for rule in d.options()] == expected
+
+    def test_labelled_constants_and_numbers_as_terminals(self):
+        """Both are symbols of an expression, and one label is one constant. (clause)"""
+        g = _grammar("E -> E '+' E | 'C_0' | 'C_1' | '2'", _set_up(MaxConstants(1)))
+        d = g.start_derivation()
+        d.apply(g.rules_for("E")[0])
+        d.apply(g.rules_for("E")[1])
+        assert [" ".join(rule.rhs) for rule in d.options()] == ["E + E", "C_0", "2"]
+
+    def test_setting_up_a_constraint_again_does_not_change_the_grammar(self):
+        """The same constraint can serve grammars with different symbol libraries. (regression)"""
+        constraint = _set_up(NoNesting("sin"))
+        g = _grammar("E -> 'X_0' | 'X_1'", constraint)
+        constraint.setup(SymbolLibrary.default_symbols(1))
+        assert _language(g) == (["X_0", "X_1"], 0)
+
+    def test_too_deep_expression_is_a_dead_end(self):
+        """An expression nested too deeply to check is rejected, not a RecursionError. (regression)"""
+
+        class TooDeep(ExpressionConstraint):
+            def pre_check(self, expr):
+                return self.pre_check(expr)
+
+        assert _grammar("E -> 'X_0'", _set_up(TooDeep())).generate_one(max_retries=1) is None
+
+    def test_validate_checks_expression_constraints(self):
+        """A tree whose expression breaks one is invalid. (clause)"""
+        g = _grammar(_BRACKETS)
+        d = g.start_derivation()
+        for rhs in ("sin ( E )", "sin ( E )", "F", "X_0"):
+            d.apply(next(rule for rule in d.options() if rule.rhs == rhs.split()))
+        tree = d.to_parse_tree()
+        assert g.validate(tree)
+        g.add_constraint(_set_up(NoNesting("sin")))
+        assert not g.validate(tree)
+
+    def test_units_guide_a_grammar_from_a_library(self):
+        """Compound units are found, and an unreachable unit gives None. (clause)"""
+        np.random.seed(0)
+        for target, found in ((u.m / u.s, True), (u.kg, False)):
+            g = _grammar(Grammar.from_symbol_library(_LIB), _set_up(_units(target)))
+            tokens = g.generate_one(max_steps=100, max_retries=300 if found else 5)
+            assert (tokens is not None) == found
+
+
+class TestExpressionConstraintErrors:
+    @pytest.mark.parametrize(
+        "constraint, match",
+        [
+            (NoNesting("sin"), "NoNesting.*setup"),
+            (_set_up(OutputBounds(np.zeros((1, 2)), upper=1.0)), "OutputBounds.*pre_check"),
+            (_set_up(_OnlyPartialCheck()), "_OnlyPartialCheck.*pre_check"),
+            (_set_up(NoNesting("sin"), SymbolLibrary.default_symbols(3)), "NoNesting.*library"),
+        ],
+        ids=["not-set-up", "only-post-check", "only-partial-check", "other-library"],
+    )
+    def test_add_constraint_invalid_raises(self, constraint, match):
+        """An expression constraint the grammar cannot use raises ValueError. (clause)"""
+        g = _grammar(_BRACKETS, _set_up(MaxTreeDepth(3)))
+        with pytest.raises(ValueError, match=match):
+            g.add_constraint(constraint)
+
+    @pytest.mark.parametrize(
+        "rhs",
+        ["+ E", "E E", "E +", "sin", "E + ( E", "unknown", "?"],
+        ids=["tail", "two-operands", "open-operand", "function-alone", "open-bracket", "unknown-token", "hole"],
+    )
+    def test_rule_that_is_no_piece_of_an_expression_raises(self, rhs):
+        """A derivation or validate names the rule; without expression constraints they work. (clause)"""
+        g = Grammar([Rule("E", ["X_0"]), Rule("Tail", rhs.split())], start="E")
+        g.start_derivation()
+        g.add_constraint(_set_up(MaxTreeDepth(3)))
+        with pytest.raises(
+            ValueError, match="Tail -> " + rhs.replace("+", r"\+").replace("(", r"\(").replace("?", r"\?")
+        ):
+            g.start_derivation()
+        with pytest.raises(ValueError, match="Tail"):
+            g.validate(ParseTree(ParseTreeNode("E", Rule("E", ["X_0"]), [_leaf("X_0")])))
+
+    def test_rules_can_be_added_after_a_derivation(self):
+        """A symbol that becomes a non-terminal is one from then on. (boundary)"""
+        g = _grammar(Grammar([Rule("E", ["C", "+", "X_0"])]), _set_up(MaxTreeDepth(2)))
+        assert g.generate_one("E") == ["C", "+", "X_0"]
+        g.add_rule(Rule("C", ["sin", "(", "X_1", ")"]))
+        d = g.start_derivation("E")
+        d.apply(d.options()[0])
+        assert d.options() == []
+
+
+class TestExpressionConstraintSerialization:
+    def test_expression_constraints_round_trip(self):
+        """Both kinds of constraints come back, expression constraints set up. (clause)"""
+        g = _grammar(_BRACKETS, MaxNodes(5), *map(_set_up, (NoNesting("sin"), _units(u.m), _NoDoubleX())))
+        d = json.loads(json.dumps(g.to_dict()))
+        rebuilt = Grammar.from_dict(d)
+        assert rebuilt.to_dict() == d
+        assert _language(rebuilt) == _language(g)
+        assert "( X_0 + X_0 )" not in _language(rebuilt)[0]
+
+    @pytest.mark.parametrize(
+        "name, error, match",
+        [
+            ("NoNested", ValueError, "NoNested.*NoNesting"),
+            ("MaxOccurrences", ValueError, "MaxOccurrences.*MaxSymbolCount"),
+            ("DimensionalConsistency", ValueError, "DimensionalConsistency.*ConsistentUnits"),
+            ("NoSuch", ImportError, "NoSuch"),
+        ],
+    )
+    def test_constraint_that_cannot_be_loaded_raises(self, name, error, match):
+        """An unknown constraint raises; a removed one of version 2.0 says what to use instead. (clause)"""
+        saved = {**Grammar([Rule("E", ["x"])]).to_dict()}
+        saved["constraints"] = [{"constraint_class": f"{GrammarConstraint.__module__}.{name}"}]
+        with pytest.raises(error, match=match):
+            Grammar.from_dict(saved)

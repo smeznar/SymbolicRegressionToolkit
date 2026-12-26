@@ -48,7 +48,6 @@ constraint sees and the constraint scope are covered in `tests/utils/grammar/tes
 - The leftmost open non-terminal is expanded first. → `parse_tree_records_leftmost_derivation`
 - Constraints are not checked by `apply`. → `apply_does_not_check_constraints`
 - `update`'s i-th child state becomes the local of the i-th child. → `update_child_states_reach_children_in_order`
-- `child_index` counts the non-terminal children from 0. → `child_index_counts_nonterminal_children`
 
 - `update` sees the slot and tree as before the rule. → `update_sees_slot_before_application`
 
@@ -59,6 +58,23 @@ constraint sees and the constraint scope are covered in `tests/utils/grammar/tes
 
 **Regressions**
 - A failed apply left children attached to the tree. → `failed_apply_leaves_derivation_unchanged`
+
+## Derivation.undo
+
+**Behaviour**
+- A parse tree returned before does not change. → `undo_does_not_change_a_returned_parse_tree`
+
+**Guarantees**
+- After any mix of steps and undos, options, states, counts and `aggregate` are as in a new derivation with the rules left. → `undo_equals_never_applied`
+
+**Edge cases**
+- A finished part that is changed and finished again is not remembered as it was. → `undo_inside_a_finished_part`
+
+**Raises**
+- RuntimeError, ValueError: more steps than were applied, or a negative number; nothing is taken back. → `undo_invalid_steps_raise`
+
+**Not tested, on purpose**
+- Constraints that change their state in place. (decided: not allowed)
 
 ## Derivation.sample
 

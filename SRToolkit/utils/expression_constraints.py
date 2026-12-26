@@ -176,7 +176,7 @@ def _number_token(node: Node) -> bool:
 
 def _leaf_unit(token: str, variable_units: Mapping[str, Unit], named_constant_units: Mapping[str, Unit]) -> Unit:
     # Unit of a leaf: a variable's or named constant's unit; free constants, numbers and named
-    # constants without a unit are dimensionless. Shared with the grammar's DimensionalConsistency.
+    # constants without a unit are dimensionless.
     if token in variable_units:
         return variable_units[token]
     return named_constant_units.get(token, _DIMENSIONLESS)
@@ -1519,47 +1519,6 @@ class OutputBounds(ExpressionConstraint):
         return cls(from_json_safe(d["points"]), from_json_safe(d["lower"]), from_json_safe(d["upper"]))
 
 
-def _check_unit_types(
-    owner: str,
-    variable_units: Mapping[str, Unit],
-    target_unit: Unit,
-    named_constant_units: Mapping[str, Unit] | None,
-) -> None:
-    # TypeError naming the first unit that is not a Unit; shared with the grammar's DimensionalConsistency.
-    for name, mapping in (("variable_units", variable_units), ("named_constant_units", named_constant_units or {})):
-        for token, unit in mapping.items():
-            if not isinstance(unit, Unit):
-                raise TypeError(f"{owner}: {name}[{token!r}] must be a Unit, got {type(unit).__name__}.")
-    if not isinstance(target_unit, Unit):
-        raise TypeError(f"{owner}: target_unit must be a Unit, got {type(target_unit).__name__}.")
-
-
-def _check_units_fit(
-    owner: str,
-    symbol_library: SymbolLibrary,
-    variable_units: Mapping[str, Unit],
-    named_constant_units: Mapping[str, Unit],
-) -> None:
-    # ValueError listing every problem: variables without a unit, keys that are not variables or
-    # named constants of the library. Shared with the grammar's DimensionalConsistency.
-    variables = symbol_library.get_symbols_of_type(VAR)
-    named_constants = symbol_library.get_symbols_of_type(LIT)
-    problems = [
-        f"{what}: {', '.join(tokens)}"
-        for what, tokens in (
-            ("variables without a unit", [v for v in variables if v not in variable_units]),
-            ("keys of variable_units that are not variables", [t for t in variable_units if t not in variables]),
-            (
-                "keys of named_constant_units that are not named constants",
-                [t for t in named_constant_units if t not in named_constants],
-            ),
-        )
-        if tokens
-    ]
-    if problems:
-        raise ValueError(f"{owner}: does not fit the symbol library; {'; '.join(problems)}.")
-
-
 def _combine_units(
     rule: UnitRule, units: Sequence[Unit | None], exponent: Fraction | None, exponent_is_hole: bool = False
 ) -> Unit | None:
@@ -1612,8 +1571,7 @@ def _expression_unit(
     named_constant_units: Mapping[str, Unit],
 ) -> Unit:
     # Unit of the expression tree at node, computed bottom-up by the library's unit rules; raises
-    # _UnitConflict at the first conflict in post-order. Shared by ConsistentUnits and the grammar's
-    # DimensionalConsistency.
+    # _UnitConflict at the first conflict in post-order.
     if node.left is None and node.right is None:
         return _leaf_unit(node.symbol, variable_units, named_constant_units)
     units = [
@@ -1691,10 +1649,17 @@ class ConsistentUnits(ExpressionConstraint):
         target_unit: Unit,
         named_constant_units: Mapping[str, Unit] | None = None,
     ) -> None:
-        _check_unit_types("ConsistentUnits", variable_units, target_unit, named_constant_units)
         self.variable_units = dict(variable_units)
         self.target_unit = target_unit
         self.named_constant_units = dict(named_constant_units or {})
+        units = {
+            **{f"variable_units[{t!r}]": unit for t, unit in self.variable_units.items()},
+            **{f"named_constant_units[{t!r}]": unit for t, unit in self.named_constant_units.items()},
+            "target_unit": target_unit,
+        }
+        for name, unit in units.items():
+            if not isinstance(unit, Unit):
+                raise TypeError(f"ConsistentUnits: {name} must be a Unit, got {type(unit).__name__}.")
 
     @classmethod
     def from_background_knowledge(cls, background_knowledge: BackgroundKnowledge) -> ConsistentUnits:
@@ -1738,7 +1703,18 @@ class ConsistentUnits(ExpressionConstraint):
                 is not a variable of it, or a key of ``named_constant_units`` is not one of its ``"lit"``
                 symbols. The message lists every problem and names the tokens.
         """
-        _check_units_fit("ConsistentUnits", symbol_library, self.variable_units, self.named_constant_units)
+        variables = symbol_library.get_symbols_of_type(VAR)
+        named_constants = symbol_library.get_symbols_of_type(LIT)
+        unknown = [t for t in self.variable_units if t not in variables]
+        unknown_named = [t for t in self.named_constant_units if t not in named_constants]
+        problems = {
+            "variables without a unit": [v for v in variables if v not in self.variable_units],
+            "keys of variable_units that are not variables": unknown,
+            "keys of named_constant_units that are not named constants": unknown_named,
+        }
+        if any(problems.values()):
+            text = "; ".join(f"{what}: {', '.join(tokens)}" for what, tokens in problems.items() if tokens)
+            raise ValueError(f"ConsistentUnits: does not fit the symbol library; {text}.")
         super().setup(symbol_library)
         # Symbols that give the same unit make no difference to the nodes above them.
         alike: dict[_PartialUnit, list[str]] = {}

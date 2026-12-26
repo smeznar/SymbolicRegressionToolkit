@@ -101,6 +101,7 @@ tree   = d2.to_parse_tree()          # ParseTree for structural analysis
 | `d.apply(rule)` | `None` | Apply one rule; raises if wrong lhs or already complete |
 | `d.sample(rng=None)` | `None` | Apply one rule sampled by weight; `DerivationError` at a dead end |
 | `d.generate(max_steps=1000, rng=None)` | `list[str]` | Sample to completion, return token list; `DerivationError` at a dead end or after `max_steps` |
+| `d.undo(steps=1)` | `None` | Take back the last applied rules, e.g. to leave a dead end |
 | `d.to_token_list()` | `list[str]` | Token list of a *completed* derivation |
 | `d.to_parse_tree()` | `ParseTree` | Parse tree of a *completed* derivation |
 | `d.complete` | `bool` | `True` when no unexpanded non-terminals remain |
@@ -199,19 +200,17 @@ F -> 'x' [0.5] | 'y' [0.5]
 Constraints are hard filters applied at every derivation step. Register them with [Grammar.add_constraint][SRToolkit.utils.grammar.grammar.Grammar.add_constraint]:
 
 ```python
-from SRToolkit.utils.grammar import MaxDepth, MaxNodes, MaxOccurrences, NoNested
+from SRToolkit.utils.grammar import MaxDepth, MaxNodes
 
 g.add_constraint(MaxDepth(4))          # rules with non-terminals only at the first 4 parse-tree levels
 g.add_constraint(MaxNodes(20))         # at most 20 rule applications total
-g.add_constraint(MaxOccurrences("x", 2))  # 'x' may appear at most twice
-g.add_constraint(NoNested(["sin", "cos"]))  # no sin/cos inside each other
 ```
 
 Multiple constraints compose: a rule is offered only when every constraint accepts it.
 
 ### MaxDepth
 
-[MaxDepth][SRToolkit.utils.grammar.MaxDepth] limits the depth of the parse tree: rules that introduce non-terminals are allowed only at the first `limit` levels. It counts rule applications, not expression nesting: in the grammar of `Grammar.from_symbol_library` a variable alone takes four (`E -> F -> T -> V -> X_0`), and with a small limit a derivation can reach a slot where no rule is allowed (`generate` raises `RuntimeError`, `generate_one` starts again). To limit the height of the expression itself, use [MaxTreeDepth][SRToolkit.utils.expression_constraints.MaxTreeDepth] on finished expressions.
+[MaxDepth][SRToolkit.utils.grammar.MaxDepth] limits the depth of the parse tree: rules that introduce non-terminals are allowed only at the first `limit` levels. It counts rule applications, not expression nesting: in the grammar of `Grammar.from_symbol_library` a variable alone takes four (`E -> F -> T -> V -> X_0`), and with a small limit a derivation can reach a slot where no rule is allowed (`generate` raises `RuntimeError`, `generate_one` starts again). To limit the height of the expression itself, use [MaxTreeDepth][SRToolkit.utils.expression_constraints.MaxTreeDepth].
 
 ```python
 g = Grammar([
@@ -228,37 +227,24 @@ print([r.rhs for r in d.options()])  # [['x']] — recursive rule banned
 
 [MaxNodes][SRToolkit.utils.grammar.MaxNodes] limits the total number of rule applications. A rule is allowed only if the derivation could still finish within the budget assuming every open slot takes one more application. A derivation never exceeds the budget, but in a grammar where a non-terminal needs several applications to finish (such as that of `Grammar.from_symbol_library`) it can reach a slot where no rule is allowed.
 
-### MaxOccurrences
+### Expression constraints
 
-[MaxOccurrences][SRToolkit.utils.grammar.MaxOccurrences] limits how many times a specific terminal appears in the finished expression:
-
-```python
-g.add_constraint(MaxOccurrences("sin", 1))  # at most one sin
-```
-
-### NoNested
-
-[NoNested][SRToolkit.utils.grammar.NoNested] prevents any symbol in a group from appearing inside any other symbol in the same group:
+Constraints on the expression itself are the same as those of a task (see
+[Describing a task](describing-a-task.md)). Set them up with the symbol library first:
 
 ```python
-g.add_constraint(NoNested(["sin", "cos"]))  # no sin(cos(x)), sin(sin(x)), cos(cos(x)), or cos(sin(x))
-g.add_constraint(NoNested("exp"))           # no exp(exp(x))
-```
-
-## Dimensional consistency
-
-[DimensionalConsistency][SRToolkit.utils.grammar.DimensionalConsistency] generates only expressions
-whose physical units are consistent and equal to the target's, using the unit rules of the symbol
-library. Its documentation covers the supported grammars, the rules and dead ends.
-
-```python
+from SRToolkit.utils import ConsistentUnits, NoNesting
 from SRToolkit.utils import units as u
-from SRToolkit.utils.grammar import DimensionalConsistency
 
 g = Grammar.from_symbol_library(sl)
-g.add_constraint(DimensionalConsistency({"X_0": u.m, "X_1": u.s}, u.m / u.s, sl))
-tokens = g.generate_one(max_retries=50)
+for constraint in (NoNesting("sin"), ConsistentUnits({"X_0": u.m, "X_1": u.s}, u.m / u.s)):
+    constraint.setup(sl)
+    g.add_constraint(constraint)
+tokens = g.generate_one(max_retries=200)  # a speed from a length and a time
 ```
+
+Every rule of the grammar must then be a complete piece of an expression. The
+[reference][SRToolkit.utils.grammar.constraints] says which rules fit.
 
 ## Serialization
 
@@ -375,53 +361,52 @@ The first argument to `allows` and `update` is an [ExpansionContext][SRToolkit.u
 | `slot.parent_rule` | `Rule \| None` | Rule that opened this slot, or `None` for the root |
 | `slot.child_index` | `int \| None` | NT-child index within `parent_rule.rhs`, or `None` for root |
 | `slot.ancestors` | `tuple[AncestorInfo, ...]` | Chain from root to this slot (outermost first) |
-| `slot.partial_tree` | `ParseTreeNode` | The partial tree node for this slot |
+| `slot.partial_tree` | `ParseTreeNode` | The root of the parse tree built so far |
+| `slot.depth` | `int` | Number of rules applied above this slot |
+| `slot.count(symbols)` | `int` | How often a terminal, or a group of them, occurs so far |
+| `slot.rule_count(rule)` | `int` | How often a rule was applied so far |
+| `slot.inside(symbols)` | `bool` | Whether a rule above this slot contains one of the symbols |
+| `slot.aggregate(rule, combine, hole_value)` | `Any` | Information collected from the bottom of the tree to its root, with `rule` applied |
 
 Each [AncestorInfo][SRToolkit.utils.grammar.AncestorInfo] in `slot.ancestors` has `.nonterminal`, `.rule`, and `.child_index` fields describing the ancestor expansion.
 
+For rules about what the parts of the derivation contain, use `slot.aggregate`; see
+[Structure][SRToolkit.utils.grammar.constraints] in the reference.
+
 ### Local and global state
 
-The engine provides two kinds of per-derivation state for constraints that need to track history:
+Most constraints need no state of their own, because the slot already knows the depth and the counts. State is for what the derivation does not hold, or what is expensive to compute again. There are two kinds:
 
-**Local state** is per-slot and inherited from parent to children. The engine maintains a stack of local values alongside the open frontier; each slot starts with the value propagated from its parent's `update` call. Use local state for anything that depends on position in the tree, such as a remaining depth budget.
+**Local state** belongs to one open slot. `update` returns the local state of each child slot, e.g. its share of a budget.
 
-**Global state** is a single value shared across the entire derivation. It is updated after every rule application and is useful for running counters and accumulators, such as a total node count.
+**Global state** is a single value for the whole derivation, e.g. a random limit drawn for each expression. `update` can replace it after every rule.
 
-Both are initialised once per derivation — local state via `initial_local(start)`, global state via `initial_global()` — and the engine threads the current values into every `allows` and `update` call.
+Both are initialised once per derivation — local state via `initial_local(start)`, global state via `initial_global()` — and the engine threads the current values into every `allows` and `update` call. `update` must return new values instead of changing the old ones, because `Derivation.undo` goes back to them.
 
 ```python
-# Local state: remaining depth budget inherited by each child slot
-class BudgetDepth(GrammarConstraint):
-    def __init__(self, limit):
-        self.limit = limit
+# Global state: every expression gets its own random limit on the number of rule applications
+class RandomLimit(GrammarConstraint):
+    def initial_global(self):
+        return np.random.randint(5, 30)
+
+    def allows(self, slot, rule, limit):
+        return slot.steps + slot.frontier_size + sum(s in slot.nonterminals for s in rule.rhs) <= limit
+
+
+# Local state: the rule applications a slot may still use, split evenly between its children
+class SplitBudget(GrammarConstraint):
+    def __init__(self, budget):
+        self.budget = budget
 
     def initial_local(self, start):
-        return self.limit                        # every slot starts with full budget
+        return self.budget
 
     def allows(self, slot, rule, global_):
-        if slot.local <= 0:
-            return not any(s in slot.nonterminals for s in rule.rhs)
-        return True
+        return 1 + sum(s in slot.nonterminals for s in rule.rhs) <= slot.local
 
     def update(self, slot, rule, global_):
-        n = sum(1 for s in rule.rhs if s in slot.nonterminals)
-        return [slot.local - 1] * n, global_    # children receive budget - 1
-
-
-# Global state: running count of rule applications across the whole derivation
-class ApplicationCounter(GrammarConstraint):
-    def __init__(self, limit):
-        self.limit = limit
-
-    def initial_global(self):
-        return 0                                 # counter starts at zero
-
-    def allows(self, slot, rule, global_):
-        return global_ < self.limit
-
-    def update(self, slot, rule, global_):
-        n = sum(1 for s in rule.rhs if s in slot.nonterminals)
-        return [None] * n, global_ + 1          # increment counter after each application
+        n = sum(s in slot.nonterminals for s in rule.rhs)
+        return [(slot.local - 1) // max(n, 1)] * n, global_
 ```
 
 Both flavours can be combined in a single constraint by implementing all four methods together.
@@ -442,7 +427,7 @@ class NoConstants(GrammarConstraint):
 
 ### Scoping
 
-Set `nonterminals` and/or `rule_names` on the class to limit when `allows` is called. Slots outside scope are accepted unconditionally; `update` is always called regardless of scope so that global counters stay accurate.
+Set `nonterminals` and/or `rule_names` on the class to limit when `allows` is called. Slots outside scope are accepted unconditionally; `update` is always called regardless of scope, so that state stays accurate.
 
 ```python
 class DepthLimitForE(GrammarConstraint):
@@ -451,17 +436,8 @@ class DepthLimitForE(GrammarConstraint):
     def __init__(self, limit):
         self.limit = limit
 
-    def initial_local(self, start):
-        return self.limit
-
     def allows(self, slot, rule, global_):
-        if slot.local <= 0:
-            return not any(s in slot.nonterminals for s in rule.rhs)
-        return True
-
-    def update(self, slot, rule, global_):
-        n = sum(1 for s in rule.rhs if s in slot.nonterminals)
-        return [slot.local - 1] * n, global_
+        return slot.depth < self.limit or not any(s in slot.nonterminals for s in rule.rhs)
 ```
 
 ## Next steps

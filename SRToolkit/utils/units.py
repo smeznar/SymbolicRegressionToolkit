@@ -67,9 +67,8 @@ sl = SymbolLibrary.default_symbols(2)
 sl.add_symbol("cbrt", "fn", FN_PREFIX, "np.cbrt({})", unit_rule=UnitRule.power(Fraction(1, 3)))
 ```
 
-Units are used by [ConsistentUnits][SRToolkit.utils.expression_constraints.ConsistentUnits], by
-[VariableInfo][SRToolkit.dataset.background_knowledge.VariableInfo] and by the grammar constraint
-[DimensionalConsistency][SRToolkit.utils.grammar.constraints.DimensionalConsistency].
+Units are used by [ConsistentUnits][SRToolkit.utils.expression_constraints.ConsistentUnits] and by
+[VariableInfo][SRToolkit.dataset.background_knowledge.VariableInfo].
 """
 
 from __future__ import annotations

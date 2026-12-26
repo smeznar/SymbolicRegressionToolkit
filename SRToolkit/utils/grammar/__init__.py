@@ -12,7 +12,7 @@ dataset can carry a reference grammar in its
 | write one by hand | [Grammar.from_grammar_string][SRToolkit.utils.grammar.grammar.Grammar.from_grammar_string] or [Rule][SRToolkit.utils.grammar.grammar.Rule]s |
 | sample an expression | [Grammar.generate_one][SRToolkit.utils.grammar.grammar.Grammar.generate_one] |
 | choose each rule yourself (e.g. a custom search) | [Grammar.start_derivation][SRToolkit.utils.grammar.grammar.Grammar.start_derivation] → [Derivation][SRToolkit.utils.grammar.derivation.Derivation] |
-| restrict what is generated (depth, size, units, ...) | a [GrammarConstraint][SRToolkit.utils.grammar.constraints.GrammarConstraint], added with [Grammar.add_constraint][SRToolkit.utils.grammar.grammar.Grammar.add_constraint] |
+| restrict what is generated (depth, size, units, ...) | a [GrammarConstraint][SRToolkit.utils.grammar.constraints.GrammarConstraint] or an [ExpressionConstraint][SRToolkit.utils.expression_constraints.ExpressionConstraint], added with [Grammar.add_constraint][SRToolkit.utils.grammar.grammar.Grammar.add_constraint] |
 | check that a parse tree comes from a grammar | [Grammar.validate][SRToolkit.utils.grammar.grammar.Grammar.validate] |
 
 The submodules: [grammar][SRToolkit.utils.grammar.grammar] (rules, grammars, parse trees and the text
@@ -22,12 +22,15 @@ The [Grammar-Guided Generation guide][grammar-guided-expression-generation] walk
 
 Examples:
     >>> import numpy as np
-    >>> from SRToolkit.utils.grammar import Grammar, MaxOccurrences
+    >>> from SRToolkit.utils import MaxConstants, SymbolLibrary
+    >>> from SRToolkit.utils.grammar import Grammar
     >>> g = Grammar.from_grammar_string('''# start: E
     ... E -> E '+' F [0.3] | F [0.7]
     ... F -> F '*' V [0.3] | V [0.7]
     ... V -> 'X_0' [0.5] | 'C' [0.5]''')
-    >>> g.add_constraint(MaxOccurrences("C", 1))   # at most one constant
+    >>> at_most_one = MaxConstants(1)
+    >>> at_most_one.setup(SymbolLibrary.default_symbols(1))
+    >>> g.add_constraint(at_most_one)
     >>> np.random.seed(1)
     >>> [g.generate_one() for _ in range(3)]
     [['X_0'], ['X_0', '*', 'C', '*', 'X_0', '*', 'X_0'], ['X_0', '*', 'C', '+', 'X_0', '*', 'X_0', '*', 'X_0']]
@@ -35,13 +38,10 @@ Examples:
 
 from .constraints import (
     AncestorInfo,
-    DimensionalConsistency,
     ExpansionContext,
     GrammarConstraint,
     MaxDepth,
     MaxNodes,
-    MaxOccurrences,
-    NoNested,
 )
 from .derivation import Derivation, DerivationError
 from .grammar import Grammar, ParseTree, ParseTreeNode, Rule
@@ -58,7 +58,4 @@ __all__ = [
     "AncestorInfo",
     "MaxDepth",
     "MaxNodes",
-    "MaxOccurrences",
-    "NoNested",
-    "DimensionalConsistency",
 ]

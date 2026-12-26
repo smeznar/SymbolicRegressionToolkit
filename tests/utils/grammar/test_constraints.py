@@ -2,58 +2,40 @@
 Tests for SRToolkit/utils/grammar/constraints.py.
 
 Covers: ExpansionContext / AncestorInfo (what a constraint sees), the GrammarConstraint base class
-(defaults, scope, serialization), the exact languages of MaxDepth, MaxNodes, MaxOccurrences and
-NoNested, and DimensionalConsistency (allowed rules per slot, generated expressions checked with
-ConsistentUnits, errors, serialization).
+(defaults, scope, serialization), and the exact languages of MaxDepth and MaxNodes. Expression
+constraints in grammars are tested in test_grammar.py.
 """
 
 from __future__ import annotations
 
 import dataclasses
 import json
-from types import MappingProxyType
+from collections import Counter
 
 import numpy as np
 import pytest
-from hypothesis import given, settings
-from hypothesis import strategies as st
 
-from SRToolkit.utils import units as u
-from SRToolkit.utils.expression_constraints import ConsistentUnits
 from SRToolkit.utils.grammar import (
     AncestorInfo,
-    DimensionalConsistency,
     ExpansionContext,
     Grammar,
     GrammarConstraint,
     MaxDepth,
     MaxNodes,
-    MaxOccurrences,
-    NoNested,
     ParseTree,
     ParseTreeNode,
     Rule,
 )
-from SRToolkit.utils.symbol_library import SymbolLibrary
-from SRToolkit.utils.units import Unit, UnitRule
 
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
-
-_UNITS = {"X_0": u.m, "X_1": u.s}
 
 
 def _generated(grammar: Grammar, seed: int, attempts: int, **generate_kwargs) -> list[list[str]]:
     np.random.seed(seed)
     results = [grammar.generate_one(**generate_kwargs) for _ in range(attempts)]
     return [r for r in results if r is not None]
-
-
-def _passes_consistent_units(tokens: list[str], units: dict, target: Unit, sl: SymbolLibrary) -> bool:
-    check = ConsistentUnits(units, target)
-    check.setup(sl)
-    return check.pre_check(tokens).passed
 
 
 # Grammar A: E -> E + E | x
@@ -223,15 +205,103 @@ class TestExpansionContext:
             setattr(obj, field, 5)
 
 
-def _dc_lib() -> SymbolLibrary:
-    sl = SymbolLibrary.from_symbol_list(["+", "-", "*", "/", "^", "sin", "^2", "u-", "C", "pi"], 2)
-    sl.add_symbol("c", "lit", 1000, "299792458.0")
-    sl.add_symbol("sign", "fn", 5, "np.sign({})", unit_rule=UnitRule.power(0))  # any unit -> dimensionless
-    return sl
+# E -> E + F | F;  F -> sin ( E ) * F | x | y
+_F_SIN = Rule("F", ["sin", "(", "E", ")", "*", "F"])
+_FX, _FY = Rule("F", ["x"]), Rule("F", ["y"])
+_GRAMMAR_F = [Rule("E", ["E", "+", "F"]), Rule("E", ["F"]), _F_SIN, _FX, _FY]
 
 
-def _dc(target: Unit = u.m, sl: SymbolLibrary | None = None) -> DimensionalConsistency:
-    return DimensionalConsistency(_UNITS, target, sl or _dc_lib(), {"c": u.m / u.s})
+def _text(rule, values):
+    """The expression below a node, with ``?`` for open slots."""
+    assert len(values) == sum(s in ("E", "F") for s in rule.rhs)
+    values = iter(values)
+    return " ".join(next(values) if s in ("E", "F") else s for s in rule.rhs)
+
+
+def _applications(rule, values):
+    return 1 + sum(values)
+
+
+class _CompareWithTree(GrammarConstraint):
+    """Compares what the slot reports with a plain walk over the tree."""
+
+    def allows(self, slot, rule, global_):
+        applied: list[Rule] = []
+
+        def walk(node, opened):
+            """Return the text below a node; the first open node gets the candidate rule."""
+            if node.symbol not in slot.nonterminals:
+                return node.symbol
+            if node.rule_applied is not None:
+                applied.append(node.rule_applied)
+                return " ".join(walk(child, opened) for child in node.children)
+            opened.append(node)
+            return _text(rule, "?" * holes) if len(opened) == 1 else "?"
+
+        holes = sum(s in slot.nonterminals for s in rule.rhs)
+        opened: list[ParseTreeNode] = []
+        text = walk(slot.partial_tree, opened)
+        assert slot.aggregate(rule, _text, "?") == text
+        assert slot.aggregate(rule, _applications, 0) == slot.steps + 1 == len(applied) + 1
+        assert slot.frontier_size == len(opened)
+        before = Counter(text.split()) - Counter(rule.rhs)
+        assert slot.count("sin") == before["sin"]
+        assert slot.count(["+", "sin", "sin", "E"]) == before["+"] + before["sin"]
+        assert slot.rule_count(rule) == applied.count(rule)
+        above = [a.rule for a in slot.ancestors]
+        assert slot.depth == len(above)
+        assert slot.inside("sin") == slot.inside(["sin", "cos"]) == (_F_SIN in above)
+        return True
+
+
+class TestAggregateAndCounts:
+    def test_reports_what_the_tree_holds(self):
+        """Counts, sizes and aggregate agree with a walk over the tree, at every step. (clause)"""
+        g = Grammar(_GRAMMAR_F, start="E")
+        g.add_constraint(_CompareWithTree())
+        g.add_constraint(MaxNodes(25))
+        assert len(_generated(g, 0, 60)) == 60
+
+    def test_finished_parts_are_not_computed_again(self):
+        """A finished operand is combined once, however many rules are tried after it. (clause)"""
+        calls: list[Rule] = []
+
+        def combine(rule, values):
+            calls.append(rule)
+            return 0
+
+        class Aggregates(GrammarConstraint):
+            def allows(self, slot, rule, global_):
+                slot.aggregate(rule, combine, 0)
+                return True
+
+        g = _grammar_a(Aggregates())
+        d = g.start_derivation("E")
+        for rule in (_A_PLUS, _A_PLUS, _A_X, _A_X):
+            d.apply(rule)
+        d.options()  # computes the finished x + x: 3 calls, and per rule the rule itself and the root: 4
+        assert len(calls) == 7
+        d.options()
+        assert len(calls) == 11
+
+    def test_rule_count_compares_whole_rules(self):
+        """Equal rules count together; another lhs, weight or name is another rule. (boundary)"""
+        rules = [
+            Rule("E", ["F"]),
+            Rule("F", ["x"]),
+            Rule("E", ["x"]),
+            Rule("F", ["x"], 2.0),
+            Rule("F", ["x"], name="n"),
+        ]
+        recorder = _Recorder()
+        g = Grammar([*rules, Rule("F", ["F", "F"])], start="E")
+        g.add_constraint(recorder)
+        d = g.start_derivation()
+        for rule in (rules[0], g.rules_for("F")[-1], rules[1]):
+            d.apply(rule)
+        d.options()
+        slot = recorder.seen[-1][0]
+        assert [slot.rule_count(rule) for rule in [*rules, Rule("F", ["x"])]] == [1, 1, 0, 0, 0, 1]
 
 
 class TestGrammarConstraint:
@@ -267,12 +337,8 @@ class TestGrammarConstraint:
         [
             MaxDepth(3),
             MaxNodes(7),
-            MaxOccurrences("x", 2),
-            NoNested("sin"),
-            NoNested(["sin", "cos"]),
-            _dc(u.m / u.s),
         ],
-        ids=["max-depth", "max-nodes", "max-occurrences", "no-nested-str", "no-nested-list", "dim-consistency"],
+        ids=["max-depth", "max-nodes"],
     )
     def test_builtin_round_trips(self, constraint):
         """Base from_dict rebuilds each built-in from JSON. (clause)"""
@@ -381,292 +447,21 @@ class TestBuiltinLanguages:
         assert _options_after(_grammar_a(MaxNodes(4)), [_A_PLUS]) == [["x"]]
 
     @pytest.mark.parametrize(
-        "rules, constraints, expected",
-        [
-            (
-                [Rule("E", ["x", "+", "E"]), Rule("E", ["y"])],
-                [MaxOccurrences("x", 2)],
-                ["x + x + y", "x + y", "y"],
-            ),
-            ([Rule("E", ["x", "+", "E"]), Rule("E", ["y"])], [MaxOccurrences("x", 0)], ["y"]),
-            ([_A_PLUS, _A_X], [MaxOccurrences("x", 2), MaxDepth(2)], ["x", "x + x"]),
-            (
-                [Rule("E", ["x", "*", "x", "+", "E"]), Rule("E", ["y"])],
-                [MaxOccurrences("x", 3)],
-                ["x * x + y", "y"],
-            ),
-        ],
-        ids=["chain-2", "chain-0", "across-branches", "two-per-rule"],
-    )
-    def test_max_occurrences_language(self, rules, constraints, expected):
-        """Occurrences in the whole expression plus the rhs stay <= limit. (clause)"""
-        g = Grammar(rules)
-        for c in constraints:
-            g.add_constraint(c)
-        assert _language(g) == expected
-
-    _N_SIN = Rule("E", ["sin", "(", "E", ")"])
-    _N_COS = Rule("E", ["cos", "(", "E", ")"])
-    _N_ALL = [["sin", "(", "E", ")"], ["cos", "(", "E", ")"], ["E", "+", "E"], ["x"]]
-
-    @pytest.mark.parametrize(
-        "symbols, steps, expected",
-        [
-            ("sin", [_N_SIN], _N_ALL[1:]),
-            ("sin", [_N_COS], _N_ALL),
-            ("sin", [_N_SIN, _N_COS], _N_ALL[1:]),
-            (["sin", "cos"], [_N_SIN], _N_ALL[2:]),
-            ("sin", [_A_PLUS, _N_SIN, _A_X], _N_ALL),
-        ],
-        ids=["same-symbol", "other-symbol-inside", "below-non-group", "group-member", "sibling-not-nested"],
-    )
-    def test_no_nested_options(self, symbols, steps, expected):
-        """A group symbol is forbidden anywhere below a group symbol. (clause)"""
-        g = Grammar([self._N_SIN, self._N_COS, _A_PLUS, _A_X])
-        g.add_constraint(NoNested(symbols))
-        assert _options_after(g, steps) == expected
-
-    def test_no_nested_marks_every_child_of_a_group_rule(self):
-        """F in E -> sin ( E ) + F counts as inside sin. (detail)"""
-        e_sin_f = Rule("E", ["sin", "(", "E", ")", "+", "F"])
-        g = Grammar([e_sin_f, Rule("E", ["x"]), Rule("F", ["sin", "(", "x", ")"]), Rule("F", ["y"])])
-        g.add_constraint(NoNested("sin"))
-        assert _options_after(g, [e_sin_f, Rule("E", ["x"])]) == [["y"]]
-
-    @pytest.mark.parametrize(
         "make, match",
         [
             (lambda: MaxDepth(-1), "limit"),
             (lambda: MaxDepth(1.5), "limit"),
             (lambda: MaxDepth("3"), "limit"),
             (lambda: MaxNodes(-1), "limit"),
-            (lambda: MaxOccurrences("x", -1), "limit"),
-            (lambda: MaxOccurrences("x", 1.5), "limit"),
-            (lambda: NoNested([]), "symbols"),
         ],
         ids=[
             "depth-negative",
             "depth-float",
             "depth-str",
             "nodes-negative",
-            "occurrences-negative",
-            "occurrences-float",
-            "nested-empty",
         ],
     )
     def test_invalid_argument_raises(self, make, match):
-        """An invalid limit or an empty group raises ValueError. (implied)"""
+        """An invalid limit raises ValueError. (implied)"""
         with pytest.raises(ValueError, match=match):
             make()
-
-
-# Grammar D (bracket-free infix; slot checks only reparse finished leaves).
-_D = {
-    "+": Rule("E", ["E", "+", "E"]),
-    "-": Rule("E", ["E", "-", "E"]),
-    "*": Rule("E", ["E", "*", "E"]),
-    "/": Rule("E", ["E", "/", "E"]),
-    "^": Rule("E", ["E", "^", "E"]),
-    "sin": Rule("E", ["sin", "(", "E", ")"]),
-    "^2": Rule("E", ["(", "E", ")", "^2"]),
-    "u-": Rule("E", ["u-", "(", "E", ")"]),
-    "sign": Rule("E", ["sign", "(", "E", ")"]),
-    "X_0": Rule("E", ["X_0"]),
-    "X_1": Rule("E", ["X_1"]),
-    "C": Rule("E", ["C"]),
-    "pi": Rule("E", ["pi"]),
-    "c": Rule("E", ["c"]),
-    "2": Rule("E", ["2"]),
-    "()": Rule("E", ["(", "E", ")"]),
-}
-_D_ANY = set(_D)
-_D_DIMENSIONAL_OPS = {"+", "-", "*", "/", "^2", "u-", "()"}  # result unit can be dimensional
-_D_DIMENSIONLESS = {"C", "pi", "2", "^", "sin", "sign"} | _D_DIMENSIONAL_OPS
-
-
-def _dc_allowed(target: Unit, steps: list[str]) -> set[str]:
-    g = Grammar(list(_D.values()))
-    g.add_constraint(_dc(target))
-    allowed = _options_after(g, [_D[k] for k in steps])
-    return {k for k, r in _D.items() if r.rhs in allowed}
-
-
-class TestDimensionalConsistency:
-    @pytest.mark.parametrize(
-        "kwargs, match",
-        [
-            ({"variable_units": {"X_0": {"m": 1}, "X_1": u.s}}, "variable_units"),
-            ({"target_unit": {"m": 1}}, "target_unit"),
-            ({"named_constant_units": {"c": "m"}}, "named_constant_units"),
-        ],
-        ids=["variable-unit", "target", "named-constant"],
-    )
-    def test_dc_init_rejects_non_units(self, kwargs, match):
-        """A unit that is not a Unit raises TypeError naming the argument. (clause)"""
-        args = {"variable_units": _UNITS, "target_unit": u.m, "symbol_library": _dc_lib(), **kwargs}
-        with pytest.raises(TypeError, match=match):
-            DimensionalConsistency(**args)
-
-    @pytest.mark.parametrize(
-        "variable_units, named_constant_units, match",
-        [
-            ({"X_0": u.m}, None, "X_1"),
-            ({"X_0": u.m, "X_1": u.s, "bogus": u.m}, None, "bogus"),
-            ({"X_0": u.m, "X_1": u.s}, {"nope": u.m}, "nope"),
-            ({"X_0": u.m, "bogus": u.s}, None, r"(?s)(X_1.*bogus|bogus.*X_1)"),
-        ],
-        ids=["missing-var", "unknown-var-key", "unknown-constant-key", "two-problems"],
-    )
-    def test_dc_init_value_errors_list_every_problem(self, variable_units, named_constant_units, match):
-        """Missing / unknown unit keys raise ValueError listing all. (clause)"""
-        with pytest.raises(ValueError, match=match):
-            DimensionalConsistency(variable_units, u.m, _dc_lib(), named_constant_units)
-
-    def test_dc_attributes_are_copies(self):
-        """Unit mappings are stored as dict copies; no constants -> {}. (clause)"""
-        units = {"X_0": u.m, "X_1": u.s}
-        c = DimensionalConsistency(MappingProxyType(units), u.m, _dc_lib())
-        units["X_0"] = u.s
-        assert type(c.variable_units) is dict
-        assert c.variable_units == {"X_0": u.m, "X_1": u.s}
-        assert c.named_constant_units == {}
-
-    @pytest.mark.parametrize(
-        "target, steps, expected",
-        [
-            (u.m, [], {"X_0"} | _D_DIMENSIONAL_OPS),
-            (Unit(), [], _D_DIMENSIONLESS),
-            (u.m, ["+", "X_0"], {"X_0"} | _D_DIMENSIONAL_OPS),
-            (u.m, ["*"], _D_ANY),
-            (u.m, ["*", "X_1"], {"c"} | _D_DIMENSIONAL_OPS),
-            (u.m / u.s, ["/", "X_0"], {"X_1"} | _D_DIMENSIONAL_OPS),
-            (u.m, ["*", "*", "X_1"], _D_ANY),
-            (u.m * u.m, ["^2"], {"X_0"} | _D_DIMENSIONAL_OPS),
-            (u.m, ["*", "^2"], _D_ANY),
-            (Unit(), ["sign"], _D_ANY),
-            (u.m, ["u-"], {"X_0"} | _D_DIMENSIONAL_OPS),
-            (Unit(), ["^"], _D_DIMENSIONLESS),
-            (Unit(), ["^", "C"], _D_DIMENSIONLESS),
-            (Unit(), ["sin"], _D_DIMENSIONLESS),
-            (u.m, ["()"], {"X_0"} | _D_DIMENSIONAL_OPS),
-        ],
-        ids=[
-            "start-m",
-            "start-dimensionless",
-            "same-second",
-            "multiply-first-any",
-            "multiply-second",
-            "divide-second",
-            "any-propagates",
-            "power",
-            "power-under-any",
-            "power-zero-any",
-            "same-unary",
-            "exponent-base",
-            "exponent-power",
-            "dimensionless-fn",
-            "pass-through",
-        ],
-    )
-    def test_dc_allowed_rules(self, target, steps, expected):
-        """The slot's allowed rules follow the required-units table. (clause)"""
-        assert _dc_allowed(target, steps) == expected
-
-    @pytest.mark.parametrize("target", [u.m, u.s, u.m / u.s, Unit()], ids=["m", "s", "m/s", "dimensionless"])
-    def test_dc_generated_expressions_pass_consistent_units(self, target):
-        """Every generated expression passes ConsistentUnits. (clause)"""
-        sl = SymbolLibrary.from_symbol_list(["+", "-", "*", "/", "sin", "C"], 2)
-        g = Grammar.from_symbol_library(sl)
-        g.add_constraint(DimensionalConsistency(_UNITS, target, sl))
-        g.add_constraint(MaxDepth(8))
-        exprs = _generated(g, seed=0, attempts=6, max_retries=50)
-        assert exprs
-        assert [e for e in exprs if not _passes_consistent_units(e, _UNITS, target, sl)] == []
-
-    @settings(max_examples=25, deadline=None)
-    @given(
-        unit_0=st.sampled_from([u.m, u.s, u.m / u.s, Unit(), u.kg]),
-        unit_1=st.sampled_from([u.m, u.s, u.m / u.s, Unit(), u.kg]),
-        a=st.sampled_from([-1, 0, 1, 2]),
-        b=st.sampled_from([-1, 0, 1, 2]),
-        seed=st.integers(0, 2**31 - 1),
-    )
-    def test_generated_expressions_pass_consistent_units_property(self, unit_0, unit_1, a, b, seed):
-        """Generated expressions pass ConsistentUnits for random units. (implied)"""
-        # Oracle: everything the from_symbol_library grammar generates passes ConsistentUnits.
-        sl = SymbolLibrary.from_symbol_list(["+", "-", "*", "/", "^", "sin", "sqrt", "^2", "^-1", "C", "pi"], 2)
-        units = {"X_0": unit_0, "X_1": unit_1}
-        target = unit_0**a * unit_1**b  # reachable from the variables
-        g = Grammar.from_symbol_library(sl)
-        g.add_constraint(DimensionalConsistency(units, target, sl))
-        g.add_constraint(MaxDepth(15))
-        generated = _generated(g, seed=seed, attempts=5, max_steps=300, max_retries=50)
-        assert all(_passes_consistent_units(t, units, target, sl) for t in generated)
-        # Compound targets rarely succeed (see the class's Warning), so the guard against a vacuous
-        # pass covers only targets that are a variable's unit or dimensionless.
-        if target in (unit_0, unit_1, Unit()):
-            assert generated
-
-    def test_dc_impossible_target_generates_nothing(self):
-        """No product of m, s and dimensionless gives kg: None. (clause)"""
-        sl = SymbolLibrary.from_symbol_list(["+", "*", "/", "sin", "C"], 2)
-        g = Grammar.from_symbol_library(sl)
-        g.add_constraint(DimensionalConsistency(_UNITS, u.kg, sl))
-        g.add_constraint(MaxDepth(8))
-        np.random.seed(0)
-        assert g.generate_one(max_retries=5) is None
-
-    @pytest.mark.parametrize(
-        "rhs, match",
-        [
-            (["E", "+", "C"], r"E -> E \+ C"),
-            (["foo"], "E -> foo"),
-            (["E", "+", "E", "*", "E"], r"E -> E \+ E \* E"),
-            (["*", "E"], r"E -> \* E"),
-        ],
-        ids=["leaf-plus-nt", "unknown-terminal", "two-op-terminals", "wrong-arity"],
-    )
-    def test_dc_unsupported_rule_raises_when_candidate(self, rhs, match):
-        """An unsupported rule shape raises ValueError naming the rule. (clause)"""
-        g = Grammar([Rule("E", rhs), Rule("E", ["X_0"])])
-        g.add_constraint(_dc())
-        with pytest.raises(ValueError, match=match):
-            g.start_derivation("E").options()
-
-    def test_dc_unreached_unsupported_rule_is_ignored(self):
-        """An unsupported rule that is never a candidate raises nothing. (clause)"""
-        g = Grammar([Rule("E", ["X_0"]), Rule("Z", ["Z", "+", "C"])])
-        g.add_constraint(_dc())
-        assert _options_after(g, []) == [["X_0"]]
-
-    def test_dc_ambiguous_grammar_raises(self):
-        """X_1 * X_0 + X_0 reparses as s*m + m: ValueError. (clause)"""
-        g = Grammar([_D["+"], _D["*"], _D["X_0"], _D["X_1"]])
-        g.add_constraint(_dc(u.m * u.s))
-        d = g.start_derivation("E")
-        for key in ["+", "*", "X_1", "+", "X_0", "X_0"]:
-            d.apply(_D[key])
-        with pytest.raises(ValueError, match="ambiguous"):
-            d.options()
-
-    @pytest.mark.parametrize(
-        "change, error, match",
-        [
-            ({"symbol_library": None}, ValueError, "symbol_library.*earlier version"),
-            ({"target_unit": {"m": "abc"}}, ValueError, "abc"),
-            ({"symbol_library": {**_dc().to_dict()["symbol_library"], "format_version": 99}}, ValueError, "99"),
-            ({"target_unit": None}, KeyError, "target_unit"),
-        ],
-        ids=["no-library", "bad-unit", "bad-library", "no-target"],
-    )
-    def test_dc_from_dict_errors(self, change, error, match):
-        """from_dict raises its documented errors (None = key removed). (clause)"""
-        d = {**_dc().to_dict(), **change}
-        d = {k: v for k, v in d.items() if v is not None}
-        with pytest.raises(error, match=match):
-            DimensionalConsistency.from_dict(d)
-
-    def test_dc_from_dict_ignores_extra_keys(self):
-        """from_dict ignores keys it does not know. (detail)"""
-        c = _dc(u.m / u.s)
-        assert DimensionalConsistency.from_dict({**c.to_dict(), "extra": 1}).to_dict() == c.to_dict()

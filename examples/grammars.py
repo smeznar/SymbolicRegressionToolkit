@@ -11,15 +11,12 @@ import numpy as np
 
 from SRToolkit.approaches import ProGED
 from SRToolkit.dataset import Nguyen
-from SRToolkit.utils import SymbolLibrary, generate_n_expressions
+from SRToolkit.utils import ConsistentUnits, NoNesting, SymbolLibrary, generate_n_expressions
 from SRToolkit.utils import units as u
 from SRToolkit.utils.grammar import (
-    DimensionalConsistency,
     Grammar,
     GrammarConstraint,
     MaxDepth,
-    MaxOccurrences,
-    NoNested,
     Rule,
 )
 
@@ -70,19 +67,23 @@ gc = Grammar(
     [
         Rule("E", ["E", "+", "E"], name="E_add"),
         Rule("E", ["sin", "(", "E", ")"], name="E_sin"),
-        Rule("E", ["x"], name="E_x"),
+        Rule("E", ["X_0"], name="E_x"),
     ],
     start="E",
 )
 gc.add_constraint(MaxDepth(3))  # rules with non-terminals only at the first 3 parse-tree levels
-gc.add_constraint(MaxOccurrences("sin", 1))  # at most one sin
-gc.add_constraint(NoNested("sin"))  # never sin(... sin ...)
+# Constraints on the expression are those of a task; set them up with the symbol library first.
+no_nesting = NoNesting("sin")  # never sin(... sin ...)
+no_nesting.setup(sl)
+gc.add_constraint(no_nesting)
 print("\nConstrained:", [gc.generate_one() for _ in range(3)])
 
-# DimensionalConsistency generates only expressions in the target's units: here a speed from a length and a time.
+# ConsistentUnits generates only expressions in the target's units: here a speed from a length and a time.
 g_units = Grammar.from_symbol_library(sl)
-g_units.add_constraint(DimensionalConsistency({"X_0": u.m, "X_1": u.s}, u.m / u.s, sl))
-print("A speed from X_0 [m] and X_1 [s]:", g_units.generate_one(max_retries=50))
+consistent = ConsistentUnits({"X_0": u.m, "X_1": u.s}, u.m / u.s)
+consistent.setup(sl)
+g_units.add_constraint(consistent)
+print("A speed from X_0 [m] and X_1 [s]:", g_units.generate_one(max_retries=200))
 
 
 # A custom constraint overrides allows (and update, for constraints with state).

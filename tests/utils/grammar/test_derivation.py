@@ -14,9 +14,20 @@ from collections import Counter
 
 import numpy as np
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 
-from SRToolkit.utils.grammar import DerivationError, Grammar, GrammarConstraint, Rule
+from SRToolkit.utils.expression_constraints import MaxSymbolCount, NoNesting
+from SRToolkit.utils.grammar import (
+    DerivationError,
+    Grammar,
+    GrammarConstraint,
+    MaxDepth,
+    MaxNodes,
+    Rule,
+)
 from SRToolkit.utils.grammar.derivation import Derivation
+from SRToolkit.utils.symbol_library import SymbolLibrary
 
 
 class _RejectAll(GrammarConstraint):
@@ -105,6 +116,22 @@ class _RecordUpdateSlot(GrammarConstraint):
         tree = slot.partial_tree
         self.seen.append((slot.steps, slot.frontier_size, [c.symbol for c in tree.children], tree.rule_applied))
         return super().update(slot, rule, global_)
+
+
+class _RecordAll(GrammarConstraint):
+    """allows logs everything it is told."""
+
+    def __init__(self):
+        self.seen = []
+
+    def _text(self, rule, values):
+        values = iter(values)
+        return " ".join(next(values) if s == "E" else s for s in rule.rhs)
+
+    def allows(self, slot, rule, global_):
+        text = slot.aggregate(rule, self._text, "?")
+        self.seen.append((slot, slot.count("x"), slot.rule_count(rule), text))
+        return True
 
 
 class _BadUpdate(GrammarConstraint):
@@ -220,28 +247,6 @@ class TestApply:
         d.options()
         assert set(tagger.seen) == {"E_add.1"}
 
-    def test_child_index_counts_nonterminal_children(self):
-        """child_index is the slot's place among the rule's NTs, from 0. (clause)"""
-        seen = []
-
-        class _RecordIndex(GrammarConstraint):
-            def allows(self, slot, rule, global_):
-                seen.append(slot.child_index)
-                return True
-
-        triple = Rule("E", ["E", "+", "E", "+", "E"], name="E_triple")
-        g = Grammar([triple, _E_X], start="E")
-        g.add_constraint(_RecordIndex())
-        d = g.start_derivation()
-        d.apply(triple)
-        seen.clear()
-        d.options()
-        d.apply(_E_X)
-        d.options()
-        d.apply(_E_X)
-        d.options()
-        assert seen == [0, 0, 1, 1, 2, 2]
-
     def test_update_sees_slot_before_application(self):
         """update sees the slot and tree as before the rule. (clause)"""
         # constraints spec: update's slot is "as it was before the application"
@@ -281,6 +286,79 @@ class TestApply:
         assert d.options() == [_E_ADD, _E_X, _E_Y]
         d.apply(_E_X)
         assert d.to_token_list() == ["x"]
+
+
+class TestUndo:
+    @given(choices=st.lists(st.integers(-3, 5), max_size=25))
+    def test_undo_equals_never_applied(self, choices):
+        """After any mix of steps and undos, all is as in a new derivation with the rules left. (clause)"""
+        sin = Rule("E", ["sin", "(", "E", ")"], name="E_sin")
+        g = Grammar([_E_ADD, sin, _E_X, _E_Y], start="E")
+        recorder = _RecordAll()
+        for c in (MaxDepth(5), MaxNodes(12), _StepCounter(), _ChildTagger(), recorder):
+            g.add_constraint(c)
+
+        library = SymbolLibrary.from_symbol_list(["+", "sin"], num_variables=0)
+        library.add_symbol("x", "lit", 5, "1.0")
+        library.add_symbol("y", "lit", 5, "2.0")
+        for c in (NoNesting("sin"), MaxSymbolCount("x", 2)):
+            c.setup(library)
+            g.add_constraint(c)
+
+        def view(d):
+            recorder.seen.clear()
+            options = None if d.complete else d.options()
+            tokens = d.to_token_list() if d.complete else None
+            return options, tokens, list(recorder.seen)
+
+        d, applied = g.start_derivation(), []
+        for choice in choices:
+            options = [] if d.complete else d.options()
+            if choice < 0 or not options:
+                steps = min(abs(choice), len(applied))
+                d.undo(steps)
+                del applied[len(applied) - steps :]
+            else:
+                applied.append(options[choice % len(options)])
+                d.apply(applied[-1])
+            fresh = g.start_derivation()
+            for rule in applied:
+                fresh.apply(rule)
+            assert view(d) == view(fresh)
+
+    def test_undo_inside_a_finished_part(self):
+        """A part that was finished, changed and finished again counts as it is now. (boundary)"""
+        g, recorder = _sum_grammar(), _RecordAll()
+        g.add_constraint(recorder)
+        d = g.start_derivation()
+        for rule in (_E_ADD, _E_ADD, _E_X, _E_X):
+            d.apply(rule)
+        d.options()
+        d.undo()
+        d.apply(_E_Y)
+        d.options()
+        texts = [text for *_, text in recorder.seen]
+        assert (texts[2], texts[5]) == ("x + x + y", "x + y + y")
+
+    def test_undo_does_not_change_a_returned_parse_tree(self):
+        """A tree taken before undo keeps its rules. (clause)"""
+        d = _sum_grammar().start_derivation()
+        for rule in (_E_ADD, _E_X, _E_Y):
+            d.apply(rule)
+        tree = d.to_parse_tree()
+        d.undo(2)
+        assert (tree.to_token_list(), tree.productions_used()) == (["x", "+", "y"], [_E_ADD, _E_X, _E_Y])
+
+    @pytest.mark.parametrize("steps, exc, match", [(3, RuntimeError, "2 rules"), (-1, ValueError, "negative")])
+    def test_undo_invalid_steps_raise(self, steps, exc, match):
+        """Too many or negative steps raise and take nothing back. (clause)"""
+        d = _sum_grammar().start_derivation()
+        d.apply(_E_ADD)
+        d.apply(_E_X)
+        with pytest.raises(exc, match=match):
+            d.undo(steps)
+        d.apply(_E_Y)
+        assert d.to_token_list() == ["x", "+", "y"]
 
 
 class TestSample:

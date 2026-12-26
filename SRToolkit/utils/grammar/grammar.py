@@ -79,6 +79,9 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from ...bundle._relocate import _auto_bind
+from ..expression_constraints import ExpressionConstraint, _set_up_copy
+from ..expression_tree import ExpressionParseError
+from ..partial_expression import HOLE, PartialExpression
 from ..symbol_library import SymbolLibrary
 from ..types import CONST, FN, FN_POSTFIX, FN_PREFIX, LIT, OP, OP_ADDITIVE, OP_MULTIPLICATIVE, OP_POWER, VAR
 
@@ -216,6 +219,11 @@ class Rule:
         return rules
 
 
+def _rule_key(rule: Rule) -> tuple:
+    """Return a hashable key that is the same for equal rules."""
+    return rule.lhs, tuple(rule.rhs), rule.weight, rule.name
+
+
 @dataclass
 class ParseTreeNode:
     """A node in a derivation parse tree.
@@ -338,6 +346,8 @@ class Grammar:
         self._rules: list[Rule] = []
         self._rules_by_lhs: dict[str, list[Rule]] = {}
         self._constraints: list = []
+        self._expression_constraints: list[ExpressionConstraint] = []
+        self._pieces: dict[tuple, list[str]] = {}  # of _piece, per rule
         for rule in rules or []:
             self.add_rule(rule)
 
@@ -354,20 +364,28 @@ class Grammar:
         """
         self._rules.append(rule)
         self._rules_by_lhs.setdefault(rule.lhs, []).append(rule)
+        self._pieces.clear()  # a new non-terminal changes the other rules
 
-    def add_constraint(self, constraint: GrammarConstraint) -> None:
+    def add_constraint(self, constraint: GrammarConstraint | ExpressionConstraint) -> None:
         """Add a constraint that every derivation step must satisfy.
 
-        A rule is offered at a derivation step only if every constraint's
-        [allows][SRToolkit.utils.grammar.constraints.GrammarConstraint.allows] accepts it.
+        A rule is offered at a derivation step only if every constraint accepts it.
 
         Args:
-            constraint: A built-in constraint or a user-defined
-                [GrammarConstraint][SRToolkit.utils.grammar.constraints.GrammarConstraint] subclass.
+            constraint: A constraint on the derivation, a
+                [GrammarConstraint][SRToolkit.utils.grammar.constraints.GrammarConstraint], or one on
+                the expression, an
+                [ExpressionConstraint][SRToolkit.utils.expression_constraints.ExpressionConstraint].
+                Set the latter up first, with a symbol library that contains the grammar's terminals
+                (see [Expression constraints][SRToolkit.utils.grammar.constraints]); the grammar keeps a
+                copy of it.
+
+        Raises:
+            ValueError: If an expression constraint is not set up, has another symbol library than
+                those added before, or does not implement ``pre_check``.
 
         See Also:
-            - [constraints][SRToolkit.utils.grammar.constraints]: the built-in constraints
-              (MaxDepth, MaxNodes, ...).
+            - [constraints][SRToolkit.utils.grammar.constraints]: the constraints and how to write one.
 
         Examples:
             >>> from SRToolkit.utils.grammar import MaxDepth
@@ -376,7 +394,44 @@ class Grammar:
             >>> [r.rhs for r in g.start_derivation("E").options()]
             [['x']]
         """
-        self._constraints.append(constraint)
+        if not isinstance(constraint, ExpressionConstraint):
+            self._constraints.append(constraint)
+            return
+        name = type(constraint).__name__
+        if constraint.symbol_library is None:
+            raise ValueError(f"{name}: call setup(symbol_library) before adding it to a grammar.")
+        if type(constraint).pre_check is ExpressionConstraint.pre_check:
+            raise ValueError(f"{name} has no pre_check, so a grammar cannot check finished expressions with it.")
+        library = self._symbol_library
+        if library is not None and library.to_dict() != constraint.symbol_library.to_dict():
+            raise ValueError(f"{name}: its symbol library differs from that of the constraints added before.")
+        self._expression_constraints.append(_set_up_copy(constraint, constraint.symbol_library))
+
+    @property
+    def _symbol_library(self) -> SymbolLibrary | None:
+        """The symbol library of the expression constraints; ``None`` without any."""
+        return self._expression_constraints[0].symbol_library if self._expression_constraints else None
+
+    def _piece(self, rule: Rule) -> list[str]:
+        """Return the piece of an expression that a rule stands for, in prefix notation.
+
+        Every non-terminal is a hole: ``E -> sin ( E ) + C`` gives ``["+", "sin", "?", "C"]``.
+
+        Raises:
+            ValueError: If the rule is not a complete piece of an expression.
+        """
+        key = _rule_key(rule)
+        if key not in self._pieces:
+            # A terminal "?" is not an open operand; quoted, it is an unknown token to the parser.
+            tokens = [HOLE if s in self._rules_by_lhs else repr(s) if s == HOLE else s for s in rule.rhs]
+            try:
+                self._pieces[key] = PartialExpression.from_list(tokens, self._symbol_library).to_list("prefix")
+            except ExpressionParseError as e:
+                raise ValueError(
+                    f"Rule {rule.lhs} -> {' '.join(rule.rhs)} does not fit a grammar with expression constraints: every "
+                    f"rule must be a complete piece of an expression, with a non-terminal for each open operand. ({e})"
+                ) from None
+        return self._pieces[key]
 
     def rules_for(self, nonterminal: str) -> list[Rule]:
         """Return the rules that expand ``nonterminal``.
@@ -446,9 +501,8 @@ class Grammar:
 
         Each node's children must match its rule's ``rhs``, every leaf must be a terminal, and
         replaying the rules in derivation order must be allowed by every constraint. Rules are
-        compared by ``lhs``, ``rhs``, ``weight`` and ``name``, so a rebuilt
-        [Rule][SRToolkit.utils.grammar.Rule] equal to a grammar rule in all four counts. The root
-        may be any non-terminal, so sub-trees can be checked too, but it must have a rule applied.
+        compared by ``lhs``, ``rhs``, ``weight`` and ``name``. The root may be any non-terminal, so
+        sub-trees can be checked too. Constraints judge a sub-tree as a whole expression.
 
         Args:
             parse_tree: The [ParseTree][SRToolkit.utils.grammar.ParseTree] to check.
@@ -458,7 +512,9 @@ class Grammar:
             ``True`` if the tree could have been derived by this grammar, ``False`` otherwise.
 
         Raises:
-            ValueError: If ``require_start=True`` and ``self.start`` is ``None``.
+            ValueError: If ``require_start=True`` and ``self.start`` is ``None``, or a rule of the grammar
+                does not fit its expression constraints (see
+                [start_derivation][SRToolkit.utils.grammar.grammar.Grammar.start_derivation]).
 
         See Also:
             - [Derivation.to_parse_tree][SRToolkit.utils.grammar.derivation.Derivation.to_parse_tree]:
@@ -476,10 +532,9 @@ class Grammar:
             if parse_tree.root.symbol != self.start:
                 return False
         root = parse_tree.root
-        try:
-            d = self.start_derivation(root.symbol)
-        except ValueError:
+        if root.symbol not in self.nonterminals:
             return False
+        d = self.start_derivation(root.symbol)
         stack = [root]
         while stack:
             node = stack.pop()
@@ -510,7 +565,9 @@ class Grammar:
 
         Raises:
             ValueError: If no start symbol is given or set, or it is not a non-terminal of this
-                grammar.
+                grammar. With expression constraints, also if a rule is not a complete piece of an
+                expression or has a terminal that is not in the symbol library (see
+                [Expression constraints][SRToolkit.utils.grammar.constraints]).
 
         See Also:
             - [generate_one][SRToolkit.utils.grammar.grammar.Grammar.generate_one]: sample a whole
@@ -533,6 +590,9 @@ class Grammar:
             )
         if s not in self.nonterminals:
             raise ValueError(f"Start symbol '{s}' is not a non-terminal in this grammar.")
+        if self._expression_constraints:
+            for rule in self._rules:
+                self._piece(rule)
 
         return Derivation(self, s)
 
@@ -561,8 +621,7 @@ class Grammar:
             (relax the constraints or raise ``max_steps`` / ``max_retries``).
 
         Raises:
-            ValueError: If no start symbol is given or set, or it is not a non-terminal of this
-                grammar.
+            ValueError: As for ``start_derivation``.
 
         See Also:
             - [start_derivation][SRToolkit.utils.grammar.grammar.Grammar.start_derivation]: step-by-step
@@ -594,13 +653,17 @@ class Grammar:
         survive the round trip.
 
         Returns:
-            Dictionary with keys ``start``, ``rules`` and ``constraints``.
+            Dictionary with keys ``start``, ``rules`` and ``constraints``, and ``symbol_library`` if
+            there are expression constraints.
         """
-        return {
+        d: dict = {
             "start": self.start,
             "rules": [r.to_dict() for r in self._rules],
-            "constraints": [c.to_dict() for c in self._constraints],
+            "constraints": [c.to_dict() for c in [*self._constraints, *self._expression_constraints]],
         }
+        if self._symbol_library is not None:
+            d["symbol_library"] = self._symbol_library.to_dict()
+        return d
 
     @classmethod
     def from_dict(cls, d: dict) -> Grammar:
@@ -609,18 +672,27 @@ class Grammar:
         Configs from a bundle resolve their constraint classes to the bundled ones.
 
         Args:
-            d: Dictionary with keys ``start``, ``rules`` and ``constraints``.
+            d: A dictionary returned by ``to_dict``.
 
         Returns:
-            A new [Grammar][SRToolkit.utils.grammar.Grammar] with its rules and constraints.
+            A new [Grammar][SRToolkit.utils.grammar.Grammar] with its rules and constraints; expression
+            constraints are set up.
+
+        Raises:
+            ImportError: If the class of a constraint cannot be imported.
+            ValueError: If it uses a constraint that was removed after version 2.0; the message names
+                its replacement.
         """
-        from .constraints import GrammarConstraint
+        from .constraints import _constraint_from_dict
 
         d = _auto_bind(d)
         rules = [Rule.from_dict(r) for r in d.get("rules", [])]
         g = cls(rules, start=d.get("start"))
         for cd in d.get("constraints", []):
-            g.add_constraint(GrammarConstraint.from_dict(cd))
+            constraint = _constraint_from_dict(cd)
+            if isinstance(constraint, ExpressionConstraint):
+                constraint.setup(SymbolLibrary.from_dict(d["symbol_library"]))
+            g.add_constraint(constraint)
         return g
 
     @classmethod

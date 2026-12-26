@@ -4,64 +4,93 @@ A [GrammarConstraint][SRToolkit.utils.grammar.constraints.GrammarConstraint] is 
 each derivation step its [allows][SRToolkit.utils.grammar.constraints.GrammarConstraint.allows]
 method decides which candidate rules may be applied at the open slot. Register constraints with
 [Grammar.add_constraint][SRToolkit.utils.grammar.grammar.Grammar.add_constraint]; a rule is offered only if
-every constraint allows it. Grammar constraints are a tool of an approach that generates
-expressions, unlike the [ExpressionConstraint][SRToolkit.utils.expression_constraints.ExpressionConstraint]s
-of a task, which check finished expressions.
+every constraint allows it. A grammar also takes the constraints of a task
+(see "Expression constraints" below).
 
 ## Built-in constraints
+
+These limit the derivation:
 
 | Constraint | Limits |
 |---|---|
 | [MaxDepth][SRToolkit.utils.grammar.constraints.MaxDepth] | the depth of the parse tree |
 | [MaxNodes][SRToolkit.utils.grammar.constraints.MaxNodes] | the number of rule applications |
-| [MaxOccurrences][SRToolkit.utils.grammar.constraints.MaxOccurrences] | how often a terminal occurs |
-| [NoNested][SRToolkit.utils.grammar.constraints.NoNested] | a symbol of a group inside one of the group, the same symbol included |
-| [DimensionalConsistency][SRToolkit.utils.grammar.constraints.DimensionalConsistency] | the units: consistent and equal to the target's |
 
-Constraints do not look ahead. A derivation can reach an open slot where no rule is allowed, e.g.
+Constraints do not check that the grammar can still finish. A derivation can reach an open slot where no rule is allowed, e.g.
 under ``MaxDepth`` or ``MaxNodes`` in a grammar where a non-terminal needs several rule applications
 to finish, such as the one [Grammar.from_symbol_library][SRToolkit.utils.grammar.grammar.Grammar.from_symbol_library]
 builds (``E -> F -> T -> V -> X_0``). [Derivation.generate][SRToolkit.utils.grammar.derivation.Derivation.generate]
 then raises [DerivationError][SRToolkit.utils.grammar.derivation.DerivationError]; [Grammar.generate_one][SRToolkit.utils.grammar.grammar.Grammar.generate_one]
 starts again and returns ``None`` if every attempt fails. ``MaxDepth`` and ``MaxNodes`` count
-parse-tree steps; to limit the expression itself, check finished expressions with
+parse-tree steps; to limit the expression itself, use
 [MaxTreeDepth][SRToolkit.utils.expression_constraints.MaxTreeDepth] or
 [MaxTreeSize][SRToolkit.utils.expression_constraints.MaxTreeSize].
+
+## Expression constraints
+
+[Grammar.add_constraint][SRToolkit.utils.grammar.grammar.Grammar.add_constraint] also takes an
+[ExpressionConstraint][SRToolkit.utils.expression_constraints.ExpressionConstraint], such as those of
+a task: for example [NoNesting][SRToolkit.utils.expression_constraints.NoNesting],
+[MaxSymbolCount][SRToolkit.utils.expression_constraints.MaxSymbolCount] or
+[ConsistentUnits][SRToolkit.utils.expression_constraints.ConsistentUnits]. Set it up first:
+
+    >>> from SRToolkit.utils import NoNesting, SymbolLibrary
+    >>> from SRToolkit.utils.grammar import Grammar
+    >>> library = SymbolLibrary.default_symbols(1)
+    >>> no_nesting = NoNesting(["sin", "cos"])
+    >>> no_nesting.setup(library)
+    >>> g = Grammar.from_grammar_string("E -> 'sin' '(' E ')' | 'cos' '(' E ')' | 'X_0'", start="E")
+    >>> g.add_constraint(no_nesting)
+    >>> d = g.start_derivation("E")
+    >>> d.apply(d.options()[0])  # sin ( E )
+    >>> [r.rhs for r in d.options()]
+    [['X_0']]
+
+A rule is offered if the unfinished expression after it passes the constraint's
+[partial_check][SRToolkit.utils.expression_constraints.ExpressionConstraint.partial_check]. The rule
+that finishes the expression is offered if the finished tokens pass ``pre_check``, so every
+expression the grammar generates does. A constraint without a ``partial_check`` is checked only then.
+
+Every rule must be a complete piece of an expression, with a non-terminal for each open operand:
+``E -> E + F``, ``E -> sin ( E ) + C``, ``E -> F`` or ``R -> ( E )``. A rule such as ``Tail -> + E``, or
+one with a terminal that is not in the symbol library, raises ``ValueError`` when a derivation
+starts. The rules should also write the brackets the expression needs. With ``E -> E + E | E * E``,
+the derivation of ``(a + b) * c`` gives the tokens ``a + b * c``. Nothing invalid is generated then
+either, but valid expressions can be left out on the way.
+
+With ``ConsistentUnits``, a target that combines several dimensions often leads to a slot where no
+rule is allowed (e.g. only a few percent of derivations succeed for ``m s^-1``). Give
+[Grammar.generate_one][SRToolkit.utils.grammar.grammar.Grammar.generate_one] more ``max_retries`` or the
+grammar fewer choices.
 
 ## Writing a constraint
 
 Subclass [GrammarConstraint][SRToolkit.utils.grammar.constraints.GrammarConstraint] and override
-``allows``. A constraint with state also overrides ``initial_local`` or ``initial_global`` and
-``update``. The state belongs to the derivation, not the constraint, so one instance can serve many
-derivations. It comes in two kinds:
+[allows][SRToolkit.utils.grammar.constraints.GrammarConstraint.allows]. It judges a rule at a slot, the
+non-terminal the rule would expand. The slot, an
+[ExpansionContext][SRToolkit.utils.grammar.constraints.ExpansionContext], knows its depth, the
+non-terminals and rules above it and how often each symbol and rule was used so far.
 
-- **Local** state belongs to one open slot; ``update`` passes it from a slot to the slot's children
-  (e.g. the remaining depth of ``MaxDepth``).
-- **Global** state is one value for the whole derivation (e.g. the count of rule applications of
-  ``MaxNodes``).
-
-Both methods see the slot as an [ExpansionContext][SRToolkit.utils.grammar.constraints.ExpansionContext]:
-its non-terminal, the constraint's local state, its ancestors, its finished earlier siblings and the
-partial parse tree. To save the constraint with a grammar, also override ``to_dict`` and
-``from_dict``:
+To save the constraint with a grammar, also override ``to_dict`` and ``from_dict``:
 
 ```python
 from SRToolkit.utils.grammar import GrammarConstraint
 
 
-class ForbidSymbol(GrammarConstraint):
-    def __init__(self, symbol: str) -> None:
+class AtMost(GrammarConstraint):
+    def __init__(self, symbol: str, limit: int) -> None:
         self.symbol = symbol
+        self.limit = limit
 
     def allows(self, slot, rule, global_):
-        return self.symbol not in rule.rhs
+        return slot.count(self.symbol) + rule.rhs.count(self.symbol) <= self.limit
 
     def to_dict(self):
-        return {**super().to_dict(), "symbol": self.symbol}
+        return {**super().to_dict(), "symbol": self.symbol, "limit": self.limit}
 
     @classmethod
     def from_dict(cls, d):
-        return cls(d["symbol"])
+        return cls(d["symbol"], d["limit"])
 ```
 
 [GrammarConstraint.from_dict][SRToolkit.utils.grammar.constraints.GrammarConstraint.from_dict]
@@ -69,65 +98,60 @@ imports the class by its saved path, so user-defined constraints load without be
 anywhere. Define the class at module level in an importable module, not in ``__main__``, a notebook
 or a function.
 
-## Dimensional consistency
+### Structure
 
-[DimensionalConsistency][SRToolkit.utils.grammar.constraints.DimensionalConsistency] supports rules
-of three shapes. A rule's role comes from its terminals, brackets ignored:
+For rules about what the parts of the derivation contain,
+[ExpansionContext.aggregate][SRToolkit.utils.grammar.constraints.ExpansionContext.aggregate] collects
+information from the bottom of the parse tree up to its root, as if the rule were already applied.
+This forbids subtracting something from itself:
 
-- one ``"op"`` or ``"fn"`` terminal, with as many non-terminals as its unit rule accepts: that
-  unit rule;
-- no terminals and one non-terminal (``E -> F``, ``R -> ( E )``): the requirement passes on;
-- one leaf terminal (a variable, named constant, ``"const"`` symbol, or a number: any token
-  ``float()`` accepts) and no non-terminals: a leaf.
+    >>> from SRToolkit.utils.grammar import Grammar, Rule
+    >>> class NoSelfSubtraction(GrammarConstraint):
+    ...     def _text(self, rule, values):  # None: not finished, False: subtracts something from itself
+    ...         if False in values or ("-" in rule.rhs and None not in values and values[0] == values[1]):
+    ...             return False
+    ...         return None if None in values else (*rule.rhs, *values)
+    ...     def allows(self, slot, rule, global_):
+    ...         return slot.aggregate(rule, self._text, hole_value=None) is not False
+    >>> g = Grammar([Rule("E", ["E", "-", "E"]), Rule("E", ["x"]), Rule("E", ["y"])])
+    >>> g.add_constraint(NoSelfSubtraction())
+    >>> minus, x, y = g.rules_for("E")
+    >>> d = g.start_derivation("E")
+    >>> d.apply(minus)
+    >>> d.apply(x)
+    >>> [r.rhs for r in d.options()]
+    [['E', '-', 'E'], ['y']]
 
-Any other rule, e.g. ``E -> E + C`` or one with a terminal that is not a library symbol, bracket
-or number, raises ``ValueError`` naming the rule when it is a candidate in a derivation;
-``Grammar.generate_one`` does not catch it.
+### State
 
-Each open slot has a required unit, or "any": the slot may take any unit, but its subtree must
-still have no conflict as [ConsistentUnits][SRToolkit.utils.expression_constraints.ConsistentUnits]
-counts them. The start slot requires the target unit. A slot with required unit ``P`` rejects a leaf
-whose unit is not ``P``, and a rule whose result is dimensionless (``EXPONENT``, ``DIMENSIONLESS``,
-``power(0)``) if ``P`` is not dimensionless. Every other rule fits; any rule fits an any slot. The
-children of a rule with unit rule ``r`` must have these units, the second one decided when it is
-expanded, from the finished first child's unit ``U`` (the derivation is leftmost):
+A constraint that must remember something the derivation does not hold, such as a random limit for
+each expression, or something expensive to compute again, can keep state. It then also overrides
+``initial_local`` or ``initial_global`` and ``update``. The state belongs to the derivation, not the
+constraint, so one instance can serve many derivations. It comes in two kinds:
 
-| ``r`` | first child | second child |
-|---|---|---|
-| ``SAME`` | ``P`` | ``U`` |
-| ``MULTIPLY`` | any | ``P / U`` |
-| ``DIVIDE`` | any | ``U / P`` |
-| ``power(k)`` | ``P ** (1/k)``; any for ``power(0)`` | |
-| ``DIMENSIONLESS`` | dimensionless | dimensionless |
-| ``EXPONENT`` | dimensionless | dimensionless |
+- **Local** state belongs to one open slot; ``update`` passes it from a slot to the slot's children
+  (e.g. a budget that is split between them).
+- **Global** state is one value for the whole derivation (e.g. the random limit).
 
-Where ``P`` is any, a child given as ``P``, ``P / U``, ``U / P`` or ``P ** (1/k)`` is any too.
-``EXPONENT`` (the ``^`` operator) is stricter here than in ``ConsistentUnits``: a dimensional
-base raised to a number (``X_0 ^ 2``) is never generated, even though ``ConsistentUnits``
-accepts it; postfix powers such as ``^2`` cover it.
+``update`` must return new values and never change the old ones, because
+[Derivation.undo][SRToolkit.utils.grammar.derivation.Derivation.undo] goes back to them.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
-from typing import Any
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
 
 from ...bundle._relocate import _auto_bind, _import_class
 from ..expression_constraints import (
-    _DIMENSIONLESS,
-    _check_unit_types,
-    _check_units_fit,
-    _expression_unit,
-    _leaf_unit,
-    _UnitConflict,
+    ExpressionConstraint,
     _validate_limit,
 )
-from ..expression_tree import is_float, tokens_to_tree
-from ..symbol_library import SymbolLibrary
-from ..types import CONST, LIT, VAR
-from ..units import Unit, UnitRule
-from .grammar import ParseTree, ParseTreeNode, Rule
+from .grammar import ParseTreeNode, Rule
+
+if TYPE_CHECKING:  # derivation imports this module
+    from .derivation import Derivation
 
 # ---------------------------------------------------------------------------
 # AncestorInfo
@@ -159,6 +183,8 @@ class AncestorInfo:
 class ExpansionContext[L]:
     """Read-only view of the slot being expanded, passed to a constraint's ``allows`` and ``update``.
 
+    Use it only during the call; it does not describe the slot any more once the derivation goes on.
+
     Attributes:
         nonterminal: The non-terminal of the slot.
         local: This constraint's local state for the slot.
@@ -185,6 +211,78 @@ class ExpansionContext[L]:
     nonterminals: frozenset[str]
     frontier_size: int = 1
     siblings: tuple[ParseTreeNode, ...] = ()
+    _derivation: Derivation = field(default=None, repr=False, compare=False)  # type: ignore[assignment]
+
+    @property
+    def depth(self) -> int:
+        """Number of rules applied above the slot; 0 for the start slot."""
+        return len(self.ancestors)
+
+    def count(self, symbols: str | Iterable[str]) -> int:
+        """Return how often the given terminals occur in the derivation so far.
+
+        Args:
+            symbols: A terminal, or several, whose occurrences are added up.
+
+        Returns:
+            The number of occurrences, on both sides of the slot.
+        """
+        return sum(self._derivation._counts[s] for s in _group(symbols))
+
+    def rule_count(self, rule: Rule) -> int:
+        """Return how often a rule was applied so far.
+
+        Args:
+            rule: The rule; an equal one counts as the same.
+
+        Returns:
+            The number of applications in the whole derivation.
+        """
+        return self._derivation._rule_count(rule)
+
+    def inside(self, symbols: str | Iterable[str]) -> bool:
+        """Return whether a rule applied above the slot contains one of the symbols.
+
+        Args:
+            symbols: A terminal, or several.
+
+        Returns:
+            ``True`` if there is such a rule, wherever the symbol stands in it: in
+            ``E -> sin ( E ) + F``, both ``E`` and ``F`` are inside ``sin``. To look only at the operand of
+            ``sin``, use [NoNesting][SRToolkit.utils.expression_constraints.NoNesting].
+        """
+        group = _group(symbols)
+        return any(not group.isdisjoint(ancestor.rule.rhs) for ancestor in self.ancestors)
+
+    def aggregate[R](self, rule: Rule, combine: Callable[[Rule, tuple[R, ...]], R], hole_value: R) -> R:
+        """Collect information from the bottom of the parse tree up to its root, with ``rule`` applied at the slot.
+
+        ``combine`` is called for an expanded non-terminal after all those below it (see "Structure" in
+        the module docstring for an example). Its results for finished parts are remembered. Therefore
+        ``combine`` must depend only on its arguments and on data that does not change, and must not
+        change the results it is given.
+
+        To profit from the remembered results, pass the same function every time, e.g. a method. A
+        ``lambda`` written in the call is a new function each time, so everything is computed again.
+
+        Args:
+            rule: The rule to apply at the slot, usually the one being judged.
+            combine: ``combine(rule, values)`` returns the result for a non-terminal from the rule
+                applied there and the results for the non-terminals of ``rule.rhs``, from left to right.
+            hole_value: The result to use for every slot that is still open.
+
+        Returns:
+            The result for the start symbol.
+
+        See Also:
+            - [PartialExpression.aggregate][SRToolkit.utils.partial_expression.PartialExpression.aggregate]:
+              the same for expression constraints.
+        """
+        return self._derivation._aggregate(rule, combine, hole_value)
+
+
+def _group(symbols: str | Iterable[str]) -> set[str]:
+    return {symbols} if isinstance(symbols, str) else set(symbols)
 
 
 # ---------------------------------------------------------------------------
@@ -195,19 +293,19 @@ class ExpansionContext[L]:
 class GrammarConstraint[L, G]:
     """Base class for constraints that prune which rules a grammar derivation may apply.
 
-    Override [allows][SRToolkit.utils.grammar.constraints.GrammarConstraint.allows]; a constraint
-    with state also overrides ``initial_local`` or ``initial_global`` and ``update`` (see the module
+    Override [allows][SRToolkit.utils.grammar.constraints.GrammarConstraint.allows]; a constraint with
+    state also overrides ``initial_local`` or ``initial_global`` and ``update`` (see the module
     docstring). A constraint holds only its configuration, so one instance can serve many
     derivations.
 
-    Attributes:
-        nonterminals: If set, ``allows`` is consulted only at slots whose non-terminal is in it;
-            other slots accept every rule. ``None`` means every slot.
-        rule_names: If set, ``allows`` is consulted only for rules whose name is in it; other rules
-            are accepted. ``None`` means every rule.
+    To limit a constraint to some slots or rules, set the attributes below on an instance
+    (``c.nonterminals = frozenset({"F"})``) or in a subclass. They are saved with the constraint.
 
-    Set the scope on an instance (``c.nonterminals = frozenset({"F"})``) or as class attributes
-    of a subclass; ``to_dict`` saves it and ``GrammarConstraint.from_dict`` restores it.
+    Attributes:
+        nonterminals: If set, the constraint judges only slots whose non-terminal is in it; other
+            slots accept every rule. ``None`` means every slot.
+        rule_names: If set, the constraint judges only rules whose name is in it; other rules are
+            accepted. ``None`` means every rule.
 
     See Also:
         - [Grammar.add_constraint][SRToolkit.utils.grammar.grammar.Grammar.add_constraint]: register a
@@ -318,8 +416,9 @@ class GrammarConstraint[L, G]:
     def update(self, slot: ExpansionContext[L], rule: Rule, global_: G) -> tuple[list[L], G]:
         """Return the children's local states and the new global state after ``rule`` is applied at ``slot``.
 
-        Called for every applied rule, in scope or not. The default gives every child the slot's
-        local state and keeps the global state.
+        Called for every applied rule, in scope or not. Return new values and never change the old
+        ones: [Derivation.undo][SRToolkit.utils.grammar.derivation.Derivation.undo] goes back to them.
+        The default gives every child the slot's local state and keeps the global state.
 
         Args:
             slot: The slot ``rule`` was applied at, as it was before the application.
@@ -339,7 +438,7 @@ class GrammarConstraint[L, G]:
 # ---------------------------------------------------------------------------
 
 
-class MaxDepth(GrammarConstraint[int, None]):
+class MaxDepth(GrammarConstraint[None, None]):
     """Limit the depth of the parse tree.
 
     Rules that introduce non-terminals are allowed only at depth below ``limit``, the root being at
@@ -379,21 +478,11 @@ class MaxDepth(GrammarConstraint[int, None]):
     def from_dict(cls, d: dict) -> MaxDepth:
         return cls(d["limit"])
 
-    def initial_local(self, start: str) -> int:
-        return self.limit
-
-    def allows(self, slot: ExpansionContext[int], rule: Rule, global_: None) -> bool:
-        if slot.local <= 0:
-            has_nt = any(s in slot.nonterminals for s in rule.rhs)
-            return not has_nt
-        return True
-
-    def update(self, slot: ExpansionContext[int], rule: Rule, global_: None) -> tuple[list[int], None]:
-        n = sum(1 for s in rule.rhs if s in slot.nonterminals)
-        return [slot.local - 1] * n, None
+    def allows(self, slot: ExpansionContext[None], rule: Rule, global_: None) -> bool:
+        return slot.depth < self.limit or not any(s in slot.nonterminals for s in rule.rhs)
 
 
-class MaxNodes(GrammarConstraint[None, int]):
+class MaxNodes(GrammarConstraint[None, None]):
     """Limit the number of rule applications in a derivation.
 
     A rule is allowed only if the applications so far, plus this one, plus one for every slot still
@@ -432,357 +521,27 @@ class MaxNodes(GrammarConstraint[None, int]):
     def from_dict(cls, d: dict) -> MaxNodes:
         return cls(d["limit"])
 
-    def initial_global(self) -> int:
-        return 0
-
-    def allows(self, slot: ExpansionContext[None], rule: Rule, global_: int) -> bool:
-        n_children = sum(1 for s in rule.rhs if s in slot.nonterminals)
-        # After this application, the remaining open slots will be:
-        # (frontier_size - 1) existing slots + n_children new slots.
-        # Each requires at least one application, so the minimum total is:
-        # global_ + 1 (this) + (frontier_size - 1 + n_children) remaining.
-        min_total = global_ + slot.frontier_size + n_children
-        return min_total <= self.limit
-
-    def update(self, slot: ExpansionContext[None], rule: Rule, global_: int) -> tuple[list[None], int]:
-        n = sum(1 for s in rule.rhs if s in slot.nonterminals)
-        return [None] * n, global_ + 1
-
-
-class MaxOccurrences(GrammarConstraint[None, int]):
-    """Limit how often a terminal occurs in the generated expression.
-
-    A rule is rejected if the occurrences so far in the whole expression (all branches) plus those
-    in its ``rhs`` would exceed ``limit``, so ``E -> x * x`` is rejected under a limit of 1.
-
-    Args:
-        symbol: The terminal to count.
-        limit: The largest number of occurrences allowed.
-
-    Raises:
-        ValueError: If ``limit`` is not a non-negative ``int``.
-
-    See Also:
-        - [MaxSymbolCount][SRToolkit.utils.expression_constraints.MaxSymbolCount]: the same check on
-          finished expressions, also for a group of symbols.
-
-    Examples:
-        >>> from SRToolkit.utils.grammar import Grammar, Rule
-        >>> g = Grammar([Rule("E", ["x", "*", "x"]), Rule("E", ["x"])])
-        >>> g.add_constraint(MaxOccurrences("x", 1))
-        >>> [r.rhs for r in g.start_derivation("E").options()]
-        [['x']]
-    """
-
-    def __init__(self, symbol: str, limit: int) -> None:
-        self.symbol = symbol
-        self.limit = _validate_limit(limit, "MaxOccurrences")
-
-    def to_dict(self) -> dict:
-        return {**super().to_dict(), "symbol": self.symbol, "limit": self.limit}
-
-    @classmethod
-    def from_dict(cls, d: dict) -> MaxOccurrences:
-        return cls(d["symbol"], d["limit"])
-
-    def initial_global(self) -> int:
-        return 0
-
-    def allows(self, slot: ExpansionContext[None], rule: Rule, global_: int) -> bool:
-        return global_ + rule.rhs.count(self.symbol) <= self.limit
-
-    def update(self, slot: ExpansionContext[None], rule: Rule, global_: int) -> tuple[list[None], int]:
-        n = sum(1 for s in rule.rhs if s in slot.nonterminals)
-        count = rule.rhs.count(self.symbol)
-        return [None] * n, global_ + count
-
-
-class NoNested(GrammarConstraint[bool, None]):
-    """Forbid symbols of a group from occurring anywhere below one of the group.
-
-    The same symbol counts: ``NoNested("sin")`` forbids ``sin(sin(x))`` and ``sin(cos(sin(x)))``,
-    and ``NoNested(["sin", "cos"])`` also ``sin(cos(x))``. Once a rule containing a group symbol is
-    applied, all its non-terminal children count as inside the group, so in a rule such as
-    ``E -> sin ( E ) + F``, ``F`` does too.
-
-    Args:
-        symbols: A terminal, or an iterable of terminals forming the group.
-
-    Raises:
-        ValueError: If the group is empty.
-
-    See Also:
-        - [NoNesting][SRToolkit.utils.expression_constraints.NoNesting]: the same check on finished
-          expressions.
-
-    Examples:
-        >>> from SRToolkit.utils.grammar import Grammar, Rule
-        >>> g = Grammar([
-        ...     Rule("E", ["sin", "(", "E", ")"]),
-        ...     Rule("E", ["cos", "(", "E", ")"]),
-        ...     Rule("E", ["x"]),
-        ... ])
-        >>> g.add_constraint(NoNested(["sin", "cos"]))
-        >>> d = g.start_derivation("E")
-        >>> d.apply(g.rules_for("E")[0])  # sin ( E )
-        >>> [r.rhs for r in d.options()]
-        [['x']]
-    """
-
-    def __init__(self, symbols: str | Iterable[str]) -> None:
-        if isinstance(symbols, str):
-            self.symbols: frozenset[str] = frozenset({symbols})
-        else:
-            self.symbols = frozenset(symbols)
-        if not self.symbols:
-            raise ValueError("NoNested: the group of symbols is empty.")
-
-    def to_dict(self) -> dict:
-        return {**super().to_dict(), "symbols": sorted(self.symbols)}
-
-    @classmethod
-    def from_dict(cls, d: dict) -> NoNested:
-        return cls(d["symbols"])
-
-    def initial_local(self, start: str) -> bool:
-        return False
-
-    def allows(self, slot: ExpansionContext[bool], rule: Rule, global_: None) -> bool:
-        if slot.local:
-            return self.symbols.isdisjoint(rule.rhs)
-        return True
-
-    def update(self, slot: ExpansionContext[bool], rule: Rule, global_: None) -> tuple[list[bool], None]:
-        n = sum(1 for s in rule.rhs if s in slot.nonterminals)
-        under = slot.local or not self.symbols.isdisjoint(rule.rhs)
-        return [under] * n, None
+    def allows(self, slot: ExpansionContext[None], rule: Rule, global_: None) -> bool:
+        # The rules applied so far, one for every open slot and one for every new slot.
+        return slot.steps + slot.frontier_size + sum(s in slot.nonterminals for s in rule.rhs) <= self.limit
 
 
 # ---------------------------------------------------------------------------
-# DimensionalConsistency
+# Loading
 # ---------------------------------------------------------------------------
 
-
-@dataclass(frozen=True)
-class _Second:
-    # Local state of a second child: its required unit follows from the finished first sibling.
-    rule: UnitRule
-    parent: Unit | None
+_REMOVED = {"NoNested": "NoNesting", "MaxOccurrences": "MaxSymbolCount", "DimensionalConsistency": "ConsistentUnits"}
 
 
-class DimensionalConsistency(GrammarConstraint[Any, None]):
-    """Generate only expressions whose units are consistent and equal to the target's.
-
-    Prunes a grammar's derivations so that every expression it completes passes
-    [ConsistentUnits][SRToolkit.utils.expression_constraints.ConsistentUnits] with the same units:
-    variables and named constants (``"lit"`` symbols) have the given units; free constants, numbers
-    and named constants without a unit are dimensionless. How an operator or function combines units
-    is its [UnitRule][SRToolkit.utils.units.UnitRule] in ``symbol_library``. This holds for grammars
-    whose parse tree is the tree of the emitted expression, as with
-    [Grammar.from_symbol_library][SRToolkit.utils.grammar.grammar.Grammar.from_symbol_library]. The module
-    docstring lists the supported rule shapes and how the required units pass down the tree.
-
-    Generation can be slow for target units combining several dimensions: a derivation often
-    reaches a slot whose required unit no allowed rule can produce, and
-    [Grammar.generate_one][SRToolkit.utils.grammar.grammar.Grammar.generate_one] starts again (e.g. 1-2 %
-    of derivations succeed for ``m s^-1``). Every generated expression is correct; raise
-    ``max_retries`` or give the grammar fewer choices.
-
-    The attributes are read-only after construction: to change a unit, create a new instance.
-
-    Args:
-        variable_units: The unit of every variable of ``symbol_library``, keyed by token.
-        target_unit: The unit of the generated expressions.
-        symbol_library: The library the grammar's terminals come from: their types and unit rules.
-        named_constant_units: Units of named constants, keyed by ``"lit"`` token; named constants left out are
-            dimensionless. ``None`` means none.
-
-    Raises:
-        TypeError: If a unit is not a [Unit][SRToolkit.utils.units.Unit].
-        ValueError: If a variable of ``symbol_library`` has no unit, or a key of ``variable_units``
-            or ``named_constant_units`` is not a ``"var"`` or ``"lit"`` symbol of it; the message lists
-            every problem.
-
-    Attributes:
-        variable_units: A copy of ``variable_units`` as a dict.
-        target_unit: The target unit.
-        symbol_library: The symbol library, as given.
-        named_constant_units: A copy of ``named_constant_units`` as a dict; ``{}`` if none were given.
-
-    See Also:
-        - [ConsistentUnits][SRToolkit.utils.expression_constraints.ConsistentUnits]: check the units
-          of a finished expression.
-
-    Examples:
-        >>> import numpy as np
-        >>> from SRToolkit.utils import ConsistentUnits, SymbolLibrary
-        >>> from SRToolkit.utils import units as u
-        >>> from SRToolkit.utils.grammar import Grammar, MaxDepth
-        >>> sl = SymbolLibrary.from_symbol_list(["+", "*", "/", "sin", "C"], num_variables=2)
-        >>> units = {"X_0": u.m, "X_1": u.s}
-        >>> g = Grammar.from_symbol_library(sl)
-        >>> g.add_constraint(DimensionalConsistency(units, u.m / u.s, sl))
-        >>> g.add_constraint(MaxDepth(8))
-        >>> np.random.seed(0)
-        >>> expr = g.generate_one(max_retries=50)
-        >>> check = ConsistentUnits(units, u.m / u.s)
-        >>> check.setup(sl)
-        >>> check.pre_check(expr).passed
-        True
-    """
-
-    def __init__(
-        self,
-        variable_units: Mapping[str, Unit],
-        target_unit: Unit,
-        symbol_library: SymbolLibrary,
-        named_constant_units: Mapping[str, Unit] | None = None,
-    ) -> None:
-        _check_unit_types("DimensionalConsistency", variable_units, target_unit, named_constant_units)
-        self.variable_units = dict(variable_units)
-        self.target_unit = target_unit
-        self.symbol_library = symbol_library
-        self.named_constant_units = dict(named_constant_units or {})
-        self._sibling_units: dict[tuple[str, ...], Unit] = {}
-        _check_units_fit("DimensionalConsistency", symbol_library, self.variable_units, self.named_constant_units)
-
-    def to_dict(self) -> dict:
-        """Return a JSON-safe dictionary that ``from_dict`` rebuilds the constraint from.
-
-        Returns:
-            The class path, the units and the symbol library, each in its ``to_dict`` form.
-        """
-        return {
-            **super().to_dict(),
-            "variable_units": {t: v.to_dict() for t, v in self.variable_units.items()},
-            "target_unit": self.target_unit.to_dict(),
-            "symbol_library": self.symbol_library.to_dict(),
-            "named_constant_units": {t: v.to_dict() for t, v in self.named_constant_units.items()},
-        }
-
-    @classmethod
-    def from_dict(cls, d: dict) -> DimensionalConsistency:
-        """Rebuild the constraint from the output of ``to_dict``.
-
-        Args:
-            d: A dictionary produced by ``to_dict``.
-
-        Returns:
-            The rebuilt constraint.
-
-        Raises:
-            ValueError: If ``d`` has no ``"symbol_library"`` (a file saved by an earlier version of
-                this class, which cannot be loaded), or a saved unit or the library is invalid.
-            KeyError: If another key is missing.
-        """
-        if "symbol_library" not in d:
-            raise ValueError(
-                "DimensionalConsistency.from_dict: no 'symbol_library'; the constraint was saved by an earlier "
-                "version, whose files cannot be loaded."
-            )
-        return cls(
-            {t: Unit.from_dict(v) for t, v in d["variable_units"].items()},
-            Unit.from_dict(d["target_unit"]),
-            SymbolLibrary.from_dict(d["symbol_library"]),
-            {t: Unit.from_dict(v) for t, v in d["named_constant_units"].items()},
-        )
-
-    def initial_local(self, start: str) -> Any:
-        return self.target_unit
-
-    def allows(self, slot: ExpansionContext[Any], rule: Rule, global_: None) -> bool:
-        """Return whether ``rule`` fits the slot's required unit (see the module docstring).
-
-        Returns:
-            ``True`` if the rule fits.
-
-        Raises:
-            ValueError: If ``rule`` has a shape the constraint does not support, or the grammar is
-                ambiguous, e.g. infix rules without brackets (a finished subtree's tokens parse to a
-                tree with a unit conflict).
-        """
-        required = self._required(slot)
-        shape = self._shape(rule, slot.nonterminals)
-        if required is None or shape is None:
-            return True
-        if isinstance(shape, Unit):  # a leaf
-            return shape == required
-        if shape in (UnitRule.EXPONENT, UnitRule.DIMENSIONLESS) or shape.exponent == 0:
-            return required == _DIMENSIONLESS
-        return True
-
-    def update(self, slot: ExpansionContext[Any], rule: Rule, global_: None) -> tuple[list[Any], None]:
-        required = self._required(slot)
-        shape = self._shape(rule, slot.nonterminals)
-        if isinstance(shape, Unit):  # a leaf
-            return [], None
-        if shape is None:  # pass-through
-            return [required], None
-        n = sum(1 for s in rule.rhs if s in slot.nonterminals)
-        if shape == UnitRule.SAME:  # the second operand needs the first one's unit; no parent needed
-            return ([required] if n == 1 else [required, _Second(shape, None)]), None
-        if shape in (UnitRule.MULTIPLY, UnitRule.DIVIDE):
-            return [None, _Second(shape, required)], None
-        if shape.exponent is not None:  # power(k)
-            if shape.exponent == 0 or required is None:
-                return [None], None
-            return [required ** (1 / shape.exponent)], None
-        return [_DIMENSIONLESS] * n, None  # DIMENSIONLESS, EXPONENT
-
-    def _required(self, slot: ExpansionContext[Any]) -> Unit | None:
-        # The unit the slot must have (None: any). A second child's requirement depends on the unit U
-        # of its finished first sibling.
-        local = slot.local
-        if not isinstance(local, _Second):
-            return local
-        tokens = tuple(ParseTree(slot.siblings[0]).to_token_list())
-        u = self._sibling_units.get(tokens)
-        if u is None:
-            u = self._tokens_unit(tokens)
-            if len(self._sibling_units) >= 4096:  # a cache, not a record: keep it bounded
-                self._sibling_units.clear()
-            self._sibling_units[tokens] = u
-        if local.rule == UnitRule.SAME:
-            return u
-        if local.parent is None:
-            return None
-        return local.parent / u if local.rule == UnitRule.MULTIPLY else u / local.parent
-
-    def _tokens_unit(self, tokens: tuple[str, ...]) -> Unit:
-        # Unit of a finished subtree's tokens; computed once per distinct subtree (allows runs per candidate).
-        try:
-            u = _expression_unit(
-                tokens_to_tree(list(tokens), self.symbol_library),
-                self.symbol_library,
-                self.variable_units,
-                self.named_constant_units,
-            )
-        except _UnitConflict:
-            # Impossible if the emitted tokens parse to the derived tree (the documented precondition).
-            raise ValueError(
-                f"DimensionalConsistency: the finished subtree {' '.join(tokens)!r} parses to an expression with a "
-                "unit conflict; the grammar is ambiguous (its emitted tokens parse to another tree)."
-            ) from None
-        return u
-
-    def _shape(self, rule: Rule, nonterminals: frozenset[str]) -> None | Unit | UnitRule:
-        # None for a pass-through rule, the leaf's Unit for a leaf, or the UnitRule of the rule's
-        # operator or function; ValueError for an unsupported shape.
-        terminals = [s for s in rule.rhs if s not in nonterminals and s not in ("(", ")")]
-        n = sum(1 for s in rule.rhs if s in nonterminals)
-        if not terminals and n == 1:
-            return None
-        if len(terminals) == 1:
-            token = terminals[0]
-            symbol = self.symbol_library.get(token)
-            kind = None if symbol is None else symbol.type
-            if n == 0 and (kind in (VAR, LIT, CONST) or is_float(token)):
-                return _leaf_unit(token, self.variable_units, self.named_constant_units)
-            unit_rule = None if symbol is None else symbol.unit_rule
-            if unit_rule is not None and n in unit_rule.arities:
-                return unit_rule
+def _constraint_from_dict(d: dict) -> GrammarConstraint | ExpressionConstraint:
+    """Rebuild a constraint of a saved grammar, of either kind."""
+    d = _auto_bind(d)
+    module, _, name = d["constraint_class"].rpartition(".")
+    if module == __name__ and name in _REMOVED:
         raise ValueError(
-            f"DimensionalConsistency: unsupported rule {rule.lhs} -> {' '.join(rule.rhs)}; a rule needs one "
-            "operator or function terminal with as many non-terminals as its unit rule accepts, one leaf "
-            "terminal, or no terminals and one non-terminal."
+            f"The grammar uses {name}, which was removed after version 2.0. Build the grammar again with "
+            f"SRToolkit.utils.expression_constraints.{_REMOVED[name]} instead."
         )
+    cls = _import_class(d["constraint_class"], "constraint")
+    base = ExpressionConstraint if issubclass(cls, ExpressionConstraint) else GrammarConstraint
+    return base.from_dict(d)
