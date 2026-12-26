@@ -3873,7 +3873,7 @@ ignore it. The answer itself is never part of it.</p>
 <a id="__codelineno-1-10" name="__codelineno-1-10" href="#__codelineno-1-10"></a>  X_1: uniform on [0, 20]
 <a id="__codelineno-1-11" name="__codelineno-1-11" href="#__codelineno-1-11"></a>Enforced constraints (expressions that break them are rejected):
 <a id="__codelineno-1-12" name="__codelineno-1-12" href="#__codelineno-1-12"></a>  - at most 8 free constants
-<a id="__codelineno-1-13" name="__codelineno-1-13" href="#__codelineno-1-13"></a>  - at most 15 tokens
+<a id="__codelineno-1-13" name="__codelineno-1-13" href="#__codelineno-1-13"></a>  - at most 15 nodes in the expression tree
 <a id="__codelineno-1-14" name="__codelineno-1-14" href="#__codelineno-1-14"></a>  - uses each of X_0, X_1
 <a id="__codelineno-1-15" name="__codelineno-1-15" href="#__codelineno-1-15"></a>Hints (advisory, may be ignored):
 <a id="__codelineno-1-16" name="__codelineno-1-16" href="#__codelineno-1-16"></a>  - dimensionally consistent, with unit kg m^2 s^-2
@@ -3914,26 +3914,23 @@ money) are covered in <a href="../../concepts/units/">Units</a>.</p>
 <li><strong>advisory</strong> (<code>advisory_constraints</code>): hints. The evaluator records which ones a model breaks,
   in its <code>advisory_violations</code>, but does not change its score.</li>
 </ul>
-<p>In a run of ProGED on this task, the models that fit the data are dimensionally consistent, and
+<p>In a run of ProGED on this task, the model that fits the data is dimensionally consistent, and
 the worse ones break the unit hint:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.approaches</span><span class="w"> </span><span class="kn">import</span> <span class="n">ProGED</span>
 <a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>
 <a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="n">results</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">evaluate_approach</span><span class="p">(</span><span class="n">ProGED</span><span class="p">(),</span> <span class="n">num_experiments</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">initial_seed</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">verbose</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
-<a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="k">for</span> <span class="n">model</span> <span class="ow">in</span> <span class="n">results</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">top_models</span><span class="p">(</span><span class="mi">9</span><span class="p">):</span>
+<a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="k">for</span> <span class="n">model</span> <span class="ow">in</span> <span class="n">results</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">top_models</span><span class="p">(</span><span class="mi">5</span><span class="p">):</span>
 <a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a>    <span class="n">hints</span> <span class="o">=</span> <span class="p">[</span><span class="n">violation</span><span class="o">.</span><span class="n">message</span> <span class="k">for</span> <span class="n">violation</span> <span class="ow">in</span> <span class="n">model</span><span class="o">.</span><span class="n">advisory_violations</span><span class="p">]</span>
 <a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a>    <span class="nb">print</span><span class="p">(</span><span class="s2">""</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">model</span><span class="o">.</span><span class="n">expr</span><span class="p">),</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">model</span><span class="o">.</span><span class="n">error</span><span class="si">:</span><span class="s2">.3g</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span> <span class="n">hints</span><span class="p">)</span>
 </code></pre></div>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>X_1/C*X_0*X_1 1.49e-08 []
-<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>X_1*X_1/C*X_0 1.4e-07 []
-<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>X_1*X_0*X_1*(C)*C 3.05e-07 []
-<a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a>(X_1*X_0)/C*X_1 4.53e-07 []
-<a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a>X_1*X_0*C/X_1*X_1*X_1 2.51e-06 []
-<a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a>X_1/X_0*X_1*X_0*X_0*C+X_1 6.13 ['X_1/X_0*X_1*X_0*X_0*C+X_1: operands have units kg m^2 s^-2 and m s^-1']
-<a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a>X_1*X_1*X_0*X_0*C 129 ['result has unit kg^2 m^2 s^-2, target kg m^2 s^-2']
-<a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a>X_0*X_1*X_0*X_1*C 129 ['result has unit kg^2 m^2 s^-2, target kg m^2 s^-2']
-<a id="__codelineno-5-9" name="__codelineno-5-9" href="#__codelineno-5-9"></a>(X_1*X_0*C-C) 130 ['X_1*X_0*C-C: operands have units kg m s^-1 and 1']
+<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>X_1*X_0/C*C*X_1 4.61e-14 []
+<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>(X_0*(X_1))*(C-X_1/X_0*((X_1))*C*X_0) 133 ['C-X_1/X_0*X_1*C*X_0: operands have units 1 and m^2 s^-2']
+<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>C*X_0*X_1 133 ['result has unit kg m s^-1, target kg m^2 s^-2']
+<a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a>C*X_1*X_0 133 ['result has unit kg m s^-1, target kg m^2 s^-2']
+<a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a>C-X_1+X_1*X_0/C 133 ['C-X_1: operands have units 1 and m s^-1']
 </code></pre></div>
-<p>The best one, <code>X_1/C*X_0*X_1</code>, has <code>C</code> fitted to 2.</p>
+<p>In the best one, <code>X_1*X_0/C*C*X_1</code>, the two constants are fitted to 0.411 and 0.206, which together
+give the factor 0.5.</p>
 <p>Approaches can check a candidate for free before evaluating it, with
 <code>evaluator.check_constraints(expr)</code>, and skip the ones that would be rejected or break a hint.</p>
 <p>The built-in constraints:</p>

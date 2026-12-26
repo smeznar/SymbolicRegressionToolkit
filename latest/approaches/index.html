@@ -4004,6 +4004,12 @@ search.</p>
 <li><em>Probabilities of expressions:</em> the original reports how probable each expression is under the
   grammar, summed over the sampled derivations that lead to it. This version does not compute it.</li>
 </ul>
+<p>One is added:</p>
+<ul>
+<li><em>Constraints</em> of the task guide the sampling: a rule is chosen only among those that the required
+  constraints allow, custom ones included. The samples then no longer follow the probabilities of the
+  grammar exactly. <code>constrained_sampling=False</code> turns this off, as in the original.</li>
+</ul>
 <details class="note">
 <summary>Implementation differences</summary>
 <ul>
@@ -4014,8 +4020,8 @@ search.</p>
   the same result, and drops those without a variable.</li>
 <li>The default grammar is the task's reference grammar or, without one, a grammar built from its
   symbol library. The original builds it from a template, by default <code>universal</code>.</li>
-<li>Samples that break the task's required constraints are skipped, by default those with more than
-  8 constants. The original does not fit models with more than 5 by default.</li>
+<li>Samples that still break the task's required constraints are skipped. By default, a task allows
+  at most 8 constants. The original does not fit models with more than 5 by default.</li>
 <li>Expressions with consistent units come from adding
   <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ConsistentUnits&lt;/span&gt;" href="../references/utils/expression_constraints/#SRToolkit.utils.expression_constraints.ConsistentUnits">ConsistentUnits</a> to the grammar. The
   original has a grammar template for them.</li>
@@ -4134,17 +4140,18 @@ initial population and its mutation.</p>
 </ul>
 <p><em>Optional:</em> <code>kl_capacity</code> trains the HVAE with a rising target for the KL term instead of a rising weight,
 as in Šega (2026), listed under <a class="autorefs autorefs-internal" title="Publications using SRToolkit" href="../citations/#cite-using-srtoolkit">publications using SRToolkit</a>. In the thesis this
-controls how much the latent space keeps about each expression; its effect on the search has not been
-compared yet.</p>
+controls how much the latent space keeps about each expression. On 8 Feynman datasets a capacity of 20
+found fewer equations than the default loss (19% against 33% of the runs), so it is off by default.</p>
 <details class="note">
 <summary>Implementation differences</summary>
 <ul>
 <li>Decoded expressions are limited to <code>max_expression_length</code> symbols, brackets not counted. The original limits only the
   height of the tree.</li>
 <li>Training expressions and candidates that break the task's required constraints are skipped.</li>
-<li>The defaults follow the example scripts of the original, not its <code>EDHiE</code> function: 20,000
-  training expressions instead of 50,000, of at most 30 symbols instead of 35 tokens, 20 epochs instead
-  of 40, and a population of 40 instead of 200. Trees can be 20 levels high instead of 10.</li>
+<li>Most defaults follow the example scripts of the original, not its <code>EDHiE</code> function: training
+  expressions of at most 30 symbols instead of 35 tokens, 20 epochs instead of 40, and a population of 40
+  instead of 200. The HVAE trains on 40,000 expressions; the function uses 50,000 and the scripts 20,000.
+  Trees can be 20 levels high instead of 10.</li>
 <li>Left out: HVAR, the random search in the same latent space.</li>
 </ul>
 </details>
