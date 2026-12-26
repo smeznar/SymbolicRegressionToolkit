@@ -1765,6 +1765,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Bundles">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#approach-dsr" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        DSR
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -3812,6 +3829,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Bundles">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#approach-dsr" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        DSR
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -3891,6 +3925,13 @@ differently.</p>
 <td>Native</td>
 <td>Maintained by an author</td>
 <td>In the library, <code>approaches</code> extra</td>
+</tr>
+<tr>
+<td><a href="#approach-dsr">DSR</a></td>
+<td>Trains a recurrent network to write better expressions</td>
+<td>Adapted</td>
+<td>–</td>
+<td><a href="https://github.com/smeznar/SymbolicRegressionToolkit/raw/master/bundles/dsr/dsr.srtk">Bundle</a></td>
 </tr>
 </tbody>
 </table>
@@ -4104,9 +4145,87 @@ initial population and its mutation.</p>
 implemented in SRToolkit", with the version you used, and cite both the paper above and
 <a class="autorefs autorefs-internal" title="Citing SRToolkit" href="../citations/#cite-srtoolkit">SRToolkit</a>.</p>
 <h2 id="bundles">Bundles</h2>
-<p>None are listed yet. A bundle is a single <code>.srtk</code> file with the approach's code, installed with
+<p>A bundle is a single <code>.srtk</code> file with the approach's code, installed with
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;install&lt;/span&gt;" href="../references/bundle/#SRToolkit.bundle.install">install</a>. Installed bundles run their author's code on your computer, so
 install only those you trust.</p>
+<h3 id="approach-dsr">DSR</h3>
+<p>Trains a recurrent network that writes expressions one symbol at a time, so that the best expressions
+become more likely (deep symbolic regression). With the option <code>gp</code>, genetic programming continues from
+each batch of the network for a few generations before the network is trained.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Class</td>
+<td><code>DSR</code> in <a href="https://github.com/smeznar/SymbolicRegressionToolkit/blob/master/bundles/dsr/dsr.py"><code>dsr.py</code></a></td>
+</tr>
+<tr>
+<td>Download</td>
+<td><a href="https://github.com/smeznar/SymbolicRegressionToolkit/raw/master/bundles/dsr/dsr.srtk"><code>dsr.srtk</code></a>, needs PyTorch and SRToolkit 2.1</td>
+</tr>
+<tr>
+<td>Paper</td>
+<td><a class="autorefs autorefs-internal" title="DSR" href="../citations/#cite-dsr">Petersen et al. (2021)</a>; for <code>gp</code>, <a class="autorefs autorefs-internal" title="DSR" href="../citations/#cite-dsr">Mundhenk et al. (2021)</a></td>
+</tr>
+<tr>
+<td>Original code</td>
+<td><a href="https://github.com/dso-org/deep-symbolic-optimization-pytorch">dso-org/deep-symbolic-optimization-pytorch</a>, and the older <a href="https://github.com/dso-org/deep-symbolic-optimization">TensorFlow version</a></td>
+</tr>
+<tr>
+<td>Fidelity</td>
+<td>Adapted</td>
+</tr>
+<tr>
+<td>Authors</td>
+<td>–</td>
+</tr>
+<tr>
+<td>Comparison with the original</td>
+<td>Not done yet</td>
+</tr>
+</tbody>
+</table>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.bundle</span><span class="w"> </span><span class="kn">import</span> <span class="n">install</span>
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="n">install</span><span class="p">(</span><span class="s2">"dsr.srtk"</span><span class="p">)</span>  <span class="c1"># the downloaded file; asks for confirmation</span>
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="kn">from</span><span class="w"> </span><span class="nn">srtk_bundles.dsr_0_1_0.dsr</span><span class="w"> </span><span class="kn">import</span> <span class="n">DSR</span>
+</code></pre></div>
+<p><strong>Same:</strong> the network and its inputs (the parent and the left sibling of the next symbol), the
+risk-seeking policy gradient with the entropy bonus, the priority queue
+(<code>training="priority_queue"</code>, the default with <code>gp</code>), the reward <code>1 / (1 + NRMSE)</code>, and the preferences
+for the length, for equal use of operators, functions and operands, and against redundant symbols.</p>
+<p><strong>Main differences:</strong></p>
+<ul>
+<li><em>Rules</em> come from the task, custom constraints included. The original has its own: expressions of 4 to
+  64 symbols, at most 3 constants, no nested trigonometric functions. Without a limit from the task,
+  this version allows 1 to 64 symbols and 8 constants.</li>
+<li><em>Batches</em> are smaller, for smaller budgets: 100 expressions with a learning rate of 0.0025. The
+  original uses 1,000 with 0.0005: <code>DSR(batch_size=1000, learning_rate=0.0005)</code>.</li>
+<li><em>Genetic programming</em> (<code>gp</code>) is SRToolkit's <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;GeneticProgramming&lt;/span&gt;" href="../references/approaches/GP/#SRToolkit.approaches.GP.GeneticProgramming">GeneticProgramming</a>,
+  with one kind of mutation by default where the original mixes several. It follows the task's required
+  constraints but not its advisory ones or the redundancy rules. It is off by default, but in our
+  experiments with small budgets (10,000 to 20,000 evaluations), DSR performed much better with it.</li>
+<li><em>Left out:</em> the polynomial token and the pretraining of the later uDSR (Landajuela et al., 2022),
+  training by proximal policy optimisation, the language-model prior and the search for control policies.</li>
+</ul>
+<details class="note">
+<summary>Implementation differences</summary>
+<ul>
+<li>Constants are fitted by SRToolkit. An expression that was evaluated before counts for the training
+  again, with its earlier result, and uses up only a budget on <code>generated</code>.</li>
+<li>A constraint that would leave no symbol gives way, advisory ones before required ones. The others
+  still hold.</li>
+<li>The weights of the network start at random, as in the original's PyTorch version; in its TensorFlow
+  version they start at zero.</li>
+</ul>
+</details>
+<p>In a paper, write "DSR as implemented in SRToolkit", with the version and the options you used, and cite
+both the paper above (with <code>gp</code>, both papers) and <a class="autorefs autorefs-internal" title="Citing SRToolkit" href="../citations/#cite-srtoolkit">SRToolkit</a>.</p>
 <h2 id="add-an-approach">Add an approach</h2>
 <p>We would like to list many more approaches, and those written by their own authors most of all.</p>
 <ul>
