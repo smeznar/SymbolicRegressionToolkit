@@ -1591,6 +1591,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#SRToolkit.utils.grammar.constraints--expression-constraints" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Expression constraints
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#SRToolkit.utils.grammar.constraints--writing-a-constraint" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1599,16 +1610,33 @@
     </span>
   </a>
   
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#SRToolkit.utils.grammar.constraints--dimensional-consistency" class="md-nav__link">
+    <nav class="md-nav" aria-label="Writing a constraint">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#SRToolkit.utils.grammar.constraints--structure" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Dimensional consistency
+        Structure
       
     </span>
   </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#SRToolkit.utils.grammar.constraints--state" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        State
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -3705,6 +3733,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#SRToolkit.utils.grammar.constraints--expression-constraints" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Expression constraints
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#SRToolkit.utils.grammar.constraints--writing-a-constraint" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3713,16 +3752,33 @@
     </span>
   </a>
   
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#SRToolkit.utils.grammar.constraints--dimensional-consistency" class="md-nav__link">
+    <nav class="md-nav" aria-label="Writing a constraint">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#SRToolkit.utils.grammar.constraints--structure" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Dimensional consistency
+        Structure
       
     </span>
   </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#SRToolkit.utils.grammar.constraints--state" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        State
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -3766,10 +3822,10 @@
 each derivation step its <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;allows&lt;/span&gt;" href="../../references/utils/grammar/constraints/#SRToolkit.utils.grammar.constraints.GrammarConstraint.allows">allows</a>
 method decides which candidate rules may be applied at the open slot. Register constraints with
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;add_constraint&lt;/span&gt;" href="../../references/utils/grammar/grammar/#SRToolkit.utils.grammar.grammar.Grammar.add_constraint">Grammar.add_constraint</a>; a rule is offered only if
-every constraint allows it. Grammar constraints are a tool of an approach that generates
-expressions, unlike the <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ExpressionConstraint&lt;/span&gt;" href="../../references/utils/expression_constraints/#SRToolkit.utils.expression_constraints.ExpressionConstraint">ExpressionConstraint</a>s
-of a task, which check finished expressions.</p>
+every constraint allows it. A grammar also takes the constraints of a task
+(see "Expression constraints" below).</p>
 <h2 id="SRToolkit.utils.grammar.constraints--built-in-constraints">Built-in constraints</h2>
+<p>These limit the derivation:</p>
 <table>
 <thead>
 <tr>
@@ -3786,21 +3842,9 @@ of a task, which check finished expressions.</p>
 <td><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;MaxNodes&lt;/span&gt;" href="../../references/utils/grammar/constraints/#SRToolkit.utils.grammar.constraints.MaxNodes">MaxNodes</a></td>
 <td>the number of rule applications</td>
 </tr>
-<tr>
-<td><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;MaxOccurrences&lt;/span&gt;" href="../../references/utils/grammar/constraints/#SRToolkit.utils.grammar.constraints.MaxOccurrences">MaxOccurrences</a></td>
-<td>how often a terminal occurs</td>
-</tr>
-<tr>
-<td><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;NoNested&lt;/span&gt;" href="../../references/utils/grammar/constraints/#SRToolkit.utils.grammar.constraints.NoNested">NoNested</a></td>
-<td>a symbol of a group inside one of the group, the same symbol included</td>
-</tr>
-<tr>
-<td><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;DimensionalConsistency&lt;/span&gt;" href="../../references/utils/grammar/constraints/#SRToolkit.utils.grammar.constraints.DimensionalConsistency">DimensionalConsistency</a></td>
-<td>the units: consistent and equal to the target's</td>
-</tr>
 </tbody>
 </table>
-<p>Constraints do not look ahead. A derivation can reach an open slot where no rule is allowed, e.g.
+<p>Constraints do not check that the grammar can still finish. A derivation can reach an open slot where no rule is allowed, e.g.
 under <code>MaxDepth</code> or <code>MaxNodes</code> in a grammar where a non-terminal needs several rule applications
 to finish, such as the one <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;from_symbol_library&lt;/span&gt;
 
@@ -3811,45 +3855,70 @@ to finish, such as the one <a class="autorefs autorefs-internal" title="&lt;code
 builds (<code>E -&gt; F -&gt; T -&gt; V -&gt; X_0</code>). <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;generate&lt;/span&gt;" href="../../references/utils/grammar/derivation/#SRToolkit.utils.grammar.derivation.Derivation.generate">Derivation.generate</a>
 then raises <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;DerivationError&lt;/span&gt;" href="../../references/utils/grammar/derivation/#SRToolkit.utils.grammar.derivation.DerivationError">DerivationError</a>; <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;generate_one&lt;/span&gt;" href="../../references/utils/grammar/grammar/#SRToolkit.utils.grammar.grammar.Grammar.generate_one">Grammar.generate_one</a>
 starts again and returns <code>None</code> if every attempt fails. <code>MaxDepth</code> and <code>MaxNodes</code> count
-parse-tree steps; to limit the expression itself, check finished expressions with
+parse-tree steps; to limit the expression itself, use
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;MaxTreeDepth&lt;/span&gt;" href="../../references/utils/expression_constraints/#SRToolkit.utils.expression_constraints.MaxTreeDepth">MaxTreeDepth</a> or
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;MaxTreeSize&lt;/span&gt;" href="../../references/utils/expression_constraints/#SRToolkit.utils.expression_constraints.MaxTreeSize">MaxTreeSize</a>.</p>
+<h2 id="SRToolkit.utils.grammar.constraints--expression-constraints">Expression constraints</h2>
+<p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;add_constraint&lt;/span&gt;" href="../../references/utils/grammar/grammar/#SRToolkit.utils.grammar.grammar.Grammar.add_constraint">Grammar.add_constraint</a> also takes an
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ExpressionConstraint&lt;/span&gt;" href="../../references/utils/expression_constraints/#SRToolkit.utils.expression_constraints.ExpressionConstraint">ExpressionConstraint</a>, such as those of
+a task: for example <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;NoNesting&lt;/span&gt;" href="../../references/utils/expression_constraints/#SRToolkit.utils.expression_constraints.NoNesting">NoNesting</a>,
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;MaxSymbolCount&lt;/span&gt;" href="../../references/utils/expression_constraints/#SRToolkit.utils.expression_constraints.MaxSymbolCount">MaxSymbolCount</a> or
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ConsistentUnits&lt;/span&gt;" href="../../references/utils/expression_constraints/#SRToolkit.utils.expression_constraints.ConsistentUnits">ConsistentUnits</a>. Set it up first:</p>
+<div class="highlight"><pre><span></span><code>&gt;&gt;&gt; from SRToolkit.utils import NoNesting, SymbolLibrary
+&gt;&gt;&gt; from SRToolkit.utils.grammar import Grammar
+&gt;&gt;&gt; library = SymbolLibrary.default_symbols(1)
+&gt;&gt;&gt; no_nesting = NoNesting(["sin", "cos"])
+&gt;&gt;&gt; no_nesting.setup(library)
+&gt;&gt;&gt; g = Grammar.from_grammar_string("E -&gt; 'sin' '(' E ')' | 'cos' '(' E ')' | 'X_0'", start="E")
+&gt;&gt;&gt; g.add_constraint(no_nesting)
+&gt;&gt;&gt; d = g.start_derivation("E")
+&gt;&gt;&gt; d.apply(d.options()[0])  # sin ( E )
+&gt;&gt;&gt; [r.rhs for r in d.options()]
+[['X_0']]
+</code></pre></div>
+<p>A rule is offered if the unfinished expression after it passes the constraint's
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;partial_check&lt;/span&gt;" href="../../references/utils/expression_constraints/#SRToolkit.utils.expression_constraints.ExpressionConstraint.partial_check">partial_check</a>. The rule
+that finishes the expression is offered if the finished tokens pass <code>pre_check</code>, so every
+expression the grammar generates does. A constraint without a <code>partial_check</code> is checked only then.</p>
+<p>Every rule must be a complete piece of an expression, with a non-terminal for each open operand:
+<code>E -&gt; E + F</code>, <code>E -&gt; sin ( E ) + C</code>, <code>E -&gt; F</code> or <code>R -&gt; ( E )</code>. A rule such as <code>Tail -&gt; + E</code>, or
+one with a terminal that is not in the symbol library, raises <code>ValueError</code> when a derivation
+starts. The rules should also write the brackets the expression needs. With <code>E -&gt; E + E | E * E</code>,
+the derivation of <code>(a + b) * c</code> gives the tokens <code>a + b * c</code>. Nothing invalid is generated then
+either, but valid expressions can be left out on the way.</p>
+<p>With <code>ConsistentUnits</code>, a target that combines several dimensions often leads to a slot where no
+rule is allowed (e.g. only a few percent of derivations succeed for <code>m s^-1</code>). Give
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;generate_one&lt;/span&gt;" href="../../references/utils/grammar/grammar/#SRToolkit.utils.grammar.grammar.Grammar.generate_one">Grammar.generate_one</a> more <code>max_retries</code> or the
+grammar fewer choices.</p>
 <h2 id="SRToolkit.utils.grammar.constraints--writing-a-constraint">Writing a constraint</h2>
 <p>Subclass <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;GrammarConstraint&lt;/span&gt;" href="../../references/utils/grammar/constraints/#SRToolkit.utils.grammar.constraints.GrammarConstraint">GrammarConstraint</a> and override
-<code>allows</code>. A constraint with state also overrides <code>initial_local</code> or <code>initial_global</code> and
-<code>update</code>. The state belongs to the derivation, not the constraint, so one instance can serve many
-derivations. It comes in two kinds:</p>
-<ul>
-<li><strong>Local</strong> state belongs to one open slot; <code>update</code> passes it from a slot to the slot's children
-  (e.g. the remaining depth of <code>MaxDepth</code>).</li>
-<li><strong>Global</strong> state is one value for the whole derivation (e.g. the count of rule applications of
-  <code>MaxNodes</code>).</li>
-</ul>
-<p>Both methods see the slot as an <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ExpansionContext&lt;/span&gt;
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;allows&lt;/span&gt;" href="../../references/utils/grammar/constraints/#SRToolkit.utils.grammar.constraints.GrammarConstraint.allows">allows</a>. It judges a rule at a slot, the
+non-terminal the rule would expand. The slot, an
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ExpansionContext&lt;/span&gt;
 
 
   &lt;span class=&quot;doc doc-labels&quot;&gt;
       &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt;" href="../../references/utils/grammar/constraints/#SRToolkit.utils.grammar.constraints.ExpansionContext">ExpansionContext</a>:
-its non-terminal, the constraint's local state, its ancestors, its finished earlier siblings and the
-partial parse tree. To save the constraint with a grammar, also override <code>to_dict</code> and
-<code>from_dict</code>:</p>
+  &lt;/span&gt;" href="../../references/utils/grammar/constraints/#SRToolkit.utils.grammar.constraints.ExpansionContext">ExpansionContext</a>, knows its depth, the
+non-terminals and rules above it and how often each symbol and rule was used so far.</p>
+<p>To save the constraint with a grammar, also override <code>to_dict</code> and <code>from_dict</code>:</p>
 <div class="highlight"><pre><span></span><code><a id="SRToolkit.utils.grammar.constraints--__codelineno-0-1" name="SRToolkit.utils.grammar.constraints--__codelineno-0-1" href="#SRToolkit.utils.grammar.constraints--__codelineno-0-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.utils.grammar</span><span class="w"> </span><span class="kn">import</span> <span class="n">GrammarConstraint</span>
 <a id="SRToolkit.utils.grammar.constraints--__codelineno-0-2" name="SRToolkit.utils.grammar.constraints--__codelineno-0-2" href="#SRToolkit.utils.grammar.constraints--__codelineno-0-2"></a>
 <a id="SRToolkit.utils.grammar.constraints--__codelineno-0-3" name="SRToolkit.utils.grammar.constraints--__codelineno-0-3" href="#SRToolkit.utils.grammar.constraints--__codelineno-0-3"></a>
-<a id="SRToolkit.utils.grammar.constraints--__codelineno-0-4" name="SRToolkit.utils.grammar.constraints--__codelineno-0-4" href="#SRToolkit.utils.grammar.constraints--__codelineno-0-4"></a><span class="k">class</span><span class="w"> </span><span class="nc">ForbidSymbol</span><span class="p">(</span><span class="n">GrammarConstraint</span><span class="p">):</span>
-<a id="SRToolkit.utils.grammar.constraints--__codelineno-0-5" name="SRToolkit.utils.grammar.constraints--__codelineno-0-5" href="#SRToolkit.utils.grammar.constraints--__codelineno-0-5"></a>    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">symbol</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<a id="SRToolkit.utils.grammar.constraints--__codelineno-0-4" name="SRToolkit.utils.grammar.constraints--__codelineno-0-4" href="#SRToolkit.utils.grammar.constraints--__codelineno-0-4"></a><span class="k">class</span><span class="w"> </span><span class="nc">AtMost</span><span class="p">(</span><span class="n">GrammarConstraint</span><span class="p">):</span>
+<a id="SRToolkit.utils.grammar.constraints--__codelineno-0-5" name="SRToolkit.utils.grammar.constraints--__codelineno-0-5" href="#SRToolkit.utils.grammar.constraints--__codelineno-0-5"></a>    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">symbol</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">limit</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
 <a id="SRToolkit.utils.grammar.constraints--__codelineno-0-6" name="SRToolkit.utils.grammar.constraints--__codelineno-0-6" href="#SRToolkit.utils.grammar.constraints--__codelineno-0-6"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">symbol</span> <span class="o">=</span> <span class="n">symbol</span>
-<a id="SRToolkit.utils.grammar.constraints--__codelineno-0-7" name="SRToolkit.utils.grammar.constraints--__codelineno-0-7" href="#SRToolkit.utils.grammar.constraints--__codelineno-0-7"></a>
-<a id="SRToolkit.utils.grammar.constraints--__codelineno-0-8" name="SRToolkit.utils.grammar.constraints--__codelineno-0-8" href="#SRToolkit.utils.grammar.constraints--__codelineno-0-8"></a>    <span class="k">def</span><span class="w"> </span><span class="nf">allows</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">slot</span><span class="p">,</span> <span class="n">rule</span><span class="p">,</span> <span class="n">global_</span><span class="p">):</span>
-<a id="SRToolkit.utils.grammar.constraints--__codelineno-0-9" name="SRToolkit.utils.grammar.constraints--__codelineno-0-9" href="#SRToolkit.utils.grammar.constraints--__codelineno-0-9"></a>        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">symbol</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">rule</span><span class="o">.</span><span class="n">rhs</span>
-<a id="SRToolkit.utils.grammar.constraints--__codelineno-0-10" name="SRToolkit.utils.grammar.constraints--__codelineno-0-10" href="#SRToolkit.utils.grammar.constraints--__codelineno-0-10"></a>
-<a id="SRToolkit.utils.grammar.constraints--__codelineno-0-11" name="SRToolkit.utils.grammar.constraints--__codelineno-0-11" href="#SRToolkit.utils.grammar.constraints--__codelineno-0-11"></a>    <span class="k">def</span><span class="w"> </span><span class="nf">to_dict</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<a id="SRToolkit.utils.grammar.constraints--__codelineno-0-12" name="SRToolkit.utils.grammar.constraints--__codelineno-0-12" href="#SRToolkit.utils.grammar.constraints--__codelineno-0-12"></a>        <span class="k">return</span> <span class="p">{</span><span class="o">**</span><span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">to_dict</span><span class="p">(),</span> <span class="s2">"symbol"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">symbol</span><span class="p">}</span>
-<a id="SRToolkit.utils.grammar.constraints--__codelineno-0-13" name="SRToolkit.utils.grammar.constraints--__codelineno-0-13" href="#SRToolkit.utils.grammar.constraints--__codelineno-0-13"></a>
-<a id="SRToolkit.utils.grammar.constraints--__codelineno-0-14" name="SRToolkit.utils.grammar.constraints--__codelineno-0-14" href="#SRToolkit.utils.grammar.constraints--__codelineno-0-14"></a>    <span class="nd">@classmethod</span>
-<a id="SRToolkit.utils.grammar.constraints--__codelineno-0-15" name="SRToolkit.utils.grammar.constraints--__codelineno-0-15" href="#SRToolkit.utils.grammar.constraints--__codelineno-0-15"></a>    <span class="k">def</span><span class="w"> </span><span class="nf">from_dict</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">d</span><span class="p">):</span>
-<a id="SRToolkit.utils.grammar.constraints--__codelineno-0-16" name="SRToolkit.utils.grammar.constraints--__codelineno-0-16" href="#SRToolkit.utils.grammar.constraints--__codelineno-0-16"></a>        <span class="k">return</span> <span class="bp">cls</span><span class="p">(</span><span class="n">d</span><span class="p">[</span><span class="s2">"symbol"</span><span class="p">])</span>
+<a id="SRToolkit.utils.grammar.constraints--__codelineno-0-7" name="SRToolkit.utils.grammar.constraints--__codelineno-0-7" href="#SRToolkit.utils.grammar.constraints--__codelineno-0-7"></a>        <span class="bp">self</span><span class="o">.</span><span class="n">limit</span> <span class="o">=</span> <span class="n">limit</span>
+<a id="SRToolkit.utils.grammar.constraints--__codelineno-0-8" name="SRToolkit.utils.grammar.constraints--__codelineno-0-8" href="#SRToolkit.utils.grammar.constraints--__codelineno-0-8"></a>
+<a id="SRToolkit.utils.grammar.constraints--__codelineno-0-9" name="SRToolkit.utils.grammar.constraints--__codelineno-0-9" href="#SRToolkit.utils.grammar.constraints--__codelineno-0-9"></a>    <span class="k">def</span><span class="w"> </span><span class="nf">allows</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">slot</span><span class="p">,</span> <span class="n">rule</span><span class="p">,</span> <span class="n">global_</span><span class="p">):</span>
+<a id="SRToolkit.utils.grammar.constraints--__codelineno-0-10" name="SRToolkit.utils.grammar.constraints--__codelineno-0-10" href="#SRToolkit.utils.grammar.constraints--__codelineno-0-10"></a>        <span class="k">return</span> <span class="n">slot</span><span class="o">.</span><span class="n">count</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">symbol</span><span class="p">)</span> <span class="o">+</span> <span class="n">rule</span><span class="o">.</span><span class="n">rhs</span><span class="o">.</span><span class="n">count</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">symbol</span><span class="p">)</span> <span class="o">&lt;=</span> <span class="bp">self</span><span class="o">.</span><span class="n">limit</span>
+<a id="SRToolkit.utils.grammar.constraints--__codelineno-0-11" name="SRToolkit.utils.grammar.constraints--__codelineno-0-11" href="#SRToolkit.utils.grammar.constraints--__codelineno-0-11"></a>
+<a id="SRToolkit.utils.grammar.constraints--__codelineno-0-12" name="SRToolkit.utils.grammar.constraints--__codelineno-0-12" href="#SRToolkit.utils.grammar.constraints--__codelineno-0-12"></a>    <span class="k">def</span><span class="w"> </span><span class="nf">to_dict</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+<a id="SRToolkit.utils.grammar.constraints--__codelineno-0-13" name="SRToolkit.utils.grammar.constraints--__codelineno-0-13" href="#SRToolkit.utils.grammar.constraints--__codelineno-0-13"></a>        <span class="k">return</span> <span class="p">{</span><span class="o">**</span><span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">to_dict</span><span class="p">(),</span> <span class="s2">"symbol"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">symbol</span><span class="p">,</span> <span class="s2">"limit"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">limit</span><span class="p">}</span>
+<a id="SRToolkit.utils.grammar.constraints--__codelineno-0-14" name="SRToolkit.utils.grammar.constraints--__codelineno-0-14" href="#SRToolkit.utils.grammar.constraints--__codelineno-0-14"></a>
+<a id="SRToolkit.utils.grammar.constraints--__codelineno-0-15" name="SRToolkit.utils.grammar.constraints--__codelineno-0-15" href="#SRToolkit.utils.grammar.constraints--__codelineno-0-15"></a>    <span class="nd">@classmethod</span>
+<a id="SRToolkit.utils.grammar.constraints--__codelineno-0-16" name="SRToolkit.utils.grammar.constraints--__codelineno-0-16" href="#SRToolkit.utils.grammar.constraints--__codelineno-0-16"></a>    <span class="k">def</span><span class="w"> </span><span class="nf">from_dict</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">d</span><span class="p">):</span>
+<a id="SRToolkit.utils.grammar.constraints--__codelineno-0-17" name="SRToolkit.utils.grammar.constraints--__codelineno-0-17" href="#SRToolkit.utils.grammar.constraints--__codelineno-0-17"></a>        <span class="k">return</span> <span class="bp">cls</span><span class="p">(</span><span class="n">d</span><span class="p">[</span><span class="s2">"symbol"</span><span class="p">],</span> <span class="n">d</span><span class="p">[</span><span class="s2">"limit"</span><span class="p">])</span>
 </code></pre></div>
 <p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;from_dict&lt;/span&gt;
 
@@ -3860,71 +3929,40 @@ partial parse tree. To save the constraint with a grammar, also override <code>t
 imports the class by its saved path, so user-defined constraints load without being registered
 anywhere. Define the class at module level in an importable module, not in <code>__main__</code>, a notebook
 or a function.</p>
-<h2 id="SRToolkit.utils.grammar.constraints--dimensional-consistency">Dimensional consistency</h2>
-<p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;DimensionalConsistency&lt;/span&gt;" href="../../references/utils/grammar/constraints/#SRToolkit.utils.grammar.constraints.DimensionalConsistency">DimensionalConsistency</a> supports rules
-of three shapes. A rule's role comes from its terminals, brackets ignored:</p>
+<h3 id="SRToolkit.utils.grammar.constraints--structure">Structure</h3>
+<p>For rules about what the parts of the derivation contain,
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;aggregate&lt;/span&gt;" href="../../references/utils/grammar/constraints/#SRToolkit.utils.grammar.constraints.ExpansionContext.aggregate">ExpansionContext.aggregate</a> collects
+information from the bottom of the parse tree up to its root, as if the rule were already applied.
+This forbids subtracting something from itself:</p>
+<div class="highlight"><pre><span></span><code>&gt;&gt;&gt; from SRToolkit.utils.grammar import Grammar, Rule
+&gt;&gt;&gt; class NoSelfSubtraction(GrammarConstraint):
+...     def _text(self, rule, values):  # None: not finished, False: subtracts something from itself
+...         if False in values or ("-" in rule.rhs and None not in values and values[0] == values[1]):
+...             return False
+...         return None if None in values else (*rule.rhs, *values)
+...     def allows(self, slot, rule, global_):
+...         return slot.aggregate(rule, self._text, hole_value=None) is not False
+&gt;&gt;&gt; g = Grammar([Rule("E", ["E", "-", "E"]), Rule("E", ["x"]), Rule("E", ["y"])])
+&gt;&gt;&gt; g.add_constraint(NoSelfSubtraction())
+&gt;&gt;&gt; minus, x, y = g.rules_for("E")
+&gt;&gt;&gt; d = g.start_derivation("E")
+&gt;&gt;&gt; d.apply(minus)
+&gt;&gt;&gt; d.apply(x)
+&gt;&gt;&gt; [r.rhs for r in d.options()]
+[['E', '-', 'E'], ['y']]
+</code></pre></div>
+<h3 id="SRToolkit.utils.grammar.constraints--state">State</h3>
+<p>A constraint that must remember something the derivation does not hold, such as a random limit for
+each expression, or something expensive to compute again, can keep state. It then also overrides
+<code>initial_local</code> or <code>initial_global</code> and <code>update</code>. The state belongs to the derivation, not the
+constraint, so one instance can serve many derivations. It comes in two kinds:</p>
 <ul>
-<li>one <code>"op"</code> or <code>"fn"</code> terminal, with as many non-terminals as its unit rule accepts: that
-  unit rule;</li>
-<li>no terminals and one non-terminal (<code>E -&gt; F</code>, <code>R -&gt; ( E )</code>): the requirement passes on;</li>
-<li>one leaf terminal (a variable, named constant, <code>"const"</code> symbol, or a number: any token
-  <code>float()</code> accepts) and no non-terminals: a leaf.</li>
+<li><strong>Local</strong> state belongs to one open slot; <code>update</code> passes it from a slot to the slot's children
+  (e.g. a budget that is split between them).</li>
+<li><strong>Global</strong> state is one value for the whole derivation (e.g. the random limit).</li>
 </ul>
-<p>Any other rule, e.g. <code>E -&gt; E + C</code> or one with a terminal that is not a library symbol, bracket
-or number, raises <code>ValueError</code> naming the rule when it is a candidate in a derivation;
-<code>Grammar.generate_one</code> does not catch it.</p>
-<p>Each open slot has a required unit, or "any": the slot may take any unit, but its subtree must
-still have no conflict as <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;ConsistentUnits&lt;/span&gt;" href="../../references/utils/expression_constraints/#SRToolkit.utils.expression_constraints.ConsistentUnits">ConsistentUnits</a>
-counts them. The start slot requires the target unit. A slot with required unit <code>P</code> rejects a leaf
-whose unit is not <code>P</code>, and a rule whose result is dimensionless (<code>EXPONENT</code>, <code>DIMENSIONLESS</code>,
-<code>power(0)</code>) if <code>P</code> is not dimensionless. Every other rule fits; any rule fits an any slot. The
-children of a rule with unit rule <code>r</code> must have these units, the second one decided when it is
-expanded, from the finished first child's unit <code>U</code> (the derivation is leftmost):</p>
-<table>
-<thead>
-<tr>
-<th><code>r</code></th>
-<th>first child</th>
-<th>second child</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>SAME</code></td>
-<td><code>P</code></td>
-<td><code>U</code></td>
-</tr>
-<tr>
-<td><code>MULTIPLY</code></td>
-<td>any</td>
-<td><code>P / U</code></td>
-</tr>
-<tr>
-<td><code>DIVIDE</code></td>
-<td>any</td>
-<td><code>U / P</code></td>
-</tr>
-<tr>
-<td><code>power(k)</code></td>
-<td><code>P ** (1/k)</code>; any for <code>power(0)</code></td>
-<td></td>
-</tr>
-<tr>
-<td><code>DIMENSIONLESS</code></td>
-<td>dimensionless</td>
-<td>dimensionless</td>
-</tr>
-<tr>
-<td><code>EXPONENT</code></td>
-<td>dimensionless</td>
-<td>dimensionless</td>
-</tr>
-</tbody>
-</table>
-<p>Where <code>P</code> is any, a child given as <code>P</code>, <code>P / U</code>, <code>U / P</code> or <code>P ** (1/k)</code> is any too.
-<code>EXPONENT</code> (the <code>^</code> operator) is stricter here than in <code>ConsistentUnits</code>: a dimensional
-base raised to a number (<code>X_0 ^ 2</code>) is never generated, even though <code>ConsistentUnits</code>
-accepts it; postfix powers such as <code>^2</code> cover it.</p>
+<p><code>update</code> must return new values and never change the old ones, because
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;undo&lt;/span&gt;" href="../../references/utils/grammar/derivation/#SRToolkit.utils.grammar.derivation.Derivation.undo">Derivation.undo</a> goes back to them.</p>
 
 
 
