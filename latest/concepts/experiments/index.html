@@ -3872,7 +3872,9 @@ adapted on the first dataset listed for that path and reused by the others, with
 <code>--seed</code>, <code>--noise</code> and <code>--noise-kind</code>, each taking one or more values, as
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;jobs&lt;/span&gt;" href="../../references/experiments/experiment_grid/#SRToolkit.experiments.experiment_grid.ExperimentGrid.jobs">ExperimentGrid.jobs</a> does; a state is
 written <code>not-started</code> here, and <code>--state all</code> selects every state. In <code>progress</code>, <code>--state</code>
-chooses only the listed jobs; the counts and table cover every selected job.</p>
+chooses only the listed jobs; the counts and table cover every selected job. <code>progress</code> shows dataset
+names without the data hash at their end (<code>I.16.6_bbc1dafb</code> as <code>I.16.6</code>), and <code>--dataset</code> of both
+takes these names too.</p>
 <p>Usage errors (a missing or invalid option, <code>--force</code> without a pair) exit with status 2. Any
 other error (an unknown name or seed, an invalid grid, a failing search) ends with a traceback
 and exit status 1; a crashed job keeps its checkpoint and resumes when run again.</p>
