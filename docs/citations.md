@@ -66,6 +66,25 @@ To cite a specific version of the software, use:
     }
     ```
 
+??? quote "Šega (2026) — Variational autoencoders and their applications"
+    Šega, J. (2026). *Variacijski samokodirniki in njihova uporaba* [Variational autoencoders and
+    their applications]. Bachelor's thesis, University of Ljubljana, Faculty of Mathematics and
+    Physics. In Slovenian. Trains the HVAE of EDHiE with a target for the KL term on expressions
+    generated with SRToolkit.
+    [:material-link-variant: https://repozitorij.uni-lj.si/Dokument.php?id=247486&lang=slv](https://repozitorij.uni-lj.si/Dokument.php?id=247486&lang=slv)
+
+    ```bibtex
+    @thesis{Sega2026VAE,
+      title  = {{Variacijski samokodirniki in njihova uporaba
+                [Variational autoencoders and their applications]}},
+      author = {{\v{S}}ega, Jakob},
+      type   = {Bachelor's thesis},
+      school = {University of Ljubljana, Faculty of Mathematics and Physics},
+      year   = {2026},
+      url    = {https://repozitorij.uni-lj.si/Dokument.php?id=247486&lang=slv}
+    }
+    ```
+
 ??? quote "Morales & Ekárt (2026) — Exhaustive Canonical Skeletons Generation: A Formal Dataset for Decomposable Symbolic Regression"
     Morales, G. & Ekárt, A. (2026). *IEEE Computational Intelligence Letters*, 1–6. Uses SRToolkit
     as the infrastructure for evaluating 13 SR methods on the ExCaUS-Bench benchmark.

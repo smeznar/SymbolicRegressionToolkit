@@ -118,13 +118,12 @@ pip install git+https://github.com/smeznar/SymbolicRegressionToolkit
 - [x] Whole run history, and flexible budgets: limit runs by evaluations, scored expressions, steps or time.
 - [x] A simpler interface for approaches that propose all their candidates at once (SinglePassApproach).
 - [x] Constraints that guide approaches while they write an expression, custom constraints included.
-- [ ] More built-in approaches.
+- [x] More built-in approaches (genetic programming and DSR already added).
 - [ ] Visualisations of results and of comparisons between approaches.
 
 **Version 2.2 and later**
 
 - Differential equations (ODEs, and later PDEs), likely in version 2.2.
-- More reporting metrics, such as symbolic recovery and complexity.
 
 ## Citing SRToolkit
 

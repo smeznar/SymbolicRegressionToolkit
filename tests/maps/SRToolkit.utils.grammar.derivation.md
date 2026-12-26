@@ -80,6 +80,7 @@ constraint sees and the constraint scope are covered in `tests/utils/grammar/tes
 
 **Behaviour**
 - Picks among allowed rules by weight; rejected and weight-0 rules never. → `sample_follows_weights_of_allowed_rules`
+- The same seed picks the same rules as NumPy's `choice` with the weights. → `sample_draws_as_numpy_choice`
 
 **Raises**
 - DerivationError: no allowed rule is left. → `failures_raise_derivation_error[sample-no-options]`

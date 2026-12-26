@@ -20,11 +20,19 @@ pytest.importorskip("pymoo")
 
 
 from SRToolkit.approaches.approach import Candidate  # noqa: E402
-from SRToolkit.approaches.EDHiE import EDHiE, _LICrossover  # noqa: E402
+from SRToolkit.approaches.EDHiE import EDHiE, _create_batch, _LICrossover  # noqa: E402
 from SRToolkit.dataset.background_knowledge import BackgroundKnowledge  # noqa: E402
 from SRToolkit.evaluation import Evaluator  # noqa: E402
 from SRToolkit.evaluation.results import Results  # noqa: E402
-from SRToolkit.utils.expression_constraints import MaxConstants, MaxTreeSize, RequiredVariables  # noqa: E402
+from SRToolkit.utils.expression import Expression  # noqa: E402
+from SRToolkit.utils.expression_constraints import (  # noqa: E402
+    CheckResult,
+    ExpressionConstraint,
+    MaxConstants,
+    MaxTreeSize,
+    NoNesting,
+    RequiredVariables,
+)
 from SRToolkit.utils.expression_tree import tokens_to_tree  # noqa: E402
 from SRToolkit.utils.grammar.grammar import Grammar, Rule  # noqa: E402
 from SRToolkit.utils.settings import Settings  # noqa: E402
@@ -229,6 +237,27 @@ def test_adapt_trains_with_exactly_batch_size_expressions():
     assert not _same_weights(one_epoch, two_epochs)
 
 
+@pytest.mark.parametrize("capacity", [2.0, 6.0])
+def test_kl_capacity_is_the_kl_after_training(capacity):
+    """The KL of the training expressions ends close to kl_capacity. (clause)"""
+    lib = _lib()
+    approach = _tiny(num_expressions=320, epochs=15, training_seed=0, kl_capacity=capacity)
+    approach.adapt(_X, BackgroundKnowledge(lib), ())
+    random.seed(0)  # training_expressions draws from the global random states
+    np.random.seed(0)
+    trees = [tokens_to_tree(expr, lib) for expr in approach.training_expressions(BackgroundKnowledge(lib), ())]
+    mu, logvar = approach.model.encode(_create_batch(trees, lib.symbols2index()))
+    kl = -0.5 * (1 + logvar - mu**2 - logvar.exp()).sum(dim=1).mean()
+    assert kl.item() == pytest.approx(capacity, rel=0.2)
+
+
+@pytest.mark.parametrize("settings, unused", [({}, False), ({"kl_capacity": 2.0}, True)], ids=["none", "capacity"])
+def test_max_beta_matters_only_without_kl_capacity(settings, unused):
+    """max_beta changes the training, but not with kl_capacity. (clause)"""
+    small, large = (_trained_weights(_X, training_seed=1, epochs=2, max_beta=b, **settings) for b in (0.01, 1.0))
+    assert _same_weights(small, large) == unused
+
+
 @pytest.mark.parametrize(
     "verbose",
     [
@@ -294,14 +323,14 @@ def test_adapt_replaces_the_model(tiny_hvae_weights, trained_model):
     assert not _same_weights(loaded.model.state_dict(), trained_model.state_dict())
 
 
-def _evaluator(**kwargs):
+def _evaluator(required_constraints=(MaxTreeSize(7),), **kwargs):
     return Evaluator(
         _X,
         _X[:, 0],
         symbol_library=_lib(),
         budget=30,
         success_threshold=-1,
-        required_constraints=[MaxTreeSize(7)],
+        required_constraints=required_constraints,
         **kwargs,
     )
 
@@ -325,9 +354,10 @@ def test_training_seed_is_keyword_only():
 
 
 def test_dict_round_trip_keeps_settings():
-    """from_dict(to_dict()) keeps max_training_skips, the seed and the name. (clause)"""
-    approach = _tiny(max_training_skips=7, training_seed=3, name="hvae-a")
+    """from_dict(to_dict()) keeps max_training_skips, the seed, the decoding, the capacity and the name. (clause)"""
+    approach = _tiny(max_training_skips=7, training_seed=3, constrained_decoding=False, kl_capacity=12.5, name="hvae-a")
     rebuilt = EDHiE.from_dict(json.loads(json.dumps(approach.to_dict())))
+    assert (rebuilt.constrained_decoding, rebuilt.kl_capacity) == (False, 12.5)
     assert (rebuilt.max_training_skips, rebuilt.training_seed, rebuilt.name) == (7, 3, "hvae-a")
 
 
@@ -398,6 +428,9 @@ def test_ask_proposes_evaluated_and_repeated_expressions_as_lookups(trained_mode
         ),
         pytest.param(lambda missing: _tiny(batch_size=0), ValueError, "batch_size", id="batch-0"),
         pytest.param(lambda missing: _tiny(epochs=0), ValueError, "epochs", id="epochs-0"),
+        pytest.param(lambda missing: _tiny(kl_capacity=0), ValueError, "kl_capacity", id="capacity-0"),
+        pytest.param(lambda missing: _tiny(kl_capacity=float("nan")), ValueError, "kl_capacity", id="capacity-nan"),
+        pytest.param(lambda missing: _tiny(kl_capacity=float("inf")), ValueError, "kl_capacity", id="capacity-inf"),
         pytest.param(
             lambda missing: _tiny(max_expression_length=0),
             ValueError,
@@ -441,7 +474,9 @@ def test_repeats_within_a_generation_use_the_stored_form(trained_model, monkeypa
         _evaluator(settings=Settings(evaluator={"canonicalise_constants": canonicalise})),
     )
     exprs = [["C_0", "*", "X_0", "+", "C_0"], ["C_1", "*", "X_0", "+", "C_1"]]
-    monkeypatch.setattr(trained_model, "decode", lambda z, max_nodes: [tokens_to_tree(e, _lib()) for e in exprs])
+    monkeypatch.setattr(
+        trained_model, "decode", lambda z, max_nodes, constraints: [tokens_to_tree(e, _lib()) for e in exprs]
+    )
     assert _skips(approach.ask(se, approach.start(se, seed=0))) == expected
 
 
@@ -755,6 +790,147 @@ def test_load_adapted_state_does_not_run_pickled_code(tmp_path):
 
 
 # _LICrossover is private but has its own contract, hard to observe through ask (Phase 3 rule).
+def test_encoding_does_not_depend_on_the_batch(trained_model):
+    """A tree has the same encoding alone and among trees of other shapes. (implied)"""
+    lib = _lib()
+    exprs = [["X_0"], ["X_0", "*", "X_1", "+", "C"], ["C", "*", "(", "X_0", "+", "X_1", "*", "X_0", ")"]]
+    trees = [tokens_to_tree(expr, lib) for expr in exprs]
+    together = torch.stack(trained_model.encode(_create_batch(trees, lib.symbols2index())), dim=1)
+    for tree, encoding in zip(trees, together):
+        alone = torch.stack(trained_model.encode(_create_batch([tree], lib.symbols2index())), dim=1)[0]
+        torch.testing.assert_close(alone, encoding)
+
+
+def test_training_and_search_decode_alike(trained_model):
+    """The logits used in training are largest for the symbols the search decodes. (implied)"""
+    z = 3 * torch.randn(200, 8, generator=torch.Generator().manual_seed(0))
+    decoded = [(row, tree) for row, tree in zip(z, trained_model.decode(z, 10)) if tree is not None]
+    trees = [tree for _, tree in decoded]
+    assert len({tuple(tree.to_list(_lib())) for tree in trees}) > 5  # trees of several shapes
+    batch = _create_batch(trees, _lib().symbols2index())
+    logits = trained_model.decoder(torch.stack([row for row, _ in decoded]), batch)
+    assert torch.equal(logits.argmax(dim=1), torch.cat([level.symbols for level in batch]))
+
+
+class _VariableOnTheLeft(ExpressionConstraint):
+    """The left operand of every ``+`` and ``*`` is a variable. It has no ``partial_check``."""
+
+    def pre_check(self, expr):
+        return CheckResult(passed=self._holds(expr.tree))
+
+    def _holds(self, node):
+        if node.left is None:
+            return True
+        return node.left.symbol in ("X_0", "X_1") and self._holds(node.right)
+
+
+class _GuidingVariableOnTheLeft(_VariableOnTheLeft):
+    def partial_check(self, partial):
+        return CheckResult(passed=partial.aggregate(_left_variable, "?") is not False)
+
+
+def _left_variable(symbol, operands):
+    # False: broken; otherwise the symbol at the top.
+    broken = False in operands or (operands and operands[0] not in ("?", "X_0", "X_1"))
+    return False if broken else symbol
+
+
+_LATENT = 3 * torch.randn(200, 8, generator=torch.Generator().manual_seed(0))
+
+
+def _decode(model, constraints=()):
+    lib = _lib()
+    trees = model.decode(_LATENT, 10, [_set_up(c, lib) for c in constraints])
+    return [None if tree is None else Expression.from_tree(tree, lib) for tree in trees]
+
+
+def _tokens(exprs):
+    return [None if expr is None else tuple(expr.tokens) for expr in exprs]
+
+
+@pytest.mark.parametrize(
+    "constraints",
+    [
+        [MaxTreeSize(5), RequiredVariables(max_size=5)],
+        [NoNesting(["*"]), MaxTreeSize(7)],
+        [_GuidingVariableOnTheLeft(), MaxTreeSize(7)],
+    ],
+    ids=["size-and-variables", "nesting", "custom"],
+)
+def test_constrained_decoding_changes_only_broken_expressions(trained_model, constraints):
+    """Constraints with a partial_check hold; valid expressions stay as they were. (clause)"""
+    free, constrained = _decode(trained_model), _decode(trained_model, constraints)
+
+    def valid(expr):
+        return expr is not None and all(c.pre_check(expr).passed for c in constraints)
+
+    assert 0 < sum(map(valid, free)) < len(free)  # precondition: some are broken
+    assert all(map(valid, constrained))
+    kept = [(a, b) for a, b, v in zip(_tokens(free), _tokens(constrained), map(valid, free)) if v]
+    assert all(a == b for a, b in kept)
+
+
+@pytest.mark.parametrize(
+    "constraint, guides", [(_GuidingVariableOnTheLeft, True), (_VariableOnTheLeft, False)], ids=["with", "without"]
+)
+def test_guidance_needs_a_partial_check(tiny_hvae_weights, constraint, guides):
+    """By default constraints with a partial_check guide ask, others only reject. (clause)"""
+    guided, unguided = (
+        approach.ask(se, approach.start(se, seed=0))
+        for approach, se in [
+            (_tiny(weights_path=str(tiny_hvae_weights), **settings), _evaluator([constraint()]))
+            for settings in ({}, {"constrained_decoding": False})
+        ]
+    )
+    assert "rejected" in _skips(unguided)  # precondition: some break it without guidance
+    assert ("rejected" not in _skips(guided)) == guides
+    assert (_proposals(guided) != _proposals(unguided)) == guides
+
+
+def _is_one_variable(tokens):
+    return tokens in (("X_0",), ("X_1",))
+
+
+def _has_both_variables_and_no_constant(tokens):
+    return tokens is None or ({"X_0", "X_1"} <= set(tokens) and "C" not in tokens)
+
+
+@pytest.mark.parametrize(
+    "constraints, holds",
+    [
+        ([MaxTreeSize(1), RequiredVariables(), MaxConstants(0)], _is_one_variable),
+        ([RequiredVariables(), MaxTreeSize(1), MaxConstants(0)], _has_both_variables_and_no_constant),
+    ],
+    ids=["size-first", "variables-first"],
+)
+def test_constraint_that_leaves_no_symbol_gives_way(trained_model, constraints, holds):
+    """Of contradicting constraints the first holds, the rest still guide. (clause)"""
+    # Decided: earlier constraints win. One symbol cannot be both variables, so one of the two gives way.
+    decoded = _tokens(_decode(trained_model, constraints))
+    assert any(tokens is not None for tokens in decoded)  # precondition: None is a tree over the length limit
+    assert all(map(holds, decoded))
+
+
+@pytest.mark.parametrize("constrained", [True, False], ids=["on", "off"])
+def test_every_decoding_of_the_search_follows_the_constraints(trained_model, monkeypatch, constrained):
+    """ask and the mutation follow the required constraints, also after a resume. (detail)"""
+    # Decided: the mutation is guided like ask; advisory constraints never guide.
+    approach, seen = _stepper(trained_model, constrained_decoding=constrained), []
+    se = _evaluator(advisory_constraints=[MaxConstants(0)])
+    decode = trained_model.decode
+    monkeypatch.setattr(
+        trained_model,
+        "decode",
+        lambda z, n, constraints: seen.append(list(constraints)) or decode(z, n, constraints),
+    )
+    state = approach.start(se, seed=0)
+    _one_generation(approach, se, state)
+    resumed = approach.load_search_state(approach.dump_search_state(state))
+    approach.ask(se, resumed)
+    # Three decodings: the first generation, then the mutation and ask of the second.
+    assert seen == [list(se.required_constraints) if constrained else []] * 3
+
+
 def _crossover(first, second):
     """Children of 3 matings of two parents with 4 latent dimensions."""
     np.random.seed(0)

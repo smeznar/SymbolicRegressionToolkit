@@ -151,8 +151,16 @@ initial population and its mutation.
 
 - *Crossover* draws a separate mixing weight for every latent dimension; the original draws one per
   pair of parents.
+- *Constraints* of the task guide the decoding: every position gets the most likely symbol that the
+  required constraints allow, custom ones included.
+  `constrained_decoding=False` turns this off, as in the original.
 - *The KL weight* in training rises to 0.035, as in the original's training script. The original's
   `EDHiE` function raises it to 1, because it passes `verbose` in the place of `max_beta`.
+
+*Optional:* `kl_capacity` trains the HVAE with a rising target for the KL term instead of a rising weight,
+as in Šega (2026), listed under [publications using SRToolkit][cite-using-srtoolkit]. In the thesis this
+controls how much the latent space keeps about each expression; its effect on the search has not been
+compared yet.
 
 ??? note "Implementation differences"
     - Decoded expressions are limited to `max_expression_length` symbols, brackets not counted. The original limits only the

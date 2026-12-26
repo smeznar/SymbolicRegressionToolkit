@@ -17,9 +17,11 @@ another rule, take back steps with [undo][SRToolkit.utils.grammar.derivation.Der
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from itertools import accumulate
 from typing import Any
 
 import numpy as np
@@ -295,9 +297,10 @@ class Derivation:
                 f"No allowed rule of positive weight for '{self._frames[-1].node.symbol}' (dead end)."
             )
 
-        weights = np.array([float(r.weight) for r in candidates])
+        # Draws as src.choice(len(candidates), p=...) does, without its slow checks of p.
         src = np.random if rng is None else rng
-        self.apply(candidates[src.choice(len(candidates), p=weights / weights.sum())])
+        cumulative = list(accumulate(float(r.weight) for r in candidates))
+        self.apply(candidates[bisect_right([c / cumulative[-1] for c in cumulative], src.random())])
 
     def generate(self, max_steps: int = 1000, rng: np.random.Generator | None = None) -> list[str]:
         """Complete the derivation by repeated [sample][SRToolkit.utils.grammar.derivation.Derivation.sample] and return its tokens.

@@ -18,6 +18,11 @@ skipped, and of a budget's counts only ``generated`` includes them. Unless the b
 ``generated`` or ``steps``, a search that keeps decoding the same expressions can therefore end on the
 evaluator's ``max_consecutive_skips`` instead of on the budget.
 
+The task's required constraints guide the decoding: every position gets the most likely symbol that
+they allow, so an expression that satisfies them anyway stays the same. This also works with a loaded
+HVAE. A decoded expression can still break a constraint, e.g. one without a ``partial_check`` (see
+[SRToolkit.utils.expression_constraints][]), or one that no symbol could satisfy at some position.
+
 ``training_seed`` makes training reproducible and the run's seed makes the search reproducible. A
 stopped run resumes only with the same HVAE, bit for bit: load it from a file, or train it again
 with the same ``training_seed`` on the same device and PyTorch version.
@@ -30,17 +35,18 @@ Requires the optional ``approaches`` extra (PyTorch and pymoo)::
 """
 
 import hashlib
+import math
 import pickle
 import random
 import warnings
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, NamedTuple
 
 from tqdm import tqdm
 
 from SRToolkit.evaluation import Evaluator
-from SRToolkit.utils import Expression, Node, SymbolLibrary, generate_n_expressions, tokens_to_tree
+from SRToolkit.utils import Expression, Node, PartialExpression, SymbolLibrary, generate_n_expressions, tokens_to_tree
 from SRToolkit.utils.expression_constraints import ExpressionConstraint
 
 from . import _INSTALL_HINT
@@ -63,7 +69,6 @@ try:
     from pymoo.core.problem import Problem
     from pymoo.core.sampling import Sampling
     from pymoo.core.termination import NoTermination
-    from torch.nn import CrossEntropyLoss
     from torch.optim import Adam
     from torch.utils.data import Dataset, Sampler
 except ImportError as error:
@@ -97,7 +102,8 @@ class EDHiE(Approach):
             ``False`` keeps repeats, so likely expressions weigh more.
         epochs: Number of HVAE training epochs.
         batch_size: HVAE training batch size.
-        max_beta: Largest KL weight of the annealing schedule (regularisation strength).
+        max_beta: Largest KL weight of the annealing schedule (regularisation strength). Not used with
+            ``kl_capacity``.
         population_size: GA population size.
         weights_path: File written by [save_adapted_state][SRToolkit.approaches.EDHiE.EDHiE.save_adapted_state];
             the HVAE is loaded from it here and used for every task instead of training. It must
@@ -106,6 +112,14 @@ class EDHiE(Approach):
         max_training_skips: Limit on consecutive rejected or repeated samples while sampling the
             training expressions; the search's limit is ``evaluator.max_consecutive_skips``.
         training_seed: Seed for ``adapt``, or ``None`` for unseeded.
+        constrained_decoding: Let the task's required constraints guide the decoding (see the
+            [module overview][SRToolkit.approaches.EDHiE]). ``False`` decodes without them.
+        kl_capacity: Average KL divergence per expression, summed over the latent dimensions, that the
+            HVAE should reach by the end of training; larger values keep more information about each
+            expression. ``None`` trains with ``max_beta`` instead.
+            [Šega (2026)][cite-using-srtoolkit] suggests ``0.224 * V**0.35 * L**1.4`` for ``V``
+            variables and at most ``L`` symbols (fitted for 2-6 variables, 10-25 symbols and
+            ``latent_size=48``).
         name: Name of the approach (see [Approach][SRToolkit.approaches.approach.Approach]).
 
     Attributes:
@@ -115,7 +129,7 @@ class EDHiE(Approach):
     Raises:
         ValueError: If ``latent_size``, ``population_size``, ``batch_size``, ``epochs`` or
             ``max_expression_length`` is not positive, ``num_expressions`` is below ``batch_size``,
-            or ``max_training_skips`` is below 1.
+            ``max_training_skips`` is below 1, or ``kl_capacity`` is not positive.
         FileNotFoundError: If ``weights_path`` does not exist.
 
     See Also:
@@ -151,6 +165,8 @@ class EDHiE(Approach):
         max_training_skips: int = 10000,
         *,
         training_seed: int | None = None,
+        constrained_decoding: bool = True,
+        kl_capacity: float | None = None,
         name: str = "EDHiE",
     ) -> None:
         super().__init__(name)
@@ -170,6 +186,8 @@ class EDHiE(Approach):
                 f"[EDHiE] num_expressions ({num_expressions}) must be at least batch_size ({batch_size}): "
                 "training runs on full batches only."
             )
+        if kl_capacity is not None and not 0 < kl_capacity < math.inf:
+            raise ValueError(f"[EDHiE] kl_capacity must be positive and finite, got {kl_capacity}.")
         self.latent_size = latent_size
         self.num_expressions = num_expressions
         self.max_expression_length = max_expression_length
@@ -182,6 +200,8 @@ class EDHiE(Approach):
         self.verbose = verbose
         self.max_training_skips = max_training_skips
         self.training_seed = training_seed
+        self.constrained_decoding = constrained_decoding
+        self.kl_capacity = kl_capacity
 
         self.model: _HVAE | None = None
         self._pretrained = weights_path is not None
@@ -235,6 +255,7 @@ class EDHiE(Approach):
                 epochs=self.epochs,
                 batch_size=self.batch_size,
                 max_beta=self.max_beta,
+                kl_capacity=self.kl_capacity,
                 max_nodes=self.max_expression_length,
                 verbose=self.verbose,
             )
@@ -402,14 +423,15 @@ class EDHiE(Approach):
     def ask(self, evaluator: Evaluator, state: _GASearch) -> list[Candidate | list[str] | Expression | None]:
         """Decode the next generation and propose one entry per individual, in order.
 
-        See [ask][SRToolkit.approaches.approach.Approach.ask]. Each individual is proposed as the first of
-        these that applies:
+        See [ask][SRToolkit.approaches.approach.Approach.ask]. With ``constrained_decoding``, the
+        required constraints of ``evaluator`` guide the decoding. Each individual is proposed as the
+        first of these that applies:
 
-        1. ``None`` if it decodes to no tree or to more than ``max_expression_length`` symbols;
+        1. ``None`` if it decodes to more than ``max_expression_length`` symbols;
         2. a skip ``"evaluated"`` if its expression was evaluated before or proposed for evaluation
            earlier in this generation (compared by
            [stored_tokens][SRToolkit.evaluation.evaluator.Evaluator.stored_tokens]);
-        3. a skip ``"rejected"`` if it fails a pre-check of a required constraint;
+        3. a skip ``"rejected"`` if it still fails a pre-check of a required constraint;
         4. its expression, to be evaluated (also if it fails only a post-check, which needs a scored
            model).
 
@@ -421,10 +443,11 @@ class EDHiE(Approach):
             One entry per individual; never empty.
         """
         assert self.model is not None  # checked by start and load_search_state
+        constraints = evaluator.required_constraints if self.constrained_decoding else ()
+        state.ga.problem.constraints = constraints  # for the mutation, which decodes too
         state.pending = state.ga.ask()
         X = state.pending.get("X")
-        device = next(self.model.parameters()).device
-        trees = self.model.decode(torch.tensor(X, device=device, dtype=torch.float32), self.max_expression_length)
+        trees = self.model.decode(torch.tensor(X, dtype=torch.float32), self.max_expression_length, constraints)
         candidates: list[Candidate | list[str] | Expression | None] = []
         evaluated: set[tuple[str, ...]] = set()  # stored forms of the expressions proposed for evaluation
         for tree in trees:
@@ -532,135 +555,35 @@ class EDHiE(Approach):
         return ga
 
 
-class _BatchedNode:
-    """Batch of expression trees stored level by level; ``""`` marks an absent node."""
+class _Level(NamedTuple):
+    """The nodes at one depth of a batch of trees, one entry per node."""
 
-    def __init__(self, symbol2index: dict[str, int], size: int = 0, trees: list[Node | None] | None = None):
-        self.symbols: list[str] = ["" for _ in range(size)]  # For when a new leaf node is added
-        self.left: _BatchedNode | None = None
-        self.right: _BatchedNode | None = None
-        self.symbol2index: dict[str, int] = symbol2index
-        self.mask: torch.Tensor | None = None
-        self.target: torch.Tensor | None = None
-        self.target_indices: torch.Tensor | None = None
-        self.prediction: torch.Tensor | None = None
+    symbols: torch.Tensor  # index of the node's symbol
+    left: torch.Tensor  # position of the left child in the next level; -1 if there is none
+    right: torch.Tensor  # the same for the right child
+    parents: torch.Tensor  # position of the node in all left, then all right operands of the level above
 
-        if trees is not None:
-            for tree in trees:
-                self.add_tree(tree)
 
-    def add_tree(self, tree: Node | None = None) -> None:
-        """Append one tree, or an empty slot if ``tree`` is ``None``."""
-        # Add an empty subtree to the batch. This is used to pad the batch so that it
-        # has the same number of symbols in each node.
-        if tree is None:
-            self.symbols.append("")
-
-            # Recursively fill subtrees if they exist
-            if self.left is not None:
-                self.left.add_tree()
-            if self.right is not None:
-                self.right.add_tree()
-        # Add the given subtree to the batch
-        else:
-            self.symbols.append(tree.symbol)
-
-            # Add the left subtree
-            if isinstance(self.left, _BatchedNode) and isinstance(tree.left, Node):
-                self.left.add_tree(tree.left)
-            # Add the empty subtree to the right batched node
-            elif isinstance(self.left, _BatchedNode):
-                self.left.add_tree()
-            # Add new batched nodes to the left
-            elif isinstance(tree.left, Node):
-                self.left = _BatchedNode(self.symbol2index, size=len(self.symbols) - 1)
-                self.left.add_tree(tree.left)
-
-            # Add the right subtree
-            if isinstance(self.right, _BatchedNode) and isinstance(tree.right, Node):
-                self.right.add_tree(tree.right)
-            # Add the empty subtree to the right batched node
-            elif isinstance(self.right, _BatchedNode):
-                self.right.add_tree()
-            # Add the new batched node to the right
-            elif isinstance(tree.right, Node):
-                self.right = _BatchedNode(self.symbol2index, size=len(self.symbols) - 1)
-                self.right.add_tree(tree.right)
-
-    def create_target(self) -> None:
-        """Build the one-hot targets, target indices (``-1`` for empty) and masks, recursively."""
-        target = torch.zeros((len(self.symbols), len(self.symbol2index)))
-        mask = torch.ones(len(self.symbols))
-        target_indices = torch.full((len(self.symbols),), -1, dtype=torch.long)
-
-        for i, s in enumerate(self.symbols):
-            if s == "":
-                mask[i] = 0
-            else:
-                target[i, self.symbol2index[s]] = 1
-                target_indices[i] = self.symbol2index[s]
-
-        self.mask = mask
-        self.target = target
-        self.target_indices = target_indices
-
-        if self.left is not None:
-            self.left.create_target()
-        if self.right is not None:
-            self.right.create_target()
-
-    def to_expr_list(self) -> list[Node | None]:
-        """Return one tree per batch slot (``None`` for empty slots)."""
-        return [self.get_expr_at_idx(i) for i in range(len(self.symbols))]
-
-    def get_expr_at_idx(self, idx: int) -> Node | None:
-        """Return the tree in batch slot ``idx``, or ``None`` if it is empty."""
-        symbol = self.symbols[idx]
-        if symbol == "":
-            return None
-
-        left = self.left.get_expr_at_idx(idx) if isinstance(self.left, _BatchedNode) else None
-        right = self.right.get_expr_at_idx(idx) if isinstance(self.right, _BatchedNode) else None
-
-        return Node(symbol, left=left, right=right)
-
-    def get_prediction(self) -> torch.Tensor:
-        """Return the decoder logits of all nodes in infix order, shape ``(batch, vocab, n_nodes)``."""
-        predictions = self.get_prediction_rec()
-        return torch.stack(predictions, dim=2)
-
-    def get_prediction_rec(self) -> list[torch.Tensor]:
-        """Return the logits of this subtree's nodes in infix order."""
-        assert self.prediction is not None  # set on every node by _Decoder.forward
-        reps = []
-        if isinstance(self.left, _BatchedNode):
-            reps += self.left.get_prediction_rec()
-
-        reps.append(self.prediction)
-
-        if isinstance(self.right, _BatchedNode):
-            reps += self.right.get_prediction_rec()
-
-        return reps
-
-    def get_target(self) -> torch.Tensor:
-        """Return the target indices of all nodes in infix order, shape ``(batch, n_nodes)``."""
-        targets = self.get_target_rec()
-        return torch.stack(targets, dim=1)
-
-    def get_target_rec(self) -> list[torch.Tensor]:
-        """Return the target indices of this subtree's nodes in infix order."""
-        assert self.target_indices is not None  # set by _create_batch
-        reps = []
-        if isinstance(self.left, _BatchedNode):
-            reps += self.left.get_target_rec()
-
-        reps.append(self.target_indices)
-
-        if isinstance(self.right, _BatchedNode):
-            reps += self.right.get_target_rec()
-
-        return reps
+def _create_batch(trees: list[Node], symbol2index: dict[str, int]) -> list[_Level]:
+    """Pack trees into levels, from the roots down, so the HVAE processes all nodes of one depth at once."""
+    levels = []
+    nodes, parents = trees, list(range(len(trees)))
+    while nodes:
+        children: list[Node] = []
+        child_parents: list[int] = []
+        positions: tuple[list[int], list[int]] = ([], [])
+        for i, node in enumerate(nodes):
+            for side, child in enumerate((node.left, node.right)):
+                if child is None:
+                    positions[side].append(-1)
+                else:
+                    positions[side].append(len(children))
+                    children.append(child)
+                    child_parents.append(i + side * len(nodes))
+        symbols = [symbol2index[node.symbol] for node in nodes]
+        levels.append(_Level(*(torch.tensor(column) for column in (symbols, *positions, parents))))
+        nodes, parents = children, child_parents
+    return levels
 
 
 class _HVAE(nn.Module):
@@ -682,12 +605,11 @@ class _HVAE(nn.Module):
         self.encoder = _Encoder(input_size, hidden_size, output_size)
         self.decoder = _Decoder(output_size, hidden_size, input_size, symbol_library, max_height)
 
-    def forward(self, tree: _BatchedNode) -> tuple[torch.Tensor, torch.Tensor, _BatchedNode]:
-        """Encode, sample a latent vector and decode with teacher forcing; return ``(mu, logvar, tree)``."""
-        mu, logvar = self.encoder(tree)
+    def forward(self, batch: list[_Level]) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Encode, sample a latent vector and decode with teacher forcing; return ``(mu, logvar, logits)``."""
+        mu, logvar = self.encoder(batch)
         z = self.sample(mu, logvar)
-        out = self.decoder(z, tree)
-        return mu, logvar, out
+        return mu, logvar, self.decoder(z, batch)
 
     def sample(self, mu: torch.Tensor, logvar: torch.Tensor) -> torch.Tensor:
         """Draw a latent sample with the reparameterisation trick."""
@@ -695,18 +617,20 @@ class _HVAE(nn.Module):
         std = torch.exp(logvar / 2.0)
         return mu + eps * std
 
-    def encode(self, tree: _BatchedNode) -> tuple[torch.Tensor, torch.Tensor]:
+    def encode(self, batch: list[_Level]) -> tuple[torch.Tensor, torch.Tensor]:
         """Return the posterior mean and log-variance of a batch of trees."""
-        mu, logvar = self.encoder(tree)
-        return mu, logvar
+        return self.encoder(batch)
 
-    def decode(self, z: torch.Tensor, max_nodes: int) -> list[Node | None]:
+    def decode(
+        self, z: torch.Tensor, max_nodes: int, constraints: Sequence[ExpressionConstraint] = ()
+    ) -> list[Node | None]:
         """Decode latent vectors of shape ``(batch, latent_size)`` to one tree per row (``None`` over ``max_nodes``)."""
-        return self.decoder.decode(z, max_nodes)
+        guides = [c for c in constraints if type(c).partial_check is not ExpressionConstraint.partial_check]
+        return self.decoder.decode(z, max_nodes, guides)
 
 
 class _Encoder(nn.Module):
-    """Tree-recursive GRU encoder from a batch of trees to posterior ``(mu, logvar)``."""
+    """Bottom-up GRU encoder from a batch of trees to posterior ``(mu, logvar)``."""
 
     def __init__(self, input_size: int, hidden_size: int, output_size: int):
         super().__init__()
@@ -718,33 +642,19 @@ class _Encoder(nn.Module):
         torch.nn.init.xavier_uniform_(self.mu.weight)
         torch.nn.init.xavier_uniform_(self.logvar.weight)
 
-    def forward(self, tree: _BatchedNode) -> tuple[torch.Tensor, torch.Tensor]:
+    def forward(self, batch: list[_Level]) -> tuple[torch.Tensor, torch.Tensor]:
         """Return the posterior ``(mu, logvar)``, each of shape ``(batch, latent_size)``."""
-        tree_encoding = self.recursive_forward(tree)
-        mu = self.mu(tree_encoding)
-        logvar = self.logvar(tree_encoding)
-        return mu, logvar
-
-    def recursive_forward(self, tree: _BatchedNode) -> torch.Tensor:
-        """Encode a subtree bottom-up and return its hidden state."""
-        if isinstance(tree.left, _BatchedNode):
-            h_left = self.recursive_forward(tree.left)
-        else:
-            # target and mask are set on every node by _create_batch.
-            h_left = torch.zeros(len(tree.symbols), self.hidden_size, device=tree.target.device)  # type: ignore[union-attr]
-
-        if isinstance(tree.right, _BatchedNode):
-            h_right = self.recursive_forward(tree.right)
-        else:
-            h_right = torch.zeros(len(tree.symbols), self.hidden_size, device=tree.target.device)  # type: ignore[union-attr]
-
-        hidden = self.gru(tree.target, h_left, h_right)
-        hidden = hidden.mul(tree.mask[:, None])  # type: ignore[index]
-        return hidden
+        missing = torch.zeros(1, self.hidden_size)  # hidden state of a missing child, at position -1
+        hidden = missing
+        for level in reversed(batch):
+            x = F.one_hot(level.symbols, self.gru.wir.in_features).float()
+            hidden = torch.cat([self.gru(x, hidden[level.left], hidden[level.right]), missing])
+        roots = hidden[:-1]
+        return self.mu(roots), self.logvar(roots)
 
 
 class _Decoder(nn.Module):
-    """Tree-recursive GRU decoder from latent vectors to expression trees."""
+    """Top-down GRU decoder from latent vectors to expression trees."""
 
     leaf_symbols_mask: torch.Tensor
 
@@ -761,96 +671,100 @@ class _Decoder(nn.Module):
         self.symbol_library = symbol_library
         self.symbol2index = symbol_library.symbols2index()
         self.index2symbol = {i: s for s, i in self.symbol2index.items()}
-        leaf_symbols_mask = torch.zeros(len(self.symbol2index))
-        for s, i in self.symbol2index.items():
-            if self.symbol_library[s].type in ["var", "const", "lit"]:
-                leaf_symbols_mask[i] = 1
-        self.register_buffer("leaf_symbols_mask", leaf_symbols_mask)
+        types = [symbol_library[self.index2symbol[i]].type for i in range(len(self.index2symbol))]
+        self.arity = torch.tensor([{"op": 2, "fn": 1}.get(t, 0) for t in types])
+        self.register_buffer("leaf_symbols_mask", (self.arity == 0).float())
 
         torch.nn.init.xavier_uniform_(self.z2h.weight)
         torch.nn.init.xavier_uniform_(self.h2o.weight)
 
-    def forward(self, z: torch.Tensor, tree: _BatchedNode) -> _BatchedNode:
-        """Write teacher-forced logits into each node of ``tree`` and return it (training)."""
+    def forward(self, z: torch.Tensor, batch: list[_Level]) -> torch.Tensor:
+        """Return the teacher-forced logits of all nodes, level by level, shape ``(n_nodes, vocab)``."""
         hidden = self.z2h(z)
-        self.recursive_forward(hidden, tree)
-        return tree
+        logits = [self.h2o(hidden)]
+        for level in batch[1:]:
+            hidden = torch.cat(self.gru(F.softmax(logits[-1], dim=1), hidden))[level.parents]
+            logits.append(self.h2o(hidden))
+        return torch.cat(logits)
 
-    def recursive_forward(self, hidden: torch.Tensor, tree: _BatchedNode) -> None:  # type: ignore[override]
-        """Write teacher-forced logits into a subtree."""
-        prediction = self.h2o(hidden)
-        tree.prediction = prediction
-        symbol_probs = F.softmax(prediction, dim=1)
-        # Only operators have a right child, and every node with children has a left one.
-        if tree.left is not None:
-            left, right = self.gru(symbol_probs, hidden)
-            self.recursive_forward(left, tree.left)
-            if tree.right is not None:
-                self.recursive_forward(right, tree.right)
-
-    def decode(self, z: torch.Tensor, max_nodes: int) -> list[Node | None]:
+    @torch.no_grad()
+    def decode(
+        self, z: torch.Tensor, max_nodes: int, constraints: Sequence[ExpressionConstraint] = ()
+    ) -> list[Node | None]:
         """Decode latent vectors greedily to one tree per row; ``None`` for trees over ``max_nodes`` nodes."""
-        with torch.no_grad():
-            mask = torch.ones(z.size(0)).bool()
-            nodes = torch.zeros(z.size(0), dtype=torch.long)  # nodes decoded so far, per row
-            batch = self.recursive_decode(self.z2h(z), mask, nodes, max_nodes)
-            trees = batch.to_expr_list()
-            return [None if n > max_nodes else tree for tree, n in zip(trees, nodes.tolist())]
-
-    def recursive_decode(
-        self, hidden: torch.Tensor, mask: torch.Tensor, nodes: torch.Tensor, max_nodes: int, height: int = 0
-    ) -> _BatchedNode:
-        """Decode hidden states into a batched subtree, forcing leaves at ``max_height``.
-
-        Counts the nodes of each row in ``nodes`` and stops expanding a row once it has more than
-        ``max_nodes``, so an untrained decoder cannot build huge trees.
-
-        Returns:
-            The decoded subtrees, one row per row of ``hidden``.
-        """
-        prediction = F.softmax(self.h2o(hidden), dim=1)
-        symbols, left_mask, right_mask = self.sample_symbol(prediction, mask, height)
-        nodes += mask
-        left_mask &= nodes <= max_nodes
-        right_mask &= nodes <= max_nodes
-        # Only operators have a right child, and every node with children has a left one.
-        l_tree = r_tree = None
-        if torch.any(left_mask):
-            left, right = self.gru(prediction, hidden)
-            l_tree = self.recursive_decode(left, left_mask, nodes, max_nodes, height + 1)
-            if torch.any(right_mask):
-                r_tree = self.recursive_decode(right, right_mask, nodes, max_nodes, height + 1)
-
-        node = _BatchedNode(self.symbol2index)
-        node.symbols = symbols
-        node.left = l_tree
-        node.right = r_tree
-        return node
-
-    def sample_symbol(
-        self, prediction: torch.Tensor, mask: torch.Tensor, height: int
-    ) -> tuple[list[str], torch.Tensor, torch.Tensor]:
-        """Pick the most likely symbol per active slot; return the symbols and the child masks."""
-        symbols = []
-        left_mask = mask.clone()
-        right_mask = mask.clone()
-
-        if height >= self.max_height:
-            prediction = prediction * self.leaf_symbols_mask
-
-        for i in range(prediction.size(0)):
-            if mask[i]:
-                symbol = self.index2symbol[int(torch.argmax(prediction[i, :]))]
-                symbols.append(symbol)
-                kind = self.symbol_library[symbol].type
-                if kind == "fn":
-                    right_mask[i] = False
-                if kind in ["var", "const", "lit"]:
-                    left_mask[i] = False
-                    right_mask[i] = False
+        hidden = self.z2h(z)
+        rows = torch.arange(len(z))  # the tree each node of the level belongs to
+        sizes = torch.zeros(len(z), dtype=torch.long)
+        partials = [PartialExpression(self.symbol_library) for _ in z] if constraints else []
+        followed = [list(constraints) for _ in z]  # per tree, without the constraints that gave way
+        # Per level, from left to right: the symbols and their numbers of children.
+        levels: list[tuple[list[int], list[int]]] = []
+        while len(rows) > 0:
+            prediction = F.softmax(self.h2o(hidden), dim=1)
+            leaves_only = len(levels) >= self.max_height
+            if constraints:
+                symbols = self.constrained_symbols(prediction, leaves_only, rows, partials, followed)
             else:
-                symbols.append("")
-        return symbols, left_mask, right_mask
+                symbols = (prediction * self.leaf_symbols_mask if leaves_only else prediction).argmax(dim=1)
+            sizes += torch.bincount(rows, minlength=len(z))
+            # A tree over the limit stops growing, so an untrained decoder cannot build huge trees.
+            arity = self.arity[symbols] * (sizes[rows] <= max_nodes)
+            has_left, has_right = arity > 0, arity > 1
+            levels.append((symbols.tolist(), arity.tolist()))
+            left, right = self.gru(prediction[has_left], hidden[has_left])
+            parents = torch.cat([has_left.nonzero()[:, 0], has_right.nonzero()[:, 0]])
+            order = parents.argsort(stable=True)  # children from left to right, as the holes of a partial expression
+            hidden = torch.cat([left, right[has_right[has_left]]])[order]
+            rows = rows[parents[order]]
+
+        trees: list[Node] = []
+        for indices, arities in reversed(levels):
+            children = iter(trees)  # the subtrees of the level below
+            trees = [
+                Node(
+                    self.index2symbol[index],
+                    left=next(children) if n > 0 else None,
+                    right=next(children) if n > 1 else None,
+                )
+                for index, n in zip(indices, arities)
+            ]
+        return [None if size > max_nodes else tree for tree, size in zip(trees, sizes.tolist())]
+
+    def constrained_symbols(
+        self,
+        prediction: torch.Tensor,
+        leaves_only: bool,
+        rows: torch.Tensor,
+        partials: list[PartialExpression],
+        followed: list[list[ExpressionConstraint]],
+    ) -> torch.Tensor:
+        """Return the most likely symbol each node of a level may have.
+
+        Writes the symbols into ``partials`` and removes the constraints that give way from ``followed``.
+        """  # noqa: DOC201
+        symbols = []
+        arity = self.arity.tolist()
+        holes = [0] * len(partials)  # per tree, the hole of its next node in this level
+        for row, ranking in zip(rows.tolist(), prediction.argsort(dim=1, descending=True, stable=True).tolist()):
+            candidates = []  # the symbols with the expression they give, from the most likely one down
+            for index in ranking:
+                if leaves_only and arity[index] > 0:
+                    continue
+                candidates.append((index, partials[row].fill(self.index2symbol[index], holes[row])))
+                if all(c.partial_check(candidates[-1][1]).passed for c in followed[row]):
+                    candidates = candidates[-1:]
+                    break
+            else:  # no symbol satisfies all constraints
+                for constraint in list(followed[row]):
+                    passed = [c for c in candidates if constraint.partial_check(c[1]).passed]
+                    if passed:
+                        candidates = passed
+                    else:  # it fails whatever follows
+                        followed[row].remove(constraint)
+            index, partials[row] = candidates[0]
+            symbols.append(index)
+            holes[row] += arity[index]
+        return torch.tensor(symbols)
 
 
 class _GRU221(nn.Module):
@@ -911,13 +825,6 @@ class _GRU122(nn.Module):
         return h_left, h_right
 
 
-def _create_batch(trees: list[Node | None], symbol2index: dict[str, int]) -> _BatchedNode:
-    """Pack trees into a batch with targets and masks, ready for the HVAE."""
-    t = _BatchedNode(symbol2index, trees=trees)
-    t.create_target()
-    return t
-
-
 class _TreeBatchSampler(Sampler[list[int]]):
     """Sampler yielding shuffled mini-batches of indices; the last incomplete batch is dropped."""
 
@@ -954,16 +861,20 @@ def _annealing_schedule(it: int, total_iters: int, supremum: float = 0.04) -> fl
 
 
 def _hvae_loss(
-    outputs: "_BatchedNode",
+    logits: torch.Tensor,
+    targets: torch.Tensor,
     mu: torch.Tensor,
     logvar: torch.Tensor,
     lmbda: float,
-    criterion: nn.Module,
+    kl_target: float | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    """Return ``(loss, reconstruction, kl)`` with ``loss = reconstruction + lmbda * kl``."""
-    BCE = criterion(outputs.get_prediction(), outputs.get_target())
+    """Return ``(loss, reconstruction, kl)``.
+
+    ``loss = reconstruction + lmbda * kl``, or with a ``kl_target`` ``reconstruction + lmbda * |kl - kl_target|``.
+    """  # noqa: DOC201
+    BCE = F.cross_entropy(logits, targets)
     KLD = (-0.5 * torch.sum(1 + logvar - mu.pow(2) - logvar.exp())) / mu.size(0)
-    return BCE + lmbda * KLD, BCE, KLD
+    return BCE + lmbda * (KLD if kl_target is None else (KLD - kl_target).abs()), BCE, KLD
 
 
 def _train_hvae(
@@ -973,13 +884,13 @@ def _train_hvae(
     epochs: int = 20,
     batch_size: int = 32,
     max_beta: float = 0.04,
+    kl_capacity: float | None = None,
     max_nodes: int = 30,
     verbose: bool = True,
 ) -> None:
-    """Train ``model`` in place with Adam and KL annealing; ``verbose`` shows progress and reconstructions."""
+    """Train ``model`` in place with Adam and a KL weight or target that rises; ``verbose`` shows progress and reconstructions."""
     symbol2index = symbol_library.symbols2index()
     optimizer = Adam(model.parameters())
-    criterion = CrossEntropyLoss(ignore_index=-1, reduction="mean")
 
     iter_counter = 0
     total_iters = epochs * (len(trainset) // batch_size)
@@ -996,14 +907,19 @@ def _train_hvae(
             disable=not verbose,
         ) as prog_bar:
             for i, tree_ids in enumerate(sampler):
-                lmbda = _annealing_schedule(iter_counter, total_iters, max_beta)
+                if kl_capacity is None:
+                    lmbda, kl_target = _annealing_schedule(iter_counter, total_iters, max_beta), None
+                else:  # weight and cosine schedule of Šega (2026)
+                    lmbda = 0.1
+                    kl_target = kl_capacity * (1 - math.cos(math.pi * iter_counter / total_iters)) / 2
                 iter_counter += 1
 
                 batch = _create_batch([trainset[j] for j in tree_ids], symbol2index)
 
                 optimizer.zero_grad()
-                mu, logvar, outputs = model(batch)
-                loss, bcel, kll = _hvae_loss(outputs, mu, logvar, lmbda, criterion)
+                mu, logvar, logits = model(batch)
+                targets = torch.cat([level.symbols for level in batch])
+                loss, bcel, kll = _hvae_loss(logits, targets, mu, logvar, lmbda, kl_target)
                 loss.backward()
                 optimizer.step()
 
@@ -1017,10 +933,10 @@ def _train_hvae(
                 prog_bar.update(batch_size)
 
                 if verbose and i == midpoint:
-                    original = batch.get_expr_at_idx(0)
+                    original = trainset[tree_ids[0]]
                     decoded = model.decode(mu[:1].detach(), max_nodes)[0]
                     print()
-                    if original is not None and decoded is not None:
+                    if decoded is not None:
                         print(f"O: {''.join(original.to_list(symbol_library=symbol_library))}")
                         print(f"P: {''.join(decoded.to_list(symbol_library=symbol_library))}")
 
@@ -1040,6 +956,7 @@ class _LatentSpace(Problem):
     def __init__(self, model: _HVAE, dim: int, max_nodes: int):
         self.model = model
         self.max_nodes = max_nodes
+        self.constraints: Sequence[ExpressionConstraint] = ()  # set by ask
         self.symbol2index = model.decoder.symbol_library.symbols2index()
         super().__init__(n_var=dim, n_obj=1)
 
@@ -1073,11 +990,12 @@ class _RandomMutation(Mutation):
         super().__init__()
 
     def _do(self, problem: _LatentSpace, X, **kwargs):
-        device = next(problem.model.parameters()).device
-        trees = problem.model.decode(torch.tensor(X, device=device, dtype=torch.float32), problem.max_nodes)
-        batch = _create_batch(trees, problem.symbol2index)
-        var = problem.model.encode(batch)[1].detach().cpu().numpy()
-        var[[tree is None for tree in trees]] = 0.0  # no expression to re-encode: noise std 1
+        trees = problem.model.decode(torch.tensor(X, dtype=torch.float32), problem.max_nodes, problem.constraints)
+        decoded = [i for i, tree in enumerate(trees) if tree is not None]
+        var = np.zeros(X.shape, dtype=np.float32)  # stays 0 without an expression to re-encode: noise std 1
+        if decoded:
+            batch = _create_batch([tree for tree in trees if tree is not None], problem.symbol2index)
+            var[decoded] = problem.model.encode(batch)[1].detach().cpu().numpy()
         mutation_scale = np.random.random((X.shape[0], 1))
         std = np.multiply(mutation_scale, (np.exp(var / 2.0) - 1)) + 1
         return np.random.normal(mutation_scale * X, std).astype(np.float32)

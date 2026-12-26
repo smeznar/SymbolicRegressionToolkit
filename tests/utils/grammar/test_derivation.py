@@ -375,6 +375,18 @@ class TestSample:
         assert counts["a"] == counts["d"] == 0
         assert counts["b"] / 2000 == pytest.approx(0.75, abs=0.05)
 
+    @pytest.mark.parametrize("seeded", [np.random.RandomState, np.random.default_rng], ids=["global", "generator"])
+    def test_sample_draws_as_numpy_choice(self, seeded, monkeypatch):
+        """The same seed picks the same rules as choice(p=weights). (implied)"""
+        weights = np.array([0.1, 0.2, 0.3, 7.0])
+        g = Grammar([Rule("E", [str(i)], w) for i, w in enumerate(weights)], start="E")
+        rng, expected = seeded(0), seeded(0)
+        if seeded is np.random.RandomState:
+            monkeypatch.setattr(np.random, "random", rng.random)
+            rng = None
+        drawn = [int(g.start_derivation().generate(rng=rng)[0]) for _ in range(300)]
+        assert drawn == [expected.choice(4, p=weights / weights.sum()) for _ in range(300)]
+
 
 class TestGenerate:
     def test_generate_continues_from_current_state(self):

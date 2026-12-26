@@ -6,18 +6,19 @@ Tests: `tests/approaches/test_EDHiE.py`
 resume mechanics of the step loop are tested there and in `tests/evaluation/`. The lazy import in
 `SRToolkit/approaches/__init__.py` is tested here, last. Training is expensive: the tests use tiny HVAEs.
 The HVAE model, its batching, loss and training loop are private (`_HVAE`, `_train_hvae`, ...) and tested
-only through `EDHiE`; `_LICrossover` has its own section because its contract is hard to see through `ask`.
+mostly through `EDHiE`; `_HVAE` (its batching by levels) and `_LICrossover` have their own sections because their contracts are hard to see through `ask`.
 
 ## EDHiE
 
 **Behaviour**
 - weights_path loads the HVAE and makes the scope "never", else "once". → `scope_and_model_follow_weights_path`
-- to_dict/from_dict keep max_training_skips, training seed and name. → `dict_round_trip_keeps_settings`
+- to_dict/from_dict keep max_training_skips, training seed, constrained_decoding, kl_capacity and name. → `dict_round_trip_keeps_settings`
 - The skip options of 2.0, given by position, raise. → `training_seed_is_keyword_only`
 - from_dict with weights_path loads the same HVAE. → `dict_round_trip_with_weights_path_loads_the_same_hvae`
 
 **Raises**
 - Invalid settings raise, naming the argument or file. → `invalid_settings_raise`
+- An infinite or nan kl_capacity raises too (decided). → `invalid_settings_raise[capacity-inf]`, `invalid_settings_raise[capacity-nan]`
 
 **Regressions**
 - num_expressions < batch_size trained nothing, silently. → `invalid_settings_raise[expressions-below-batch]`
@@ -32,6 +33,8 @@ only through `EDHiE`; `_LICrossover` has its own section because its contract is
 
 **Behaviour**
 - Trains a new HVAE, also when one was loaded from a file. → `adapt_replaces_the_model`
+- With kl_capacity, the KL ends close to it. → `kl_capacity_is_the_kl_after_training`
+- max_beta changes the training, but not with kl_capacity. → `max_beta_matters_only_without_kl_capacity`
 - verbose shows training progress. → `verbose_controls_training_output[on]`
 
 **Guarantees**
@@ -47,6 +50,8 @@ only through `EDHiE`; `_LICrossover` has its own section because its contract is
 
 **Not tested, on purpose**
 - Leaves forced at the decoder's height limit (decided: the length cap stops test trees first).
+- How the KL target rises during training (decided: internal; its end value is tested).
+- kl_capacity=None gives exactly the old loss (decided: only a snapshot could show it).
 
 ## EDHiE.training_expressions
 
@@ -101,8 +106,13 @@ only through `EDHiE`; `_LICrossover` has its own section because its contract is
 - Repeats within a generation compare in the stored form. → `repeats_within_a_generation_use_the_stored_form`
 - Constraint breakers are "rejected" skips. → `ask_marks_constraint_breakers`
 - An evaluated breaker is an "evaluated" skip. → `ask_prefers_evaluated_over_rejected`
+- Constraints with a partial_check hold while decoding; valid expressions stay as they were. → `constrained_decoding_changes_only_broken_expressions`
+- By default constraints with a partial_check guide ask; others only reject. → `guidance_needs_a_partial_check`
+- A constraint that would leave no symbol gives way, the rest still guide. → `constraint_that_leaves_no_symbol_gives_way`
 
 **Edge cases**
+- Of contradicting constraints the first one holds (decided). → `constraint_that_leaves_no_symbol_gives_way`
+- The mutation is guided too, also after a resume; advisory constraints never guide (decided). → `every_decoding_of_the_search_follows_the_constraints`
 - A repeated breaker in one generation is "rejected" again (decided). → `repeated_constraint_breakers_are_all_rejected`
 - Search skips are limited by the evaluator only (decided). → `max_training_skips_does_not_limit_search`
 
@@ -130,6 +140,12 @@ only through `EDHiE`; `_LICrossover` has its own section because its contract is
 
 **Raises**
 - RuntimeError without a model, ValueError for another model's state. → `step_interface_errors[load-state-no-model]`, `step_interface_errors[load-state-other-model]`
+
+## _HVAE (internal)
+
+**Guarantees**
+- A tree's encoding does not depend on the other trees in the batch. → `encoding_does_not_depend_on_the_batch`
+- Training and search decode the same symbols from a latent vector. → `training_and_search_decode_alike`
 
 ## _LICrossover (internal)
 
