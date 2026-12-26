@@ -71,6 +71,12 @@ search.
 - *Probabilities of expressions:* the original reports how probable each expression is under the
   grammar, summed over the sampled derivations that lead to it. This version does not compute it.
 
+One is added:
+
+- *Constraints* of the task guide the sampling: a rule is chosen only among those that the required
+  constraints allow, custom ones included. The samples then no longer follow the probabilities of the
+  grammar exactly. `constrained_sampling=False` turns this off, as in the original.
+
 ??? note "Implementation differences"
     - Expressions are evaluated as they are sampled, until the budget ends. The original first
       samples a set of models, then fits them.
@@ -79,8 +85,8 @@ search.
       the same result, and drops those without a variable.
     - The default grammar is the task's reference grammar or, without one, a grammar built from its
       symbol library. The original builds it from a template, by default `universal`.
-    - Samples that break the task's required constraints are skipped, by default those with more than
-      8 constants. The original does not fit models with more than 5 by default.
+    - Samples that still break the task's required constraints are skipped. By default, a task allows
+      at most 8 constants. The original does not fit models with more than 5 by default.
     - Expressions with consistent units come from adding
       [ConsistentUnits][SRToolkit.utils.expression_constraints.ConsistentUnits] to the grammar. The
       original has a grammar template for them.
@@ -159,16 +165,17 @@ initial population and its mutation.
 
 *Optional:* `kl_capacity` trains the HVAE with a rising target for the KL term instead of a rising weight,
 as in Šega (2026), listed under [publications using SRToolkit][cite-using-srtoolkit]. In the thesis this
-controls how much the latent space keeps about each expression; its effect on the search has not been
-compared yet.
+controls how much the latent space keeps about each expression. On 8 Feynman datasets a capacity of 20
+found fewer equations than the default loss (19% against 33% of the runs), so it is off by default.
 
 ??? note "Implementation differences"
     - Decoded expressions are limited to `max_expression_length` symbols, brackets not counted. The original limits only the
       height of the tree.
     - Training expressions and candidates that break the task's required constraints are skipped.
-    - The defaults follow the example scripts of the original, not its `EDHiE` function: 20,000
-      training expressions instead of 50,000, of at most 30 symbols instead of 35 tokens, 20 epochs instead
-      of 40, and a population of 40 instead of 200. Trees can be 20 levels high instead of 10.
+    - Most defaults follow the example scripts of the original, not its `EDHiE` function: training
+      expressions of at most 30 symbols instead of 35 tokens, 20 epochs instead of 40, and a population of 40
+      instead of 200. The HVAE trains on 40,000 expressions; the function uses 50,000 and the scripts 20,000.
+      Trees can be 20 levels high instead of 10.
     - Left out: HVAR, the random search in the same latent space.
 
 The original code has itself changed since the paper, as its README notes. In a paper, write "EDHiE as

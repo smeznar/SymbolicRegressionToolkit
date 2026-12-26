@@ -23,7 +23,7 @@ computes the target from a formula; the formula is hidden from the approaches. T
 the task:
 
 - `symbol_library`: the symbols expressions may use, and `budget`, when each run ends (here after
-  2000 evaluations);
+  500 evaluations);
 - what the variables are and their units, with a hint that the answer should be dimensionally
   consistent;
 - a second hint, as a `reference_grammar`: a guess at the form of the answer. Dimensional analysis
@@ -58,7 +58,7 @@ V -> 'X_0' [0.5] | 'X_1' [0.5]
 task = Dataset.from_samplers(
     ["6.283", "*", "sqrt", "(", "X_0", "/", "X_1", ")"],  # 2*pi*sqrt(L/g)
     [UniformSampling(0.1, 2), UniformSampling(1, 25)],
-    symbol_library=library, n_samples=300, n_test=200, seed=0, budget=2000,
+    symbol_library=library, n_samples=300, n_test=200, seed=0, budget=500,
     dataset_name="pendulum", benchmark="tutorial", version="1.0.0",
     description="Period of small swings of a pendulum, measured on several planets.",
     variables={
@@ -145,14 +145,14 @@ for result in results:
 ```
 
 ```text
-X_0-exp(C*X_1)*C+(X_0/(C))/C  (error 0.36)
-  breaks a hint: exp(C*X_1): argument has unit m s^-2
-C+X_0/(C/X_1-C/X_1*X_1)^2/X_1  (error 0.18)
-  breaks a hint: C/X_1-C/X_1*X_1: operands have units m^-1 s^2 and 1
+exp((C-X_0*X_1-X_1*X_0*C)/X_1-C)/X_0/X_1*X_0  (error 0.42)
+  breaks a hint: C-X_0*X_1: operands have units 1 and m^2 s^-2
+X_0/X_1*C/exp((X_0+(C))*X_0)+(X_0/X_1)/X_0+X_0/X_0*C*X_0/X_0  (error 0.37)
+  breaks a hint: X_0+C: operands have units m and 1
 ```
 
-Neither run found the law: the best expressions miss by 0.2 to 0.4 s, and the unit hint shows
-they make no physical sense. Nine symbols allow far too many expressions for 2000 evaluations.
+Neither run found the law: the best expressions miss by about 0.4 s, and the unit hint shows
+they make no physical sense. Nine symbols allow far too many expressions for 500 evaluations.
 More: [Implementing a Custom Approach](custom-approach.md).
 
 ## 3. Run a built-in approach
@@ -170,25 +170,25 @@ for result in results:
 ```
 
 ```text
-(C/X_1*X_1)/(X_1/C)/sqrt(X_1/X_0*sqrt(X_0))/C*X_1  (error 0.3, 2000 evaluations)
-sqrt(sqrt(C/X_0)/X_1/exp((C)*sqrt(sqrt((sqrt(exp(X_0))))))*X_0)  (error 0.097, 2000 evaluations)
+C*exp(X_0*C+C)*X_0*sqrt(X_1/sqrt(C))/X_1  (error 0.15, 500 evaluations)
+sqrt(X_0/C/C)/sqrt(X_1)/C  (error 2.8e-16, 358 evaluations)
 ```
 
-Both runs used up their budget without reaching the task's success threshold, but
-they came closer than the baseline, with $\sqrt{L/g}$-like parts. Because the runs had a
-checkpoint, one can be continued with a larger budget instead of started again:
+The second run found the law and stopped after 358 evaluations: its three constants together stand
+for $2\pi$. The first used up its budget, but came closer than the baseline. Because the runs had a
+checkpoint, it can be continued with a larger budget instead of started again:
 
 ```python
-extended = task.extend_run(ProGED(), results[0].checkpoint["path"], budget=6000)
+extended = task.extend_run(ProGED(), results[0].checkpoint["path"], budget=2000)
 result = extended[0]
 print(f"{result.best_expr}  (error {result.min_error:.2g}, {result.evaluation_calls} evaluations, success: {result.success})")
 ```
 
 ```text
-(C/(X_0/X_0*sqrt(X_1/X_0)/C))  (error 2.6e-09, 3767 evaluations, success: True)
+X_0*X_1/X_1*sqrt(C/C/X_1/X_0*X_0/X_0)  (error 2.9e-16, 713 evaluations, success: True)
 ```
 
-It found the law after 3767 evaluations and stopped: `success` means the error fell below the
+It found the law after 713 evaluations and stopped: `success` means the error fell below the
 task's threshold.
 
 A larger budget is a different condition, though: to compare approaches, keep the task's
@@ -225,8 +225,8 @@ Dataset   RandomSearch  ProGED
 ------------------------------
 pendulum           5/5     5/5
 
-RandomSearch 1 of 5 found the law
-ProGED 3 of 5 found the law
+RandomSearch 0 of 5 found the law
+ProGED 4 of 5 found the law
 ```
 
 Both approaches had the same data, symbols, budget and constant fitting, so the difference comes
@@ -250,17 +250,18 @@ for result in results:
 ```
 
 ```text
-C*C/C/sqrt(X_1/X_0*sqrt(X_0))  (held-out R² 0.9211)
-sqrt(sqrt(C/X_0)/X_1/exp(C*sqrt(sqrt(sqrt(exp(X_0)))))*X_0)  (held-out R² 0.9938)
+C*exp(X_0*C+C)*X_0*sqrt(X_1/sqrt(C))/X_1  (held-out R² 0.9848)
+sqrt(X_0/C/C/X_1)/C  (held-out R² 1.0000)
 C*sqrt(X_1/(X_1*C)^2/X_0)*X_0  (held-out R² 1.0000)
 C/X_1/C*sqrt(X_0/C*X_1*C)  (held-out R² 1.0000)
-X_0^2/X_1/sqrt((X_0/(C*C))^2*X_0/X_1)  (held-out R² 1.0000)
+sqrt((sqrt(X_0/(sqrt(sqrt(sqrt(C^2*X_1)*C*X_1/exp(X_0^2*(sqrt(X_0)/C))*X_0)*C)*X_1))+C*X_0/X_1)*(C/C))  (held-out R² 1.0000)
 ```
 
-The three runs that found the law predict the held-out points perfectly. The other two explain
-92 % and 99.4 % of their variance, although the second looks nothing like the law: a good fit
-is not the same as the right equation. Simplifying keeps every fitted constant, so `C*C/C` stays:
-three fitted parameters that stand for one number, such as the $2\pi$ of the law. More:
+The four runs that found the law predict the held-out points perfectly. The first one explains 98.5 %
+of their variance, although it looks nothing like the law: a good fit is not the same as the right
+equation. The last one is the law plus a long term that its fitted constants make vanish, so look at
+the expression too, not only at `success`. Simplifying keeps every fitted constant, so `C/X_1/C*sqrt(X_0/C*X_1*C)`
+still has four fitted parameters that stand for one number, the $2\pi$ of the law. More:
 [Analysing Results](analysing-results.md),
 [Expression Manipulation](expression-manipulation.md#rewriting-constants).
 

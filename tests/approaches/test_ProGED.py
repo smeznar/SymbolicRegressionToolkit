@@ -3,6 +3,7 @@
 import copy
 import json
 import signal
+import threading
 import warnings
 
 import numpy as np
@@ -16,7 +17,13 @@ from SRToolkit.evaluation import Evaluator
 from SRToolkit.evaluation.callbacks import Callback
 from SRToolkit.evaluation.results import Results
 from SRToolkit.utils import expression
-from SRToolkit.utils.expression_constraints import MaxTreeDepth, MaxTreeSize
+from SRToolkit.utils.expression_constraints import (
+    CheckResult,
+    ExpressionConstraint,
+    MaxTreeDepth,
+    MaxTreeSize,
+    OutputBounds,
+)
 from SRToolkit.utils.expression_tree import tokens_to_tree
 from SRToolkit.utils.grammar.constraints import MaxDepth
 from SRToolkit.utils.grammar.grammar import Grammar, Rule
@@ -85,11 +92,49 @@ def _no_rule_fits():
     return grammar
 
 
+def _adapted(approach, se):
+    """``approach`` after ``adapt`` to the task of ``se``, as in a run of a dataset."""
+    approach.adapt(_X, se.background_knowledge, se.required_constraints)
+    return approach
+
+
+def _outcomes(approach, se, seed, k):
+    """``start`` then ``k`` ``ask`` calls: the distinct pairs (expression, skip)."""
+    state = approach.start(se, seed=seed)
+    proposals = [approach.ask(se, state)[0] for _ in range(k)]
+    return {(" ".join(c.expr.tokens), c.skip) for c in proposals}
+
+
 def _samples(approach, se, seed, k):
     """``start`` then ``k`` ``ask`` calls: the proposed token lists (``None`` for a failed derivation)."""
     state = approach.start(se, seed=seed)
     proposals = [approach.ask(se, state)[0] for _ in range(k)]
     return [c if c is None else list(c.expr.tokens) for c in proposals]
+
+
+class _NoX1(ExpressionConstraint):
+    """Forbids X_1, but judges only finished expressions."""
+
+    def pre_check(self, expr):
+        return CheckResult(passed="X_1" not in expr.tokens)
+
+
+class _RaisesIn(ExpressionConstraint):
+    """Passes everything, but raises ValueError in the named check."""
+
+    def __init__(self, check):
+        self.check = check
+
+    def _result(self, check):
+        if check == self.check:
+            raise ValueError("boom")
+        return CheckResult()
+
+    def pre_check(self, expr):
+        return self._result("pre_check")
+
+    def partial_check(self, partial):
+        return self._result("partial_check")
 
 
 class _InterruptOnSecondSkipInARow(Callback):
@@ -105,11 +150,9 @@ class _InterruptOnSecondSkipInARow(Callback):
 
 
 def _resume_session(path, among_skips, interrupt=False, resume=False):
-    """A ProGED run on the generic grammar; ``among_skips`` uses a small library that repeats itself
-    and a skip limit of 3, so the run ends on skips."""
+    """A ProGED run on the generic grammar, guided by MaxTreeSize(5); ``among_skips`` instead uses a small
+    library that repeats itself and a skip limit of 3, so the run ends on skips."""
     lib = SymbolLibrary.from_symbol_list(["+", "*"] if among_skips else ["+", "*", "C"], num_variables=2)
-    approach = ProGED()
-    approach.adapt(_X, BackgroundKnowledge(lib), ())
     se = Evaluator(
         _X,
         _Y,
@@ -119,8 +162,10 @@ def _resume_session(path, among_skips, interrupt=False, resume=False):
         success_threshold=-1,
         checkpoint=path,
         resume=resume,
+        required_constraints=None if among_skips else [MaxTreeSize(5)],
         settings=Settings(evaluator={"max_consecutive_skips": 3}) if among_skips else None,
     )
+    approach = _adapted(ProGED(), se)  # a resumed run adapts again
     if interrupt:
         se.register_callbacks(_InterruptOnSecondSkipInARow(armed=True) if among_skips else SignalAfter(20))
     with se.stop_on_signals():
@@ -172,10 +217,14 @@ class TestProGEDConstructor:
 
 
 class TestAdaptationScope:
-    @pytest.mark.parametrize("given, expected", [(True, "never"), (False, "experiment")], ids=["given", "none"])
-    def test_adaptation_scope_depends_on_constructor_grammar(self, given, expected):
-        """'never' with a constructor grammar, else 'experiment'. (clause)"""
-        approach = ProGED(_products_of("X_0") if given else None)
+    @pytest.mark.parametrize(
+        "given, guided, expected",
+        [(True, False, "never"), (True, True, "experiment"), (False, False, "experiment")],
+        ids=["given-unguided", "given-guided", "none-unguided"],
+    )
+    def test_adaptation_scope_depends_on_grammar_and_guiding(self, given, guided, expected):
+        """'never' with a constructor grammar and no guiding, else 'experiment'. (clause)"""
+        approach = ProGED(_products_of("X_0") if given else None, constrained_sampling=guided)
         assert approach.adaptation_scope == expected
 
 
@@ -187,12 +236,8 @@ class TestAdapt:
     )
     def test_adapt_samples_like_the_sampling_grammar(self, reference, expected_grammar):
         """adapt samples from the reference or the generic library grammar. (clause)"""
-        required = MaxTreeSize(1)  # constraints do not shape the sampling grammar (detail)
-        required.setup(_lib())
-        adapted = ProGED()
-        adapted.adapt(
-            _X, BackgroundKnowledge(_lib(), constraints=[MaxTreeSize(1)], reference_grammar=reference), (required,)
-        )
+        adapted = ProGED()  # advisory constraints do not shape the sampling grammar (detail)
+        adapted.adapt(_X, BackgroundKnowledge(_lib(), constraints=[MaxTreeSize(1)], reference_grammar=reference), ())
         expected = _samples(ProGED(expected_grammar), _ev(), 7, 20)
         assert _samples(adapted, _ev(), 7, 20) == expected
         assert adapted.grammar is None
@@ -200,14 +245,25 @@ class TestAdapt:
     def test_adapt_rechooses_grammar_per_task(self):
         """A reused instance samples the grammar of the latest task. (implied, regression)"""
         approach = ProGED()
+        se = _ev()
         approach.adapt(_X, BackgroundKnowledge(_lib(), reference_grammar=_products_of("X_0")), ())
+        assert "X_0" in {t for s in _samples(approach, se, 0, 20) for t in s}
         approach.adapt(_X, BackgroundKnowledge(_lib(), reference_grammar=_products_of("X_1")), ())
-        tokens = {t for s in _samples(approach, _ev(), 0, 20) for t in s}
+        tokens = {t for s in _samples(approach, se, 0, 20) for t in s}
         assert "X_1" in tokens and tokens <= {"X_1", "*"}
         assert approach.adaptation_scope == "experiment"  # adapt once stored the grammar, making it "never"
 
+    def test_adapt_accepts_a_grammar_constraint_that_cannot_be_copied(self):
+        """A constraint holding e.g. a lock does not stop the run. (regression)"""
+        grammar = _products_of("X_0")
+        limit = MaxDepth(1)
+        limit.lock = threading.Lock()  # adapt once deep-copied the grammar, which raised TypeError
+        grammar.add_constraint(limit)
+        se = _ev()
+        assert {len(s) for s in _samples(_adapted(ProGED(grammar), se), se, 0, 50)} == {1, 3}
+
     def test_adapt_keeps_constructor_grammar(self):
-        """adapt does nothing when the constructor got a grammar. (detail)"""
+        """adapt keeps the grammar the constructor got. (detail)"""
         approach = ProGED(_products_of("X_0"))
         approach.adapt(_X, BackgroundKnowledge(_lib(), reference_grammar=_products_of("X_1")), ())
         tokens = {t for s in _samples(approach, _ev(), 0, 20) for t in s}
@@ -261,9 +317,65 @@ class TestAsk:
     def test_ask_marks_constraint_breaker(self):
         """A pre-check breaker is the skip 'rejected'. (clause)"""
         se = _ev(required_constraints=[MaxTreeSize(2)])
-        approach = ProGED(_g("E -> 'X_0' '+' 'X_0' [1.0]"))
+        approach = ProGED(_g("E -> 'X_0' '+' 'X_0' [1.0]"), constrained_sampling=False)
         (candidate,) = approach.ask(se, approach.start(se, seed=0))
         assert (list(candidate.expr.tokens), candidate.skip) == (["X_0", "+", "X_0"], "rejected")
+
+    @pytest.mark.parametrize(
+        "role, constrained_sampling, guided",
+        [
+            ("required_constraints", True, True),
+            ("required_constraints", False, False),
+            ("advisory_constraints", True, False),
+        ],
+        ids=["required-on", "required-off", "advisory-on"],
+    )
+    def test_required_constraints_guide_sampling(self, role, constrained_sampling, guided):
+        """Only required constraints exclude rules, unless switched off. (clause)"""
+        se = _ev(**{role: [MaxTreeSize(3)]})
+        approach = ProGED(_products_of("X_0"), constrained_sampling=constrained_sampling)
+        lengths = {len(s) for s in _samples(_adapted(approach, se), se, 0, 50)}
+        # Unguided, all 50 samples have at most 3 tokens with probability 0.75^50, about 6e-7.
+        assert (lengths == {1, 3}) == guided
+
+    def test_constraint_without_partial_check_only_rejects(self):
+        """Without a partial_check it only rejects; the others still guide. (clause)"""
+        se = _ev(required_constraints=[_NoX1(), MaxTreeSize(1)])
+        approach = ProGED(_g("E -> E '+' 'X_0' [0.4] | 'X_0' [0.3] | 'X_1' [0.3]"))
+        assert _outcomes(_adapted(approach, se), se, 0, 30) == {("X_0", None), ("X_1", "rejected")}
+
+    def test_post_check_constraint_does_not_guide(self):
+        """A constraint with only a post-check neither guides nor skips. (clause)"""
+        # Every output is > 0, so each sample would fail the post-check.
+        se = _ev(required_constraints=[OutputBounds(_X, upper=0), MaxTreeSize(3)])
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            outcomes = _outcomes(_adapted(ProGED(_products_of("X_0")), se), se, 0, 30)
+        assert outcomes == {("X_0", None), ("X_0 * X_0", None)}
+
+    def test_grammar_constraints_also_apply_when_guided(self):
+        """The grammar's own constraints hold next to the task's. (clause)"""
+        grammar = _products_of("X_0")
+        grammar.add_constraint(MaxDepth(1))  # one recursion: at most 3 tokens, where MaxTreeSize allows 5
+        se = _ev(required_constraints=[MaxTreeSize(5)])
+        assert {len(s) for s in _samples(_adapted(ProGED(grammar), se), se, 0, 50)} == {1, 3}
+
+    @pytest.mark.parametrize(
+        "lines",
+        [
+            ["E -> 'X_0' T [1.0]", "T -> '+' 'X_0' T [0.5] | '+' 'X_0' [0.5]"],
+            ["E -> E '+' 'X_7' [0.5] | 'X_0' [0.5]"],
+        ],
+        ids=["incomplete-rule", "unknown-terminal"],
+    )
+    def test_grammar_that_does_not_fit_warns_once(self, lines):
+        """A grammar that does not fit: one warning, then unguided samples. (clause)"""
+        se = _ev(required_constraints=[MaxTreeSize(3)])
+        with pytest.warns(UserWarning, match="cannot guide the sampling") as caught:
+            samples = _samples(_adapted(ProGED(_g(*lines)), se), se, 0, 20)
+            unguided = _samples(_adapted(ProGED(_g(*lines), constrained_sampling=False), se), se, 0, 20)
+        assert len(caught) == 1  # none from the unguided run
+        assert samples == unguided
 
     @pytest.mark.parametrize("canonicalise, skip", [(True, "evaluated"), (False, None)], ids=["canonicalise", "plain"])
     def test_ask_repeat_up_to_constant_labels(self, canonicalise, skip):
@@ -287,7 +399,7 @@ class TestAsk:
     def test_ask_failed_derivation_is_none(self, grammar, expected):
         """Over 1000 rule applications, or no allowed rule, proposes None. (clause)"""
         se = _ev()
-        approach = ProGED(grammar)
+        approach = _adapted(ProGED(grammar), se)
         (candidate,) = approach.ask(se, approach.start(se, seed=0))
         assert (candidate if candidate is None else list(candidate.expr.tokens)) == expected
 
@@ -298,11 +410,20 @@ class TestAsk:
         # Binomial(500, 0.8): mean 400, sd 8.9; the bounds are about 4.5 sd.
         assert 360 <= samples.count(["X_0"]) <= 440
 
+    def test_each_run_follows_its_own_constraints(self):
+        """A reused instance follows each task's constraints; its grammar stays as given. (implied)"""
+        approach = ProGED(_products_of("X_0"))
+        before = approach.grammar.to_dict()
+        tasks = [_ev(required_constraints=[MaxTreeSize(n)]) for n in (1, 5)]
+        longest = [max(len(s) for s in _samples(_adapted(approach, se), se, 0, 100)) for se in tasks]
+        assert longest == [1, 5]
+        assert approach.grammar.to_dict() == before
+
     def test_a_proposed_and_evaluated_sample_is_parsed_once(self, monkeypatch):
-        """A proposed then evaluated sample is parsed once. (implied)"""
+        """Unguided, a proposed then evaluated sample is parsed once. (implied)"""
         product = _g("E -> 'X_0' '*' 'X_1' [1.0]")
         se = _ev(required_constraints=[MaxTreeDepth(5)])
-        approach = ProGED(product)
+        approach = ProGED(product, constrained_sampling=False)  # guided, the grammar parses finished samples too
         state = approach.start(se, seed=0)
         parses = []
         monkeypatch.setattr(expression, "tokens_to_tree", lambda *args: parses.append(args) or tokens_to_tree(*args))
@@ -314,28 +435,43 @@ class TestAsk:
         """A repeat that also breaks a constraint is the skip 'evaluated'. (detail)"""
         se = _ev(required_constraints=[MaxTreeSize(2)])
         se.evaluate_expr(["X_0", "+", "X_0"])
-        approach = ProGED(_g("E -> 'X_0' '+' 'X_0' [1.0]"))
+        approach = ProGED(_g("E -> 'X_0' '+' 'X_0' [1.0]"), constrained_sampling=False)
         (candidate,) = approach.ask(se, approach.start(se, seed=0))
         assert candidate.skip == "evaluated"
 
     def test_ask_failed_derivation_is_not_redrawn(self):
-        """A failed derivation is None, equal to one generate_one attempt. (detail, regression)"""
-        half_failing = _g("S -> 'X_0' [0.5] | L [0.5]", "L -> L 'X_0' [1.0]", start="S")
+        """A dead end is None, equal to one generate_one attempt. (detail, regression)"""
+        grammar = _g("S -> 'X_0' [0.5] | L [0.5]", "L -> 'X_0' '+' 'X_0' [1.0]", start="S")
+        limit = MaxTreeSize(2)  # L is chosen as a possible single node, then has no allowed rule
+        limit.setup(_lib())
+        constrained = copy.deepcopy(grammar)
+        constrained.add_constraint(limit)
         np.random.seed(0)
-        expected = [half_failing.generate_one(max_retries=1) for _ in range(20)]  # the old code redrew
-        samples = _samples(ProGED(half_failing), _ev(), 0, 20)
-        assert samples == expected
+        expected = [constrained.generate_one(max_retries=1) for _ in range(20)]  # the old code redrew
+        se = _ev(required_constraints=[MaxTreeSize(2)])
+        assert _samples(_adapted(ProGED(grammar), se), se, 0, 20) == expected
         assert None in expected and ["X_0"] in expected  # precondition: both outcomes occur
 
+    @pytest.mark.parametrize("check", ["partial_check", "pre_check"])
+    def test_exception_in_a_guiding_check_propagates(self, check):
+        """An exception from a guiding constraint's check leaves ask. (detail)"""
+        # ValueError, because a grammar that does not fit raises it too: it must not become the warning.
+        se = _ev(required_constraints=[_RaisesIn(check)])
+        # The expression is unfinished first, then finished.
+        approach = _adapted(ProGED(_g("E -> A '+' A [1.0]", "A -> 'X_0' [1.0]")), se)
+        state = approach.start(se, seed=0)
+        with pytest.raises(ValueError, match="boom"):
+            approach.ask(se, state)
+
     @pytest.mark.parametrize(
-        "required_constraints, skip",
-        [(None, None), ([MaxTreeSize(50)], "rejected")],
+        "required_constraints, constrained_sampling, skip",
+        [(None, True, None), ([MaxTreeSize(50)], False, "rejected")],
         ids=["no-constraint", "max-tree-size-rejects"],
     )
-    def test_ask_proposes_long_samples(self, required_constraints, skip):
+    def test_ask_proposes_long_samples(self, required_constraints, constrained_sampling, skip):
         """A 51-token sample is proposed, not redrawn; MaxTreeSize(50) rejects it. (regression)"""
         se = _ev(required_constraints=required_constraints)
-        approach = ProGED(_LONG_GRAMMAR)
+        approach = _adapted(ProGED(_LONG_GRAMMAR, constrained_sampling=constrained_sampling), se)
         (candidate,) = approach.ask(se, approach.start(se, seed=0))
         assert (list(candidate.expr.tokens), candidate.skip) == (_LONG_EXPR, skip)
 
@@ -357,23 +493,26 @@ class TestRun:
         assert (se.stop_reason, se.total_evaluations) == (stop_reason, 2)
         assert budget.proposed is not None or se.skips == {"evaluated": 18}
 
-    def test_rejected_samples_are_never_evaluated(self):
-        """Constraint breakers are skipped, so none is among the models. (clause)"""
+    @pytest.mark.parametrize("guided, reason", [(False, "rejected"), (True, "not_expression")], ids=["off", "on"])
+    def test_rejected_samples_are_never_evaluated(self, guided, reason):
+        """Constraint breakers, or dead ends if guided, are skipped, so no model has one. (clause)"""
         se = _ev(budget=5, skips=50, required_constraints=[MaxTreeSize(2)])
         grammar = _g("E -> E '+' 'X_0' [0.5] | 'X_0' '+' 'X_0' [0.5]")
-        ProGED(grammar).search(se, seed=0)
-        assert (se.stop_reason, se.skips, se.models) == ("max_consecutive_skips", {"rejected": 50}, [])
+        _adapted(ProGED(grammar, constrained_sampling=guided), se).search(se, seed=0)
+        assert (se.stop_reason, se.skips, se.models) == ("max_consecutive_skips", {reason: 50}, [])
 
     def test_unparseable_sample_is_evaluated_as_invalid(self):
         """An unparseable sample is evaluated once as 'invalid', then a repeat. (detail, regression)"""
         se = _ev(budget=3, skips=50)
-        ProGED(_g("E -> 'X_0' '+' [1.0]")).search(se, seed=0)
+        with pytest.warns(UserWarning, match="cannot guide the sampling"):
+            _adapted(ProGED(_g("E -> 'X_0' '+' [1.0]")), se).search(se, seed=0)
         assert ([m.status for m in se.models], se.skips) == (["invalid"], {"evaluated": 50})
 
     def test_grammar_that_never_yields_stops_on_skip_limit(self):
         """A grammar with no derivation ends on max_consecutive_skips. (regression)"""
         se = _ev(budget=10, skips=3)
-        ProGED(_g("E -> E '+' 'X_0' [1.0]")).search(se, seed=0)  # the old code raised a bare Exception
+        # The old code raised a bare Exception. Unguided, because 1000 guided steps take seconds.
+        ProGED(_g("E -> E '+' 'X_0' [1.0]"), constrained_sampling=False).search(se, seed=0)
         assert (se.stop_reason, se.skips, se.total_evaluations) == ("max_consecutive_skips", {"not_expression": 3}, 0)
 
     @pytest.mark.parametrize("among_skips", [False, True], ids=["mid-run", "among-skips"])
@@ -404,21 +543,21 @@ class TestFromDict:
         ids=["ProGED.from_dict", "Approach.from_dict-json"],
     )
     def test_from_dict_round_trip_keeps_settings(self, rebuild, given):
-        """to_dict then from_dict keeps grammar and name. (clause, implied)"""
+        """to_dict then from_dict keeps the settings. (clause, implied)"""
         grammar = _weighted_constrained_grammar() if given else None
-        saved = ProGED(grammar, name="P2").to_dict()
+        saved = ProGED(grammar, constrained_sampling=False, name="P2").to_dict()
         before = copy.deepcopy(saved)
         rebuilt = rebuild(saved)
         assert saved == before  # the input dict is not mutated
         assert type(rebuilt) is ProGED
         assert (rebuilt.grammar.to_dict() if given else rebuilt.grammar) == (grammar.to_dict() if given else None)
-        assert rebuilt.name == "P2"
+        assert (rebuilt.constrained_sampling, rebuilt.name) == (False, "P2")
 
     @pytest.mark.parametrize("d", [{"grammar": None}, {}], ids=["none", "missing"])
     def test_from_dict_accepts_missing_or_none_grammar(self, d):
-        """Older configs without a grammar give the defaults. (detail)"""
+        """Older configs without a key give its default, so guided. (detail)"""
         rebuilt = ProGED.from_dict(d)
-        assert (rebuilt.grammar, rebuilt.name) == (None, "ProGED")
+        assert (rebuilt.grammar, rebuilt.constrained_sampling, rebuilt.name) == (None, True, "ProGED")
 
     def test_from_dict_ignores_the_skip_options_of_2_0(self):
         """A config with the removed skip options loads without them. (detail)"""

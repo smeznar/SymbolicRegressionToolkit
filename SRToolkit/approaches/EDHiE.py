@@ -153,7 +153,7 @@ class EDHiE(Approach):
     def __init__(
         self,
         latent_size: int = 32,
-        num_expressions: int = 20000,
+        num_expressions: int = 40000,
         max_expression_length: int = 30,
         only_unique_expressions: bool = True,
         epochs: int = 20,

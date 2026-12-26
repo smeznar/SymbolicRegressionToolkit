@@ -12,7 +12,7 @@ jobs are never run again, and interrupted ones resume.
 ## Setting up a grid
 
 ```python
-from SRToolkit.approaches import ProGED
+from SRToolkit.approaches import GeneticProgramming, ProGED
 from SRToolkit.dataset import Nguyen
 from SRToolkit.experiments import ExperimentGrid
 
@@ -22,15 +22,15 @@ datasets = [nguyen.create_dataset(name).replace(budget=2000) for name in ["NG-1"
 proged = ProGED()
 grid = ExperimentGrid(
     datasets=datasets,
-    approaches=[proged],
+    approaches=[proged, GeneticProgramming(), GeneticProgramming(population_size=50, name="GP-50")],
     num_experiments=2,
     results_dir="runs/nguyen",
 )
 ```
 
 `datasets` also takes a whole benchmark (`datasets=Nguyen()`). The approaches of a grid need
-different names, so give two variants of one approach, e.g. EDHiE with two population sizes, their
-own `name`. Seeds run from `initial_seed` (default 0). `callbacks`, `top_k`, `keep_all_models` and
+different names. To compare settings of one approach, give each variant its own `name`, as for the
+genetic programming with a population of 50 above. Seeds run from `initial_seed` (default 0). `callbacks`, `top_k`, `keep_all_models` and
 the checkpoint options of [evaluate_approach][SRToolkit.dataset.dataset.Dataset.evaluate_approach]
 apply to every job.
 
@@ -44,15 +44,15 @@ grid.progress()
 ```
 
 ```text
-4 jobs: 2 datasets × 1 approach × 2 seeds
-done 4 (100%)
+12 jobs: 2 datasets × 3 approaches × 2 seeds
+done 12 (100%)
 
-Dataset  ProGED
----------------
-NG-1        2/2
-NG-8        2/2
----------------
-Total       4/4
+Dataset  ProGED   GP  GP-50
+---------------------------
+NG-1        2/2  2/2    2/2
+NG-8        2/2  2/2    2/2
+---------------------------
+Total       4/4  4/4    4/4
 ```
 
 A cell counts its done jobs out of all, then `▸n` running and `✗n` interrupted or crashed ones. A table

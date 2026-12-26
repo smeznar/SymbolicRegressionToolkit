@@ -9,7 +9,7 @@ The EDHiE part needs ``pip install 'symbolic-regression-toolkit[approaches]'``.
 
 from pathlib import Path
 
-from SRToolkit.approaches import EDHiE, ProGED
+from SRToolkit.approaches import EDHiE, GeneticProgramming, ProGED
 from SRToolkit.dataset import Nguyen
 from SRToolkit.experiments import ExperimentGrid
 
@@ -20,7 +20,13 @@ nguyen = Nguyen()
 datasets = [nguyen.create_dataset(name).replace(budget=2000) for name in ["NG-1", "NG-8"]]
 
 proged = ProGED()
-grid = ExperimentGrid(datasets=datasets, approaches=[proged], num_experiments=2, results_dir=str(OUT / "nguyen"))
+grid = ExperimentGrid(
+    datasets=datasets,
+    # the approaches of a grid need different names, so a variant of one gets its own
+    approaches=[proged, GeneticProgramming(), GeneticProgramming(population_size=50, name="GP-50")],
+    num_experiments=2,
+    results_dir=str(OUT / "nguyen"),
+)
 
 # ---------------------------------------------- Running jobs and tracking progress ------------------------------
 # jobs(state="remaining") returns the jobs that are neither done nor running; an interrupted or crashed job

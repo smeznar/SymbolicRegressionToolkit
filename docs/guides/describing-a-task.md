@@ -60,7 +60,7 @@ Input distribution:
   X_1: uniform on [0, 20]
 Enforced constraints (expressions that break them are rejected):
   - at most 8 free constants
-  - at most 15 tokens
+  - at most 15 nodes in the expression tree
   - uses each of X_0, X_1
 Hints (advisory, may be ignored):
   - dimensionally consistent, with unit kg m^2 s^-2
@@ -101,31 +101,28 @@ A constraint checks a candidate expression. The same constraint can play two rol
 - **advisory** (`advisory_constraints`): hints. The evaluator records which ones a model breaks,
   in its `advisory_violations`, but does not change its score.
 
-In a run of ProGED on this task, the models that fit the data are dimensionally consistent, and
+In a run of ProGED on this task, the model that fits the data is dimensionally consistent, and
 the worse ones break the unit hint:
 
 ```python
 from SRToolkit.approaches import ProGED
 
 results = dataset.evaluate_approach(ProGED(), num_experiments=1, initial_seed=0, verbose=False)
-for model in results[0].top_models(9):
+for model in results[0].top_models(5):
     hints = [violation.message for violation in model.advisory_violations]
     print("".join(model.expr), f"{model.error:.3g}", hints)
 ```
 
 ```text
-X_1/C*X_0*X_1 1.49e-08 []
-X_1*X_1/C*X_0 1.4e-07 []
-X_1*X_0*X_1*(C)*C 3.05e-07 []
-(X_1*X_0)/C*X_1 4.53e-07 []
-X_1*X_0*C/X_1*X_1*X_1 2.51e-06 []
-X_1/X_0*X_1*X_0*X_0*C+X_1 6.13 ['X_1/X_0*X_1*X_0*X_0*C+X_1: operands have units kg m^2 s^-2 and m s^-1']
-X_1*X_1*X_0*X_0*C 129 ['result has unit kg^2 m^2 s^-2, target kg m^2 s^-2']
-X_0*X_1*X_0*X_1*C 129 ['result has unit kg^2 m^2 s^-2, target kg m^2 s^-2']
-(X_1*X_0*C-C) 130 ['X_1*X_0*C-C: operands have units kg m s^-1 and 1']
+X_1*X_0/C*C*X_1 4.61e-14 []
+(X_0*(X_1))*(C-X_1/X_0*((X_1))*C*X_0) 133 ['C-X_1/X_0*X_1*C*X_0: operands have units 1 and m^2 s^-2']
+C*X_0*X_1 133 ['result has unit kg m s^-1, target kg m^2 s^-2']
+C*X_1*X_0 133 ['result has unit kg m s^-1, target kg m^2 s^-2']
+C-X_1+X_1*X_0/C 133 ['C-X_1: operands have units 1 and m s^-1']
 ```
 
-The best one, `X_1/C*X_0*X_1`, has `C` fitted to 2.
+In the best one, `X_1*X_0/C*C*X_1`, the two constants are fitted to 0.411 and 0.206, which together
+give the factor 0.5.
 
 Approaches can check a candidate for free before evaluating it, with
 `evaluator.check_constraints(expr)`, and skip the ones that would be rejected or break a hint.
