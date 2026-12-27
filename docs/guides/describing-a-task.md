@@ -110,7 +110,7 @@ from SRToolkit.approaches import ProGED
 results = dataset.evaluate_approach(ProGED(), num_experiments=1, initial_seed=0, verbose=False)
 for model in results[0].top_models(5):
     hints = [violation.message for violation in model.advisory_violations]
-    print("".join(model.expr), f"{model.error:.3g}", hints)
+    print("".join(model.expr), f"{model.best_error:.3g}", hints)
 ```
 
 ```text

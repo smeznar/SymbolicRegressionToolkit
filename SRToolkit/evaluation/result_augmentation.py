@@ -621,7 +621,7 @@ class Refit(ResultAugmenter):
         """Return the refitted models of *results* with their entries, without storing anything."""
         models = _scoped_models(results, self.scope, "Refit", include_best=True)
         models = [m for m in models if m.status == "ok" and np.isfinite(m.error)]
-        selected = sorted({_model_key(m): m for m in models}.values(), key=lambda m: (m.error, len(m.expr)))
+        selected = sorted({_model_key(m): m for m in models}.values(), key=lambda m: (m.best_error, len(m.expr)))
         refitted: list[tuple[ModelResult, dict[str, Any]]] = []
         fits = 0
         for model in selected:
@@ -632,7 +632,7 @@ class Refit(ResultAugmenter):
                 if all(spec.fixed for spec in expr.resolve(self._estimator.default_constant)):
                     continue  # nothing to fit
                 fits += 1
-                parameters = model.parameters
+                parameters = model.best_parameters
                 error = float("inf")
                 if parameters is not None:
                     # Scored by the estimator too, so that both errors are of the same measure.
@@ -948,7 +948,7 @@ class HoldoutMetric(ResultAugmenter):
                 # a refit) or refit_constants is set, fit them on the held-out data.
                 # __init__ rejects string/callable metrics without y, so it is set in this mode.
                 assert self._y is not None
-                fitted = model.parameters if refitted is None else np.array(refitted)
+                fitted = model.best_parameters if refitted is None else np.array(refitted)
                 parameters = None if self.refit_constants else fitted
                 if parameters is None and expr.num_parameters == 0:
                     parameters = np.array([])  # nothing to fit
@@ -1288,8 +1288,10 @@ class ConstraintFilter(ResultAugmenter):
         passed: list[ModelResult] = []
 
         def check(model: ModelResult) -> None:
-            parameters = model.augmentations.get(refit, {}).get("parameters")
-            fitted = model if parameters is None else dataclasses.replace(model, parameters=np.array(parameters))
+            parameters = model.augmentations.get(refit, {}).get("parameters", model.best_parameters)
+            fitted = dataclasses.replace(
+                model, error=model.best_error, parameters=None if parameters is None else np.array(parameters)
+            )
             expr = Expression(model.expr, library, model.free_constants)
             failed = _failed_checks(constraints, "pre", expr, first_only=True, owner="ConstraintFilter")
             failed = failed or _failed_checks(constraints, "post", fitted, first_only=True, owner="ConstraintFilter")
@@ -1312,7 +1314,7 @@ class ConstraintFilter(ResultAugmenter):
         name = _free_name(self.name, results, scoped)
         data: dict[str, Any] = {"num_checked": len(entries), "num_passed": len(passed)}
         if passed:
-            data |= {"best_expr": "".join(passed[0].expr), "best_error": passed[0].error}
+            data |= {"best_expr": "".join(passed[0].expr), "best_error": passed[0].best_error}
         results.add_augmentation(name, data, self._type)
         for model in scoped:
             if _model_key(model) in entries:

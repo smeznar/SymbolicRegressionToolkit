@@ -358,7 +358,8 @@ class ModelResult:
         parameters: Fitted values, one per parameter in the order of
             [parameter_labels][SRToolkit.utils.expression.Expression.parameter_labels], shape
             ``(n_parameters,)``, fixed values included. Set by rankings that fit parameters
-            (RMSE) and by a refit after the search; ``None`` when nothing was fitted.
+            (RMSE); ``None`` when nothing was fitted. Like ``error``, the search's: a refit after it
+            sets ``refitted_error`` and ``refitted_parameters``.
         ranking_data: Extra data from the ranking function (the ``extra`` dict of its
             [RankingResult][SRToolkit.evaluation.ranking.RankingResult]); empty if it gave none.
         augmentations: Per-augmenter data keyed by augmenter name, added by
@@ -376,11 +377,10 @@ class ModelResult:
             as [Constant][SRToolkit.utils.free_constants.Constant]s sorted by label; ``None`` when
             no specs were given. Parameters without a spec, and a spec's unset fields, used
             [EvalResult.default_constant][SRToolkit.utils.types.EvalResult].
-        search_error: The error the search found, if the constants were changed after it (see
-            [Reevaluation][SRToolkit.evaluation.evaluator]); ``None`` if they were not. Equal to
-            ``error`` for a ranking without targets (BED), which does not score constants.
-        search_parameters: The ``parameters`` the search found, if ``search_error`` is set;
-            ``None`` if it fitted none.
+        refitted_error: The error with the constants of a refit after the search, if they were kept (see
+            [Reevaluation][SRToolkit.evaluation.evaluator]); otherwise ``None``. Equal to ``error``
+            for a ranking without targets (BED), which does not score constants.
+        refitted_parameters: The constants of that refit; ``None`` if ``refitted_error`` is.
         scored: Whether the model reached the ranking function, even if that then failed. ``None`` if
             not known, e.g. for a rejected model saved by SRToolkit 2.0.
 
@@ -399,9 +399,19 @@ class ModelResult:
     status_detail: str | None = None
     advisory_violations: list[CheckResult] = field(default_factory=list)
     free_constants: tuple["Constant", ...] | None = None
-    search_error: float | None = None
-    search_parameters: "np.ndarray | None" = None
+    refitted_error: float | None = None
+    refitted_parameters: "np.ndarray | None" = None
     scored: bool | None = None
+
+    @property
+    def best_error(self) -> float:
+        """``refitted_error`` if the model was refitted, otherwise ``error``."""
+        return self.error if self.refitted_error is None else self.refitted_error
+
+    @property
+    def best_parameters(self) -> "np.ndarray | None":
+        """The constants of ``best_error``: ``refitted_parameters`` or ``parameters``."""
+        return self.parameters if self.refitted_error is None else self.refitted_parameters
 
     def __eq__(self, other: object) -> bool:
         """Return whether both models have the same [to_dict][SRToolkit.utils.types.ModelResult.to_dict]."""
@@ -472,8 +482,8 @@ class ModelResult:
                 if self.free_constants is None
                 else to_json_safe([c.to_dict() for c in self.free_constants], f"{prefix}free_constants")
             ),
-            "search_error": None if self.search_error is None else float(self.search_error),
-            "search_parameters": to_json_safe(self.search_parameters, f"{prefix}search_parameters"),
+            "refitted_error": None if self.refitted_error is None else float(self.refitted_error),
+            "refitted_parameters": to_json_safe(self.refitted_parameters, f"{prefix}refitted_parameters"),
             "scored": None if self.scored is None else bool(self.scored),
         }
 
@@ -501,10 +511,17 @@ class ModelResult:
             >>> ModelResult.from_dict(result.to_dict()).expr
             ['X_0', '+', 'C']
         """
-        # Models saved before 2.1.0 have no search_error, search_parameters and scored. A rejected
+        if "search_error" in data:
+            # Development versions of 2.1.0 put the refit in error and parameters, the search's here.
+            data = dict(data)
+            search_error, search_parameters = data.pop("search_error"), data.pop("search_parameters")
+            if search_error is not None:
+                data |= {"refitted_error": data["error"], "refitted_parameters": data["parameters"]}
+                data |= {"error": search_error, "parameters": search_parameters}
+        # Models saved before 2.1.0 have no refitted_error, refitted_parameters and scored. A rejected
         # model or one with status "error" may have failed before the ranking or after it.
         scored = {"ok": True, "undefined": True, "invalid": False}.get(data.get("status", ""))
-        data = {"search_error": None, "search_parameters": None, "scored": scored, **data}
+        data = {"refitted_error": None, "refitted_parameters": None, "scored": scored, **data}
         _check_fields(data, cls, "ModelResult.from_dict")
         if data["status"] not in STATUSES:
             raise ValueError(f"[ModelResult.from_dict] Unknown status {data['status']!r}; expected one of {STATUSES}.")
@@ -522,8 +539,8 @@ class ModelResult:
             status_detail=data["status_detail"],
             advisory_violations=[CheckResult(**r) for r in data["advisory_violations"]],
             free_constants=None if specs is None else tuple(Constant.from_dict(c) for c in from_json_safe(specs)),
-            search_error=data["search_error"],
-            search_parameters=from_json_safe(data["search_parameters"]),
+            refitted_error=data["refitted_error"],
+            refitted_parameters=from_json_safe(data["refitted_parameters"]),
             scored=data["scored"],
         )
 
@@ -545,6 +562,7 @@ class RunSummary:
             ``"steps"`` to its value at that point; ``model_index`` is the model's index in the full run
             (and in its checkpoint).
         status_counts: ``status_counts(count)`` for each count it accepts.
+        top_models: The ``top_k`` best models, best first.
         pareto_front: The models of [pareto_front][SRToolkit.utils.types.EvalResult.pareto_front].
     """
 
@@ -552,6 +570,7 @@ class RunSummary:
     skips: dict[str, int]
     incumbents: list[tuple[dict[str, int], int, ModelResult]]
     status_counts: dict[str, dict[str, int]]
+    top_models: list[ModelResult]
     pareto_front: list[ModelResult]
 
 
@@ -619,17 +638,13 @@ def _upgrade_result(data: dict) -> dict:
     return data
 
 
-def _search_error(model: ModelResult) -> float:
-    return model.error if model.search_error is None else model.search_error
-
-
 def _ranking_key(model: ModelResult) -> tuple[bool, float, int, float]:
     # Non-finite errors (failed models, or NaN in hand-built results) sort after every finite one;
     # NaN compares false with everything, so the flag leads and the error slot is a placeholder.
     # Among equal errors, shorter expressions come first, then those with the lower search error (a
     # compact result has no evaluation order to break ties by, only the order of the search errors).
     failed = not math.isfinite(model.error)
-    return failed, 0.0 if failed else model.error, len(model.expr), 0.0 if failed else _search_error(model)
+    return failed, 0.0 if failed else model.best_error, len(model.expr), 0.0 if failed else model.error
 
 
 def _model_key(model: ModelResult) -> tuple[tuple[str, ...], str]:
@@ -649,7 +664,7 @@ def _front(models: Iterable[ModelResult]) -> list[ModelResult]:
             best[length] = model
     front: list[ModelResult] = []
     for length in sorted(best):
-        if not front or best[length].error < front[-1].error:
+        if not front or best[length].best_error < front[-1].best_error:
             front.append(best[length])
     return front
 
@@ -669,16 +684,17 @@ class EvalResult:
 
     Do not modify or replace models after construction, or the summaries can be stale.
 
-    A result of a long run can instead keep only its top models and a
-    [RunSummary][SRToolkit.utils.types.RunSummary] (``keep_all_models=False``, see
+    A result of a long run can instead keep only a [RunSummary][SRToolkit.utils.types.RunSummary] with its
+    top models (``keep_all_models=False``, see
     [Evaluator.get_results][SRToolkit.evaluation.evaluator.Evaluator.get_results]); its
     methods then give the same answers, except where noted. All models of such a run stay in its
     checkpoint, if it was kept (see
-    [open_checkpoint][SRToolkit.utils.types.EvalResult.open_checkpoint]).
+    [open_checkpoint][SRToolkit.utils.types.EvalResult.open_checkpoint]);
+    [iter_models][SRToolkit.analysis.runs.iter_models] goes through them for either kind of result.
 
     Attributes:
-        all_models: All evaluated models, in the order they were first evaluated. With a
-            ``summary``, only the ``top_k`` best models, best first.
+        all_models: All evaluated models, in the order they were first evaluated. With a ``summary``
+            they were not kept: give ``[]``, and reading it raises ``ValueError``.
         history: Everything the approach put forward, in order (see
             [RunHistory][SRToolkit.utils.types.RunHistory]). Empty with a ``summary``.
         approach_name: Name of the SR approach, or empty string if not provided.
@@ -687,7 +703,7 @@ class EvalResult:
         top_k: Default number of models returned by ``top_models()``. ``0`` means none; negative
             means all models.
         dataset_name: Name of the dataset. ``None`` if not provided.
-        metadata: The evaluator's metadata without ``dataset_name`` (e.g. model name, seed, and
+        metadata: The evaluator's metadata without ``dataset_name`` (e.g. model name, and
             the dataset's metadata under ``"dataset_metadata"``). ``None`` if there is none.
         wall_time: Seconds the run took, without the work a resume lost (see
             [Evaluator.wall_time][SRToolkit.evaluation.evaluator.Evaluator.wall_time]). ``None``
@@ -702,7 +718,7 @@ class EvalResult:
             saved model (see [Expression.resolve][SRToolkit.utils.expression.Expression.resolve]).
         stop_reason: Why the run ended, e.g. ``"budget:proposed"``, ``"success_threshold"`` or
             ``"returned"`` (see [Stopping][SRToolkit.evaluation.evaluator]).
-        summary: What is kept of the run instead of all its models, or ``None`` if
+        summary: What is kept of the run instead of all its models, top models included, or ``None`` if
             ``all_models`` and ``history`` are complete.
         checkpoint: The run's checkpoint, ``{"path": ..., "fingerprint": ...}``, used by
             [open_checkpoint][SRToolkit.utils.types.EvalResult.open_checkpoint]. ``None`` if the
@@ -732,6 +748,8 @@ class EvalResult:
             compare such a run with others by the number of evaluations (see
             [Single-pass approaches][SRToolkit.approaches.approach]). ``None`` if it was not recorded
             (e.g. results saved by SRToolkit 2.0).
+        seed: Seed of the run. ``None`` if it had none or it was not recorded (e.g. results saved by
+            SRToolkit 2.0).
 
     See Also:
         - [Results][SRToolkit.evaluation.results.Results]: the results of several runs.
@@ -768,11 +786,48 @@ class EvalResult:
     ranking: str | None = None
     targets_accessed: bool | None = None
     single_pass: bool | None = None
+    seed: int | None = None
 
-    def _ranking(self) -> list[int]:
-        # Indices into all_models from best to worst. The sort is stable, so models that tie on
-        # error and length keep their first-seen order.
-        return sorted(range(len(self.all_models)), key=lambda i: _ranking_key(self.all_models[i]))
+    def __post_init__(self) -> None:
+        """Check that a result with a summary has no other models."""
+        if self.summary is not None:
+            if self.all_models:
+                raise ValueError(
+                    "[EvalResult] with a summary, all_models must be []; put the kept ones in the summary."
+                )
+            del self.all_models  # reading it then ends in __getattr__
+
+    if not TYPE_CHECKING:  # type checkers would accept any attribute
+
+        def __getattr__(self, name: str) -> Any:
+            """Raise for ``all_models`` of a result that did not keep them."""
+            if name == "all_models":
+                raise ValueError(
+                    "[EvalResult.all_models] This result keeps only its best models (keep_all_models=False): use "
+                    "top_models() or pareto_front(), or SRToolkit.analysis.iter_models(result) for all models from "
+                    "its checkpoint."
+                )
+            raise AttributeError(f"{type(self).__name__!r} object has no attribute {name!r}")
+
+    def __eq__(self, other: object) -> bool:
+        """Return whether all fields but ``symbol_library`` are equal."""
+        if not isinstance(other, EvalResult):
+            return NotImplemented
+        names = [f.name for f in dataclasses.fields(self) if f.compare]
+        # vars, since all_models is not there with a summary.
+        return [vars(self).get(name) for name in names] == [vars(other).get(name) for name in names]
+
+    def __repr__(self) -> str:
+        """Return the fields that the result has."""
+        return f"EvalResult({', '.join(f'{name}={value!r}' for name, value in vars(self).items())})"
+
+    def _kept_models(self) -> list[ModelResult]:
+        return self.all_models if self.summary is None else self.summary.top_models
+
+    def _ranking(self) -> list[ModelResult]:
+        # The kept models from best to worst. The sort is stable, so models that tie on error and length
+        # keep their first-seen order.
+        return sorted(self._kept_models(), key=_ranking_key)
 
     def _ranking_by(
         self, by: "str | Callable[[ModelResult], float] | Sequence[str | Callable[[ModelResult], float]]"
@@ -783,7 +838,7 @@ class EvalResult:
         from SRToolkit.bundle._relocate import _import_class
         from SRToolkit.evaluation.results import ResultAugmenter
 
-        models = self.all_models
+        models = self._kept_models()
         if self.summary is not None:
             kept = {_model_key(model) for model in models}
             models = models + [model for model in self.summary.pareto_front if _model_key(model) not in kept]
@@ -851,7 +906,7 @@ class EvalResult:
         incumbents: list[tuple[dict[str, int], int, float]] = []
         for row in np.flatnonzero(first):
             index = int(history.idx[row])
-            error = _search_error(self.all_models[index])
+            error = self.all_models[index].error
             if math.isfinite(error) and (not incumbents or error < incumbents[-1][2]):
                 incumbents.append(({name: int(column[row]) for name, column in columns.items()}, index, error))
         return incumbents
@@ -865,8 +920,8 @@ class EvalResult:
             return
         # The models that were not kept are worse than the kept ones, so the new top models and
         # front are among those.
-        kept = {_model_key(model): model for model in [*self.all_models, *self.summary.pareto_front]} | new
-        self.all_models = sorted(kept.values(), key=_ranking_key)[: self.top_k]
+        kept = {_model_key(model): model for model in [*self.summary.top_models, *self.summary.pareto_front]} | new
+        self.summary.top_models = sorted(kept.values(), key=_ranking_key)[: self.top_k]
         self.summary.pareto_front = _front(kept.values())
 
     @property
@@ -966,14 +1021,13 @@ class EvalResult:
     ) -> list[ModelResult]:
         """Return the ``k`` best models, best first.
 
-        Models are sorted by error, with failed models (non-finite error) last. Ties are broken by
-        length (fewer tokens first), then by the error the search found (``search_error``, or ``error``
-        if unchanged), then by the order of first evaluation.
+        Models are sorted by ``best_error``, with failed models (non-finite error) last. Ties are broken
+        by length (fewer tokens first), then by ``error``, then by the order of first evaluation.
 
         With ``by``, the models are sorted by something else, such as their score on held-out data.
         Failed models are still last, and ties are broken as above. With a ``summary``, only the kept
         models and those on the Pareto front are sorted, not the whole run. The result itself does not
-        change: e.g. ``best_expr`` and ``success`` always follow the error.
+        change: e.g. ``best_expr`` and ``success`` always follow ``best_error``.
 
         Args:
             k: Number of models to return. Defaults to ``top_k``. A negative value returns all
@@ -982,7 +1036,7 @@ class EvalResult:
                 [sort_key][SRToolkit.evaluation.results.ResultAugmenter.sort_key], a function of a
                 scored model that returns a number, or a list of these, where each decides the ties of
                 the one before it. Models without the augmentation, or with the value ``nan``, come
-                after those with a value. ``None``: the error.
+                after those with a value. ``None``: ``best_error``.
 
         Returns:
             The best ``k`` models, best first.
@@ -1006,19 +1060,19 @@ class EvalResult:
         """
         if k is None:
             k = self.top_k
-        models = [self.all_models[i] for i in self._ranking()] if by is None else self._ranking_by(by)
+        models = self._ranking() if by is None else self._ranking_by(by)
         return models[:k] if k >= 0 else models
 
     @property
     def min_error(self) -> float:
-        """Lowest finite error across all models of the run.
+        """Lowest finite ``best_error`` across all models of the run.
 
         ``+inf`` if every model failed, ``nan`` if no model was evaluated.
         """
         ranking = self._ranking()
         if not ranking:
             return float("nan")
-        error = self.all_models[ranking[0]].error
+        error = ranking[0].best_error
         return error if math.isfinite(error) else float("inf")
 
     @property
@@ -1028,7 +1082,7 @@ class EvalResult:
         If every model failed, this is still the top-ranked failed model. Empty if no model was evaluated.
         """
         ranking = self._ranking()
-        return "".join(self.all_models[ranking[0]].expr) if ranking else ""
+        return "".join(ranking[0].expr) if ranking else ""
 
     @property
     def best_expression(self) -> "Expression | None":
@@ -1045,7 +1099,7 @@ class EvalResult:
         ranking = self._ranking()
         if not ranking:
             return None
-        model = self.all_models[ranking[0]]
+        model = ranking[0]
         return Expression(model.expr, self.symbol_library, model.free_constants)
 
     @property
@@ -1314,7 +1368,8 @@ class EvalResult:
 
         Returns:
             A dictionary that ``json.dump`` can write, with ``"format_version": 6`` and one entry
-            per field; [from_dict][SRToolkit.utils.types.EvalResult.from_dict] restores the result
+            per field (``all_models`` is ``None`` with a ``summary``);
+            [from_dict][SRToolkit.utils.types.EvalResult.from_dict] restores the result
             from it. It also holds the derived summaries ``min_error``, ``best_expr``,
             ``success``, ``num_evaluated``, ``counts``, ``skips`` and ``status_counts``, for reading
             the file directly. ``min_error`` is ``nan`` for a result without models, which
@@ -1344,6 +1399,7 @@ class EvalResult:
                     for i, (positions, index, model) in enumerate(self.summary.incumbents)
                 ],
                 "status_counts": {name: dict(counts) for name, counts in self.summary.status_counts.items()},
+                "top_models": [m._to_dict(f"summary.top_models[{i}].") for i, m in enumerate(self.summary.top_models)],
                 "pareto_front": [
                     m._to_dict(f"summary.pareto_front[{i}].") for i, m in enumerate(self.summary.pareto_front)
                 ],
@@ -1366,7 +1422,11 @@ class EvalResult:
             "stop_reason": self.stop_reason,
             "augmentations": to_json_safe(self.augmentations, "augmentations"),
             "history": self.history.to_dict(),
-            "all_models": [m._to_dict(f"all_models[{i}].") for i, m in enumerate(self.all_models)],
+            "all_models": (
+                None
+                if self.summary is not None
+                else [m._to_dict(f"all_models[{i}].") for i, m in enumerate(self.all_models)]
+            ),
             "default_constant": (
                 None
                 if self.default_constant is None
@@ -1380,6 +1440,7 @@ class EvalResult:
             "ranking": self.ranking,
             "targets_accessed": self.targets_accessed,
             "single_pass": self.single_pass,
+            "seed": None if self.seed is None else int(self.seed),
         }
 
     @classmethod
@@ -1389,8 +1450,8 @@ class EvalResult:
         Args:
             data: Dictionary produced by ``to_dict``, possibly after a JSON round trip. Results
                 saved by SRToolkit 2.0 also load: their stop reason ``"max_evaluations"`` becomes
-                ``"budget:proposed"``, they have no steps and no ``symbol_library``, and may not know
-                every count (see [counts][SRToolkit.utils.types.EvalResult.counts]).
+                ``"budget:proposed"``, they have no steps, ``seed`` or ``symbol_library``, and may
+                not know every count (see [counts][SRToolkit.utils.types.EvalResult.counts]).
 
         Returns:
             The reconstructed result.
@@ -1425,20 +1486,24 @@ class EvalResult:
         if fmt != 6:
             data = _upgrade_result(data)
         # Results saved before 2.1.0 have none of these; every estimator then was deterministic.
-        data = {"deterministic": True, "ranking": None, "targets_accessed": None, "single_pass": None, **data}
+        added = {"deterministic": True, "ranking": None, "targets_accessed": None, "single_pass": None, "seed": None}
+        data = {**added, **data}
 
         _check_fields(data, cls, "EvalResult.from_dict")
         default = data["default_constant"]
         summary = data["summary"]
         if summary is not None:
+            if data["all_models"] is not None:  # before 2.1.0 the top models were saved there
+                summary = {"top_models": data["all_models"], **summary}
             _check_fields(summary, RunSummary, "EvalResult.from_dict")
             values = {f.name: summary[f.name] for f in dataclasses.fields(RunSummary)}
             values["skips"] = from_json_safe(values["skips"])
             values["incumbents"] = [(p, index, ModelResult.from_dict(m)) for p, index, m in values["incumbents"]]
-            values["pareto_front"] = [ModelResult.from_dict(m) for m in values["pareto_front"]]
+            for name in ("top_models", "pareto_front"):
+                values[name] = [ModelResult.from_dict(m) for m in values[name]]
             summary = RunSummary(**values)
         return cls(
-            all_models=[ModelResult.from_dict(m) for m in data["all_models"]],
+            all_models=[] if summary is not None else [ModelResult.from_dict(m) for m in data["all_models"]],
             history=RunHistory.from_dict(data["history"]),
             approach_name=data["approach_name"],
             success_threshold=data["success_threshold"],
@@ -1457,4 +1522,5 @@ class EvalResult:
             ranking=data["ranking"],
             targets_accessed=data["targets_accessed"],
             single_pass=data["single_pass"],
+            seed=data["seed"],
         )

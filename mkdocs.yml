@@ -260,6 +260,9 @@ nav:
           - references/experiments/index.md
           - experiment_grid: references/experiments/experiment_grid.md
           - cli: references/experiments/cli.md
+      - analysis:
+          - references/analysis/index.md
+          - runs: references/analysis/runs.md
       - sharing:
           - bundle: references/bundle.md
           - share: references/share.md

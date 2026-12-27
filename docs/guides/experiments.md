@@ -34,6 +34,10 @@ genetic programming with a population of 50 above. Seeds run from `initial_seed`
 the checkpoint options of [evaluate_approach][SRToolkit.dataset.dataset.Dataset.evaluate_approach]
 apply to every job.
 
+By default a grid saves only the `top_k` best models of each run, its Pareto front and a summary, so
+that result files stay small. To look at every model later, set `keep_checkpoint=True` (one SQLite file
+per run) or `keep_all_models=True` (all models in the result file) before running the jobs.
+
 ## Running jobs and tracking progress
 
 ```python

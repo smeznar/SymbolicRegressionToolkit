@@ -105,16 +105,17 @@ _B = M(["C", "*", "X_0"], 0.1)
 
 def _compact(**kwargs):
     """A compact result whose summary deliberately disagrees with its two kept models, so an
-    answer read from ``all_models`` instead of the summary is caught."""
+    answer derived from the models instead of the summary is caught."""
     summary = RunSummary(
         counts=at(6000, 5000, 1000, 990, 50),
         skips={"evaluated": 1000},
         incumbents=[(at(1, 1, 1, 1, 1), 7, _A), (at(50, 40, 30, 20, 2), 900, _B)],
         status_counts={"unique": {"ok": 990}, "proposed": {"ok": 4000}, "scored": {"ok": 990}},
+        top_models=[_B, _A],
         pareto_front=[_A, _B],
     )
     defaults = {"top_k": 2, "success_threshold": 0.2, "summary": summary}
-    return R([_B, _A], [], **{**defaults, **kwargs})
+    return R([], [], **{**defaults, **kwargs})
 
 
 def _bad():
@@ -124,7 +125,7 @@ def _bad():
 def _compact_with(**summary_fields):
     """``_compact()`` with some fields of its summary replaced."""
     result = _compact()
-    return dataclasses.replace(result, summary=dataclasses.replace(result.summary, **summary_fields))
+    return dataclasses.replace(result, all_models=[], summary=dataclasses.replace(result.summary, **summary_fields))
 
 
 # =============================================================================================
@@ -157,17 +158,17 @@ def full_model():
         status_detail="detail",
         advisory_violations=[CheckResult(False, "too deep", INF, True, "MaxTreeDepth", "post")],
         free_constants=specs(),
-        search_error=0.5,
-        search_parameters=np.array([1.0, -3.0], dtype=np.float32),
+        refitted_error=0.125,
+        refitted_parameters=np.array([1.0, -3.0], dtype=np.float32),
     )
 
 
-def without_search_fields(data):
-    """Saved ``data`` without the search fields of its models, as written before 2.1.0."""
+def without_refit_fields(data):
+    """Saved ``data`` without the refit fields of its models, as written before 2.1.0."""
     if isinstance(data, dict):
-        dropped = ("search_error", "search_parameters")
-        return {key: without_search_fields(value) for key, value in data.items() if key not in dropped}
-    return [without_search_fields(value) for value in data] if isinstance(data, list) else data
+        dropped = ("refitted_error", "refitted_parameters")
+        return {key: without_refit_fields(value) for key, value in data.items() if key not in dropped}
+    return [without_refit_fields(value) for value in data] if isinstance(data, list) else data
 
 
 def saved(obj):
@@ -225,8 +226,8 @@ class TestSpecModelResult:
             pytest.param({"status_detail": None}, False, id="status_detail"),
             pytest.param({"advisory_violations": []}, False, id="advisory_violations"),
             pytest.param({"free_constants": None}, False, id="free_constants"),
-            pytest.param({"search_error": 0.75}, False, id="search_error"),
-            pytest.param({"search_parameters": np.array([1.0, 3.0], np.float32)}, False, id="search_parameters"),
+            pytest.param({"refitted_error": 0.1}, False, id="refitted_error"),
+            pytest.param({"refitted_parameters": np.array([1.0, 3.0], np.float32)}, False, id="refitted_parameters"),
         ],
     )
     def test_models_are_equal_iff_saved_forms_are_equal(self, changes, equal):
@@ -260,8 +261,8 @@ class TestSpecModelResult:
         assert back.advisory_violations == [CheckResult(False, "too deep", INF, True, "MaxTreeDepth", "post")]
         assert [c.to_dict() for c in back.free_constants] == [c.to_dict() for c in SPECS]
         # == compares saved forms, so it would miss a field that to_dict drops.
-        assert (back.search_error, back.search_parameters.dtype) == (0.5, np.float32)
-        np.testing.assert_array_equal(back.search_parameters, [1.0, -3.0])
+        assert (back.refitted_error, back.refitted_parameters.dtype) == (0.125, np.float32)
+        np.testing.assert_array_equal(back.refitted_parameters, [1.0, -3.0])
 
     # Reason: clause (Raises ValueError if status is missing or not one of STATUSES).
     @pytest.mark.parametrize(
@@ -287,12 +288,33 @@ class TestSpecModelResult:
         ],
         ids=["model", "full-result", "compact-result"],
     )
-    def test_from_dict_without_search_error_loads_none(self, make, models):
-        """Files saved before 2.1.0 load, with both search fields None. (detail)"""
+    def test_from_dict_without_refitted_error_loads_none(self, make, models):
+        """Files saved before 2.1.0 load, with both refit fields None. (detail)"""
         obj = make()
-        for model in models(type(obj).from_dict(without_search_fields(saved(obj)))):
-            assert (model.search_error, model.search_parameters, model.error) == (None, None, 0.25)
+        for model in models(type(obj).from_dict(without_refit_fields(saved(obj)))):
+            assert (model.refitted_error, model.refitted_parameters, model.error) == (None, None, 0.25)
             np.testing.assert_array_equal(model.parameters, [1.5, -2.0])
+
+    def test_from_dict_converts_the_search_fields(self):
+        """Development files kept the refit in error and the search's values apart. (detail)"""
+        data = saved(full_model())
+        refit = data.pop("refitted_error"), data.pop("refitted_parameters")
+        data |= {"search_error": data["error"], "search_parameters": data["parameters"]}
+        data["error"], data["parameters"] = refit
+        assert ModelResult.from_dict(data) == full_model()
+        data |= {"search_error": None, "search_parameters": None}  # not refitted
+        back = ModelResult.from_dict(data)
+        assert (back.error, list(back.parameters), back.refitted_error) == (0.125, [1.0, -3.0], None)
+
+    @pytest.mark.parametrize(
+        "refit, expected",
+        [((None, None), (0.5, [1.0])), ((0.0, [2.0]), (0.0, [2.0])), ((0.5, [2.0]), (0.5, [2.0]))],
+        ids=["not-refitted", "refitted-to-0", "constants-only"],
+    )
+    def test_best_values_are_the_refitted_ones(self, refit, expected):
+        """best_* are the refitted values if there are any. (clause)"""
+        model = M(["C"], 0.5, parameters=[1.0], refitted_error=refit[0], refitted_parameters=refit[1])
+        assert (model.best_error, model.best_parameters) == expected
 
 
 MAKERS = [
@@ -348,6 +370,7 @@ class TestSpecSharedBehaviour:
                 lambda: _compact_with(incumbents=[(at(1, 1, 1, 1, 0), 7, _A), (at(9, 9, 9, 9, 0), 8, _bad())]),
                 "summary.incumbents[1].ranking_data['z']",
             ),
+            (lambda: _compact_with(top_models=[_bad()]), "summary.top_models[0].ranking_data['z']"),
             (lambda: _compact_with(pareto_front=[_A, _bad()]), "summary.pareto_front[1].ranking_data['z']"),
             (
                 lambda: _compact(checkpoint={"path": "/r.sqlite", "fingerprint": {"s": {1}}}),
@@ -364,6 +387,7 @@ class TestSpecSharedBehaviour:
             "ER-limits",
             "ER-skips",
             "ER-summary-incumbent",
+            "ER-summary-top",
             "ER-summary-front",
             "ER-checkpoint",
         ],
@@ -443,6 +467,7 @@ class TestSpecSharedBehaviour:
             (lambda: R([], []), lambda d: d.pop("default_constant"), "default_constant"),
             (lambda: R([], []), lambda d: d.pop("symbol_library"), "symbol_library"),
             (lambda: _compact(), lambda d: d["summary"].pop("pareto_front"), "pareto_front"),
+            (lambda: _compact(), lambda d: d["summary"].pop("top_models"), "top_models"),
             (lambda: R([], []), lambda d: d.update(format_version=3), "format_version"),
             (lambda: R([], []), lambda d: d.update(format_version=2), "format_version"),
         ],
@@ -458,6 +483,7 @@ class TestSpecSharedBehaviour:
             "ER-default_constant",
             "ER-symbol_library",
             "ER-summary.pareto_front",
+            "ER-summary.top_models",
             "ER-format-3",
             "ER-format-2",
         ],
@@ -512,7 +538,7 @@ class TestSpecEvalResultRanking:
         "first, second, order",
         [
             ((3, 0.5), (3, 0.3), [1, 0]),
-            ((3, 0.5), (3, None), [1, 0]),  # an unchanged model: the search found its error, 0.2
+            ((3, 0.5), (3, None), [1, 0]),  # not refitted: the search found 0.2
             ((3, 0.3), (1, 0.5), [1, 0]),
         ],
         ids=["lower-search-error", "unchanged-model", "length-before-search-error"],
@@ -520,7 +546,10 @@ class TestSpecEvalResultRanking:
     def test_ties_go_to_the_lower_search_error(self, first, second, order):
         """Ties: length, then search error, then first evaluated. (clause)"""
         # Each model is (length, search error); the final errors are equal.
-        models = [M(["X_0"] * length, 0.2, search_error=search) for length, search in (first, second)]
+        models = [
+            M(["X_0"] * n, 0.2) if search is None else M(["X_0"] * n, search, refitted_error=0.2)
+            for n, search in (first, second)
+        ]
         result = R(models, [0, 1])
         assert [id(m) for m in result.top_models()] == [id(models[i]) for i in order]
         assert [id(m) for m in result.pareto_front()] == [id(models[order[0]])]
@@ -829,7 +858,7 @@ _CB = M(["C", "*", "X_0"], 0.1)
 
 def compact_result(**kwargs):
     """A compact result whose summary disagrees with its kept models on purpose, so an answer
-    read from all_models instead of the summary is caught."""
+    derived from the models instead of the summary is caught."""
     summary = RunSummary(
         counts=at(14, 12, 7, 5, 3),
         skips={"dup": 2},
@@ -839,9 +868,10 @@ def compact_result(**kwargs):
             "unique": {"ok": 5, "invalid": 2, "rejected": 0, "undefined": 0, "error": 0},
             "scored": {"ok": 5, "invalid": 0, "rejected": 0, "undefined": 0, "error": 0},
         },
+        top_models=[_CB],
         pareto_front=[_CB],
     )
-    return R([_CB], [], **{"top_k": 1, "summary": summary, **kwargs})
+    return R([], [], **{"top_k": 1, "summary": summary, **kwargs})
 
 
 class TestSpecCompactResult:
@@ -860,6 +890,21 @@ class TestSpecCompactResult:
         assert result.calls_to_threshold(0.3) == 5
         np.testing.assert_equal(result.best_error_within([0, 1, 4, 5, 20]), [NAN, 0.5, 0.5, 0.1, 0.1])
 
+    def test_compact_result_has_no_all_models(self):
+        """Reading or giving all_models with a summary raises; ==, repr and copies still work. (clause)"""
+        result = compact_result()
+        with pytest.raises(ValueError, match="iter_models"):
+            result.all_models
+        with pytest.raises(ValueError, match="all_models must be"):
+            dataclasses.replace(result, all_models=[_CB])
+        same = copy.deepcopy(result)
+        assert same == result
+        assert ("top_models" in repr(result), "all_models" in repr(result)) == (True, False)
+        full = R([_CB], [0], top_k=1)
+        assert (full != result, result != full) == (True, True)
+        same.summary.top_models[:] = [_CA]
+        assert same != result
+
     def test_compact_trace_raises(self):
         """A compact result has no trace; the error points to open_checkpoint. (clause)"""
         with pytest.raises(ValueError, match="open_checkpoint"):
@@ -868,7 +913,7 @@ class TestSpecCompactResult:
     # Reason: clause (top_models: k beyond the kept ones, or negative, gives the kept ones).
     def test_compact_top_models_are_the_kept_ones(self):
         result = compact_result(top_k=2)
-        result.all_models[:] = [_CB, _CA]
+        result.summary.top_models[:] = [_CB, _CA]
         assert [id(m) for m in result.top_models(5)] == [id(_CB), id(_CA)]
         assert [id(m) for m in result.top_models(-1)] == [id(_CB), id(_CA)]
 
@@ -876,7 +921,7 @@ class TestSpecCompactResult:
         """With ``by``, the kept models and those of the front are sorted, each once. (clause)"""
         result = compact_result(top_k=2)
         short = ModelResult(["X_1"], 0.9)
-        result.all_models[:] = [_CB, _CA]
+        result.summary.top_models[:] = [_CB, _CA]
         result.summary.pareto_front[:] = [short, copy.deepcopy(_CB)]
         assert [id(m) for m in result.top_models(-1, by=lambda m: -m.error)] == [id(short), id(_CA), id(_CB)]
         assert [id(m) for m in result.top_models(by=lambda m: -m.error)] == [id(short), id(_CA)]
@@ -898,6 +943,7 @@ def old_format(result, version, skips):
         "deterministic",
         "targets_accessed",
         "single_pass",
+        "seed",
         *(["symbol_library"] if version == 4 else []),
     ):
         del data[name]
@@ -938,6 +984,7 @@ def full_result():
         deterministic=False,
         targets_accessed=True,
         single_pass=True,
+        seed=3,
     )
 
 
@@ -956,7 +1003,7 @@ class TestSpecEvalResultSerialization:
         back = EvalResult.from_dict(data)
         assert data == before
         for name in (
-            "all_models",
+            *(["all_models"] if result.summary is None else []),
             "history",
             "approach_name",
             "success_threshold",
@@ -972,6 +1019,7 @@ class TestSpecEvalResultSerialization:
             "ranking",
             "targets_accessed",
             "single_pass",
+            "seed",
         ):
             assert getattr(back, name) == getattr(result, name), name
         np.testing.assert_equal(back.history.step_times, result.history.step_times)  # not compared by ==
@@ -980,8 +1028,8 @@ class TestSpecEvalResultSerialization:
             assert back.symbol_library.to_dict() == result.symbol_library.to_dict()
         if result.summary is not None:
             assert all(type(entry) is tuple for entry in back.summary.incumbents)
-            assert back.summary.pareto_front[0].search_error == 0.5
-            np.testing.assert_array_equal(back.summary.pareto_front[0].search_parameters, [1.0, -3.0])
+            assert back.summary.pareto_front[0].refitted_error == 0.125
+            np.testing.assert_array_equal(back.summary.pareto_front[0].refitted_parameters, [1.0, -3.0])
         else:
             assert back.default_constant.to_dict() == result.default_constant.to_dict()
             assert back.metadata["arr"].dtype == np.int32
@@ -994,10 +1042,11 @@ class TestSpecEvalResultSerialization:
         result = full_result()
         d = result.to_dict()
         assert d["format_version"] == 6
-        assert (d["min_error"], d["best_expr"], d["success"]) == (0.25, "C*X_0+C", True)
+        assert (d["min_error"], d["best_expr"], d["success"]) == (0.125, "C*X_0+C", True)
         assert (d["num_evaluated"], d["counts"]["proposed"], d["skips"]) == (3, 4, {"evaluated": 1, "rejected": 1})
         assert d["status_counts"] == {"ok": 2, "invalid": 1, "rejected": 0, "undefined": 0, "error": 0}
         assert "NaN" in json.dumps(R([], []).to_dict())
+        assert compact_result().to_dict()["all_models"] is None
 
     @pytest.mark.parametrize("version", [4, 5], ids=["format-4", "format-5"])
     def test_from_dict_reads_old_formats(self, version):
@@ -1010,7 +1059,7 @@ class TestSpecEvalResultSerialization:
         assert (back.trace(), back.skips) == ([0, 1, 0, 2, 3, 4], {"evaluated": 2})
         assert back.counts == {"generated": None, "proposed": 6, "unique": 5, "scored": None, "steps": 0}
         assert (back.symbol_library is None, back.deterministic) == (True, True)
-        assert (back.targets_accessed, back.single_pass) == (None, None)
+        assert (back.targets_accessed, back.single_pass, back.seed) == (None, None, None)
         # max_evaluations became the budget's limit on calls; negative was no limit.
         assert [segment.pop("budget") for segment in back.limits] == [Budget(proposed=50).to_dict(), Budget().to_dict()]
         assert back.limits[1] == {
@@ -1041,6 +1090,7 @@ class TestSpecEvalResultSerialization:
         }
         back = EvalResult.from_dict(data)
         assert (back.num_evaluated, back.evaluation_calls, back.skips) == (7, 12, skips)
+        assert [(m.expr, m.error) for m in back.top_models()] == [(_CB.expr, _CB.error)]  # saved as all_models
         assert (back.status_counts(), back.status_counts("proposed")["ok"]) == (counts, 10)
         # The model with index 3 is the 4th unique one.
         assert (back.best_so_far(), back.best_so_far("unique")) == ([(1, 0), (5, 3)], [(1, 0), (4, 3)])
@@ -1050,6 +1100,13 @@ class TestSpecEvalResultSerialization:
         if not skips:
             assert (back.counts["generated"], back.best_so_far("generated")) == (12, [(1, 0), (5, 3)])
 
+    def test_from_dict_reads_earlier_format_6_compact(self):
+        """Format 6 with the top models under all_models and no seed loads. (clause)"""
+        data = saved(compact_result(seed=3))
+        data["all_models"] = data["summary"].pop("top_models")
+        del data["seed"]
+        assert EvalResult.from_dict(data) == compact_result(seed=None)
+
     # Reason: clause (symbol_library is not compared by ==, so a reloaded result equals the original).
     def test_reloaded_result_with_library_equals_original(self):
         result = R([M(["X_0"], 0.5)], [0], symbol_library=SymbolLibrary.from_symbol_list(["+"], 1))
@@ -1058,16 +1115,17 @@ class TestSpecEvalResultSerialization:
         assert back == result
         assert back != R([M(["X_0"], 0.5)], [0], symbol_library=result.symbol_library, approach_name="other")
 
-    def test_eval_results_differ_by_deterministic(self):
-        """== compares deterministic (only symbol_library is excluded). (detail)"""
-        assert R([M(["X_0"], 0.5)], [0]) != R([M(["X_0"], 0.5)], [0], deterministic=False)
+    @pytest.mark.parametrize("field", [{"deterministic": False}, {"seed": 3}], ids=["deterministic", "seed"])
+    def test_eval_results_differ_by_field(self, field):
+        """== compares every field but symbol_library. (detail)"""
+        assert R([M(["X_0"], 0.5)], [0]) != R([M(["X_0"], 0.5)], [0], **field)
 
     def test_from_dict_recomputes_summaries(self):
         """Detail: the saved summaries are for reading the file; from_dict derives them again."""
         data = saved(full_result())
         data.update(min_error=99.0, best_expr="zz")
         back = EvalResult.from_dict(data)
-        assert (back.min_error, back.best_expr) == (0.25, "C*X_0+C")
+        assert (back.min_error, back.best_expr) == (0.125, "C*X_0+C")
 
     # Reason: clause (Raises ValueError if format_version is not 4, 5 or 6, or a model cannot be loaded).
     @pytest.mark.parametrize(

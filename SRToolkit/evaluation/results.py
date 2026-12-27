@@ -229,7 +229,7 @@ class Results:
         Arguments are stored in the matching ``EvalResult`` fields, except that
         ``metadata["dataset_name"]`` moves to ``EvalResult.dataset_name`` and
         ``success_threshold=None`` means no result counts as successful. With a ``summary``,
-        ``models`` are the top models and ``history`` is empty; without one, warns
+        ``models`` and ``history`` are empty; without one, warns
         (``UserWarning``) above 1,000,000 models.
         """
         dataset_name = None
@@ -405,11 +405,11 @@ class Results:
                 print()
                 print("Models:")
                 for model in models:
-                    parts = [f"error={model.error:.6g}"]
-                    if model.search_error is not None and model.search_error != model.error:
-                        parts[0] += f" (search: {model.search_error:.6g})"
-                    if model.parameters is not None:
-                        parts.append(f"params={np.round(model.parameters, 4).tolist()}")
+                    parts = [f"error={model.best_error:.6g}"]
+                    if model.best_error != model.error:
+                        parts[0] += f" (search: {model.error:.6g})"
+                    if model.best_parameters is not None:
+                        parts.append(f"params={np.round(model.best_parameters, 4).tolist()}")
                     expr_str = "".join(model.expr)
                     print(f"  {expr_str}  ({', '.join(parts)})")
 
@@ -576,7 +576,8 @@ class Results:
         """Save the results as JSON.
 
         Missing parent directories are created. An existing file is replaced only once the new one
-        is fully written, so a crash while saving leaves the previous file (or none).
+        is fully written, so a crash while saving leaves the previous file (or none). The file has no
+        indentation; ``python -m json.tool`` formats it for reading.
 
         Args:
             path: A ``.json`` file, or a directory (an existing one, or any path without an
@@ -629,7 +630,7 @@ class Results:
         temp_file = f"{target_file}.{uuid.uuid4().hex}.tmp"
         try:
             with open(temp_file, "x") as f:
-                json.dump(output, f, indent=2)
+                json.dump(output, f, separators=(",", ":"))
             os.replace(temp_file, target_file)
         except BaseException:
             if os.path.exists(temp_file):
@@ -700,8 +701,8 @@ class Results:
 
         Returns:
             New results with one [EvalResult][SRToolkit.utils.types.EvalResult], with the settings
-            (success threshold, default constant, symbol library, metadata, limits) saved by the last
-            session.
+            (seed, success threshold, default constant, symbol library, metadata, limits) saved by the
+            last session.
             ``deterministic`` is ``False`` if the ranking of any session was not deterministic,
             ``targets_accessed`` is ``True`` if the targets were read in any session, and
             ``single_pass`` is ``True`` if a
@@ -746,7 +747,7 @@ class Results:
                 summary = None
                 models: Sequence[ModelResult] = store.models
                 if not keep_all_models:
-                    models, summary = store.summary(top_k)
+                    models, summary = [], store.summary(top_k)
                 results = Results()
                 results._add_results(
                     models,
@@ -766,6 +767,7 @@ class Results:
                 results.results[-1].ranking = saved.get("ranking")
                 results.results[-1].targets_accessed = saved.get("targets_accessed")
                 results.results[-1].single_pass = saved.get("single_pass")
+                results.results[-1].seed = store.get_header("seed")
                 results.results[-1].checkpoint = _checkpoint_reference(store, path)
         finally:
             store.close()

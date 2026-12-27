@@ -43,7 +43,7 @@ with its tokens, error, fitted constants and status:
 ```python
 result = results[0]
 for model in result.top_models(3):
-    print("".join(model.expr), f"{model.error:.3g}", model.parameters, model.status)
+    print("".join(model.expr), f"{model.best_error:.3g}", model.best_parameters, model.status)
 ```
 
 ```text
@@ -65,7 +65,7 @@ better than every shorter one.
 
 ```python
 for model in result.pareto_front():
-    print(len(model.expr), "".join(model.expr), f"{model.error:.3g}")
+    print(len(model.expr), "".join(model.expr), f"{model.best_error:.3g}")
 ```
 
 ```text
@@ -77,8 +77,9 @@ for model in result.pareto_front():
 
 These are the errors after the run: once a search ends, its best expressions are fitted again more
 thoroughly than the search can afford, which can change their order and turn the run into a success
-(see [RefitSettings][SRToolkit.utils.settings.RefitSettings]). A model improved this way keeps the
-error the search found as `search_error`.
+(see [RefitSettings][SRToolkit.utils.settings.RefitSettings]). `error` and `parameters` stay what the
+search found, `refitted_error` and `refitted_parameters` hold the better fit (`None` without one), and
+`best_error` and `best_parameters` give the refitted values if there are any.
 
 ## How fast the search improved
 
@@ -200,6 +201,28 @@ dataset with a test split scores every finished run on it automatically, under `
 `HoldoutMetric` to score results again with other options.
 
 For an augmenter of your own, see [Results](../concepts/results.md).
+
+## Comparing many runs
+
+[select][SRToolkit.analysis.runs.select] picks runs from an `ExperimentGrid` or from results,
+[collect][SRToolkit.analysis.runs.collect] puts their values into rows, and
+[iter_models][SRToolkit.analysis.runs.iter_models] goes through the models of one run. Results are read
+one at a time, so a large grid does not have to fit in memory:
+
+```python
+from SRToolkit.analysis import collect, iter_models, select
+
+runs = select(grid, approach=["ProGED", "DSR"], noise=[0, 0.01])
+rows = collect(runs, ["success", "min_error", "num_evaluated"], length=lambda r: len(r.top_models(1)[0].expr))
+
+with_exp = sum("exp" in model.expr for model in iter_models(runs[0].load(), ["top", "pareto"]))
+```
+
+Each row is a dict that starts with the dataset, approach, seed and noise of the run, so
+`pandas.DataFrame(rows)` makes a table of them. Runs that are not finished are in `runs.missing`.
+
+A grid keeps only the best models of each run. To go through all of them with `iter_models(result)`,
+set `keep_checkpoint=True` or `keep_all_models=True` in the grid before running it.
 
 ## Next steps
 

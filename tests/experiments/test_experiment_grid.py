@@ -145,6 +145,22 @@ def _lock_taken(path):
         return False
 
 
+def _scope_all(section, **changes):
+    """A dataset with a test split that refits or scores ("holdout") all models; ``changes`` to that section."""
+    settings = {"refit": {"enabled": False}, "holdout": {}, section: {"scope": "all", **changes}}
+    X = np.array([[1.0], [2.0], [3.0]])
+    arrays = dict(X=X, y=2 * X[:, 0], test_X=X, test_y=2 * X[:, 0])
+    return Dataset(
+        symbol_library=SymbolLibrary.default_symbols(1),
+        **arrays,
+        dataset_name="all",
+        benchmark="b",
+        version="1",
+        budget=3,
+        settings=Settings(**settings),
+    )
+
+
 def _files(directory):
     return sorted(set(os.listdir(directory)) - {"cache"})
 
@@ -152,9 +168,9 @@ def _files(directory):
 def _refitted(path):
     """``(constants, the search's constants)`` of each model the refit improved in the result at ``path``."""
     return {
-        "".join(m.expr): (list(m.parameters), list(m.search_parameters))
-        for m in Results.load(str(path))[0].all_models
-        if m.search_error is not None
+        "".join(m.expr): (list(m.refitted_parameters), list(m.parameters))
+        for m in Results.load(str(path))[0].top_models(-1)
+        if m.refitted_error is not None
     }
 
 
@@ -412,15 +428,15 @@ class TestExperimentInfo:
                 lambda: json.loads(
                     json.dumps(
                         ExperimentInfo(
-                            3, "/r/x.json", 4, "/s.pkl", True, None, False, noise_level=0.1, noise_kind="laplace"
+                            3, "/r/x.json", 4, "/s.pkl", True, None, True, noise_level=0.1, noise_kind="laplace"
                         ).to_dict()
                     )
                 ),
-                ExperimentInfo(3, "/r/x.json", 4, "/s.pkl", True, None, False, noise_level=0.1, noise_kind="laplace"),
+                ExperimentInfo(3, "/r/x.json", 4, "/s.pkl", True, None, True, noise_level=0.1, noise_kind="laplace"),
             ),
             (
                 lambda: {"seed": 3, "result_path": "/r/x.json"},
-                ExperimentInfo(3, "/r/x.json", 100, None, False, 300.0, True, noise_level=0.0, noise_kind="gaussian"),
+                ExperimentInfo(3, "/r/x.json", 100, None, False, 300.0, False, noise_level=0.0, noise_kind="gaussian"),
             ),
         ],
         ids=["json-round-trip", "missing-defaults"],
@@ -975,7 +991,7 @@ class TestGridSetup:
         jobs = grid.jobs(state="remaining")
         assert [job.seed for job in jobs] == [0, 1]
         assert dataclasses.replace(jobs[0].info, result_path=None) == ExperimentInfo(
-            0, None, 100, None, False, 300.0, True
+            0, None, 100, None, False, 300.0, False
         )
 
     @pytest.mark.parametrize(
@@ -1004,6 +1020,8 @@ class TestGridSetup:
         "kwargs, error, match",
         [
             pytest.param(lambda: dict(keep_all_models=False, top_k=0), ValueError, "top_k", id="compact-top_k-0"),
+            pytest.param(lambda: dict(datasets=[_scope_all("refit")]), ValueError, "refit.scope.*keep_all_models=True", id="refit-all"),
+            pytest.param(lambda: dict(datasets=[_scope_all("holdout")]), ValueError, "holdout.scope.*keep_all_models=True", id="holdout-all"),
             pytest.param(lambda: dict(snapshot_interval=0), ValueError, "snapshot_interval", id="snapshot-0"),
             pytest.param(lambda: dict(snapshot_interval=-1.0), ValueError, "snapshot_interval", id="snapshot-neg"),
             pytest.param(lambda: dict(datasets=[make_dataset(), make_dataset()]), ValueError, "ds1", id="dup-dataset"),
@@ -1023,6 +1041,27 @@ class TestGridSetup:
         """Invalid grid arguments raise, naming the problem. (clause)"""
         with pytest.raises(error, match=match):
             make_grid(str(tmp_path / "run"), **{"approaches": [ScriptedApproach()], **kwargs()})
+
+    @pytest.mark.parametrize("section", ["refit", "holdout"])
+    def test_scope_all_needs_all_models(self, tmp_path, section):
+        """A job raises before its search; with all models, or turned off, it is fine. (regression)"""
+        with pytest.raises(ValueError, match=f"{section}.scope.*keep_all_models=True"):
+            _job(tmp_path, ScriptedApproach(), _scope_all(section)).run()
+        assert not (tmp_path / "r.sqlite").exists()
+        make_grid(str(tmp_path / "a"), datasets=[_scope_all(section)], keep_all_models=True)
+        make_grid(str(tmp_path / "b"), datasets=[_scope_all(section, enabled=False)])
+
+    @pytest.mark.parametrize("command", ["run", "extend"])
+    def test_scope_all_keeps_a_finished_checkpoint(self, tmp_path, command):
+        """A finished run is not saved without its other models or its refit. (regression)"""
+        kept = dict(keep_checkpoint=True, keep_all_models=True)
+        _job(tmp_path, SteppedApproach(), _scope_all("refit"), **kept).run()
+        os.remove(tmp_path / "r.json")  # as if killed while saving
+        before = _bytes(tmp_path, "r.sqlite")
+        job = _job(tmp_path, SteppedApproach(), _scope_all("refit"))
+        with pytest.raises(ValueError, match="refit.scope.*keep_all_models=True"):
+            job.run() if command == "run" else job.extend(budget=5)
+        assert (_bytes(tmp_path, "r.sqlite"), (tmp_path / "r.json").exists()) == (before, False)
 
     @pytest.mark.parametrize(
         "add, expected",
@@ -1526,7 +1565,14 @@ class TestGridCommands:
             grid.progress(**kwargs)
 
     @pytest.mark.parametrize(
-        "filters", [{"approach": []}, {"dataset": []}, {"seed": []}], ids=["approach", "dataset", "seed"]
+        "filters",
+        [
+            {"approach": []},
+            {"dataset": []},
+            {"seed": []},
+            {"noise_kind": []},
+        ],
+        ids=["approach", "dataset", "seed", "noise-kind"],
     )
     def test_empty_filter_selects_no_job(self, tmp_path, capsys, filters):
         """An empty list selects nothing; progress says so. (implied)"""

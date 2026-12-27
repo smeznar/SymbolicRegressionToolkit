@@ -194,6 +194,9 @@ words a user needs. (wording)
 **Edge cases**
 - No model passes, or the result has none: no best model in the entry. → `no_model_passes`
 
+**Regressions**
+- Checks saw the refitted constants with the search's error. → `checks_a_refitted_model_with_its_error`
+
 **Raises**
 - Invalid constraints, expressions or max_checked. → `filter_arguments_raise`
 - ValueError: a constraint does not fit the library. → `symbol_library`

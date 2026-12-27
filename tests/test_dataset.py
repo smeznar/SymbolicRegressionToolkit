@@ -337,7 +337,7 @@ class _SeesBest(Callback):
 
     def on_experiment_end(self, event, results):
         best = results.top_models(1)[0]
-        self.seen.append((results.success, results.best_expr, results.min_error, list(best.parameters),
+        self.seen.append((results.success, results.best_expr, results.min_error, list(best.best_parameters),
                           results.augmentations["test_rmse"]["best_value"]))  # fmt: skip
 
 
@@ -375,8 +375,8 @@ def _models(result):
 
 
 def _constants(result):
-    """The constants of the kept models by expression."""
-    return {expr: None if m.parameters is None else list(m.parameters) for expr, m in _models(result).items()}
+    """The constants of the kept models by expression, refitted if they were."""
+    return {expr: None if m.best_parameters is None else list(m.best_parameters) for expr, m in _models(result).items()}
 
 
 def _run_once(ds, *exprs, **kwargs):
@@ -950,7 +950,7 @@ class TestEvaluateApproach:
             keep_all_models=False, checkpoint_dir=tmp_path, resume=from_checkpoints,
         )  # fmt: skip
         full = ds.evaluate_approach(ScriptedApproach(), 2, initial_seed=0, verbose=False, top_k=1)
-        assert [r.all_models for r in compact] == [r.top_models(1) for r in full]
+        assert [r.summary.top_models for r in compact] == [r.top_models(1) for r in full]
 
     def test_resume_reads_finished_without_running(self, tmp_path):
         """Finished checkpoints are read: no adapt, run, callbacks or check. (detail)"""
@@ -1081,7 +1081,7 @@ class TestEvaluateApproach:
         )[0]  # fmt: skip
         model = _models(result)["X_0+C"]  # 2 would fit better than 1
         assert result.stop_reason == "interrupted"
-        assert (list(model.parameters), model.search_error) == ([1.0], None)
+        assert (list(model.parameters), model.refitted_error) == ([1.0], None)
         assert result.augmentations == {}
 
     @pytest.mark.parametrize(
@@ -1130,7 +1130,7 @@ class TestEvaluateApproach:
         assert constants == pytest.approx([2.0], abs=1e-6)
         assert test_rmse == pytest.approx(np.sqrt(0.5), abs=1e-6)
         model = _models(result)["C*X_0"]
-        assert (model.search_error, list(model.search_parameters)) == (pytest.approx(np.sqrt(14 / 3)), [1.0])
+        assert (model.error, list(model.parameters)) == (pytest.approx(np.sqrt(14 / 3)), [1.0])
         assert (result.calls_to_threshold(), result.evaluation_calls, view.count) == (None, 2, 2)
         assert result.deterministic
 
@@ -1140,12 +1140,12 @@ class TestEvaluateApproach:
         ds = _ck(settings=refit_with(FitsAt1p9, (FitsAt2, 1)))
         result = _run_once(ds, _CX, _XC, _C, top_k=2, keep_all_models=keep_all_models)
         # C is not in the top 2 but on the front, the other part of the default scope
-        top = [("".join(m.expr), list(m.parameters)) for m in result.top_models()]
-        front = [("".join(m.expr), list(m.parameters)) for m in result.pareto_front()]
+        top = [("".join(m.expr), list(m.best_parameters)) for m in result.top_models()]
+        front = [("".join(m.expr), list(m.best_parameters)) for m in result.pareto_front()]
         assert top == [("C*X_0", [2.0]), ("X_0+C", [1.9])]
         assert front == [("C", [1.9]), ("C*X_0", [2.0])]
-        assert [m.error for m in result.top_models()] == pytest.approx([0.0, np.sqrt(2 / 3 + 0.01)], abs=1e-12)
-        assert result.top_models(1)[0].search_error == pytest.approx(np.sqrt(14 / 3))  # not step 1's 0.216
+        assert [m.best_error for m in result.top_models()] == pytest.approx([0.0, np.sqrt(2 / 3 + 0.01)], abs=1e-12)
+        assert result.top_models(1)[0].error == pytest.approx(np.sqrt(14 / 3))  # not step 1's 0.216
 
     @pytest.mark.parametrize(
         "threshold, steps, expected",
@@ -1169,7 +1169,9 @@ class TestEvaluateApproach:
         assert refitted.success and plain.success  # X_0+X_1 is the ground truth
         assert _constants(refitted)["C*X_0"] == [2.0]  # refitted although the run succeeded
         assert _constants(plain)["C*X_0"] is None
-        assert [(m.expr, m.error) for m in refitted.top_models()] == [(m.expr, m.error) for m in plain.top_models()]
+        assert [(m.expr, m.best_error) for m in refitted.top_models()] == [
+            (m.expr, m.error) for m in plain.top_models()
+        ]
 
     @pytest.mark.parametrize(
         "make, constants",
@@ -1188,7 +1190,7 @@ class TestEvaluateApproach:
             warnings.simplefilter("error")
             result = _run_once(make(), _CX)
         assert _constants(result) == {"C*X_0": constants}
-        assert result.all_models[0].search_error is None
+        assert result.all_models[0].refitted_error is None
 
     def test_interrupted_refit_repeated_on_resume(self, tmp_path):
         """Ctrl-C in the refit propagates; resuming only refits. (clause)"""
@@ -1285,7 +1287,7 @@ class TestEvaluateApproach:
         _run_once(_t1(settings=fit_with(FitsAt1).replace(refit={"enabled": False})), _CX, **run)
         with pytest.warns(UserWarning, match="'ds'.*refit"):
             result = _run_once(_t1(settings=refit_with(FitsAt2, num_starts=5)), _CX, resume=True, **run)
-        assert (_constants(result), result.all_models[0].search_error) == ({"C*X_0": [1.0]}, None)
+        assert (_constants(result), result.all_models[0].refitted_error) == ({"C*X_0": [1.0]}, None)
         assert result.augmentations["test_rmse"]["best_value"] == pytest.approx(np.sqrt(26))
 
     def test_finished_run_of_other_ranking_raises(self, tmp_path):
@@ -1425,7 +1427,7 @@ class TestExtendRun:
         _, path = _first_run(tmp_path, SteppedApproach(batch=1), _lim(6))
         extended = _quiet(_lim(6).extend_run, SteppedApproach(batch=1), path, budget=12, top_k=1,
                           keep_all_models=False)[0]  # fmt: skip
-        assert extended.all_models == _straight(_lim(12), SteppedApproach(batch=1)).top_models(1)
+        assert extended.summary.top_models == _straight(_lim(12), SteppedApproach(batch=1)).top_models(1)
 
     def test_finished_extension_scored(self, tmp_path):
         """A finished extension is scored under the plain name. (clause)"""

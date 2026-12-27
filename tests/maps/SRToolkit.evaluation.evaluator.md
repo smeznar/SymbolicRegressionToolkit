@@ -231,11 +231,11 @@ the file (about 8 s: simplify and the Hypothesis tests dominate).
 ## Evaluator.reevaluate
 
 **Behaviour**
-- Better constants replace the model's in the results; the model returned is a copy. → `reevaluate_puts_better_constants_in_the_results`
-- Only an error below the current one counts; search_* stay the search's. → `reevaluate_keeps_the_best_constants_and_the_search_values`
+- Better constants are the model's refitted ones in the results; the model returned is a copy. → `reevaluate_puts_better_constants_in_the_results`
+- Only an error below the best one counts; error and parameters stay the search's. → `reevaluate_keeps_the_best_constants_and_the_search_values`
 - Constants not kept, or a failed model, change nothing. → `reevaluate_leaves_the_model_unchanged`
 - A ranking or required check that raises warns; the model stays. → `reevaluate_leaves_the_model_unchanged[required-post-raises]`, `reevaluate_leaves_the_model_unchanged[ranking-raises]`
-- Post-check advisory violations are those of the new constants. → `reevaluate_updates_advisory_post_violations`
+- Everything but the refitted values, also the violations, stays the search's. → `reevaluate_changes_only_the_refitted_values`
 - Models, trace, counts, callbacks, stop reason and checkpoint stay. → `reevaluate_is_not_a_part_of_the_search`
 - The ranking gets each value as a fixed spec, in label order. → `reevaluate_fixes_each_parameter_in_order`
 - Takes only the stored form, which is not simplified again. → `reevaluate_takes_only_the_stored_expression`

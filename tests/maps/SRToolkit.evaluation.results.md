@@ -133,6 +133,7 @@ Tested through `Evaluator.get_results` and `Results.from_checkpoint`.
 
 **Behaviour**
 - Load gives back what was saved (explicit file, existing or new directory, `str` or `Path`); save changes nothing. → `save_load_round_trip`
+- The file has no whitespace. → `saved_file_has_no_whitespace`
 - A failed save keeps the previous file whole and leaves no temp file. → `failed_save_keeps_previous_file`
 - The temp file is written next to the target. → `save_writes_its_temporary_file_next_to_the_target`
 
@@ -162,6 +163,7 @@ Tested through `Evaluator.get_results` and `Results.from_checkpoint`.
 - `keep_all_models=False` gives the compact result of `get_results`. → `from_checkpoint_compact_equals_get_results`
 - Gives the errors and constants of the search, not reevaluated ones. → `from_checkpoint_gives_the_search_values`
 - Default arguments (top_k 100), wall time and limits are as for `get_results`. → `from_checkpoint_defaults_wall_time_and_limits_as_get_results`
+- The seed is in the result, its file and the one from a checkpoint. → `seed_is_recorded`
 - Settings such as metadata come from the last session. → `from_checkpoint_uses_last_session_settings`
 - Reads committed calls without blocking the writer. → `from_checkpoint_sees_committed_calls_without_blocking_writer`
 - The checkpoint reference is the file's absolute path. → `from_checkpoint_sets_absolute_reference`

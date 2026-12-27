@@ -65,7 +65,7 @@ import shutil
 import sqlite3
 import warnings
 from collections import Counter
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -148,6 +148,22 @@ def _check_grid_settings(
         raise ValueError(f"[{where}] snapshot_interval must be positive or None, got {snapshot_interval!r}.")
 
 
+def _check_scopes(where: str, dataset: Dataset, keep_all_models: bool) -> None:
+    # After a run, a refit or test score of all its models needs them in the result.
+    if keep_all_models:
+        return
+    refit, holdout = dataset.settings.refit, dataset.settings.holdout
+    for name, used in (
+        ("refit", refit.enabled and "all" in refit.scope and dataset.y is not None),
+        ("holdout", holdout.enabled and "all" in holdout.scope and dataset.test is not None),
+    ):
+        if used:
+            raise ValueError(
+                f"[{where}] The settings of dataset '{dataset.dataset_name}' have {name}.scope 'all', which needs "
+                "keep_all_models=True."
+            )
+
+
 def _check_noise_axes(where: str, levels: Sequence[float], kinds: Sequence[str]) -> tuple[list[float], list[str]]:
     # The noise levels and kinds checked, as lists without duplicates in the given order.
     if len(levels) == 0 or len(kinds) == 0:
@@ -162,6 +178,13 @@ def _check_noise_axes(where: str, levels: Sequence[float], kinds: Sequence[str])
 def _condition_name(dataset_name: str, noise_level: float, noise_kind: str) -> str:
     # The dataset's name under a noise condition: its result folder.
     return dataset_name if noise_level == 0 else f"{dataset_name}_{noise_kind}{noise_level!r}"
+
+
+def _short_names(datasets: Iterable[str]) -> dict[str, str]:
+    # Each dataset's name without the data hash at its end, or whole if another dataset's would be the same.
+    short = {name: re.sub(r"(?<=.)_[0-9a-f]{8}$", "", name) for name in datasets}
+    counts = Counter(short.values())
+    return {name: s if counts[s] == 1 else name for name, s in short.items()}
 
 
 def _job_states(state: str | Sequence[str] | None) -> set[str] | None:
@@ -228,8 +251,9 @@ class ExperimentInfo:
             [Checkpoints][SRToolkit.evaluation.evaluator]); ``None``: only when the approach's
             step loop ends. Default ``300.0``.
         keep_all_models: As for
-            [get_results][SRToolkit.evaluation.evaluator.Evaluator.get_results]: ``False``
-            saves only the ``top_k`` models and a summary of the run. Default ``True``.
+            [get_results][SRToolkit.evaluation.evaluator.Evaluator.get_results], but ``False`` by
+            default: the result has only the ``top_k`` models and a summary of the run. The other
+            models are then lost, unless ``keep_checkpoint`` is ``True``.
         noise_level: Level of the noise added to the dataset's ``y`` before the run, seeded by
             ``seed`` (see [Dataset.with_noise][SRToolkit.dataset.dataset.Dataset.with_noise]).
             Default ``0.0``: none.
@@ -248,7 +272,7 @@ class ExperimentInfo:
     adapted_state_path: str | None = None
     keep_checkpoint: bool = False
     snapshot_interval: float | None = 300.0
-    keep_all_models: bool = True
+    keep_all_models: bool = False
     noise_level: float = 0.0
     noise_kind: str = "gaussian"
 
@@ -459,7 +483,8 @@ class ExperimentJob:
         Raises:
             KeyboardInterrupt: If the run was stopped by Ctrl-C or SIGTERM.
             RuntimeError: If another process is running the job.
-            ValueError: If ``info.keep_all_models`` is ``False`` and ``info.top_k < 1``; if the dataset's
+            ValueError: If ``info.keep_all_models`` is ``False`` and ``info.top_k < 1`` or the dataset's
+                settings refit or score all models (``scope="all"``); if the dataset's
                 budget limits ``steps`` and the approach lacks the step interface; or if the job
                 resumes a checkpoint whose run had other data, seed, limits or evaluator settings
                 (see [checkpoints][SRToolkit.evaluation.evaluator]), or if its result or
@@ -489,6 +514,7 @@ class ExperimentJob:
 
             if not rerun and os.path.exists(self.checkpoint_path) and _run_finished(self.checkpoint_path):
                 dataset = self._dataset_and_approach()[0]
+                _check_scopes("ExperimentJob", dataset, info.keep_all_models)
                 dataset._check_ranking_of(self.checkpoint_path, info.seed)
                 results = Results.from_checkpoint(
                     self.checkpoint_path, self.approach_name, info.top_k, info.keep_all_models
@@ -499,6 +525,7 @@ class ExperimentJob:
 
             dataset, approach = self._dataset_and_approach()
             _check_step_budget(approach, dataset.budget)
+            _check_scopes("ExperimentJob", dataset, info.keep_all_models)
             if approach.adaptation_scope == "once":
                 dataset.adapt_or_load(approach, self.info.adapted_state_path)
             elif approach.adaptation_scope == "experiment":
@@ -582,7 +609,8 @@ class ExperimentJob:
             KeyboardInterrupt: If the run was stopped by Ctrl-C or SIGTERM.
             RuntimeError: If another process is running the job.
             ValueError: If the job has no checkpoint (it was never started, or it is done and its
-                checkpoint was not kept, so rerun it instead), or as for ``extend_run``.
+                checkpoint was not kept, so rerun it instead), if the dataset's settings refit or
+                score all models without ``info.keep_all_models``, or as for ``extend_run``.
 
         See Also:
             - [extend_run][SRToolkit.dataset.dataset.Dataset.extend_run]: the same for a run
@@ -600,6 +628,7 @@ class ExperimentJob:
             if not valid:
                 raise RuntimeError("[ExperimentJob] The job just finished in another process; extend it again.")
             dataset, approach = self._dataset_and_approach()
+            _check_scopes("ExperimentJob", dataset, info.keep_all_models)
             results = dataset.extend_run(
                 approach,
                 self.checkpoint_path,
@@ -748,8 +777,8 @@ class ExperimentGrid:
             every job; each job gets fresh instances. They are saved in ``grid.json``, so the
             ``run_job`` commands of ``save_commands`` use them too.
         keep_all_models: As in
-            [ExperimentInfo][SRToolkit.experiments.experiment_grid.ExperimentInfo], for every job;
-            ``False`` keeps result files small for long runs. Default ``True``.
+            [ExperimentInfo][SRToolkit.experiments.experiment_grid.ExperimentInfo], for every job.
+            Default ``False``: result files stay small, but have only the best models of a run.
         keep_checkpoint: As in ``ExperimentInfo``, for every job. Default ``False``.
         snapshot_interval: As in ``ExperimentInfo``, for every job; positive or ``None``. Default
             ``300.0``.
@@ -765,7 +794,7 @@ class ExperimentGrid:
             two approaches share a name, a dataset has no ``benchmark`` or ``version``, the data
             cache holds other data under a dataset's name (see
             [Dataset.to_dict][SRToolkit.dataset.dataset.Dataset.to_dict]), a noise level or kind
-            is invalid, or a level is above ``0`` and a dataset cannot get noise (see
+            is invalid, or a dataset does not fit the grid's noise levels or ``keep_all_models`` (see
             [add_dataset][SRToolkit.experiments.experiment_grid.ExperimentGrid.add_dataset]).
         TypeError: If an element of ``datasets`` is neither a ``Dataset`` nor a ``Benchmark``, or
             a noise level is not a real number.
@@ -795,7 +824,7 @@ class ExperimentGrid:
         top_k: int = 100,
         adapted_states: dict[str, dict[str, str]] | None = None,
         callbacks: Callback | list[Callback] | None = None,
-        keep_all_models: bool = True,
+        keep_all_models: bool = False,
         keep_checkpoint: bool = False,
         snapshot_interval: float | None = 300.0,
         noise_levels: Sequence[float] | None = None,
@@ -882,8 +911,9 @@ class ExperimentGrid:
                 ``benchmark`` or ``version``, the data cache holds other data under a dataset's
                 name (see [Dataset.to_dict][SRToolkit.dataset.dataset.Dataset.to_dict]), or the grid
                 has a noise level above ``0`` and a dataset's ranking does not use ``y`` (e.g.
-                ``"bed"``) or the dataset already has noise (``dataset_metadata["noise"]``).
-                Nothing is added then.
+                ``"bed"``) or the dataset already has noise (``dataset_metadata["noise"]``), or its
+                settings refit or score all models (``scope="all"``) and the grid has
+                ``keep_all_models=False``. Nothing is added then.
             TypeError: If ``dataset`` is neither a ``Dataset`` nor a ``Benchmark``.
         """
         if isinstance(dataset, Benchmark):
@@ -910,6 +940,7 @@ class ExperimentGrid:
                     f"[ExperimentGrid] Dataset '{name}' already has noise, and the grid would add more; "
                     "add the clean dataset instead."
                 )
+            _check_scopes("ExperimentGrid", ds, self.keep_all_models)
         # Serialise all of them before adding any, so a failing dataset adds nothing.
         self.datasets.update({name: ds.to_dict() for name, ds in named})
 
@@ -1078,10 +1109,7 @@ class ExperimentGrid:
         return ExperimentJob(dataset=dataset_dict, approach=approach_config, info=info, callbacks=self.callback_configs)
 
     def _short_names(self) -> dict[str, str]:
-        # Each dataset's name without the data hash at its end, or whole if another dataset's would be the same.
-        short = {name: re.sub(r"(?<=.)_[0-9a-f]{8}$", "", name) for name in self.datasets}
-        counts = Counter(short.values())
-        return {name: s if counts[s] == 1 else name for name, s in short.items()}
+        return _short_names(self.datasets)
 
     def _select(
         self,
@@ -1122,7 +1150,7 @@ class ExperimentGrid:
                 for level, kind in self._conditions():
                     if levels is not None and level not in levels:
                         continue
-                    if kinds is not None and level != 0 and kind not in kinds:
+                    if kinds is not None and (not kinds or (level != 0 and kind not in kinds)):
                         continue
                     for s in seeds if seeds_wanted is None else seeds_wanted:
                         job = self.build_job(dataset_name, approach_name, s, level, kind)

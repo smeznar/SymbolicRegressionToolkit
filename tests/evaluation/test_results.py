@@ -349,7 +349,7 @@ class TestResultsAssembly:
         se = _three_model_evaluator()
         full = se.get_results(top_k=2)[0]
         compact = se.get_results(top_k=2, keep_all_models=False)[0]
-        assert _exprs(compact.all_models) == _exprs(full.top_models(2))
+        assert _exprs(compact.summary.top_models) == _exprs(full.top_models(2))
         assert compact.history == RunHistory()
 
     def test_result_is_unchanged_by_later_evaluations(self):
@@ -387,7 +387,7 @@ class TestResultsAssembly:
         compact = se.get_results(top_k=2, keep_all_models=False)[0]
         assert ["".join(m.expr) for m in full.top_models()] == top
         assert ["".join(m.expr) for m in full.pareto_front()] == front
-        np.testing.assert_allclose([m.error for m in full.top_models()], errors, atol=1e-12)
+        np.testing.assert_allclose([m.best_error for m in full.top_models()], errors, atol=1e-12)
         np.testing.assert_equal(result_answers(compact, 2), result_answers(full, 2))
 
     @pytest.mark.parametrize("keep_all_models", [True, False], ids=["full", "compact"])
@@ -597,9 +597,9 @@ class TestResultsPrintResults:
     def test_detailed_print_shows_the_search_error_of_improved_models(self, capsys):
         """Only a model with an improved error shows the search's. (clause)"""
         models = [
-            ModelResult(["C", "*", "X_0"], 0.125, search_error=0.5),
+            ModelResult(["C", "*", "X_0"], 0.5, refitted_error=0.125),
             ModelResult(["X_0"], 0.75),
-            ModelResult(["C", "*", "X_1"], 0.25, search_error=0.25),  # BED: only the constants changed
+            ModelResult(["C", "*", "X_1"], 0.25, refitted_error=0.25),  # BED: only the constants changed
         ]
         result = EvalResult(all_models=models, history=RunHistory.from_calls([0, 1, 2]), approach_name="")
         _results_of(result).print_results(detailed=True, model_scope="all")
@@ -713,6 +713,12 @@ class TestResultsSaveLoad:
         assert (tmp_path / written).is_file()
         assert _dicts(results) == before
         assert _dicts(Results.load(path_type(tmp_path / target))) == before
+
+    def test_saved_file_has_no_whitespace(self, tmp_path):
+        """The file has no line breaks or indentation, which would make it several times larger. (clause)"""
+        _results_of(_plain_result(["X_0"])).save(tmp_path / "r.json")
+        text = (tmp_path / "r.json").read_text()
+        assert text == json.dumps(json.loads(text), separators=(",", ":"))
 
     @pytest.mark.parametrize(
         "previous, spoil, error",
@@ -904,7 +910,7 @@ class TestFromCheckpoint:
         assert (restored.best_expr, restored.success) == ("C*X_1", False)
         assert restored.min_error == pytest.approx(2 * _R)
         best = restored.top_models(1)[0]
-        assert (list(best.parameters), best.search_error, best.search_parameters) == ([1.0], None, None)
+        assert (list(best.parameters), best.refitted_error, best.refitted_parameters) == ([1.0], None, None)
 
     def test_from_checkpoint_uses_last_session_settings(self, tmp_path):
         """Settings such as metadata come from the last session. (clause)"""
@@ -963,6 +969,17 @@ class TestFromCheckpoint:
         path = tmp_path / "run.sqlite"
         _run(path, -1, _CALLS, settings=_NON_DETERMINISTIC).close()
         assert Results.from_checkpoint(path)[0].deterministic is False
+
+    @pytest.mark.parametrize("seed", [7, 0, None], ids=["seed", "zero", "none"])
+    def test_seed_is_recorded(self, tmp_path, seed):
+        """The run's seed is in its results, its saved results and those of its checkpoint. (clause)"""
+        se = Evaluator(np.array([[1.0], [2.0]]), np.array([1.0, 2.0]), seed=seed, checkpoint=tmp_path / "r.sqlite")
+        se.evaluate_expr(["X_0"])
+        results = se.get_results()
+        se.close()
+        results.save(tmp_path / "r.json")
+        loaded = [Results.load(tmp_path / "r.json"), Results.from_checkpoint(tmp_path / "r.sqlite")]
+        assert [r[0].seed for r in (results, *loaded)] == [seed, seed, seed]
 
     def test_from_checkpoint_without_saved_library(self, tmp_path):
         """Entries missing from a checkpoint get their defaults. (boundary)"""

@@ -719,10 +719,10 @@ class TestStoreSummary:
     def test_summary_result_answers_like_full_result(self, rows, top_k):
         """A compact result answers like the full result. (clause)"""
         store = _fill(ModelStore(), rows)
-        top, summary = store.summary(top_k)
+        summary = store.summary(top_k)
         full = EvalResult(list(store.models), store.history, "", top_k=top_k, success_threshold=0.3)
-        compact = EvalResult(top, RunHistory(), "", top_k=top_k, success_threshold=0.3, summary=summary)
-        assert top == full.top_models(top_k)
+        compact = EvalResult([], RunHistory(), "", top_k=top_k, success_threshold=0.3, summary=summary)
+        assert summary.top_models == full.top_models(top_k)
         assert compact.top_models(-1) == full.top_models(top_k)
         budgets = range(-1, len(rows) + 3)
         counted = (*COUNTS, "steps") if full.counts["steps"] else COUNTS
@@ -754,9 +754,7 @@ class TestStoreSummary:
         store.begin_step()
         store.add(m[4].expr, "", m[4])
         store.end_step(2.0)
-        top, summary = store.summary(3)
-        # By error; the 0.1 tie goes to the shorter C.
-        assert top == [m[4], m[3], m[2]]
+        summary = store.summary(3)
 
         def at(*positions):  # generated, proposed, unique, scored, steps
             return dict(zip((*COUNTS, "steps"), positions))
@@ -768,6 +766,8 @@ class TestStoreSummary:
             # Strict improvements only: .4 at call 1, .1 at call 3 (C's .1 at call 5 ties), .05 at 6.
             incumbents=[(at(1, 1, 1, 1, 0), 0, m[0]), (at(4, 3, 3, 2, 1), 2, m[2]), (at(7, 6, 5, 4, 2), 4, m[4])],
             status_counts={"proposed": {**ok, "ok": 5, "invalid": 1}, "unique": {**ok, "invalid": 1}, "scored": ok},
+            # By error; the 0.1 tie goes to the shorter C.
+            top_models=[m[4], m[3], m[2]],
             # Length 1: C (.1) beats X_0; length 2: only inf; length 3: X_0*X_0 (.05 < .1).
             pareto_front=[m[3], m[4]],
         )
@@ -831,12 +831,12 @@ class TestStoreConsistentRead:
         reader = ModelStore(path, "read")
         with reader.consistent_read():
             assert len(reader.models) == 2
-            assert reader.summary(1)[1].counts["unique"] == 2
+            assert reader.summary(1).counts["unique"] == 2
             writer.add(_C.expr, "", _C)
             writer.add_call(0)
             writer.commit()
             assert (reader.models, reader.trace()) == ([_A, _B], [0, 1])
-            assert reader.summary(1)[1].counts["unique"] == 2
+            assert reader.summary(1).counts["unique"] == 2
         assert (reader.models, reader.trace()) == ([_A, _B, _C], [0, 1, 2, 0])
         reader.close()
         writer.close()

@@ -12,7 +12,7 @@ import SRToolkit.evaluation
 
 class TestPackageRoot:
     def test_star_import_binds_exactly_the_subpackages(self):
-        """import * binds the 7 submodules and loads no torch/pymoo. (clause)"""
+        """import * binds the 8 submodules and loads no torch/pymoo. (clause)"""
         code = """
             import sys
             ns = {}
@@ -24,7 +24,7 @@ class TestPackageRoot:
         done = subprocess.run([sys.executable, "-c", textwrap.dedent(code)], capture_output=True, text=True)
         assert done.returncode == 0, done.stderr
         assert done.stdout.strip().splitlines() == [
-            "['approaches', 'bundle', 'dataset', 'evaluation', 'experiments', 'share', 'utils']",
+            "['analysis', 'approaches', 'bundle', 'dataset', 'evaluation', 'experiments', 'share', 'utils']",
             "True",
             "[]",
         ]
@@ -41,8 +41,9 @@ class TestSubpackageExports:
             "SRToolkit.approaches",
             "SRToolkit.experiments",
             "SRToolkit.bundle",
+            "SRToolkit.analysis",
         ],
-        ids=["utils", "grammar", "dataset", "evaluation", "approaches", "experiments", "bundle"],
+        ids=["utils", "grammar", "dataset", "evaluation", "approaches", "experiments", "bundle", "analysis"],
     )
     def test_subpackage_all_is_unique_and_resolves(self, package):
         """Every __all__ has no duplicates and every name resolves. (implied)"""

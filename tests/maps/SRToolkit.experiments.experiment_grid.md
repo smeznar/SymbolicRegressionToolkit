@@ -84,6 +84,8 @@ the `stacklevel` of warnings; the indentation of `grid.json`;
 **Raises**
 - RuntimeError: another process runs the job. → `failed_rerun_changes_no_file[locked]`
 - ValueError: compact results with top_k below 1, before anything changes. → `failed_rerun_changes_no_file[compact-top_k-0]`
+- ValueError: a refit or holdout of all models without keep_all_models, before the search. → `scope_all_needs_all_models`
+- The same for a finished checkpoint, which is kept. → `scope_all_keeps_a_finished_checkpoint`
 - ValueError: the checkpoint is of other limits, seed or data; it is kept. → `run_checkpoint_of_other_settings_raises`
 - ValueError: a finished checkpoint of another ranking; it is kept (regression). → `finished_checkpoint_of_other_ranking_raises`
 
@@ -117,7 +119,7 @@ the `stacklevel` of warnings; the indentation of `grid.json`;
 
 **Behaviour**
 - Datasets, benchmarks and approaches may be single objects or lists. → `grid_accepts_single_list_or_benchmark`
-- Documented defaults: seeds from 0, top_k 100, no checkpoint, 300 s snapshots, all models. → `grid_defaults`
+- Documented defaults: seeds from 0, top_k 100, no checkpoint, 300 s snapshots, only the best models. → `grid_defaults`
 - A relative state path is made absolute. → `grid_relative_paths_are_made_absolute[adapted_states]`
 - Noise conditions: level 0 once, then every kind with every other level; noise_kinds None is
   gaussian; noise_levels / noise_kinds are normalised (floats, no duplicates, in order).
@@ -130,7 +132,7 @@ the `stacklevel` of warnings; the indentation of `grid.json`;
 
 **Raises**
 - ValueError / TypeError: compact top_k below 1, bad snapshot_interval, duplicate names, wrong dataset
-  type, num_experiments below 1. → `grid_invalid_arguments_raise`
+  type, num_experiments below 1, a refit or holdout of all models without keep_all_models. → `grid_invalid_arguments_raise`
 - ValueError: empty, negative or infinite level, empty or unknown kind (also unused at level 0), a level
   above 0 for a dataset whose ranking does not use y or that already has noise. → `noise_invalid_raises`
 - TypeError: a level that is not a real number (a string; bool, decided). → `noise_invalid_raises[string-level]`, `noise_invalid_raises[bool]`
@@ -321,7 +323,7 @@ the `stacklevel` of warnings; the indentation of `grid.json`;
   relative paths are made absolute. → `from_dict_path_defaults_and_overrides`
 
 **Edge cases**
-- A recipe without the newer flags loads their defaults. (decided) → `from_dict_old_recipe_defaults`
+- A recipe without the newer flags loads all models, no checkpoint, 300 s snapshots. (decided) → `from_dict_old_recipe_defaults`
 - A recipe without noise_levels / noise_kinds loads as no noise. (decided) → `noise_round_trips_grid_json`
 - An unimportable class, unresolvable bundle or newer srtk_version warns and still loads. (decided)
   → `from_dict_warns_but_loads`

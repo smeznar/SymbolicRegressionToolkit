@@ -69,5 +69,5 @@ if __name__ == "__main__":
         )
         result = dataset.evaluate_approach(SparseRegression(), num_experiments=1, verbose=False)[0]
         print(f"{''.join(ground_truth)}  ->  {result.best_expr}")
-        print(f"  constants {np.round(result.top_models(1)[0].parameters, 3)}, error {result.min_error:.2g}")
+        print(f"  constants {np.round(result.top_models(1)[0].best_parameters, 3)}, error {result.min_error:.2g}")
         print(f"  {result.evaluation_calls} calls, success: {result.success}, single pass: {result.single_pass}")

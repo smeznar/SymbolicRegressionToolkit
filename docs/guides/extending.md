@@ -73,7 +73,7 @@ task = Dataset.from_samplers(
 )
 results = task.evaluate_approach(ProGED(), num_experiments=1, initial_seed=0, verbose=False)
 for model in results[0].top_models(2):
-    print("".join(model.expr), round(model.error, 3))
+    print("".join(model.expr), round(model.best_error, 3))
 ```
 
 ```text

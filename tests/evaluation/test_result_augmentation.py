@@ -71,9 +71,10 @@ def _compact_result():
         skips={},
         incumbents=[(dict.fromkeys(full.counts, 1), 0, top[0])],
         status_counts={count: full.status_counts(count) for count in ("proposed", "unique")},
+        top_models=top,
         pareto_front=top,
     )
-    return dataclasses.replace(full, all_models=top, history=RunHistory(), summary=summary)
+    return dataclasses.replace(full, all_models=[], history=RunHistory(), summary=summary)
 
 
 def _fix(label, value):
@@ -266,7 +267,7 @@ class TestAllAugmenters:
         with pytest.raises(ValueError, match=rf"\[{type(augmenter).__name__}\].*all"):
             augmenter.write_results(result)
         assert result.augmentations == {}
-        assert result.all_models[0].augmentations == {}
+        assert result.top_models(1)[0].augmentations == {}
 
     @pytest.mark.parametrize("aug", list(_AUGMENTERS))
     @pytest.mark.parametrize(
@@ -283,10 +284,11 @@ class TestAllAugmenters:
             skips={},
             incumbents=[(dict.fromkeys(full.counts, 1), 0, top[0])],
             status_counts={count: full.status_counts(count) for count in ("proposed", "unique")},
+            top_models=top,
             # As after saving and loading: the front holds its own copies.
             pareto_front=copy.deepcopy(full.pareto_front()),
         )
-        result = dataclasses.replace(full, all_models=top, history=RunHistory(), summary=summary)
+        result = dataclasses.replace(full, all_models=[], history=RunHistory(), summary=summary)
         augmenter = _AUGMENTERS[aug](scope=scope)
         augmenter.write_results(result)
         kept, front = result.top_models(), result.pareto_front()
@@ -1593,7 +1595,20 @@ def _with_front():
     )
 
 
+class _LowError(ExpressionConstraint):
+    def post_check(self, model):
+        return CheckResult(model.error < 0.2 and list(model.parameters) == [2.0], "too bad")
+
+
 class TestConstraintFilter:
+    def test_checks_a_refitted_model_with_its_error(self):
+        """Checks see the refitted constants together with their error. (regression)"""
+        model = ModelResult(["C"], 0.5, np.array([1.0]), refitted_error=0.1, refitted_parameters=np.array([2.0]))
+        result = EvalResult([model], RunHistory.from_calls([0]), "")
+        ConstraintFilter([_LowError()]).write_results(result)
+        assert result.augmentations["constraints"]["num_passed"] == 1
+        assert (model.error, list(model.parameters)) == (0.5, [1.0])
+
     @pytest.mark.parametrize(
         "kwargs, checked",
         [

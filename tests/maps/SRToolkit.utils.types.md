@@ -22,6 +22,11 @@ own; their tests are listed under CheckResult.
 **Guarantees**
 - Default containers are not shared between models. → `model_result_defaults_and_independent_containers`
 
+## ModelResult.best_error, ModelResult.best_parameters
+
+**Behaviour**
+- The refitted values if there are any, otherwise the search's. → `best_values_are_the_refitted_ones`
+
 ## ModelResult.__eq__
 
 **Behaviour**
@@ -54,7 +59,8 @@ own; their tests are listed under CheckResult.
 
 **Edge cases**
 - Unknown keys are ignored. → `from_dict_ignores_unknown_keys[ModelResult]`
-- Files saved before 2.1.0 load with search_error and search_parameters None. → `from_dict_without_search_error_loads_none`
+- Files saved before 2.1.0 load with refitted_error and refitted_parameters None. → `from_dict_without_refitted_error_loads_none`
+- Files of 2.1.0 development versions (search_error) are converted. → `from_dict_converts_the_search_fields`
 
 **Raises**
 - TypeError (to_dict): an unsaveable value; the message gives its whole path. → `to_dict_type_error_names_full_path[MR-parameters]`, `to_dict_type_error_names_full_path[MR-ranking_data]`, `to_dict_type_error_names_full_path[MR-augmentations]`
@@ -65,19 +71,20 @@ own; their tests are listed under CheckResult.
 ## RunSummary
 
 **Behaviour**
-- Survives a JSON round trip inside an EvalResult; incumbents come back as tuples, a front model's search fields survive. → `eval_result_json_round_trip_restores_every_field[compact]`
+- Survives a JSON round trip inside an EvalResult; incumbents come back as tuples, a front model's refit fields survive. → `eval_result_json_round_trip_restores_every_field[compact]`
 
 **Raises**
-- ValueError (EvalResult.from_dict): a missing summary field. → `from_dict_rejects_missing_field[ER-summary.pareto_front]`
+- ValueError (EvalResult.from_dict): a missing summary field. → `from_dict_rejects_missing_field[ER-summary.pareto_front]`, `from_dict_rejects_missing_field[ER-summary.top_models]`
 
 **Not tested, on purpose**
 - Each field equals what the full result gives. (covered) by TestSummary::test_summary_result_answers_like_full_result in tests/evaluation/test_model_store.py
 
-## EvalResult
+## EvalResult, EvalResult.__eq__, EvalResult.__repr__
 
 **Behaviour**
 - Defaults: top_k 100, optional fields None, empty limits/augmentations. → `eval_result_defaults_and_independent_containers`
 - A compact result answers every measure from its summary, not all_models. → `compact_result_reads_the_summary`
+- all_models of a compact result raises, but ==, repr and copies work. → `compact_result_has_no_all_models`
 - ValueError: the trace of a compact result, pointing to open_checkpoint. → `compact_trace_raises`
 
 **Guarantees**
@@ -99,7 +106,7 @@ own; their tests are listed under CheckResult.
 ## EvalResult.top_models
 
 **Behaviour**
-- Sorted by error, failed last. → `top_models_order`
+- Sorted by best_error, failed last. → `top_models_order`
 - Ties: length, then lower search error, then first evaluated. → `ties_go_to_the_lower_search_error`, `top_models_order`
 - k defaults to top_k; 0 gives none; negative or beyond n gives all. → `top_models_k`
 - Compact: k beyond the kept models, or negative, gives the kept ones. → `compact_top_models_are_the_kept_ones`
@@ -242,6 +249,7 @@ own; their tests are listed under CheckResult.
 - to_dict holds format_version 6 and the derived summaries; nan is written as NaN. → `to_dict_holds_version_and_summaries`
 - Formats 4 (SRToolkit 2.0) and 5 load: calls kept, skips unplaced, scored from the status, targets_accessed and single_pass None. → `from_dict_reads_old_formats`
 - An old compact result knows its calls and unique models, and without skips what was generated. → `from_dict_reads_old_compact_result`
+- An earlier format 6 file, with the top models under all_models and no seed, loads. → `from_dict_reads_earlier_format_6_compact`
 - == ignores symbol_library, so a reloaded result equals the original. → `reloaded_result_with_library_equals_original`
 - from_dict derives the summaries again, ignoring the saved ones. → `from_dict_recomputes_summaries`
 - numpy scalars load back as Python scalars. → `numpy_scalars_come_back_as_python_scalars[ER-wall_time]`, `numpy_scalars_come_back_as_python_scalars`
@@ -250,7 +258,7 @@ own; their tests are listed under CheckResult.
 - from_dict does not modify its input. → `eval_result_json_round_trip_restores_every_field`
 
 **Edge cases (details)**
-- == compares deterministic (only symbol_library is excluded). → `eval_results_differ_by_deterministic`
+- == compares every field but symbol_library. → `eval_results_differ_by_field`
 
 **Edge cases**
 - Unknown keys are ignored. → `from_dict_ignores_unknown_keys[EvalResult]`

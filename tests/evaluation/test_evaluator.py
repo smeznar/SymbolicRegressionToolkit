@@ -2930,7 +2930,7 @@ class TestGetResults:
         full = se.get_results("A", top_k)[0]
         compact = se.get_results("A", top_k, keep_all_models=False)[0]
         assert compact.summary is not None
-        assert compact.all_models == full.top_models(top_k)
+        assert compact.summary.top_models == full.top_models(top_k)
         assert (compact.stop_reason, compact.success_threshold, compact.checkpoint) == (full.stop_reason, 1e-3, None)
         assert compact.symbol_library is se.symbol_library
         # Errors: X_1 2.35 < C 4.09 < X_0 4.69 (length 1), X_0*X_1 31.7 (length 3), the last 6e-9.
@@ -2954,15 +2954,15 @@ class TestReevaluate:
         """Better constants replace the model's in the results only. (clause)"""
         se = _bounded_se([_CX0])
         model = se.reevaluate(_CX0, [2])
-        assert (model.error, model.parameters.tolist(), model.ranking_data) == (0.0, [2.0], {})
-        assert model.parameters.dtype == float  # also for ints
-        assert model.search_error == pytest.approx(_RMS_X, abs=1e-5)
-        assert model.search_parameters == pytest.approx([1.0], abs=1e-5)
+        assert (model.refitted_error, model.refitted_parameters.tolist()) == (0.0, [2.0])
+        assert model.refitted_parameters.dtype == float  # also for ints
+        assert model.error == pytest.approx(_RMS_X, abs=1e-5)
+        assert model.parameters == pytest.approx([1.0], abs=1e-5)
         run = se.get_results()[0]
         assert (run.all_models, run.min_error, run.success) == ([model], 0.0, True)
-        model.error = model.parameters[0] = 9.0  # a copy: the results do not change
+        model.refitted_error = model.refitted_parameters[0] = 9.0  # a copy: the results do not change
         [stored] = se.get_results()[0].all_models
-        assert (stored.error, stored.parameters.tolist()) == (0.0, [2.0])
+        assert (stored.refitted_error, stored.refitted_parameters.tolist()) == (0.0, [2.0])
 
     @pytest.mark.parametrize(
         "second, kept",
@@ -2970,14 +2970,14 @@ class TestReevaluate:
         ids=["better-again", "worse-again", "equal-again"],
     )
     def test_reevaluate_keeps_the_best_constants_and_the_search_values(self, second, kept):
-        """Only an error below the current one counts; search_* stay. (clause)"""
+        """Only an error below the best one counts; the search's stay. (clause)"""
         se = _bounded_se([_CX0])
         se.reevaluate(_CX0, [1.5])
         model = se.reevaluate(_CX0, [second])
-        assert model.parameters.tolist() == [kept]
-        assert model.error == pytest.approx((2 - kept) * _RMS_X)
-        assert model.search_error == pytest.approx(_RMS_X, abs=1e-5)
-        assert model.search_parameters == pytest.approx([1.0], abs=1e-5)
+        assert model.refitted_parameters.tolist() == [kept]
+        assert model.refitted_error == pytest.approx((2 - kept) * _RMS_X)
+        assert model.error == pytest.approx(_RMS_X, abs=1e-5)
+        assert model.parameters == pytest.approx([1.0], abs=1e-5)
         assert se.get_results()[0].all_models == [model]
 
     @pytest.mark.parametrize(
@@ -3030,28 +3030,17 @@ class TestReevaluate:
         before = result_dict(se.get_results()[0])
         with pytest.warns(UserWarning, match=warning) if warning else nullcontext():
             model = se.reevaluate(expr, parameters)
-        assert (model, model.search_error) == (se.get_model(expr), None)
+        assert (model, model.refitted_error) == (se.get_model(expr), None)
         assert result_dict(se.get_results()[0]) == before
 
-    @pytest.mark.parametrize(
-        "bounds, before, after",
-        [
-            ({"upper": 1.5}, ["pre"], ["pre", "post"]),
-            ({"lower": 1.5}, ["pre", "post"], ["pre"]),
-        ],
-        ids=["appears", "disappears"],
-    )
-    def test_reevaluate_updates_advisory_post_violations(self, bounds, before, after):
-        """Post-check violations are those of the new constants. (clause)"""
-        # At x = 1 the output is 1 in the search and 2 after, 0.5 from the bound; 3 nodes exceed the limit by 1.
-        amounts = [1.0, 0.5]
+    @pytest.mark.parametrize("bounds", [{"upper": 1.5}, {"lower": 1.5}], ids=["only-after", "only-before"])
+    def test_reevaluate_changes_only_the_refitted_values(self, bounds):
+        """The rest of a model, also its violations, stays the search's. (clause)"""
+        # At x = 1 the output is 1 in the search and 2 after; OutputBounds is broken by one of them.
         se = _bounded_se([_CX0], advisory_constraints=[MaxTreeSize(2), OutputBounds([[1.0]], **bounds)])
-        se.reevaluate(_CX0, [2.0])
-        searched, final = se.get_model(_CX0), se.get_results()[0].all_models[0]
-        assert [v.stage for v in searched.advisory_violations] == before
-        assert [v.stage for v in final.advisory_violations] == after
-        assert [v.amount for v in searched.advisory_violations] == pytest.approx(amounts[: len(before)], abs=1e-5)
-        assert [v.amount for v in final.advisory_violations] == pytest.approx(amounts[: len(after)])
+        model = se.reevaluate(_CX0, [2.0])
+        assert (model.refitted_error, len(model.advisory_violations)) == (0.0, 1 + ("lower" in bounds))
+        assert dataclasses.replace(model, refitted_error=None, refitted_parameters=None) == se.get_model(_CX0)
 
     def test_reevaluate_is_not_a_part_of_the_search(self, tmp_path):
         """Models, trace, counts, callbacks and checkpoint stay. (clause)"""
@@ -3070,7 +3059,7 @@ class TestReevaluate:
         se.close()
         resumed = _bounded_se([], stop=False, budget=3, checkpoint=path, resume=True)
         assert _snapshot(resumed) == searched
-        assert resumed.reevaluate(_CX0, [2.0]).error == 0.0
+        assert resumed.reevaluate(_CX0, [2.0]).refitted_error == 0.0
         resumed.close()
 
     @pytest.mark.parametrize(
@@ -3099,7 +3088,7 @@ class TestReevaluate:
         expr = tokens if specs is None else Expression(tokens, lib, specs)
         se = _bounded_se([expr], X, y, symbol_library=lib, ranking_function=ranking)
         model = se.reevaluate(expr, parameters)
-        assert (model.error, model.parameters.tolist()) == (0.0, parameters)
+        assert (model.refitted_error, model.refitted_parameters.tolist()) == (0.0, parameters)
         assert (model.expr, model.free_constants) == (tokens, specs)
         resolved = ranking.received[-1].resolve(se.background_knowledge.default_constant)
         assert [(c.fixed, c.value) for c in resolved] == [(True, value) for value in parameters]
@@ -3113,7 +3102,7 @@ class TestReevaluate:
         # Simplifying the stored form again would give the other model.
         assert (se.stored_tokens(given_expr), se.stored_tokens(stored)) == (stored, _CX0)
         model = se.reevaluate(stored, [4.0])
-        assert (model.expr, model.error) == (stored, 0.0)  # 4*x + x = 5*x
+        assert (model.expr, model.refitted_error) == (stored, 0.0)  # 4*x + x = 5*x
         assert se.get_results()[0].all_models == [model, se.models[1]]
         with pytest.raises(ValueError, match="stored"):
             se.reevaluate(given_expr, [2.0, 2.0])
@@ -3130,12 +3119,10 @@ class TestReevaluate:
         )
         searched = se.get_model(_CX0)
         assert len(searched.advisory_violations) == 1
-        third = dataclasses.replace(
-            searched, parameters=np.array([3.0]), search_error=0.5, search_parameters=np.array([2.0])
-        )
+        third = dataclasses.replace(searched, refitted_error=0.5, refitted_parameters=np.array([3.0]))
         assert se.reevaluate(_CX0, [3.0]) == third
         assert se.get_results()[0].all_models == [third]
-        fourth = dataclasses.replace(third, parameters=np.array([4.0]))  # still with the search's values
+        fourth = dataclasses.replace(third, refitted_parameters=np.array([4.0]))  # still with the search's values
         assert se.reevaluate(_CX0, [4.0]) == fourth
         assert (searched.error, searched.ranking_data, ranking.calls) == (0.5, {"k": 1}, 1)
 

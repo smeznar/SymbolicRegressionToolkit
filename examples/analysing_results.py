@@ -25,12 +25,12 @@ for result in results:
 result = results[0]
 print("\nTop models:")
 for model in result.top_models(3):
-    print(" ", "".join(model.expr), f"{model.error:.3g}", model.parameters, model.status)
+    print(" ", "".join(model.expr), f"{model.best_error:.3g}", model.best_parameters, model.status)
 
 # The Pareto front trades error against length: each model is the best of its length and beats every shorter one.
 print("Pareto front:")
 for model in result.pareto_front():
-    print(" ", len(model.expr), "".join(model.expr), f"{model.error:.3g}")
+    print(" ", len(model.expr), "".join(model.expr), f"{model.best_error:.3g}")
 
 # -------------------------------------------- How fast the search improved --------------------------------------
 print("\nImprovements (call, model index):", result.best_so_far()[:4])

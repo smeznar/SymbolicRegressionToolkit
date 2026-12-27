@@ -618,20 +618,18 @@ class ModelStore:
         (error,) = self._con.execute("SELECT MIN(error) FROM models").fetchone()
         return float("inf") if error is None else error
 
-    def summary(self, top_k: int) -> tuple[list[ModelResult], RunSummary]:
-        """Return the best models and a summary of the run, without loading every model.
+    def summary(self, top_k: int) -> RunSummary:
+        """Return a summary of the run with its best models, without loading every model.
 
-        The result is what [EvalResult][SRToolkit.utils.types.EvalResult] would give from all models and
-        the history: the ``top_k`` best models, ranked as by
-        [top_models][SRToolkit.utils.types.EvalResult.top_models], and a
-        [RunSummary][SRToolkit.utils.types.RunSummary]. Memory grows with ``top_k``, not with the run.
+        The summary is what [EvalResult][SRToolkit.utils.types.EvalResult] would give from all models and
+        the history. Memory grows with ``top_k``, not with the run.
 
         Args:
-            top_k: The number of best models to return, at least 1.
+            top_k: The number of best models to keep, at least 1.
 
         Returns:
-            ``(top_models, summary)``: the best ``min(top_k, number of models)`` models, best first,
-            and the summary.
+            The [RunSummary][SRToolkit.utils.types.RunSummary]. Its ``top_models`` are the best
+            ``min(top_k, number of models)`` models.
 
         Raises:
             ValueError: If ``top_k < 1``.
@@ -692,7 +690,7 @@ class ModelStore:
             if not front or error < front[-1].error:
                 front.append(model(index))
 
-        return top_models, RunSummary(
+        return RunSummary(
             counts=dict(self.counts),
             skips=self.skips,
             incumbents=incumbents,
@@ -703,6 +701,7 @@ class ModelStore:
                 "unique": by_status("SELECT status, COUNT(*) FROM models GROUP BY status"),
                 "scored": by_status("SELECT status, COUNT(*) FROM models WHERE scored GROUP BY status"),
             },
+            top_models=top_models,
             pareto_front=front,
         )
 

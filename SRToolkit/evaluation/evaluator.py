@@ -85,10 +85,9 @@ the errors stay the same.
 Reevaluating is not a part of the search: it is not counted, recorded in the history or reported to
 the callbacks, and ``models``, ``stop_reason`` and a checkpoint stay as the search left them. So a
 run can succeed although its ``stop_reason`` is ``"budget:proposed"``. Only the results
-([get_results][SRToolkit.evaluation.evaluator.Evaluator.get_results]) get the new ``error`` and
-``parameters`` of a model, with the old ones as ``search_error`` and ``search_parameters``. Its
-``ranking_data`` then comes from the new score (empty for RMSE, which has nothing left to fit), and
-its post-check ``advisory_violations`` are those of the new constants.
+([get_results][SRToolkit.evaluation.evaluator.Evaluator.get_results]) get the new values, as the
+``refitted_error`` and ``refitted_parameters`` of a model. Everything else about it stays as the
+search left it, also its ``advisory_violations``.
 
 ## Free constants
 
@@ -1925,8 +1924,8 @@ class Evaluator:
     def reevaluate(self, expr: list[str] | Expression, parameters: Sequence[float] | np.ndarray) -> ModelResult:
         """Score an already-evaluated expression with other constants, after evaluation has stopped.
 
-        The new constants replace the model's in the results if they give a lower error than its current one
-        under the run's ranking and pass the required constraints' post-checks. If the ranking or a
+        The results get the new constants as ``refitted_parameters`` if they give a lower error than the
+        model's ``best_error`` under the run's ranking and pass the required constraints' post-checks. If the ranking or a
         check raises, a ``UserWarning`` is issued and the model stays unchanged. If the ranking does
         not use targets (``needs_targets`` is ``False``, e.g. BED), they are always stored and the
         error stays the same. See [Reevaluation][SRToolkit.evaluation.evaluator].
@@ -1962,8 +1961,8 @@ class Evaluator:
             2.16
             >>> se.stop("done")
             >>> model = se.reevaluate(expr, [2.0])
-            >>> print(model.error, round(model.search_error, 2), se.get_results()[0].success)
-            0.0 2.16 True
+            >>> print(round(model.error, 2), model.refitted_error, se.get_results()[0].success)
+            2.16 0.0 True
         """
         if self.stop_reason is None:
             raise RuntimeError(
@@ -1987,20 +1986,18 @@ class Evaluator:
                 f"[Evaluator.reevaluate] '{stored}' needs {stored.num_parameters} finite parameters, got {parameters}."
             )
 
+        error = current.error
         if self.ranking.needs_targets:
             model = self._score(_with_fixed_constants(stored, parameters), list(stored.tokens), str(stored), 0)
             model.parameters = parameters
             model.free_constants = current.free_constants
-            model.advisory_violations = [v for v in current.advisory_violations if v.stage == "pre"]
             if model.status == "ok":
                 model = self._post_checked(model)
-        else:
-            model = dataclasses.replace(current, parameters=parameters)
-        if model.status == "ok" and (model.error < current.error or not self.ranking.needs_targets):
-            first = current.search_error is None
-            model.search_error = current.error if first else current.search_error
-            model.search_parameters = current.parameters if first else current.search_parameters
-            self._reevaluated[index] = current = model
+            if model.status != "ok" or not model.error < current.best_error:
+                return copy.deepcopy(current)
+            error = model.error
+        current = dataclasses.replace(current, refitted_error=error, refitted_parameters=parameters)
+        self._reevaluated[index] = current
         return copy.deepcopy(current)
 
     def get_metric(
@@ -2103,9 +2100,10 @@ class Evaluator:
             results: A [Results][SRToolkit.evaluation.results.Results] to append this run to, in
                 place. ``None``: a new one.
             keep_all_models: If ``True`` (default), the result holds every model and the history
-                (with a ``UserWarning`` above 1,000,000 models). If ``False``, only the ``top_k``
-                best models and a [RunSummary][SRToolkit.utils.types.RunSummary], so memory and
-                file size do not grow with the run.
+                (with a ``UserWarning`` above 1,000,000 models). If ``False``, it holds only a
+                [RunSummary][SRToolkit.utils.types.RunSummary] with the ``top_k`` best models, so
+                memory and file size do not grow with the run, and reading its ``all_models``
+                raises ``ValueError``.
 
         Returns:
             ``results`` (or the new ``Results``) with this run appended. Its ``stop_reason`` is
@@ -2142,7 +2140,7 @@ class Evaluator:
         summary = None
         models: Sequence[ModelResult] = self.models
         if not keep_all_models:
-            models, summary = self._store.summary(top_k)
+            models, summary = [], self._store.summary(top_k)
         results._add_results(
             models,
             self.history if summary is None else RunHistory(),
@@ -2161,6 +2159,7 @@ class Evaluator:
         results.results[-1].ranking = self.ranking.name
         results.results[-1].targets_accessed = self._targets_accessed
         results.results[-1].single_pass = self._single_pass
+        results.results[-1].seed = self.seed
         if self._reevaluated:
             # In the order of evaluation, which breaks ties.
             changed = [copy.deepcopy(model) for _, model in sorted(self._reevaluated.items(), key=lambda item: item[0])]
