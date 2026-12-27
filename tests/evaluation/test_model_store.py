@@ -999,6 +999,32 @@ class TestStoreCommitClose:
         with sqlite3.connect(path) as con:
             assert con.execute("PRAGMA journal_mode").fetchone()[0] == "delete"
 
+    def test_compacting_waits_for_a_reader(self, tmp_path):
+        """A checkpoint that is being read is compacted once its reader closes it. (detail)"""
+        path = tmp_path / "run.sqlite"
+        _abc(path).close()
+        reader = ModelStore(path, "read")
+        closing = threading.Timer(0.3, reader.close)
+        closing.start()
+        model_store._compact_checkpoint(path)  # a warning would fail the test
+        closing.join()
+        assert os.listdir(tmp_path) == ["run.sqlite"]
+        with sqlite3.connect(path) as con:
+            assert con.execute("PRAGMA journal_mode").fetchone()[0] == "delete"
+
+    def test_compacting_gives_up_with_a_warning(self, tmp_path, monkeypatch):
+        """A checkpoint that stays open elsewhere is left complete, with a warning. (detail)"""
+        monkeypatch.setattr(model_store, "_COMPACT_SECONDS", 0.2)
+        path = tmp_path / "run.sqlite"
+        _abc(path).close()
+        reader = ModelStore(path, "read")
+        with pytest.warns(UserWarning, match="not compacted"):
+            model_store._compact_checkpoint(path)
+        reader.close()
+        store = ModelStore(path, "read")
+        assert len(store.models) == 3
+        store.close()
+
 
 @pytest.mark.parametrize(
     "draw",

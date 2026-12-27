@@ -169,6 +169,7 @@ cleanup after a failing constructor, freeing a dropped evaluator's store) is tes
 **Edge cases**
 - close works after an interrupt between COMMIT and BEGIN. → `close_after_interrupt_between_commit_and_begin`
 - A refused resume (closed without changes) leaves a compacted file unchanged. → `resume_closed_without_changes_leaves_compacted_file_unchanged`
+- Compacting waits for a reader; one that stays only gives a warning, and the file is complete. → `compacting_waits_for_a_reader`, `compacting_gives_up_with_a_warning`
 
 **Raises**
 - sqlite3.Error: a failed commit rolls back and closes; the file stays resumable. → `failed_commit_rolls_back_and_closes`

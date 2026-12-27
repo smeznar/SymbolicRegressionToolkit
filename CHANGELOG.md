@@ -82,6 +82,7 @@
 - An `Evaluator` without a checkpoint that is not closed no longer gives a `ResourceWarning` (unclosed database) on Python 3.13 and newer.
 - Without the compiled extension, or with the `"stack_py"` backend, a custom symbol that writes to its argument (e.g. `np.multiply({0}, {1}, out={0})`) no longer changes the results of later calls of `compile_expr_rmse(..., X=...)`.
 - `MaxTreeDepth` and `MaxTreeSize` reject very long expressions instead of failing with a `RecursionError`.
+- A run that ends while another process reads its checkpoint, e.g. `ExperimentGrid.progress()`, no longer fails with `database is locked` after saving its result. It waits up to 10 seconds to compact the checkpoint, then leaves it as it is with a warning.
 
 ### SymbolicRegressionToolkit-2.0.0 (2026-12-16)
 

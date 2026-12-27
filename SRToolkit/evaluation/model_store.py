@@ -56,6 +56,7 @@ import random
 import sqlite3
 import sys
 import time
+import warnings
 import weakref
 from collections.abc import Generator, Iterator, Sequence
 from contextlib import contextmanager
@@ -72,6 +73,8 @@ _FORMAT_VERSION = 4
 # A checkpoint is committed after this many new models or seconds, whichever comes first.
 _COMMIT_MODELS = 1000
 _COMMIT_SECONDS = 30.0
+# How long compacting a finished checkpoint waits for its readers.
+_COMPACT_SECONDS = 10.0
 
 _SCHEMA = """
 CREATE TABLE header (key TEXT PRIMARY KEY, value TEXT);
@@ -144,13 +147,31 @@ def _remove_checkpoint(path: str | os.PathLike) -> None:
 
 
 def _compact_checkpoint(path: str | os.PathLike) -> None:
-    # Turn a closed checkpoint into one self-contained, minimal file (no -wal / -shm needed).
+    # Turn a closed checkpoint into one self-contained, minimal file (no -wal / -shm needed). While another
+    # process reads it (e.g. ExperimentGrid.progress), SQLite refuses at once, so this tries again for a while.
+    # The run is complete either way, so in the end it only warns.
+    deadline = time.monotonic() + _COMPACT_SECONDS
     con = sqlite3.connect(path, isolation_level=None)
     try:
-        con.execute("PRAGMA journal_mode=DELETE")
-        con.execute("VACUUM")
+        while True:
+            try:
+                con.execute("PRAGMA journal_mode=DELETE")
+                con.execute("VACUUM")
+                return
+            except sqlite3.OperationalError as e:
+                if e.sqlite_errorcode != sqlite3.SQLITE_BUSY:
+                    raise
+                if time.monotonic() >= deadline:
+                    break
+            time.sleep(0.1)
     finally:
         con.close()
+    warnings.warn(
+        f"[ModelStore] The checkpoint {os.fspath(path)} was not compacted, because another process has it open. "
+        "It is complete; keep its -wal and -shm files with it, if there are any.",
+        UserWarning,
+        stacklevel=2,
+    )
 
 
 def _capture_rngs() -> bytes:
