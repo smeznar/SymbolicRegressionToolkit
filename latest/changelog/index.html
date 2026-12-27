@@ -1679,6 +1679,8 @@
       
         
       
+        
+      
     
     
     
@@ -3411,6 +3413,8 @@
     
       
         
+          
+        
       
         
       
@@ -3428,7 +3432,108 @@
         <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_7" >
         
           
-          <label class="md-nav__link" for="__nav_5_7" id="__nav_5_7_label" tabindex="0">
+          <div class="md-nav__link md-nav__container">
+            <a href="../references/analysis/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    analysis
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_5_7" id="__nav_5_7_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    analysis
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../references/analysis/runs/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    runs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_8" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_8" id="__nav_5_8_label" tabindex="0">
             
   
   
@@ -3446,8 +3551,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_7_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_5_7">
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_8_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_8">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -4096,7 +4201,7 @@
 <li><code>Evaluator.count_skip(reason, expr)</code> takes the skipped expression and returns its earlier model, if there is one. The events of evaluations, skips and new best expressions have the new fields <code>counts</code> and <code>wall_time</code>.</li>
 <li><strong>Pluggable parameter estimators.</strong> <code>ParameterEstimator</code> is now a base class that does the plumbing of a fit (specs, fixed values, seeding, starting points, several starts, scoring); a subclass implements only <code>fit_one</code> (or <code>fit</code>, for all starts at once), with full access to the expression and the data through a <code>FitProblem</code> (bounds, <code>objective</code>, <code>residuals</code>, <code>predict</code>), and returns the constants it found with the loss it minimised (the objective or its own, e.g. with a sparsity penalty), by which the best start is chosen. The base class reports the objective of the chosen parameters, so values from different estimators can be compared. The objective is the metric the caller reports: the RMSE for <code>RMSERanking</code>, and for a <code>HoldoutMetric</code> refit its metric if it is <code>"rmse"</code>, <code>"mse"</code>, <code>"mae"</code> or a callable, otherwise the RMSE; <code>ParameterEstimator(..., metric=...)</code> takes the same, a callable <code>metric(predict, X, y)</code> being lower-is-better. Choose one with the new <code>estimation.estimator_class</code> setting: <code>"minimize"</code> (<code>ScipyMinimize</code>, with results identical to 2.0), <code>"least_squares"</code> (<code>ScipyLeastSquares</code>, <code>scipy.optimize.least_squares</code> on the residuals, configured by the new <code>least_squares</code> section) or the import path of your own class. <code>RMSERanking</code> and <code>HoldoutMetric</code> build the estimator the settings name. An estimator declares whether it is <code>deterministic</code> (per instance, so it can depend on its settings); a run whose ranking is not (<code>RankingFunction.deterministic</code>, which <code>RMSERanking</code> takes from its estimator) gets <code>EvalResult.deterministic = False</code>, kept in saved results and checkpoints and shown by <code>print_results</code>, and <code>HoldoutMetric</code> adds <code>deterministic: False</code> to its entry. An <code>estimation.estimator_class</code> that is neither an alias (matched exactly) nor an import path fails when the settings are built, and <code>HoldoutMetric</code> resolves its estimator when it is built. A resumed run stays not deterministic once any session was not, and the holdout line of <code>print_results</code> shows " (not reproducible)" when its fit was not deterministic.</li>
 <li><strong>A thorough estimator.</strong> <code>estimation.estimator_class="thorough"</code> (<code>ThoroughLevenbergMarquardt</code>) searches much longer for the best constants: up to 400 starts, stopping at an exact fit. On a benchmark of 568 fits it finds the constants of a right expression in 99% of the fits, against 77% for the default (more of these expressions have 3 or more constants than in a typical run), at 0.2 s per fit on average with 1000 rows. It reads the <code>levenberg_marquardt</code> settings section, and its <code>info</code> adds <code>starts</code> and <code>exact</code>. A custom estimator can set its own number of starts (<code>default_num_starts</code>) and stop before the last one.</li>
-<li><strong>Refitting the best expressions.</strong> After each finished run of a dataset with <code>y</code> (<code>evaluate_approach</code>, <code>extend_run</code>, grid jobs), its best expressions are fitted again on the training data, in the same way for every approach and seed, and reevaluated with the constants found. By default the top models and the Pareto front are fitted from 20 starts of the <code>"thorough"</code> estimator, then the 10 best in the new order from up to 400. The results have the new values: <code>min_error</code>, <code>best_expr</code>, <code>success</code>, <code>top_models()</code> and <code>pareto_front()</code> can differ from what the search found. A changed model keeps the old values in the new fields <code>search_error</code> and <code>search_parameters</code>, and <code>best_so_far()</code>, <code>calls_to_threshold()</code>, <code>best_error_within()</code> and checkpoints still describe the search. With a ranking without targets (BED) only the constants are updated, not the errors. This takes about 15 s per run with 1000 rows; of a successful run only the best expression is refitted, which is much faster. The new <code>refit</code> settings section (<code>RefitSettings</code>: <code>enabled</code>, <code>scope</code>, <code>steps</code>, each step with its own <code>Settings</code>) configures it, <code>Settings(refit={"enabled": False})</code> turns it off, and changing it does not block resuming a run. The <code>Refit</code> augmenter does a single refit of any results and only adds data to them.</li>
+<li><strong>Refitting the best expressions.</strong> After each finished run of a dataset with <code>y</code> (<code>evaluate_approach</code>, <code>extend_run</code>, grid jobs), its best expressions are fitted again on the training data, in the same way for every approach and seed, and reevaluated with the constants found. By default the top models and the Pareto front are fitted from 20 starts of the <code>"thorough"</code> estimator, then the 10 best in the new order from up to 400. The results have the new values: <code>min_error</code>, <code>best_expr</code>, <code>success</code>, <code>top_models()</code> and <code>pareto_front()</code> can differ from what the search found. A model's <code>error</code> and <code>parameters</code> stay what the search found; the new fields <code>refitted_error</code> and <code>refitted_parameters</code> hold the better fit, and <code>best_error</code> and <code>best_parameters</code> give the refitted values if there are any. So <code>best_so_far()</code>, <code>calls_to_threshold()</code>, <code>best_error_within()</code> and checkpoints still describe the search. With a ranking without targets (BED) only the constants change, not the errors. This takes about 15 s per run with 1000 rows; of a successful run only the best expression is refitted, which is much faster. The new <code>refit</code> settings section (<code>RefitSettings</code>: <code>enabled</code>, <code>scope</code>, <code>steps</code>, each step with its own <code>Settings</code>) configures it, <code>Settings(refit={"enabled": False})</code> turns it off, and changing it does not block resuming a run. The <code>Refit</code> augmenter does a single refit of any results and only adds data to them.</li>
 <li><code>Evaluator.reevaluate(expr, parameters)</code> scores an evaluated expression with other constants once evaluation has stopped, with the run's ranking and constraints. Custom rankings with <code>needs_targets</code> must respect fixed specs in <code>score</code>, which it uses.</li>
 <li><strong>Automatic test scoring.</strong> Every finished run of a dataset with a test split is scored on it (<code>evaluate_approach</code>, <code>extend_run</code>, grid jobs), under <code>test_&lt;metric&gt;</code> (e.g. <code>test_rmse</code>). The new <code>holdout</code> settings section (<code>HoldoutSettings</code>: <code>enabled</code>, <code>metric</code>, <code>scope</code>) configures it; by default the metric follows the ranking, and the top models and the Pareto front are scored. A refitted run is scored with its refitted constants. Constants are never fitted on the test split: a model without fitted ones (BED scored with a built-in metric, not refitted) gets <code>nan</code>. Changing the section does not block resuming a run. <code>Dataset.holdout_metric(...)</code> builds the same <code>HoldoutMetric</code> to score results again, e.g. with another metric or a refit.</li>
 <li>Augmenters take <code>scope="pareto"</code>, the models on <code>EvalResult.pareto_front()</code>, and a list of scopes, e.g. <code>["top", "pareto"]</code>, which is now the default of <code>HoldoutMetric</code>.</li>
@@ -4111,6 +4216,9 @@
 <li>A <code>(low, high)</code> pair stands for <code>UniformSampling(low, high)</code> wherever samplers are taken, e.g. <code>Dataset.from_samplers(ground_truth, [(0, 5), (1, 6)])</code>.</li>
 <li><strong>Noise.</strong> <code>Dataset.with_noise(level, kind="gaussian", seed=...)</code> returns a copy with noise on the targets <code>y</code> the search runs on (standard deviation <code>level * std(y)</code>; <code>kind</code> is <code>"gaussian"</code>, <code>"uniform"</code> or <code>"laplace"</code>, or <code>"srbench"</code>: Gaussian scaled by <code>sqrt(mean(y**2))</code> as in SRBench); <code>X</code> and the test split stay clean. A seeded copy is rebuilt from the base data (<code>NoisySource</code>) instead of stored. <code>ExperimentGrid(..., noise_levels=[0, 0.01, 0.1], noise_kinds=["gaussian"])</code> makes noise an axis of the grid: each job adds its noise with its own seed, results go to <code>{dataset}_{kind}{level}/</code>, and <code>build_job</code>, <code>load_results</code> and <code>run_job</code> (<code>--noise</code>, <code>--noise-kind</code>) take the condition.</li>
 <li><strong>Selecting jobs.</strong> <code>ExperimentGrid.jobs(state=, dataset=, approach=, seed=, noise=, noise_kind=)</code> returns the jobs that pass the filters; each takes one value or a list, and <code>state</code> also takes the groups <code>"unfinished"</code> (interrupted and crashed) and <code>"remaining"</code> (not started and unfinished). <code>save_commands(path, jobs=...)</code> writes commands for any such selection, and the <code>commands</code> subcommand takes the same filters (<code>--state</code>, <code>--dataset</code>, <code>--approach</code>, <code>--seed</code>, <code>--noise</code>, <code>--noise-kind</code>).</li>
+<li><code>EvalResult.seed</code> is the seed of the run, also in saved results and those from a checkpoint (<code>None</code> for results saved before it existed).</li>
+<li><strong>Choosing runs to analyse.</strong> The new subpackage <code>SRToolkit.analysis</code> starts with <code>select(source, dataset=, approach=, seed=, noise=, noise_kind=, where=)</code>, which picks runs from an <code>ExperimentGrid</code> (also while it is running), <code>Results</code> or a list of <code>EvalResult</code>s. The returned <code>Runs</code> only refer to the result files of a grid: <code>run.load()</code> reads one result at a time, so large grids fit in memory. <code>Runs</code> can be narrowed with <code>select</code> and joined with <code>+</code>, and their <code>missing</code> lists the grid's runs without a result.</li>
+<li><strong>Collecting values from runs.</strong> <code>SRToolkit.analysis.collect(source, ["success", "counts.generated", "test_rmse.best_value"], length=lambda result: ...)</code> returns one dictionary per run with its dataset, approach, seed, noise and the values asked for: attributes of <code>EvalResult</code>, augmentations (a dot looks inside a dictionary) and functions of the result. <code>iter_models(result, scope=, augmented_by=)</code> goes through the models of a run, for a result with <code>keep_all_models=False</code> from its checkpoint.</li>
 <li><strong>Clearer progress.</strong> <code>ExperimentGrid.progress()</code> (and the <code>progress</code> subcommand) prints a summary of the jobs by state, a table whose cells show running (<code>▸n</code>) and interrupted or crashed (<code>✗n</code>) jobs besides <code>done/total</code>, with a noise column and a total row, then the running and unfinished jobs with their evaluations, best error and wall time so far, and the limit of the budget they are closest to. It takes the filters of <code>jobs</code>, <code>state</code> for the jobs listed, and <code>by=</code> for the axis in the columns (<code>"approach"</code>, <code>"dataset"</code> or <code>"noise"</code>); with <code>by=None</code>, or when the table is wider than the terminal, it has one row per dataset, noise condition and approach instead. Dataset names are shown without the data hash at their end (<code>I.16.6_bbc1dafb</code> as <code>I.16.6</code>) unless two would then be the same, and the <code>dataset</code> filters take these names too.</li>
 <li><code>EvalResult.best_expression</code> gives the best model as an <code>Expression</code> with its constant specs, ready for <code>simplify(result.best_expression)</code>. Results carry their <code>symbol_library</code>, which <code>get_results</code> and <code>Results.from_checkpoint</code> set and which is saved with the result.</li>
 <li>The environment variable <code>SRTOOLKIT_DATA_DIR</code> (an absolute path) moves the data cache and the installed bundles, e.g. off a small home folder on a cluster.</li>
@@ -4130,6 +4238,9 @@
 <li><code>Grammar.from_symbol_library</code> makes <code>C</code> four times as likely as each named constant, instead of sharing a fixed 20 % among the named constants. With one named constant nothing changes; with more, each is sampled more often than before. A run started before this change must not be resumed if its grammar was generated from such a library (e.g. the default one, with <code>pi</code> and <code>e</code>): it would continue with the new weights without a warning. Finish or restart it.</li>
 <li><strong>Generated data:</strong> sampled rows whose ground truth is above the <code>float32</code> range (3.4e38) in size are redrawn, as in the original SRSD generator. SRSD data version 1.0.4 replaces 68 such rows of <code>III.14.14</code>, whose RMSE overflowed.</li>
 <li>A run that uses up its budget has the stop reason <code>"budget:&lt;limit&gt;"</code>, e.g. <code>"budget:proposed"</code> (was <code>"max_evaluations"</code>) or <code>"budget:time"</code> (was <code>"time_limit"</code>), or <code>"early_stopping:budget:&lt;limit&gt;"</code> from an <code>EarlyStoppingCallback</code>.</li>
+<li><strong>Grids keep only the best models of a run by default.</strong> <code>keep_all_models</code> of <code>ExperimentGrid</code> and <code>ExperimentInfo</code> is now <code>False</code>: results have the <code>top_k</code> models, the Pareto front and a summary. <code>trace()</code> and <code>all_models</code> of such a result raise, and the other models are lost unless <code>keep_checkpoint=True</code>. Use <code>keep_all_models=True</code> for the old behaviour. It is also needed for <code>top_k</code> below 1 and for datasets whose settings refit or score all models (<code>scope="all"</code>), which raise otherwise. Saved grids keep their setting; <code>evaluate_approach</code> and <code>get_results</code> still keep all models.</li>
+<li><strong>Results that keep only their best models</strong> (<code>keep_all_models=False</code>) have no <code>all_models</code>: reading it raises <code>ValueError</code> instead of giving only the top models. These are in <code>result.summary.top_models</code> (use <code>top_models()</code>); <code>SRToolkit.analysis.iter_models(result)</code> goes through all models from the checkpoint. <code>EvalResult(..., summary=...)</code> takes <code>all_models=[]</code>, and <code>ModelStore.summary(top_k)</code> returns only the <code>RunSummary</code>. Saved results still load.</li>
+<li>Saved results have no indentation, which makes the files about 3 times smaller. <code>python -m json.tool</code> formats them for reading.</li>
 <li><code>EvalResult.trace</code> and <code>Evaluator.trace</code> are methods, and <code>EvalResult(...)</code> takes <code>history=</code> instead of <code>trace=</code> and <code>skips=</code> (<code>RunHistory.from_calls(trace)</code> converts a trace). The segments in <code>EvalResult.limits</code> hold <code>budget</code> instead of <code>max_evaluations</code>, and <code>RunSummary</code> has other fields. <code>EvalResult.status_counts</code> takes <code>count="unique"</code>, <code>"proposed"</code> or <code>"scored"</code> instead of <code>per="unique"</code> or <code>"call"</code>.</li>
 <li><code>evaluator.max_consecutive_skips</code> and <code>ExprSkipped.skips_in_a_row</code> count the expressions in a row that used none of the budget. With a limit on calls these are the skips, as before; with e.g. <code>Budget(scored=1000)</code> also repeats.</li>
 <li><strong>ProGED and EDHiE always skip</strong> repeated expressions and ones that break a required constraint: <code>skip_evaluated</code> and <code>skip_rejected</code> are removed. Default runs do not change; to make skips count, limit the budget's <code>generated</code> (a limit on <code>steps</code> counts ProGED's skips too, as each sample is a step). Approaches saved with these options load without them, also if they were <code>False</code>. <code>name</code>, and <code>training_seed</code> of <code>EDHiE</code>, can only be given by name.</li>

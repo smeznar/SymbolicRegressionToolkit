@@ -776,6 +776,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#comparing-many-runs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Comparing many runs
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#next-steps" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1794,6 +1805,8 @@
       
         
           
+        
+      
         
       
         
@@ -3540,6 +3553,8 @@
     
       
         
+          
+        
       
         
       
@@ -3557,7 +3572,108 @@
         <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_7" >
         
           
-          <label class="md-nav__link" for="__nav_5_7" id="__nav_5_7_label" tabindex="0">
+          <div class="md-nav__link md-nav__container">
+            <a href="../../references/analysis/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    analysis
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_5_7" id="__nav_5_7_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    analysis
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../references/analysis/runs/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    runs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_8" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_8" id="__nav_5_8_label" tabindex="0">
             
   
   
@@ -3575,8 +3691,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_7_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_5_7">
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_8_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_8">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -3804,6 +3920,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#comparing-many-runs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Comparing many runs
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#next-steps" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3877,7 +4004,7 @@ Pareto front (see below).</p>
 with its tokens, error, fitted constants and status:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="n">result</span> <span class="o">=</span> <span class="n">results</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
 <a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="k">for</span> <span class="n">model</span> <span class="ow">in</span> <span class="n">result</span><span class="o">.</span><span class="n">top_models</span><span class="p">(</span><span class="mi">3</span><span class="p">):</span>
-<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>    <span class="nb">print</span><span class="p">(</span><span class="s2">""</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">model</span><span class="o">.</span><span class="n">expr</span><span class="p">),</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">model</span><span class="o">.</span><span class="n">error</span><span class="si">:</span><span class="s2">.3g</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span> <span class="n">model</span><span class="o">.</span><span class="n">parameters</span><span class="p">,</span> <span class="n">model</span><span class="o">.</span><span class="n">status</span><span class="p">)</span>
+<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>    <span class="nb">print</span><span class="p">(</span><span class="s2">""</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">model</span><span class="o">.</span><span class="n">expr</span><span class="p">),</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">model</span><span class="o">.</span><span class="n">best_error</span><span class="si">:</span><span class="s2">.3g</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span> <span class="n">model</span><span class="o">.</span><span class="n">best_parameters</span><span class="p">,</span> <span class="n">model</span><span class="o">.</span><span class="n">status</span><span class="p">)</span>
 </code></pre></div>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>sin(X_0+(sin(X_0+X_0/X_0))/(X_0+X_0)) 0.694 [] ok
 <a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>sin(X_0) 0.697 [] ok
@@ -3891,7 +4018,7 @@ function of the model, or a list of these. The result itself stays as it is.</p>
 <p><code>pareto_front()</code> trades error against length: each model on it is the best of its length and
 better than every shorter one.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="k">for</span> <span class="n">model</span> <span class="ow">in</span> <span class="n">result</span><span class="o">.</span><span class="n">pareto_front</span><span class="p">():</span>
-<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>    <span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">model</span><span class="o">.</span><span class="n">expr</span><span class="p">),</span> <span class="s2">""</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">model</span><span class="o">.</span><span class="n">expr</span><span class="p">),</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">model</span><span class="o">.</span><span class="n">error</span><span class="si">:</span><span class="s2">.3g</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>    <span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">model</span><span class="o">.</span><span class="n">expr</span><span class="p">),</span> <span class="s2">""</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">model</span><span class="o">.</span><span class="n">expr</span><span class="p">),</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">model</span><span class="o">.</span><span class="n">best_error</span><span class="si">:</span><span class="s2">.3g</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
 </code></pre></div>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>1 X_0 11.6
 <a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>3 X_0-X_0 0.979
@@ -3905,8 +4032,9 @@ thoroughly than the search can afford, which can change their order and turn the
 
   &lt;span class=&quot;doc doc-labels&quot;&gt;
       &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
-  &lt;/span&gt;" href="../../references/utils/settings/#SRToolkit.utils.settings.RefitSettings">RefitSettings</a>). A model improved this way keeps the
-error the search found as <code>search_error</code>.</p>
+  &lt;/span&gt;" href="../../references/utils/settings/#SRToolkit.utils.settings.RefitSettings">RefitSettings</a>). <code>error</code> and <code>parameters</code> stay what the
+search found, <code>refitted_error</code> and <code>refitted_parameters</code> hold the better fit (<code>None</code> without one), and
+<code>best_error</code> and <code>best_parameters</code> give the refitted values if there are any.</p>
 <h2 id="how-fast-the-search-improved">How fast the search improved</h2>
 <p>Every evaluation is numbered, so a run can be read as an anytime curve, which uses the errors the
 search found:</p>
@@ -4007,6 +4135,22 @@ dataset with a test split scores every finished run on it automatically, under <
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;holdout_metric&lt;/span&gt;" href="../../references/dataset/dataset/#SRToolkit.dataset.dataset.Dataset.holdout_metric">dataset.holdout_metric</a> builds a
 <code>HoldoutMetric</code> to score results again with other options.</p>
 <p>For an augmenter of your own, see <a href="../../concepts/results/">Results</a>.</p>
+<h2 id="comparing-many-runs">Comparing many runs</h2>
+<p><a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;select&lt;/span&gt;" href="../../references/analysis/runs/#SRToolkit.analysis.runs.select">select</a> picks runs from an <code>ExperimentGrid</code> or from results,
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;collect&lt;/span&gt;" href="../../references/analysis/runs/#SRToolkit.analysis.runs.collect">collect</a> puts their values into rows, and
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;iter_models&lt;/span&gt;" href="../../references/analysis/runs/#SRToolkit.analysis.runs.iter_models">iter_models</a> goes through the models of one run. Results are read
+one at a time, so a large grid does not have to fit in memory:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">SRToolkit.analysis</span><span class="w"> </span><span class="kn">import</span> <span class="n">collect</span><span class="p">,</span> <span class="n">iter_models</span><span class="p">,</span> <span class="n">select</span>
+<a id="__codelineno-17-2" name="__codelineno-17-2" href="#__codelineno-17-2"></a>
+<a id="__codelineno-17-3" name="__codelineno-17-3" href="#__codelineno-17-3"></a><span class="n">runs</span> <span class="o">=</span> <span class="n">select</span><span class="p">(</span><span class="n">grid</span><span class="p">,</span> <span class="n">approach</span><span class="o">=</span><span class="p">[</span><span class="s2">"ProGED"</span><span class="p">,</span> <span class="s2">"DSR"</span><span class="p">],</span> <span class="n">noise</span><span class="o">=</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mf">0.01</span><span class="p">])</span>
+<a id="__codelineno-17-4" name="__codelineno-17-4" href="#__codelineno-17-4"></a><span class="n">rows</span> <span class="o">=</span> <span class="n">collect</span><span class="p">(</span><span class="n">runs</span><span class="p">,</span> <span class="p">[</span><span class="s2">"success"</span><span class="p">,</span> <span class="s2">"min_error"</span><span class="p">,</span> <span class="s2">"num_evaluated"</span><span class="p">],</span> <span class="n">length</span><span class="o">=</span><span class="k">lambda</span> <span class="n">r</span><span class="p">:</span> <span class="nb">len</span><span class="p">(</span><span class="n">r</span><span class="o">.</span><span class="n">top_models</span><span class="p">(</span><span class="mi">1</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">expr</span><span class="p">))</span>
+<a id="__codelineno-17-5" name="__codelineno-17-5" href="#__codelineno-17-5"></a>
+<a id="__codelineno-17-6" name="__codelineno-17-6" href="#__codelineno-17-6"></a><span class="n">with_exp</span> <span class="o">=</span> <span class="nb">sum</span><span class="p">(</span><span class="s2">"exp"</span> <span class="ow">in</span> <span class="n">model</span><span class="o">.</span><span class="n">expr</span> <span class="k">for</span> <span class="n">model</span> <span class="ow">in</span> <span class="n">iter_models</span><span class="p">(</span><span class="n">runs</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">load</span><span class="p">(),</span> <span class="p">[</span><span class="s2">"top"</span><span class="p">,</span> <span class="s2">"pareto"</span><span class="p">]))</span>
+</code></pre></div>
+<p>Each row is a dict that starts with the dataset, approach, seed and noise of the run, so
+<code>pandas.DataFrame(rows)</code> makes a table of them. Runs that are not finished are in <code>runs.missing</code>.</p>
+<p>A grid keeps only the best models of each run. To go through all of them with <code>iter_models(result)</code>,
+set <code>keep_checkpoint=True</code> or <code>keep_all_models=True</code> in the grid before running it.</p>
 <h2 id="next-steps">Next steps</h2>
 <ul>
 <li>Results of a whole grid of datasets and approaches:

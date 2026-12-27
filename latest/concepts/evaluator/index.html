@@ -1874,6 +1874,8 @@
       
         
       
+        
+      
     
     
     
@@ -3606,6 +3608,8 @@
     
       
         
+          
+        
       
         
       
@@ -3623,7 +3627,108 @@
         <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_7" >
         
           
-          <label class="md-nav__link" for="__nav_5_7" id="__nav_5_7_label" tabindex="0">
+          <div class="md-nav__link md-nav__container">
+            <a href="../../references/analysis/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    analysis
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_5_7" id="__nav_5_7_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    analysis
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../references/analysis/runs/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    runs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_8" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_8" id="__nav_5_8_label" tabindex="0">
             
   
   
@@ -3641,8 +3746,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_7_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_5_7">
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_8_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_8">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -4084,10 +4189,9 @@ the errors stay the same.</p>
 <p>Reevaluating is not a part of the search: it is not counted, recorded in the history or reported to
 the callbacks, and <code>models</code>, <code>stop_reason</code> and a checkpoint stay as the search left them. So a
 run can succeed although its <code>stop_reason</code> is <code>"budget:proposed"</code>. Only the results
-(<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;get_results&lt;/span&gt;" href="../../references/evaluation/evaluator/#SRToolkit.evaluation.evaluator.Evaluator.get_results">get_results</a>) get the new <code>error</code> and
-<code>parameters</code> of a model, with the old ones as <code>search_error</code> and <code>search_parameters</code>. Its
-<code>ranking_data</code> then comes from the new score (empty for RMSE, which has nothing left to fit), and
-its post-check <code>advisory_violations</code> are those of the new constants.</p>
+(<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;get_results&lt;/span&gt;" href="../../references/evaluation/evaluator/#SRToolkit.evaluation.evaluator.Evaluator.get_results">get_results</a>) get the new values, as the
+<code>refitted_error</code> and <code>refitted_parameters</code> of a model. Everything else about it stays as the
+search left it, also its <code>advisory_violations</code>.</p>
 <h2 id="SRToolkit.evaluation.evaluator--free-constants">Free constants</h2>
 <p>An approach can give specs for the labelled constants of an expression (priors, bounds, fixed
 values; see <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-module&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-module-name&quot;&gt;SRToolkit.utils.free_constants&lt;/span&gt;" href="../../references/utils/free_constants/#SRToolkit.utils.free_constants">free_constants</a>) by passing an

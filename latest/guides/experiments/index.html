@@ -1819,6 +1819,8 @@
       
         
       
+        
+      
     
     
     
@@ -3551,6 +3553,8 @@
     
       
         
+          
+        
       
         
       
@@ -3568,7 +3572,108 @@
         <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_7" >
         
           
-          <label class="md-nav__link" for="__nav_5_7" id="__nav_5_7_label" tabindex="0">
+          <div class="md-nav__link md-nav__container">
+            <a href="../../references/analysis/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    analysis
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_5_7" id="__nav_5_7_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    analysis
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../references/analysis/runs/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    runs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_8" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_8" id="__nav_5_8_label" tabindex="0">
             
   
   
@@ -3586,8 +3691,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_7_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_5_7">
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_8_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_8">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -3887,6 +3992,9 @@ different names. To compare settings of one approach, give each variant its own 
 genetic programming with a population of 50 above. Seeds run from <code>initial_seed</code> (default 0). <code>callbacks</code>, <code>top_k</code>, <code>keep_all_models</code> and
 the checkpoint options of <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;evaluate_approach&lt;/span&gt;" href="../../references/dataset/dataset/#SRToolkit.dataset.dataset.Dataset.evaluate_approach">evaluate_approach</a>
 apply to every job.</p>
+<p>By default a grid saves only the <code>top_k</code> best models of each run, its Pareto front and a summary, so
+that result files stay small. To look at every model later, set <code>keep_checkpoint=True</code> (one SQLite file
+per run) or <code>keep_all_models=True</code> (all models in the result file) before running the jobs.</p>
 <h2 id="running-jobs-and-tracking-progress">Running jobs and tracking progress</h2>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="k">for</span> <span class="n">job</span> <span class="ow">in</span> <span class="n">grid</span><span class="o">.</span><span class="n">jobs</span><span class="p">(</span><span class="n">state</span><span class="o">=</span><span class="s2">"remaining"</span><span class="p">):</span>  <span class="c1"># jobs that are neither done nor running</span>
 <a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>    <span class="n">job</span><span class="o">.</span><span class="n">run</span><span class="p">()</span>
