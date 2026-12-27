@@ -4164,6 +4164,7 @@
 <li>An <code>Evaluator</code> without a checkpoint that is not closed no longer gives a <code>ResourceWarning</code> (unclosed database) on Python 3.13 and newer.</li>
 <li>Without the compiled extension, or with the <code>"stack_py"</code> backend, a custom symbol that writes to its argument (e.g. <code>np.multiply({0}, {1}, out={0})</code>) no longer changes the results of later calls of <code>compile_expr_rmse(..., X=...)</code>.</li>
 <li><code>MaxTreeDepth</code> and <code>MaxTreeSize</code> reject very long expressions instead of failing with a <code>RecursionError</code>.</li>
+<li>A run that ends while another process reads its checkpoint, e.g. <code>ExperimentGrid.progress()</code>, no longer fails with <code>database is locked</code> after saving its result. It waits up to 10 seconds to compact the checkpoint, then leaves it as it is with a warning.</li>
 </ul>
 <h3 id="symbolicregressiontoolkit-200-2026-12-16">SymbolicRegressionToolkit-2.0.0 (2026-12-16)</h3>
 <p>SRToolkit 2.0 reworks most of the toolkit around reproducible, resumable experiments. Runs can be checkpointed, interrupted, resumed, and extended with a larger budget. Datasets carry background knowledge (variable descriptions, physical units, constraints, a reference grammar) and held-out test data. Expressions gain per-constant specs, constraints and a new e-graph simplifier. A dataset, benchmark or experiment grid can be shared as one <code>.zip</code> with its data and custom code.</p>
