@@ -263,6 +263,9 @@ nav:
       - analysis:
           - references/analysis/index.md
           - runs: references/analysis/runs.md
+          - success: references/analysis/success.md
+          - base: references/analysis/base.md
+          - style: references/analysis/style.md
       - sharing:
           - bundle: references/bundle.md
           - share: references/share.md

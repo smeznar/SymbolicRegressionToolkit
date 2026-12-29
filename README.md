@@ -118,8 +118,8 @@ pip install git+https://github.com/smeznar/SymbolicRegressionToolkit
 - [x] Whole run history, and flexible budgets: limit runs by evaluations, scored expressions, steps or time.
 - [x] A simpler interface for approaches that propose all their candidates at once (SinglePassApproach).
 - [x] Constraints that guide approaches while they write an expression, custom constraints included.
-- [x] More built-in approaches (genetic programming and DSR already added).
-- [ ] Visualisations of results and of comparisons between approaches.
+- [x] More built-in approaches (genetic programming and DSR added, might add additional ones).
+- [x] Visualisations of results and of comparisons between approaches (set up the base design, API, base functionality, ..., and added the success_curve).
 
 **Version 2.2 and later**
 

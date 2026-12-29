@@ -227,6 +227,8 @@ budget's limit on the count you compare by, e.g. ``"budget:proposed"`` for calls
 ``None`` from ``calls_to_threshold`` is censored at fewer calls than the budget. Check
 ``stop_reason``, and [extended][SRToolkit.utils.types.EvalResult.extended] (see Extending runs
 below), before comparing approaches.
+[success_curve][SRToolkit.analysis.success.success_curve] compares them for you. It asks how often an approach
+succeeds with the settings it had, so it counts a run that stopped by itself or ran out of time as unsolved.
 
 ## Storage
 

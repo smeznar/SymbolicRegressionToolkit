@@ -24,13 +24,15 @@ import os
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from numbers import Number
-from typing import Any, overload
+from typing import Any, TypeVar, overload
 
 from SRToolkit.dataset.data_source import NOISE_KINDS
 from SRToolkit.evaluation.results import Results
 from SRToolkit.experiments.experiment_grid import ExperimentGrid, ExperimentJob, _short_names
 from SRToolkit.utils.settings import _check_scope
 from SRToolkit.utils.types import EvalResult, ModelResult, _model_key
+
+_T = TypeVar("_T")
 
 
 @dataclass(frozen=True, eq=False)
@@ -181,10 +183,10 @@ class Runs:
         )
 
 
-def _filtered(runs: list[Run], filters: dict[str, Any], kinds: set[str]) -> list[Run]:
-    # The runs that pass the filters of select, by the rules of ExperimentGrid.jobs; kinds are the
-    # noise kinds that can be asked for.
-    short = _short_names({run.dataset for run in runs if run.dataset is not None})
+def _filtered(runs: list[_T], filters: dict[str, Any], kinds: set[str], caller: str = "select") -> list[_T]:
+    # The runs (or records of an analysis) that pass the filters of select, by the rules of
+    # ExperimentGrid.jobs; kinds are the noise kinds that can be asked for.
+    short = _short_names({getattr(run, "dataset") for run in runs} - {None})
     full = {name: dataset for dataset, name in short.items()}
     kept = runs
     for name, wanted in filters.items():
@@ -197,7 +199,7 @@ def _filtered(runs: list[Run], filters: dict[str, Any], kinds: set[str]) -> list
             values = [value if value in available else full.get(value, value) for value in values]
         unknown = [value for value in values if value not in available]
         if unknown:
-            raise ValueError(f"[select] Unknown {name} {unknown}; expected one of {sorted(available)}.")
+            raise ValueError(f"[{caller}] Unknown {name} {unknown}; expected one of {sorted(available)}.")
         if name == "noise_kind" and values:
             values.append(None)  # runs without noise
         kept = [run for run in kept if getattr(run, name) in values]

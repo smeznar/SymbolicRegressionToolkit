@@ -1,5 +1,6 @@
 numpy
 scipy
+matplotlib>=3.10
 egglog>=14,<15
 nltk
 zss

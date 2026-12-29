@@ -65,7 +65,7 @@ import shutil
 import sqlite3
 import warnings
 from collections import Counter
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Generator, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -645,7 +645,7 @@ class ExperimentJob:
             self._save_result(results, already_compacted=True)
 
     @contextlib.contextmanager
-    def _locked(self) -> Iterator[bool]:
+    def _locked(self) -> Generator[bool, None, None]:
         # Hold the job's lock while the body runs. Yields False if a process that finished the job
         # deleted the lock file after this one opened it; warns and runs unlocked where files cannot
         # be locked.

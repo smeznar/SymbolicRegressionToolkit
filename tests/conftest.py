@@ -1,5 +1,6 @@
 """Shared pytest fixtures and Hypothesis configuration for the test suite."""
 
+import os
 import sys
 from unittest.mock import patch
 
@@ -7,6 +8,8 @@ import pytest
 from hypothesis import HealthCheck, settings
 
 from SRToolkit.utils.symbol_library import SymbolLibrary, _active_stack
+
+os.environ["MPLBACKEND"] = "Agg"  # draw without a display; read when pyplot first draws
 
 # mutmut runs pytest in its own process and calls the same tests repeatedly (stats, clean run, each
 # mutant). Under mutmut, use fixed examples (so a mutant is killed or not deterministically), no

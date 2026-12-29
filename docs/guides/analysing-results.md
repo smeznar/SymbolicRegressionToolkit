@@ -224,6 +224,60 @@ Each row is a dict that starts with the dataset, approach, seed and noise of the
 A grid keeps only the best models of each run. To go through all of them with `iter_models(result)`,
 set `keep_checkpoint=True` or `keep_all_models=True` in the grid before running it.
 
+## Drawing figures
+
+[success_curve][SRToolkit.analysis.success.success_curve] shows how often each approach solves a dataset within
+a budget. It reads the runs once and returns the curves, which hold the numbers and draw themselves:
+
+```python
+from SRToolkit.analysis import success_curve
+
+curves = success_curve(grid)
+figure = curves.plot("NG-6", noise=0)     # one dataset at one noise level
+figure = curves.average().plot(noise=0)   # the average over all datasets
+print(curves.average().caption(noise=0))  # what a reader has to know, for the figure's caption
+curves[0].solved                          # the numbers of the first curve
+```
+
+`plot` returns a matplotlib figure that you can change further.
+
+### Choosing what to show
+
+- **One plot of an analysis:** the arguments of `plot`, i.e. `dataset`, `noise` and `noise_kind`. Leave out those
+  with only one value.
+- **Fewer runs:** `select` them before the analysis, e.g. some of the approaches, or the datasets to average over.
+  `where` takes a function of a run's result, for anything else. Do not choose runs by how well they did, as that
+  changes the share of solved runs.
+- **Groups of your own:** make one analysis per group. Averages over easy and hard datasets, for example:
+
+```python
+from SRToolkit.analysis import make_style
+
+groups = {"Easy": ["NG-1", "NG-2", "NG-3"], "Hard": ["NG-6", "NG-9", "NG-10"]}
+runs = select(grid, noise=0)
+style = make_style(runs, width=7)
+with style.figure(columns=2) as (figure, axes):
+    for ax, (name, datasets) in zip(axes, groups.items()):
+        success_curve(select(runs, dataset=datasets)).average().plot(ax=ax)
+        ax.set_title(name)
+style.save(figure, "groups.pdf")
+```
+
+For anything that does not fit an analysis, `collect` gives the values as rows.
+
+### The same look in every figure
+
+[make_style][SRToolkit.analysis.style.make_style] sets the order, names and colours of the approaches and the size
+and font of the figures. Make one style from all runs of a paper and pass it to every plot, so that an approach looks
+the same everywhere:
+
+```python
+style = make_style(runs, order=["ProGED", "DSR"], labels={"DSR": "Deep SR"}, highlight=["ProGED"])
+figure = curves.plot("NG-6", noise=0, style=style)
+```
+
+[style][SRToolkit.analysis.style] explains fonts, sizes and figures with several plots.
+
 ## Next steps
 
 - Results of a whole grid of datasets and approaches:
