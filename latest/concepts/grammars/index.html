@@ -3564,6 +3564,12 @@
       
         
       
+        
+      
+        
+      
+        
+      
     
     
     
@@ -3631,6 +3637,90 @@
     
   
     runs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../references/analysis/success/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    success
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../references/analysis/base/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    base
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../references/analysis/style/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    style
   
 
     
@@ -4146,9 +4236,9 @@ it with <code>np.random.seed</code> for reproducible samples.</p>
   &lt;/span&gt;" href="../../references/utils/grammar/grammar/#SRToolkit.utils.grammar.grammar.Grammar.from_grammar_string">from_grammar_string</a> and
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;to_grammar_string&lt;/span&gt;" href="../../references/utils/grammar/grammar/#SRToolkit.utils.grammar.grammar.Grammar.to_grammar_string">to_grammar_string</a> use NLTK production notation,
 one non-terminal per line:</p>
-<div class="highlight"><pre><span></span><code># start: E
-E -&gt; E '+' F [0.4] | F [0.6]
-F -&gt; 'x'
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a># start: E
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>E -&gt; E '+' F [0.4] | F [0.6]
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>F -&gt; 'x'
 </code></pre></div>
 <p>Alternatives are separated by <code>|</code> and their symbols by spaces. Single quotes only delimit a token
 and are stripped: whether a symbol is a terminal is decided by the rule above, not by the quotes.

@@ -4384,6 +4384,12 @@
       
         
       
+        
+      
+        
+      
+        
+      
     
     
     
@@ -4451,6 +4457,90 @@
     
   
     runs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../analysis/success/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    success
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../analysis/base/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    base
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../analysis/style/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    style
   
 
     
@@ -9773,9 +9863,7 @@ occurrences are counted together.</p>
           –
           <div class="doc-md-description">
             <p>Passed if there are at most <code>limit</code> occurrences; otherwise failed with
-<code>amount = float(n - limit)</code> and the message <code>"&lt;symbol&gt; occurs &lt;n&gt; times, limit
-&lt;limit&gt;"</code> for a single symbol, or <code>"&lt;symbols&gt; occur &lt;n&gt; times together, limit
-&lt;limit&gt;"</code> for a group, the symbols in <code>repr</code> form, sorted and joined by <code>", "</code>
+<code>amount = float(n - limit)</code> and the message <code>"&lt;symbol&gt; occurs &lt;n&gt; times, limit &lt;limit&gt;"</code> for a single symbol, or <code>"&lt;symbols&gt; occur &lt;n&gt; times together, limit &lt;limit&gt;"</code> for a group, the symbols in <code>repr</code> form, sorted and joined by <code>", "</code>
 (<code>"1 time"</code> for one occurrence).</p>
           </div>
         </li>
@@ -11209,8 +11297,7 @@ type <code>"var"</code> in <code>symbol_library</code>; the message gives both n
           <div class="doc-md-description">
             <p>Passed if every output lies in its bounds. Otherwise failed with <code>amount</code> = the
 largest distance of an output from its interval (<code>inf</code> if an output is not finite)
-and a message such as <code>"output outside [0.0, inf] at 1 of 3 points"</code> (<code>"output
-outside the bounds at ..."</code> for per-point bounds; <code>"of 1 point"</code> for one). If the
+and a message such as <code>"output outside [0.0, inf] at 1 of 3 points"</code> (<code>"output outside the bounds at ..."</code> for per-point bounds; <code>"of 1 point"</code> for one). If the
 expression has free constants but the model has no fitted parameters, or the wrong
 number of them, failed with <code>amount = inf</code> and the message <code>"no fitted parameters"</code>
 or <code>"&lt;k&gt; fitted parameters, expression has &lt;m&gt; constants"</code> (singular for one).</p>
@@ -11334,8 +11421,7 @@ has not been called.</p>
 
         <p>Return a phrase such as <code>"output &gt;= 0.0 at &lt;n&gt; given points"</code>.</p>
 <p>With an upper bound the phrase reads <code>&lt;= &lt;upper&gt;</code> or <code>within [&lt;lower&gt;, &lt;upper&gt;]</code>. If
-either bound is given per point, it is <code>"output within per-point bounds at &lt;n&gt; given
-points"</code>. A single point reads <code>"at 1 given point"</code>.</p>
+either bound is given per point, it is <code>"output within per-point bounds at &lt;n&gt; given points"</code>. A single point reads <code>"at 1 given point"</code>.</p>
 
 
 <p><span class="doc-section-title">Returns:</span></p>

@@ -3643,6 +3643,12 @@
       
         
       
+        
+      
+        
+      
+        
+      
     
     
     
@@ -3710,6 +3716,90 @@
     
   
     runs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../analysis/success/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    success
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../analysis/base/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    base
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../analysis/style/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    style
   
 
     
@@ -4165,27 +4255,27 @@ remembered, and only those above a filled hole are computed again. This makes it
 a <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;partial_check&lt;/span&gt;" href="../expression_constraints/#SRToolkit.utils.expression_constraints.ExpressionConstraint.partial_check">partial_check</a>.</p>
 <p>To collect several pieces of information, return them together, e.g. as a <code>NamedTuple</code>. This finds a
 <code>+</code> with <code>X_0</code> inside a <code>sin</code> on its left and a constant on its right:</p>
-<div class="highlight"><pre><span></span><code>&gt;&gt;&gt; from typing import NamedTuple
-&gt;&gt;&gt; class Info(NamedTuple):
-...     has_x: bool = False
-...     has_constant: bool = False
-...     has_sin_of_x: bool = False
-...     found: bool = False
-&gt;&gt;&gt; def find(symbol, operands):
-...     has_x = symbol == "X_0" or any(o.has_x for o in operands)
-...     has_constant = symbol == "C" or any(o.has_constant for o in operands)
-...     has_sin_of_x = (symbol == "sin" and has_x) or any(o.has_sin_of_x for o in operands)
-...     found = any(o.found for o in operands)
-...     if symbol == "+":
-...         left, right = operands
-...         found = found or (left.has_sin_of_x and right.has_constant)
-...     return Info(has_x, has_constant, has_sin_of_x, found)
-&gt;&gt;&gt; tokens = ["sin", "(", "X_0", ")", "+", "?"]
-&gt;&gt;&gt; partial = PartialExpression.from_list(tokens, SymbolLibrary.default_symbols(1))
-&gt;&gt;&gt; partial.aggregate(find, hole_value=Info()).found
-False
-&gt;&gt;&gt; partial.fill("C").aggregate(find, hole_value=Info()).found
-True
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>&gt;&gt;&gt; from typing import NamedTuple
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>&gt;&gt;&gt; class Info(NamedTuple):
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>...     has_x: bool = False
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>...     has_constant: bool = False
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>...     has_sin_of_x: bool = False
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>...     found: bool = False
+<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>&gt;&gt;&gt; def find(symbol, operands):
+<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>...     has_x = symbol == "X_0" or any(o.has_x for o in operands)
+<a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>...     has_constant = symbol == "C" or any(o.has_constant for o in operands)
+<a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>...     has_sin_of_x = (symbol == "sin" and has_x) or any(o.has_sin_of_x for o in operands)
+<a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>...     found = any(o.found for o in operands)
+<a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a>...     if symbol == "+":
+<a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a>...         left, right = operands
+<a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a>...         found = found or (left.has_sin_of_x and right.has_constant)
+<a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a>...     return Info(has_x, has_constant, has_sin_of_x, found)
+<a id="__codelineno-0-16" name="__codelineno-0-16" href="#__codelineno-0-16"></a>&gt;&gt;&gt; tokens = ["sin", "(", "X_0", ")", "+", "?"]
+<a id="__codelineno-0-17" name="__codelineno-0-17" href="#__codelineno-0-17"></a>&gt;&gt;&gt; partial = PartialExpression.from_list(tokens, SymbolLibrary.default_symbols(1))
+<a id="__codelineno-0-18" name="__codelineno-0-18" href="#__codelineno-0-18"></a>&gt;&gt;&gt; partial.aggregate(find, hole_value=Info()).found
+<a id="__codelineno-0-19" name="__codelineno-0-19" href="#__codelineno-0-19"></a>False
+<a id="__codelineno-0-20" name="__codelineno-0-20" href="#__codelineno-0-20"></a>&gt;&gt;&gt; partial.fill("C").aggregate(find, hole_value=Info()).found
+<a id="__codelineno-0-21" name="__codelineno-0-21" href="#__codelineno-0-21"></a>True
 </code></pre></div>
 
 

@@ -3494,6 +3494,12 @@
       
         
       
+        
+      
+        
+      
+        
+      
     
     
     
@@ -3561,6 +3567,90 @@
     
   
     runs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../analysis/success/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    success
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../analysis/base/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    base
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../analysis/style/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    style
   
 
     
@@ -3942,8 +4032,7 @@ them with <code>from_json_safe</code>, e.g. in an
 <li><code>nan</code> and <code>inf</code> rely on Python's <code>json</code> writing and reading the non-standard tokens <code>NaN</code> and
   <code>Infinity</code>; strict JSON parsers reject them.</li>
 </ul>
-<p><strong>Round-trip guarantee.</strong> For every supported <code>x</code>, <code>y =
-from_json_safe(json.loads(json.dumps(to_json_safe(x))))</code> equals <code>x</code>: containers equal
+<p><strong>Round-trip guarantee.</strong> For every supported <code>x</code>, <code>y = from_json_safe(json.loads(json.dumps(to_json_safe(x))))</code> equals <code>x</code>: containers equal
 element-wise with <code>nan</code> matching <code>nan</code>, arrays with equal dtype and shape, and leaves of the same
 type (<code>type(y) is type(x)</code>; <code>True</code> does not come back as <code>1</code>). Two exceptions:</p>
 <ul>

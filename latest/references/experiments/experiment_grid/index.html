@@ -3743,6 +3743,12 @@
       
         
       
+        
+      
+        
+      
+        
+      
     
     
     
@@ -3810,6 +3816,90 @@
     
   
     runs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../analysis/success/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    success
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../analysis/base/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    base
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../analysis/style/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    style
   
 
     
@@ -4362,11 +4452,11 @@
   are not part of the dataset or the approach (seed, result path, ...).</li>
 </ul>
 <p><strong>Typical workflow.</strong> Locally::</p>
-<div class="highlight"><pre><span></span><code>grid = ExperimentGrid(Nguyen(), [ProGED(), EDHiE()], num_experiments=5, results_dir="runs")
-grid.adapt_if_missing()
-for job in grid.jobs(state="remaining"):
-    job.run()
-results = grid.load_results("NG-1", "ProGED")
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>grid = ExperimentGrid(Nguyen(), [ProGED(), EDHiE()], num_experiments=5, results_dir="runs")
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>grid.adapt_if_missing()
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>for job in grid.jobs(state="remaining"):
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    job.run()
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>results = grid.load_results("NG-1", "ProGED")
 </code></pre></div>
 <p>On a cluster, <code>grid.save_commands("commands.txt")</code> writes one command per job (and a
 <code>prepare_commands.txt</code> to run first if some approaches must adapt); run the lines with any
@@ -7722,21 +7812,21 @@ the grid.</p>
         </li>
     </ul>
         <p>Example output::</p>
-<div class="highlight"><pre><span></span><code>20 jobs: 2 datasets × 2 noise conditions × 1 approach × 5 seeds
-done 13 (65%) · running 2 · crashed 1 · not started 4
-
-Dataset  Noise          ProGED
-------------------------------
-NG-1     none              5/5
-NG-1     gaussian 0.01  2/5 ✗1
-NG-2     none           3/5 ▸2
-NG-2     gaussian 0.01     3/5
-------------------------------
-Total                    13/20
-
-crashed  NG-1  gaussian 0.01  ProGED  seed 3  640/1,000 evaluations · best 0.0071 · 2m40s
-running  NG-2  none           ProGED  seed 3  412/1,000 evaluations · best 0.0213 · 1m05s
-running  NG-2  none           ProGED  seed 4  97/1,000 evaluations · best 0.18 · 14s
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>20 jobs: 2 datasets × 2 noise conditions × 1 approach × 5 seeds
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>done 13 (65%) · running 2 · crashed 1 · not started 4
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>Dataset  Noise          ProGED
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>------------------------------
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>NG-1     none              5/5
+<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>NG-1     gaussian 0.01  2/5 ✗1
+<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>NG-2     none           3/5 ▸2
+<a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>NG-2     gaussian 0.01     3/5
+<a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>------------------------------
+<a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>Total                    13/20
+<a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a>
+<a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a>crashed  NG-1  gaussian 0.01  ProGED  seed 3  640/1,000 evaluations · best 0.0071 · 2m40s
+<a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a>running  NG-2  none           ProGED  seed 3  412/1,000 evaluations · best 0.0213 · 1m05s
+<a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a>running  NG-2  none           ProGED  seed 4  97/1,000 evaluations · best 0.18 · 14s
 </code></pre></div>
 
 

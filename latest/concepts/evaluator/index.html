@@ -3613,6 +3613,12 @@
       
         
       
+        
+      
+        
+      
+        
+      
     
     
     
@@ -3680,6 +3686,90 @@
     
   
     runs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../references/analysis/success/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    success
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../references/analysis/base/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    base
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../references/analysis/style/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    style
   
 
     
@@ -4372,7 +4462,9 @@ budget's limit on the count you compare by, e.g. <code>"budget:proposed"</code> 
   &lt;span class=&quot;doc doc-labels&quot;&gt;
       &lt;small class=&quot;doc doc-label doc-label-property&quot;&gt;&lt;code&gt;property&lt;/code&gt;&lt;/small&gt;
   &lt;/span&gt;" href="../../references/utils/types/#SRToolkit.utils.types.EvalResult.extended">extended</a> (see Extending runs
-below), before comparing approaches.</p>
+below), before comparing approaches.
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-function&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;success_curve&lt;/span&gt;" href="../../references/analysis/success/#SRToolkit.analysis.success.success_curve">success_curve</a> compares them for you. It asks how often an approach
+succeeds with the settings it had, so it counts a run that stopped by itself or ran out of time as unsolved.</p>
 <h2 id="SRToolkit.evaluation.evaluator--storage">Storage</h2>
 <p><code>models</code> is a read-only view of a SQLite database, which also holds the history. It is in memory by
 default or in the <code>checkpoint</code> file, which keeps memory constant during long runs (see

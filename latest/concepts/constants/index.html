@@ -3492,6 +3492,12 @@
       
         
       
+        
+      
+        
+      
+        
+      
     
     
     
@@ -3559,6 +3565,90 @@
     
   
     runs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../references/analysis/success/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    success
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../references/analysis/base/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    base
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../references/analysis/style/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    style
   
 
     
@@ -3870,9 +3960,9 @@ treated: the prior its starting points (and BED samples) are drawn from, the har
 fit, an optional value, and whether that value is fixed instead of fitted. An
 <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;Expression&lt;/span&gt;" href="../../references/utils/expression/#SRToolkit.utils.expression.Expression">Expression</a> carries the specs of its labelled constants;
 specs address constants by label, so to specify a constant write it labelled (<code>C_0</code>, not <code>C</code>):</p>
-<div class="highlight"><pre><span></span><code>&gt;&gt;&gt; from SRToolkit.utils import Expression
-&gt;&gt;&gt; g = Constant(label="C_0", value=9.81, fixed=True)
-&gt;&gt;&gt; expr = Expression(["C_0", "*", "X_0"], free_constants=[g])
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>&gt;&gt;&gt; from SRToolkit.utils import Expression
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>&gt;&gt;&gt; g = Constant(label="C_0", value=9.81, fixed=True)
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>&gt;&gt;&gt; expr = Expression(["C_0", "*", "X_0"], free_constants=[g])
 </code></pre></div>
 <p>A bare <code>C</code>, and a labelled constant without a spec, use the <strong>default spec</strong>: a <code>Constant</code>
 template (no label) that applies to every parameter without a spec of its own. A spec's unset

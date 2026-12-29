@@ -3418,6 +3418,12 @@
       
         
       
+        
+      
+        
+      
+        
+      
     
     
     
@@ -3485,6 +3491,90 @@
     
   
     runs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../references/analysis/success/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    success
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../references/analysis/base/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    base
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../references/analysis/style/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    style
   
 
     
@@ -4219,6 +4309,8 @@
 <li><code>EvalResult.seed</code> is the seed of the run, also in saved results and those from a checkpoint (<code>None</code> for results saved before it existed).</li>
 <li><strong>Choosing runs to analyse.</strong> The new subpackage <code>SRToolkit.analysis</code> starts with <code>select(source, dataset=, approach=, seed=, noise=, noise_kind=, where=)</code>, which picks runs from an <code>ExperimentGrid</code> (also while it is running), <code>Results</code> or a list of <code>EvalResult</code>s. The returned <code>Runs</code> only refer to the result files of a grid: <code>run.load()</code> reads one result at a time, so large grids fit in memory. <code>Runs</code> can be narrowed with <code>select</code> and joined with <code>+</code>, and their <code>missing</code> lists the grid's runs without a result.</li>
 <li><strong>Collecting values from runs.</strong> <code>SRToolkit.analysis.collect(source, ["success", "counts.generated", "test_rmse.best_value"], length=lambda result: ...)</code> returns one dictionary per run with its dataset, approach, seed, noise and the values asked for: attributes of <code>EvalResult</code>, augmentations (a dot looks inside a dictionary) and functions of the result. <code>iter_models(result, scope=, augmented_by=)</code> goes through the models of a run, for a result with <code>keep_all_models=False</code> from its checkpoint.</li>
+<li><strong>Success curves.</strong> <code>SRToolkit.analysis.success_curve(source, budgets=, threshold=, count=)</code> gives the share of runs solved within each budget, per dataset, approach and noise. The result holds the numbers, with 95% Wilson intervals; <code>plot("NG-9")</code> draws one dataset, <code>average()</code> averages over the datasets, and <code>caption()</code> writes what a reader has to know, e.g. missing runs and why runs stopped early. More analyses will follow the same design.</li>
+<li><strong>One look for all figures of a paper.</strong> <code>SRToolkit.analysis.make_style(runs, order=, labels=, highlight=, colors=, width=, font_size=, font=)</code> returns a <code>PlotStyle</code> that gives each approach the same colour, marker and name in every plot. <code>with style.figure(rows, columns):</code> arranges several plots with one legend and the same range of budgets, and <code>style.save</code> writes the figure. matplotlib is a new dependency.</li>
 <li><strong>Clearer progress.</strong> <code>ExperimentGrid.progress()</code> (and the <code>progress</code> subcommand) prints a summary of the jobs by state, a table whose cells show running (<code>▸n</code>) and interrupted or crashed (<code>✗n</code>) jobs besides <code>done/total</code>, with a noise column and a total row, then the running and unfinished jobs with their evaluations, best error and wall time so far, and the limit of the budget they are closest to. It takes the filters of <code>jobs</code>, <code>state</code> for the jobs listed, and <code>by=</code> for the axis in the columns (<code>"approach"</code>, <code>"dataset"</code> or <code>"noise"</code>); with <code>by=None</code>, or when the table is wider than the terminal, it has one row per dataset, noise condition and approach instead. Dataset names are shown without the data hash at their end (<code>I.16.6_bbc1dafb</code> as <code>I.16.6</code>) unless two would then be the same, and the <code>dataset</code> filters take these names too.</li>
 <li><code>EvalResult.best_expression</code> gives the best model as an <code>Expression</code> with its constant specs, ready for <code>simplify(result.best_expression)</code>. Results carry their <code>symbol_library</code>, which <code>get_results</code> and <code>Results.from_checkpoint</code> set and which is saved with the result.</li>
 <li>The environment variable <code>SRTOOLKIT_DATA_DIR</code> (an absolute path) moves the data cache and the installed bundles, e.g. off a small home folder on a cluster.</li>
