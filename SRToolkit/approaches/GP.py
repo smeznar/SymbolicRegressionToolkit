@@ -278,12 +278,14 @@ class GeneticProgramming(Approach):
         X: np.ndarray,
         background_knowledge: "BackgroundKnowledge",
         required_constraints: Sequence[ExpressionConstraint],
+        seed: int | None = None,
     ) -> None:
         """Take the grammar for random expressions, the symbol library and the prior of constants.
 
         The grammar is
         [BackgroundKnowledge.sampling_grammar][SRToolkit.dataset.background_knowledge.BackgroundKnowledge.sampling_grammar]:
-        the reference grammar if set, else a generic grammar for the symbol library.
+        the reference grammar if set, else a generic grammar for the symbol library. Nothing is
+        random, so ``seed`` is not used.
         """
         self._grammar = background_knowledge.sampling_grammar()
         self._symbol_library = background_knowledge.symbol_library

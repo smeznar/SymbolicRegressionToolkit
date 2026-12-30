@@ -55,7 +55,7 @@ class GrammarSearch(Approach):
     def adaptation_scope(self):
         return "once"
 
-    def adapt(self, X, background_knowledge, required_constraints):
+    def adapt(self, X, background_knowledge, required_constraints, seed=None):
         self._grammar = background_knowledge.sampling_grammar()
 
     def save_adapted_state(self, path):

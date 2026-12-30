@@ -195,8 +195,8 @@ class FitProblem:
         self.metric = metric
         self.specs = tuple(specs)
         self.free = [i for i, s in enumerate(self.specs) if not s.fixed]
-        self.lower = np.array([self.specs[i].bounds[0] for i in self.free], dtype=np.float64)  # type: ignore[index]
-        self.upper = np.array([self.specs[i].bounds[1] for i in self.free], dtype=np.float64)  # type: ignore[index]
+        self.lower = np.array([self.specs[i].bounds[0] for i in self.free], dtype=np.float64)  # type: ignore[index, arg-type]
+        self.upper = np.array([self.specs[i].bounds[1] for i in self.free], dtype=np.float64)  # type: ignore[index, arg-type]
         self._fixed = np.array([s.value if s.fixed else np.nan for s in self.specs], dtype=np.float64)
         # RMSE has a fused compiled form; other metrics evaluate the prediction.
         self._rmse = compile_expr_rmse(expr, backend=backend, X=X if self.specs else None) if metric == "rmse" else None

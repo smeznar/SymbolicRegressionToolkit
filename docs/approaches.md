@@ -150,13 +150,17 @@ that space and evaluates the expression each point decodes to.
 | Authors | Maintained by Sebastian Mežnar, first author of the paper |
 | Comparison with the original | Not done yet |
 
-**Same:** the HVAE network, its loss with a linearly rising KL weight, the genetic algorithm, its
-initial population and its mutation.
+**Same:** the HVAE network, its loss with a linearly rising KL weight, the genetic algorithm and
+its initial population.
 
 **Main differences:**
 
 - *Crossover* draws a separate mixing weight for every latent dimension; the original draws one per
   pair of parents.
+- *Mutation* keeps children closer to their parents: the parent's weight is drawn from 0.75 to 1, in the
+  original from 0 to 1. On 4 Feynman datasets this found more equations within 20,000 evaluations (24%
+  against 14% of the runs), but its lead at 50,000 was not clear (36% against 29%).
+  `min_parent_weight=0` mutates as in the original.
 - *Constraints* of the task guide the decoding: every position gets the most likely symbol that the
   required constraints allow, custom ones included.
   `constrained_decoding=False` turns this off, as in the original.

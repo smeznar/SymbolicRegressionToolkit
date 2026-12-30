@@ -20,6 +20,7 @@ needs); what the four subcommands do beyond the CLI (tested in `tests/experiment
 - An uncaught error ends in a traceback and exit status 1. → `uncaught_error_exits_1_with_traceback`
 - adapt without a pair fills every missing state, and only those. → `adapt_all_missing_pairs`
 - adapt with a pair adapts it alone; only --force overwrites its state. → `adapt_one_pair`
+- adapt with --seed adapts only the state of that seed. → `adapt_one_seed`
 - adapt skips a pair whose approach does not adapt once. → `adapt_skips_pair_not_adapting_once`
 - commands writes one line per selected job (default: not done or running); --state / --seed filter; --rerun
   marks done ones. → `commands_lists_selected_jobs`
@@ -39,7 +40,7 @@ needs); what the four subcommands do beyond the CLI (tested in `tests/experiment
   seed, a non-number noise level, an unknown --state or --by choice). → `invalid_command_line_exits_2`
 - ValueError: a --dataset, --approach, --seed, --noise or --noise-kind value not in the grid, in commands
   and progress (each option reaches the grid). → `filters_reach_the_grid`
-- SystemExit(2): adapt with --force without a pair, or only one of --dataset / --approach; the
+- SystemExit(2): adapt with --force or --seed without a pair, or only one of --dataset / --approach; the
   message goes to stderr. → `adapt_usage_errors`
 
 **Regressions**

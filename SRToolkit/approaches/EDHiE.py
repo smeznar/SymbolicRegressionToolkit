@@ -23,9 +23,9 @@ they allow, so an expression that satisfies them anyway stays the same. This als
 HVAE. A decoded expression can still break a constraint, e.g. one without a ``partial_check`` (see
 [SRToolkit.utils.expression_constraints][]), or one that no symbol could satisfy at some position.
 
-``training_seed`` makes training reproducible and the run's seed makes the search reproducible. A
-stopped run resumes only with the same HVAE, bit for bit: load it from a file, or train it again
-with the same ``training_seed`` on the same device and PyTorch version.
+The ``seed`` of ``adapt`` makes training reproducible and the run's seed makes the search
+reproducible. A stopped run resumes only with the same HVAE, bit for bit: load it from a file, or
+train it again with the same seed on the same device and PyTorch version.
 
 The [Approaches page][approach-edhie] lists the differences from the original implementation.
 
@@ -111,7 +111,6 @@ class EDHiE(Approach):
         verbose: Show training progress and sample reconstructions (the search prints nothing).
         max_training_skips: Limit on consecutive rejected or repeated samples while sampling the
             training expressions; the search's limit is ``evaluator.max_consecutive_skips``.
-        training_seed: Seed for ``adapt``, or ``None`` for unseeded.
         constrained_decoding: Let the task's required constraints guide the decoding (see the
             [module overview][SRToolkit.approaches.EDHiE]). ``False`` decodes without them.
         kl_capacity: Average KL divergence per expression, summed over the latent dimensions, that the
@@ -120,6 +119,9 @@ class EDHiE(Approach):
             [Šega (2026)][cite-using-srtoolkit] suggests ``0.224 * V**0.35 * L**1.4`` for ``V``
             variables and at most ``L`` symbols (fitted for 2-6 variables, 10-25 symbols and
             ``latent_size=48``).
+        min_parent_weight: Smallest weight of the parent in a mutation, from 0 to 1. Each mutation draws its
+            weight between this and 1: at 0 the child is a new random point, at 1 it stays close to the
+            parent. Larger values make the search more local; 0 mutates as in the original.
         name: Name of the approach (see [Approach][SRToolkit.approaches.approach.Approach]).
 
     Attributes:
@@ -129,7 +131,8 @@ class EDHiE(Approach):
     Raises:
         ValueError: If ``latent_size``, ``population_size``, ``batch_size``, ``epochs`` or
             ``max_expression_length`` is not positive, ``num_expressions`` is below ``batch_size``,
-            ``max_training_skips`` is below 1, or ``kl_capacity`` is not positive.
+            ``max_training_skips`` is below 1, ``kl_capacity`` is not positive, or ``min_parent_weight``
+            is not between 0 and 1.
         FileNotFoundError: If ``weights_path`` does not exist.
 
     See Also:
@@ -164,9 +167,9 @@ class EDHiE(Approach):
         verbose: bool = True,
         max_training_skips: int = 10000,
         *,
-        training_seed: int | None = None,
         constrained_decoding: bool = True,
         kl_capacity: float | None = None,
+        min_parent_weight: float = 0.75,
         name: str = "EDHiE",
     ) -> None:
         super().__init__(name)
@@ -188,6 +191,8 @@ class EDHiE(Approach):
             )
         if kl_capacity is not None and not 0 < kl_capacity < math.inf:
             raise ValueError(f"[EDHiE] kl_capacity must be positive and finite, got {kl_capacity}.")
+        if not 0 <= min_parent_weight <= 1:
+            raise ValueError(f"[EDHiE] min_parent_weight must be between 0 and 1, got {min_parent_weight}.")
         self.latent_size = latent_size
         self.num_expressions = num_expressions
         self.max_expression_length = max_expression_length
@@ -199,9 +204,9 @@ class EDHiE(Approach):
         self.weights_path = weights_path
         self.verbose = verbose
         self.max_training_skips = max_training_skips
-        self.training_seed = training_seed
         self.constrained_decoding = constrained_decoding
         self.kl_capacity = kl_capacity
+        self.min_parent_weight = min_parent_weight
 
         self.model: _HVAE | None = None
         self._pretrained = weights_path is not None
@@ -218,17 +223,19 @@ class EDHiE(Approach):
         X: np.ndarray,
         background_knowledge: "BackgroundKnowledge",
         required_constraints: Sequence[ExpressionConstraint],
+        seed: int | None = None,
     ) -> None:
         """Train a new HVAE on the task's training expressions, replacing any earlier one.
 
-        With ``training_seed`` set, training is reproducible and the global random states are
-        restored afterwards.
+        With ``seed`` set, training is reproducible and the global random states are restored
+        afterwards.
 
         Args:
             X: Not used.
             background_knowledge: Supplies the training expressions (see
                 [training_expressions][SRToolkit.approaches.EDHiE.EDHiE.training_expressions]).
             required_constraints: Constraints whose pre-checks every training expression passes.
+            seed: Seed of the training, or ``None`` for unseeded.
 
         Raises:
             ValueError: If ``max_training_skips`` sampled expressions in a row break a required
@@ -238,11 +245,11 @@ class EDHiE(Approach):
         # Seed this training only: the global states are restored afterwards, so later unseeded
         # searches stay random.
         states = None
-        if self.training_seed is not None:
+        if seed is not None:
             states = (random.getstate(), np.random.get_state(), torch.get_rng_state())
-            random.seed(self.training_seed)
-            np.random.seed(self.training_seed)
-            torch.manual_seed(self.training_seed)
+            random.seed(seed)
+            np.random.seed(seed)
+            torch.manual_seed(seed)
         try:
             symbol_library = background_knowledge.symbol_library
             expressions = self.training_expressions(background_knowledge, required_constraints)
@@ -276,7 +283,7 @@ class EDHiE(Approach):
         and keeps those of at most ``max_expression_length`` symbols that pass the pre-checks of
         ``required_constraints``. With ``only_unique_expressions``, they are distinct until
         ``max_training_skips`` kept samples in a row are repeats; then repeats fill the rest, with a
-        warning. Not seeded: use ``adapt`` with ``training_seed`` for a reproducible set.
+        warning. Not seeded: use ``adapt`` with ``seed`` for a reproducible set.
 
         Args:
             background_knowledge: Supplies the grammar.
@@ -534,7 +541,7 @@ class EDHiE(Approach):
             raise ValueError(
                 "EDHiE: the HVAE differs from the one the search state was saved with (weights must match "
                 "bit for bit); load the same model (weights_path or a saved adapted state) or train it with "
-                "the same training_seed on the same device and PyTorch version."
+                "the same seed on the same device and PyTorch version."
             )
         ga = self._new_ga(None)
         vars(ga).update(saved["ga"])
@@ -547,7 +554,7 @@ class EDHiE(Approach):
             pop_size=self.population_size,
             sampling=_TorchNormalSampling(),
             crossover=_LICrossover(),
-            mutation=_RandomMutation(),
+            mutation=_RandomMutation(self.min_parent_weight),
             eliminate_duplicates=False,
             seed=seed,
         )
@@ -983,11 +990,13 @@ class _RandomMutation(Mutation):
     """Mutation: shrink each individual by a random factor and add noise scaled by the posterior spread.
 
     The noise's standard deviation interpolates, by the same factor, between 1 and the HVAE's
-    posterior standard deviation of the individual's re-encoded expression.
+    posterior standard deviation of the individual's re-encoded expression. The
+    factor is at least ``min_parent_weight``.
     """
 
-    def __init__(self):
+    def __init__(self, min_parent_weight: float):
         super().__init__()
+        self.min_parent_weight = min_parent_weight
 
     def _do(self, problem: _LatentSpace, X, **kwargs):
         trees = problem.model.decode(torch.tensor(X, dtype=torch.float32), problem.max_nodes, problem.constraints)
@@ -996,6 +1005,7 @@ class _RandomMutation(Mutation):
         if decoded:
             batch = _create_batch([tree for tree in trees if tree is not None], problem.symbol2index)
             var[decoded] = problem.model.encode(batch)[1].detach().cpu().numpy()
-        mutation_scale = np.random.random((X.shape[0], 1))
+        low = self.min_parent_weight
+        mutation_scale = low + (1 - low) * np.random.random((X.shape[0], 1))
         std = np.multiply(mutation_scale, (np.exp(var / 2.0) - 1)) + 1
         return np.random.normal(mutation_scale * X, std).astype(np.float32)

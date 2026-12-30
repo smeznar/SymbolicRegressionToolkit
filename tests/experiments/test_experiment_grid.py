@@ -11,6 +11,7 @@ import sqlite3
 import subprocess
 import sys
 import warnings
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -38,7 +39,7 @@ from SRToolkit.dataset.sampling import UniformSampling
 from SRToolkit.evaluation.callbacks import EarlyStoppingCallback, ExperimentEvent
 from SRToolkit.evaluation.model_store import ModelStore
 from SRToolkit.evaluation.results import Results
-from SRToolkit.experiments import ExperimentGrid, ExperimentInfo, ExperimentJob
+from SRToolkit.experiments import AdaptedState, ExperimentGrid, ExperimentInfo, ExperimentJob
 from SRToolkit.utils import SymbolLibrary
 from SRToolkit.utils.expression_constraints import MaxConstants, MaxTreeDepth, MaxTreeSize
 from SRToolkit.utils.settings import Settings
@@ -82,17 +83,19 @@ class _GridRecorder(Approach):
         self.scope = scope
         self.events = []
         self.adapt_args = []
+        self.adapt_seeds = []
         self.loaded_from = []
 
     @property
     def adaptation_scope(self):
         return self.scope
 
-    def adapt(self, X, background_knowledge, required_constraints):
+    def adapt(self, X, background_knowledge, required_constraints, seed=None):
         self.events.append("adapt")
         required = tuple(required_constraints)
         checked = [c.pre_check(["X_0"]).passed for c in required]  # raises unless set up
         self.adapt_args.append((X, background_knowledge, required, checked))
+        self.adapt_seeds.append(seed)
 
     def search(self, evaluator, seed=None):
         self.events.append("search")
@@ -107,6 +110,7 @@ class _GridRecorder(Approach):
             "background_knowledge": bk.to_dict(),
             "required": [c.to_dict() for c in required],
             "checked": checked,
+            "seed": self.adapt_seeds[-1],
         }
         with open(path, "w") as fh:
             json.dump(record, fh)
@@ -209,7 +213,7 @@ class _LockProbe(_GridRecorder):
         self.lock_path = lock_path
         self.locked = []
 
-    def adapt(self, X, background_knowledge, required_constraints):
+    def adapt(self, X, background_knowledge, required_constraints, seed=None):
         self.locked.append(("adapt", _lock_taken(self.lock_path)))
 
     def search(self, evaluator, seed=None):
@@ -232,7 +236,7 @@ class _StatusProbe(_GridRecorder):
 
 
 class _FailingSetup(_GridRecorder):
-    def adapt(self, X, background_knowledge, required_constraints):
+    def adapt(self, X, background_knowledge, required_constraints, seed=None):
         raise RuntimeError("setup failed")
 
 
@@ -296,10 +300,10 @@ def _clear_log():
         log.clear()
 
 
-def _sized_dataset(name, n_samples):
+def _sized_dataset(name, n_samples, num_variables=1):
     return Dataset.from_samplers(
         ground_truth=["X_0", "*", "X_0"],
-        samplers=[UniformSampling(0.5, 5.0)],
+        samplers=[UniformSampling(0.5, 5.0)] * num_variables,
         n_samples=n_samples,
         seed=1,
         dataset_name=name,
@@ -348,6 +352,12 @@ def _state_content(path):
     return text if text == "OLD" else json.loads(text)["X_shape"]
 
 
+def _state_seeds(directory):
+    """The seed the recorder adapted with, by name of the state file ("OLD" for a placeholder)."""
+    texts = {path.name: path.read_text() for path in directory.glob("*.state")}
+    return {name: text if text == "OLD" else json.loads(text)["seed"] for name, text in texts.items()}
+
+
 class _CrashingStepped(SteppedApproach):
     """A step approach whose every ask raises, as a resumed search that crashes."""
 
@@ -392,8 +402,23 @@ def _recorder_grid(tmp_path, states, scope="once", datasets=None):
         str(tmp_path / "run"),
         datasets=datasets or [make_dataset()],
         approaches=[_GridRecorder(scope)],
-        adapted_states=None if states is None else {"recorder": states},
+        adapted_states=None if states is None else [AdaptedState(p, "recorder", ds) for ds, p in states.items()],
     )
+
+
+def _shared_state_grid(tmp_path):
+    """Datasets o1 (64 rows) and o2 (32), seeds 7 and 8, one state "s.json" listing o2 and 8 first."""
+    state = AdaptedState(str(tmp_path / "s.json"), dataset=["o2", "o1"], seed=[8, 7])
+    datasets = [_sized_dataset("o1", 64), _sized_dataset("o2", 32)]
+    return make_grid(str(tmp_path / "run"), datasets=datasets, approaches=[_GridRecorder("once")], adapted_states=state)
+
+
+def _warnings_of(call, *args, **kwargs):
+    """The messages of the UserWarnings of a call."""
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        call(*args, **kwargs)
+    return [str(w.message) for w in caught if issubclass(w.category, UserWarning)]
 
 
 def _done_grid(tmp_path, monkeypatch):
@@ -420,24 +445,20 @@ def _flock_fails(monkeypatch):
     monkeypatch.setattr(fcntl, "flock", unsupported)
 
 
+_FULL_INFO = ExperimentInfo(
+    3, "/r/x.json", 4, "/s.pkl", True, None, True, noise_level=0.1, noise_kind="laplace", adaptation_seed=5
+)
+_DEFAULT_INFO = ExperimentInfo(
+    3, "/r/x.json", 100, None, False, 300.0, False, noise_level=0.0, noise_kind="gaussian", adaptation_seed=None
+)
+
+
 class TestExperimentInfo:
     @pytest.mark.parametrize(
         "given, expected",
         [
-            (
-                lambda: json.loads(
-                    json.dumps(
-                        ExperimentInfo(
-                            3, "/r/x.json", 4, "/s.pkl", True, None, True, noise_level=0.1, noise_kind="laplace"
-                        ).to_dict()
-                    )
-                ),
-                ExperimentInfo(3, "/r/x.json", 4, "/s.pkl", True, None, True, noise_level=0.1, noise_kind="laplace"),
-            ),
-            (
-                lambda: {"seed": 3, "result_path": "/r/x.json"},
-                ExperimentInfo(3, "/r/x.json", 100, None, False, 300.0, False, noise_level=0.0, noise_kind="gaussian"),
-            ),
+            (lambda: json.loads(json.dumps(_FULL_INFO.to_dict())), _FULL_INFO),
+            (lambda: {"seed": 3, "result_path": "/r/x.json"}, _DEFAULT_INFO),
         ],
         ids=["json-round-trip", "missing-defaults"],
     )
@@ -648,6 +669,17 @@ class TestJobRun:
         _job(tmp_path, second, name="r1.json", adapted_state_path=path).run()
         got = (first.events.count("adapt"), second.events.count("adapt"), len(second.loaded_from), state.exists())
         assert got == expected
+
+    @pytest.mark.parametrize(
+        "scope, adaptation_seed, expected",
+        [("experiment", 3, 7), ("once", None, 7), ("once", 3, 3)],
+        ids=["experiment", "once", "once-given"],
+    )
+    def test_run_adapts_with_seed(self, tmp_path, scope, adaptation_seed, expected):
+        """It adapts with its seed; adaptation_seed wins for "once". (clause)"""
+        approach = _GridRecorder(scope)
+        _job(tmp_path, approach, adaptation_seed=adaptation_seed).run()
+        assert approach.adapt_seeds == [expected]
 
     def test_run_adapts_on_the_dataset_task(self, tmp_path):
         """An "experiment" job adapts on the dataset's X, knowledge, constraints. (clause)"""
@@ -926,6 +958,14 @@ class TestJobExtend:
         job.extend(budget=10)
         assert (run_interval, approach.events, approach.evaluator.snapshot_interval) == (60.0, ["load"], 60.0)
 
+    def test_extend_adapts_with_adaptation_seed(self, tmp_path):
+        """Without a saved state, extend adapts with the seed run used. (clause)"""
+        approach = OnceApproach()
+        job = _budget_job(tmp_path, approach=approach, adaptation_seed=3)
+        job.run()
+        job.extend(budget=10)
+        assert approach.adapt_seeds == [3, 3]
+
     @pytest.mark.parametrize(
         "run_first, keep, locked, error, match",
         [
@@ -1011,7 +1051,7 @@ class TestGridSetup:
         monkeypatch.chdir(tmp_path)
         grid = ExperimentGrid(
             make_dataset(), _OnceProGED(name="OnceAp"), 1, "runs", initial_seed=7,
-            adapted_states={"OnceAp": {"ds1": "s.pkl"}},
+            adapted_states=AdaptedState("s.pkl"),
         )  # fmt: skip
         monkeypatch.chdir(tmp_path / "elsewhere")
         assert get(grid.build_job("ds1", "OnceAp", 7)) == str(tmp_path / expected)
@@ -1211,16 +1251,167 @@ class TestGridAdapt:
             grid.adapt_if_missing()
         assert (_state_content(a), _state_content(b)) == ("OLD", [64, 1])
 
-    def test_shared_state_path_adapts_once_with_warning(self, tmp_path):
-        """A shared state path adapts on the first dataset and warns. (clause)"""
-        state, own = tmp_path / "s.json", tmp_path / "own.json"
+    @pytest.mark.parametrize("num_variables, warns", [(1, False), (2, True)], ids=["same-library", "other-library"])
+    def test_shared_state_adapts_on_first_dataset(self, tmp_path, num_variables, warns):
+        """It adapts on the first dataset; warns only if libraries differ. (clause)"""
         # Own names: the session's data cache already holds other data for "ds1" ... "ds3".
-        datasets = [_sized_dataset("shared1", 64), _sized_dataset("shared2", 32), _sized_dataset("shared3", 16)]
-        states = {"shared1": str(state), "shared2": str(state), "shared3": str(own)}
-        grid = _recorder_grid(tmp_path, states, datasets=datasets)
-        with pytest.warns(UserWarning, match="shared2"):
-            grid.adapt_if_missing()
-        assert (_state_content(state), _state_content(own)) == ([64, 1], [16, 1])  # later pairs still adapt
+        first, second = _sized_dataset("shared1", 64), _sized_dataset(f"shared{num_variables}v", 32, num_variables)
+        state = tmp_path / "s.json"
+        grid = make_grid(
+            str(tmp_path / "run"), datasets=[first, second], approaches=[_GridRecorder("once")],
+            adapted_states=AdaptedState(str(state)),
+        )  # fmt: skip
+        of_commands = _warnings_of(grid.save_commands, str(tmp_path / "c.txt"), materialize_data=False)
+        of_adapt = _warnings_of(grid.adapt_if_missing)
+        assert _state_content(state) == [64, 1]
+        assert [second.dataset_name in message for message in of_commands] == [True] * warns
+        assert [second.dataset_name in message for message in of_adapt] == [True] * warns
+
+    @pytest.mark.parametrize(
+        "adapt, rows",
+        [
+            (lambda grid: grid.adapt_if_missing(), 32),
+            (lambda grid: grid.adapt_one("recorder", "o1"), 64),
+            (lambda grid: grid.build_job("o1", "recorder", 7).run(), 64),
+        ],
+        ids=["adapt_if_missing", "adapt_one", "job"],
+    )
+    def test_shared_state_dataset_and_seed(self, tmp_path, adapt, rows):
+        """adapt_if_missing uses the first dataset listed, others their own. (clause)"""
+        adapt(_shared_state_grid(tmp_path))
+        record = json.loads((tmp_path / "s.json").read_text())
+        assert (record["X_shape"], record["seed"]) == ([rows, 1], 8)  # always the first seed listed
+
+    @pytest.mark.parametrize("old_format", [False, True], ids=["current", "library-at-top-level"])
+    def test_states_of_single_datasets_do_not_warn(self, tmp_path, old_format):
+        """Datasets with other symbols and their own states give no warning. (clause)"""
+        datasets = [_sized_dataset("own1", 64), _sized_dataset("own2", 32, 2)]
+        states = [AdaptedState(str(tmp_path / f"{d.dataset_name}.json"), dataset=d.dataset_name) for d in datasets]
+        grid = make_grid(
+            str(tmp_path / "run"), datasets=datasets, approaches=[_GridRecorder("once")], adapted_states=states
+        )
+        if old_format:  # as in dataset configs before format 4
+            for config in grid.datasets.values():
+                config["symbol_library"] = config.pop("background_knowledge")["symbol_library"]
+        assert _warnings_of(grid.save_commands, str(tmp_path / "c.txt"), materialize_data=False) == []
+
+    def test_adapt_if_missing_adapts_each_state_on_its_first_dataset(self, tmp_path):
+        """A dataset's other states are not adapted on it, but on their own first one. (clause)"""
+        datasets = [_sized_dataset("o1", 64), _sized_dataset("o2", 32)]
+        states = [
+            AdaptedState(str(tmp_path / "a.json"), dataset="o1", seed=7),
+            AdaptedState(str(tmp_path / "b.json"), dataset=["o2", "o1"], seed=8),
+        ]
+        make_grid(
+            str(tmp_path / "run"), datasets=datasets, approaches=[_GridRecorder("once")], adapted_states=states
+        ).adapt_if_missing()
+        assert [_state_content(tmp_path / name) for name in ("a.json", "b.json")] == [[64, 1], [32, 1]]
+
+    @pytest.mark.parametrize(
+        "scope, seeds, warns",
+        [("once", (0, [1, 2]), True), ("once", (7, 0), False), ("experiment", (7, 0), False)],
+        ids=["none-used", "one-used", "no-once-approach"],
+    )
+    def test_warns_if_no_state_is_used(self, tmp_path, scope, seeds, warns):
+        """One warning if no run uses any state; some unused are silent. (clause)"""
+        states = [AdaptedState(str(tmp_path / f"{i}.state"), seed=seed) for i, seed in enumerate(seeds)]
+        grid = make_grid(str(tmp_path / "run"), approaches=[_GridRecorder(scope)], adapted_states=states)
+        of_commands = _warnings_of(grid.save_commands, str(tmp_path / "c.txt"), materialize_data=False)
+        of_adapt = _warnings_of(grid.adapt_if_missing)
+        assert ["adapted_states" in message for message in of_commands] == [True] * warns
+        assert ["adapted_states" in message for message in of_adapt] == [True] * warns
+
+    @pytest.mark.parametrize(
+        "states, expected",
+        [
+            (lambda: [AdaptedState("a")], [("a", 7)] * 6),
+            (lambda: [{"path": "a", "approach": "recorder", "dataset": "ds1"}], [("a", 7)] * 3 + [(None, None)] * 3),
+            (lambda: [AdaptedState("a", seed=[8, 9]), AdaptedState("b", seed=7)], [("b", 7), ("a", 8), ("a", 8)] * 2),
+            (lambda: [AdaptedState("a", seed=[3, 9, 8])], [(None, None), ("a", 9), ("a", 9)] * 2),
+            (lambda: [AdaptedState("a", "recorder", "ds2", 7)], [(None, None)] * 3 + [("a", 7)] + [(None, None)] * 2),
+            (
+                lambda: [AdaptedState("a", dataset="ds2", seed=9), AdaptedState("a", dataset="ds1", seed=7)],
+                [("a", 9), (None, None), (None, None), (None, None), (None, None), ("a", 9)],
+            ),
+        ],
+        ids=["all", "dict", "seed-groups", "listed-order", "one-run", "two-entries-one-path"],
+    )
+    def test_states_select_runs(self, tmp_path, monkeypatch, states, expected):
+        """A run gets the state that selects it and that state's first seed. (clause)"""
+        monkeypatch.chdir(tmp_path)
+        datasets = [make_dataset("ds1"), make_dataset("ds2")]
+        approaches = [ScriptedApproach(), _GridRecorder("once")]
+        grid = make_grid(str(tmp_path / "run"), datasets=datasets, approaches=approaches, num_experiments=3,
+                         adapted_states=states())  # fmt: skip
+        infos = [job.info for job in grid.jobs()]
+        got = [(i.adapted_state_path and os.path.basename(i.adapted_state_path), i.adaptation_seed) for i in infos]
+        assert got == [(None, None)] * 6 + expected  # "scripted" does not adapt once
+
+    @pytest.mark.parametrize(
+        "kwargs, expected",
+        [
+            ({}, {"a.state": "OLD", "b.state": 9}),
+            ({"force": True}, {"a.state": 7, "b.state": 9}),
+            ({"seed": 8, "force": True}, {"a.state": 7}),
+        ],
+        ids=["every-state", "force", "one-seed"],
+    )
+    def test_adapt_one_adapts_the_states_of_the_seeds(self, tmp_path, kwargs, expected):
+        """All the pair's states or that of one seed, with its first seed. (clause)"""
+        (tmp_path / "a.state").write_text("OLD")
+        states = [AdaptedState(str(tmp_path / "a.state"), seed=[7, 8]), AdaptedState(str(tmp_path / "b.state"), seed=9)]
+        grid = make_grid(str(tmp_path / "run"), approaches=[_GridRecorder("once")], num_experiments=3,
+                         adapted_states=states)  # fmt: skip
+        grid.adapt_one("recorder", "ds1", **kwargs)
+        assert _state_seeds(tmp_path) == expected
+
+    def test_adapt_one_unknown_seed_raises(self, tmp_path):
+        """A seed outside the grid raises ValueError. (clause)"""
+        with pytest.raises(ValueError, match="seed 9"):
+            _recorder_grid(tmp_path, {"ds1": str(tmp_path / "s.state")}).adapt_one("recorder", "ds1", seed=9)
+
+    @pytest.mark.parametrize(
+        "states, error, match",
+        [
+            (lambda: [AdaptedState("a"), AdaptedState("b", seed=7)], ValueError, "same runs"),
+            (
+                lambda: [AdaptedState("a", dataset=["ds1", "ds2"]), AdaptedState("b", "recorder", "ds2")],
+                ValueError,
+                "same runs",
+            ),
+            (lambda: {"recorder": {"ds1": "a"}}, TypeError, "AdaptedState"),
+            (lambda: [{"path": "a", "datset": "ds1"}], TypeError, "datset"),
+            (lambda: [{"approach": "recorder"}], TypeError, "path"),
+            (lambda: [AdaptedState("a", dataset=[make_dataset()])], TypeError, "dataset"),
+            (lambda: [AdaptedState("a", approach=ScriptedApproach())], TypeError, "approach"),
+        ],
+        ids=[
+            "all-and-one",
+            "one-common-dataset",
+            "dict-of-2.0",
+            "misspelled-key",
+            "no-path",
+            "dataset-object",
+            "approach-object",
+        ],
+    )
+    def test_invalid_adapted_states_raise(self, tmp_path, states, error, match):
+        """States for the same run raise ValueError, other objects TypeError. (clause)"""
+        with pytest.raises(error, match=match):
+            make_grid(str(tmp_path / "run"), approaches=[_GridRecorder("once")], adapted_states=states())
+
+    @pytest.mark.parametrize("field", ["approach", "dataset"])
+    @pytest.mark.parametrize(
+        "call",
+        [lambda grid, path: grid.adapt_if_missing(), lambda grid, path: grid.save_commands(path)],
+        ids=["adapt_if_missing", "save_commands"],
+    )
+    def test_state_for_unknown_name_raises(self, tmp_path, call, field):
+        """A state for a name that is not in the grid raises ValueError. (clause)"""
+        state = AdaptedState("a", **{field: "nope"})
+        grid = make_grid(str(tmp_path / "run"), approaches=[_GridRecorder("once")], adapted_states=state)
+        with pytest.raises(ValueError, match="nope"):
+            call(grid, str(tmp_path / "c.txt"))
 
 
 class TestGridJobs:
@@ -1397,6 +1588,12 @@ class TestGridCommands:
         assert (returned, lines) == (None, [prefix + s for s in seeds])
         assert _triples(ExperimentGrid.from_dict(str(run / "grid.json"))) == _triples(grid)
 
+    def test_save_commands_takes_a_generator(self, tmp_path):
+        """jobs may be any iterable, e.g. a generator. (regression)"""
+        grid = make_grid(str(tmp_path / "run"), approaches=[ScriptedApproach()])
+        grid.save_commands(str(tmp_path / "c.txt"), jobs=(job for job in grid.jobs()), materialize_data=False)
+        assert command_seeds(tmp_path / "c.txt") == ["7", "8"]
+
     def test_save_commands_writes_prepare_file(self, tmp_path):
         """Only missing "once" states go to prepare_<name> as adapt lines. (clause)"""
         run = tmp_path / "run"
@@ -1404,14 +1601,53 @@ class TestGridCommands:
         grid = make_grid(
             str(run), datasets=[make_dataset("ds1"), make_dataset("ds2")],
             approaches=[ScriptedApproach(), _GridRecorder("once")],
-            adapted_states={"recorder": {"ds1": str(tmp_path / "s1.json"), "ds2": str(tmp_path / "s2.json")}},
+            adapted_states=[AdaptedState(str(tmp_path / f"s{i}.json"), dataset=f"ds{i}") for i in (1, 2)],
         )  # fmt: skip
         prepare = grid.save_commands(str(tmp_path / "new" / "cmds.txt"), materialize_data=False)
         lines = [line for line in open(prepare).read().splitlines() if line and not line.startswith("#")]
         assert (prepare, lines) == (
             str(tmp_path / "new" / "prepare_cmds.txt"),
-            [f"python -m SRToolkit.experiments adapt --grid {run / 'grid.json'} --dataset ds2 --approach recorder"],
+            [
+                f"python -m SRToolkit.experiments adapt --grid {run / 'grid.json'} --dataset ds2 --approach recorder --seed 7"
+            ],
         )
+
+    @pytest.mark.parametrize(
+        "select, rerun, expected",
+        [
+            (lambda grid: None, False, [("ds1", "8"), ("ds2", "7"), ("ds2", "8")]),
+            (lambda grid: grid.jobs(dataset="ds2", seed=8), False, [("ds2", "8")]),
+            (lambda grid: grid.jobs(approach="scripted"), False, []),
+            (lambda grid: grid.jobs(dataset="ds1"), False, [("ds1", "8")]),
+            (lambda grid: grid.jobs(dataset="ds1"), True, [("ds1", "7"), ("ds1", "8")]),
+        ],
+        ids=["default", "one-job", "other-approach", "done-job", "rerun-done-job"],
+    )
+    def test_prepare_file_has_only_states_the_jobs_need(self, tmp_path, select, rerun, expected):
+        """One line per missing state that a job which will run needs. (clause)"""
+        states = [
+            AdaptedState(str(tmp_path / f"{name}_{seed}.state"), dataset=name, seed=seed)
+            for name in ("ds1", "ds2")
+            for seed in (7, 8)
+        ]
+        grid = make_grid(
+            str(tmp_path / "run"), datasets=[make_dataset("ds1"), make_dataset("ds2")],
+            approaches=[ScriptedApproach(), _GridRecorder("once")], adapted_states=states,
+        )  # fmt: skip
+        grid.build_job("ds1", "recorder", 7).run()
+        (tmp_path / "ds1_7.state").unlink()  # done, but its state is gone
+        prepare = grid.save_commands(str(tmp_path / "c.txt"), jobs=select(grid), rerun=rerun, materialize_data=False)
+        text = open(prepare).read() if prepare else ""
+        lines = [line.split() for line in text.splitlines() if not line.startswith("#")]
+        assert [(line[line.index("--dataset") + 1], line[line.index("--seed") + 1]) for line in lines] == expected
+
+    def test_prepare_line_names_first_run_of_shared_state(self, tmp_path):
+        """It names the state's first run, even if only another is written. (clause)"""
+        grid = _shared_state_grid(tmp_path)
+        jobs = grid.jobs(dataset="o1", seed=7)
+        prepare = grid.save_commands(str(tmp_path / "c.txt"), jobs=jobs, materialize_data=False)
+        [line] = [line for line in open(prepare).read().splitlines() if not line.startswith("#")]
+        assert line.endswith("--dataset o2 --approach recorder --seed 8")
 
     @pytest.mark.parametrize(
         "scope, state_exists, listed",
@@ -1764,7 +2000,7 @@ class TestGridCommands:
 class TestGridRecipe:
     def test_recipe_round_trip_rebuilds_same_jobs(self, tmp_path):
         """The JSON recipe has no local paths and rebuilds the same jobs. (clause)"""
-        run, states = str(tmp_path / "run"), {"OnceAp": {"ds1": str(tmp_path / "s.json")}}
+        run, states = str(tmp_path / "run"), [AdaptedState(str(tmp_path / "s.json"), dataset="ds1", seed=[7, 8])]
         grid = make_grid(
             run, approaches=[ScriptedApproach(), _OnceProGED(name="OnceAp")], adapted_states=states,
             callbacks=EventLog(), top_k=1, keep_all_models=False, keep_checkpoint=True, snapshot_interval=0.5,
@@ -1781,7 +2017,9 @@ class TestGridRecipe:
         """save writes results_dir/grid.json, replacing it. (clause)"""
         run = tmp_path / "run"
         grid = make_grid(
-            str(run), approaches=[_OnceProGED(name="OnceAp")], adapted_states={"OnceAp": {"ds1": str(tmp_path / "s")}}
+            str(run),
+            approaches=[_OnceProGED(name="OnceAp")],
+            adapted_states=[AdaptedState(str(tmp_path / "s"), seed=np.arange(7, 9))],
         )
         grid.save()
         grid.add_approach(ScriptedApproach())
@@ -1789,19 +2027,59 @@ class TestGridRecipe:
         loaded = ExperimentGrid.from_dict(str(run / "grid.json"))
         assert [j.info for j in loaded.jobs(state="remaining")] == [j.info for j in grid.jobs(state="remaining")]
 
+    def test_from_dict_reads_adapted_states_of_2_0(self, tmp_path):
+        """The {approach: {dataset: path}} form loads only from grid.json. (regression)"""
+        a, b = str(tmp_path / "a"), str(tmp_path / "b")
+        datasets = [make_dataset(name) for name in ("ds1", "ds2", "ds3")]
+        make_grid(str(tmp_path), datasets=datasets, approaches=[_OnceProGED(name="OnceAp")], num_experiments=1).save()
+        config = json.loads((tmp_path / "grid.json").read_text())
+        config["adapted_states"] = {"OnceAp": {"ds1": a, "ds2": b, "ds3": a}}
+        (tmp_path / "grid.json").write_text(json.dumps(config))
+        jobs = ExperimentGrid.from_dict(str(tmp_path / "grid.json")).jobs()
+        assert [job.info.adapted_state_path for job in jobs] == [a, b, a]
+        with pytest.raises(TypeError, match="AdaptedState"):
+            ExperimentGrid.from_dict(str(tmp_path / "grid.json"), adapted_states=config["adapted_states"])
+
+    def test_old_states_for_other_names_are_dropped(self, tmp_path):
+        """A grid.json of 2.0 may name others in its states; they are dropped. (regression)"""
+        path = str(tmp_path / "a")
+        config = make_grid(str(tmp_path), approaches=[_OnceProGED(name="OnceAp")], num_experiments=1).to_dict()
+        config |= {"format_version": 2, "adapted_states": {"OnceAp": {"ds1": path, "x": path}, "Other": {"ds1": path}}}
+        (tmp_path / "grid.json").write_text(json.dumps(config))
+        prepare = ExperimentGrid.from_dict(str(tmp_path / "grid.json")).save_commands(
+            str(tmp_path / "c.txt"), materialize_data=False
+        )
+        assert "--dataset ds1 --approach OnceAp" in Path(prepare).read_text()
+
+    def test_failed_save_keeps_the_old_grid_json(self, tmp_path):
+        """A grid that cannot be saved leaves the earlier grid.json as it was. (regression)"""
+        grid = make_grid(str(tmp_path))
+        grid.save()
+        before = (tmp_path / "grid.json").read_text()
+        grid.top_k = object()
+        with pytest.raises(TypeError):
+            grid.save()
+        assert (tmp_path / "grid.json").read_text() == before
+
+    def test_grid_format_is_refused_by_2_0(self, tmp_path):
+        """New recipes have format 3, since 2.0 cannot read their states. (regression)"""
+        assert make_grid(str(tmp_path)).to_dict()["format_version"] == 3
+
     def test_from_dict_path_defaults_and_overrides(self, tmp_path, monkeypatch):
         """A grid.json gives results_dir and states unless they are given. (clause)"""
         monkeypatch.chdir(tmp_path)
         run = tmp_path / "run"
         grid = make_grid(
-            str(run), approaches=[_OnceProGED(name="OnceAp")], adapted_states={"OnceAp": {"ds1": str(tmp_path / "s")}}
+            str(run),
+            approaches=[_OnceProGED(name="OnceAp")],
+            adapted_states=[AdaptedState(str(tmp_path / "s"), seed=7)],
         )
         grid.save_commands(str(tmp_path / "cmds.txt"), materialize_data=False)
         default = ExperimentGrid.from_dict(str(run / "grid.json")).build_job("ds1", "OnceAp", 7)
         given = ExperimentGrid.from_dict(
             str(run / "grid.json"),
             results_dir="other",  # relative paths are made absolute
-            adapted_states={"OnceAp": {"ds1": "t"}},
+            adapted_states=AdaptedState("t"),
         ).build_job("ds1", "OnceAp", 7)
         assert (os.fspath(default.result_path), default.info.adapted_state_path) == (
             str(run / "ds1" / "OnceAp" / "exp_7.json"),
@@ -2028,14 +2306,24 @@ class TestGridNoise:
         """All conditions of a dataset share its adapted state. (clause)"""
         state = str(tmp_path / "s.json")
         grid = _noise_grid(
-            tmp_path / "run", approaches=[OnceApproach()], adapted_states={"once": {"ds1": state}},
+            tmp_path / "run", approaches=[OnceApproach()], adapted_states=AdaptedState(state),
             noise_levels=[0, 0.1],
         )  # fmt: skip
         assert [job.info.adapted_state_path for job in grid.jobs(state="remaining")] == [state, state]
         prepare = grid.save_commands(str(tmp_path / "cmds.txt"), materialize_data=False)
         lines = [line.split() for line in open(prepare).read().splitlines() if line and not line.startswith("#")]
         assert [line[3:] for line in lines] == [
-            ["adapt", "--grid", str(tmp_path / "run" / "grid.json"), "--dataset", "ds1", "--approach", "once"]
+            [
+                "adapt",
+                "--grid",
+                str(tmp_path / "run" / "grid.json"),
+                "--dataset",
+                "ds1",
+                "--approach",
+                "once",
+                "--seed",
+                "7",
+            ]
         ]
 
     def test_adding_noise_levels_keeps_finished_results(self, tmp_path):

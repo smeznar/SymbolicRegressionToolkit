@@ -130,15 +130,16 @@ class _Recorder(Approach):
         super().__init__("recorder")
         self._scope = scope
         self.interrupt_in = interrupt_in
-        self.events, self.seeds, self.evaluator_seeds, self.adapt_args = [], [], [], []
+        self.events, self.seeds, self.evaluator_seeds, self.adapt_args, self.adapt_seeds = [], [], [], [], []
 
     @property
     def adaptation_scope(self):
         return self._scope
 
-    def adapt(self, X, background_knowledge, required_constraints):
+    def adapt(self, X, background_knowledge, required_constraints, seed=None):
         self.events.append("adapt")
         self.adapt_args.append((X, background_knowledge, tuple(required_constraints)))
+        self.adapt_seeds.append(seed)
         if self.interrupt_in == "adapt":
             os.kill(os.getpid(), signal.SIGINT)
 
@@ -165,7 +166,7 @@ class _NoStateIO(Approach):
         super().__init__("no-io")
         self.adapted = 0
 
-    def adapt(self, X, background_knowledge, required_constraints):
+    def adapt(self, X, background_knowledge, required_constraints, seed=None):
         self.adapted += 1
 
     def search(self, evaluator, seed=None):
@@ -245,15 +246,16 @@ class _LoggingStepped(SteppedApproach):
     def __init__(self, scope, log):
         super().__init__(batch=1)
         self._scope, self.log = scope, log
-        self.adapt_args = []
+        self.adapt_args, self.adapt_seeds = [], []
 
     @property
     def adaptation_scope(self):
         return self._scope
 
-    def adapt(self, X, background_knowledge, required_constraints):
+    def adapt(self, X, background_knowledge, required_constraints, seed=None):
         self.log.append("adapt")
         self.adapt_args.append((X, background_knowledge, tuple(required_constraints)))
+        self.adapt_seeds.append(seed)
 
     def save_adapted_state(self, path):
         self.log.append("save")
@@ -862,6 +864,21 @@ class TestEvaluateApproach:
         task = (ds.X, ds.background_knowledge, ds.required_constraints)
         assert approach.adapt_args == [task] * expected.count("adapt")
 
+    @pytest.mark.parametrize("scope, expected", [("once", [3]), ("experiment", [3, 4, 5])])
+    def test_adapts_with_the_experiment_seed(self, scope, expected):
+        """'once' adapts with the first seed, 'experiment' with each one's. (clause)"""
+        approach = _Recorder(scope)
+        _ck().evaluate_approach(approach, 3, initial_seed=3, verbose=False)
+        assert approach.adapt_seeds == expected
+
+    def test_resumed_call_adapts_with_first_seed(self, tmp_path):
+        """'once' uses the first seed, even if that experiment is only read. (clause)"""
+        run = dict(initial_seed=3, verbose=False, checkpoint_dir=tmp_path, keep_checkpoint=True)
+        _ck().evaluate_approach(_Recorder("once"), 1, **run)
+        approach = _Recorder("once")
+        _ck().evaluate_approach(approach, 3, resume=True, **run)
+        assert (approach.adapt_seeds, approach.seeds) == ([3], [4, 5])
+
     def test_once_adapts_through_path(self, tmp_path):
         """With adaptation_path, 'once' adapts and saves, then later loads. (clause)"""
         path = str(tmp_path / "state")
@@ -1403,6 +1420,19 @@ class TestExtendRun:
         assert _run_dict(extended) == _run_dict(_straight(_lim(12), SteppedApproach()))
 
     @pytest.mark.parametrize(
+        "scope, adaptation_seed, expected",
+        [("once", None, 10), ("once", 3, 3), ("experiment", 3, 10)],
+        ids=["once", "once-given", "experiment"],
+    )
+    def test_extension_adapts_with_seed(self, tmp_path, scope, adaptation_seed, expected):
+        """It adapts with the run's seed; adaptation_seed wins for "once". (clause)"""
+        _first_run(tmp_path, _LoggingStepped(scope, []), _lim(6))
+        approach = _LoggingStepped(scope, [])
+        _quiet(_lim(6).extend_run, approach, tmp_path / "ds" / "stepped" / "exp_10.sqlite",
+               budget=8, adaptation_seed=adaptation_seed)  # fmt: skip
+        assert approach.adapt_seeds == [expected]
+
+    @pytest.mark.parametrize(
         "scope, expected",
         [("never", ["start", "end"]), ("once", ["load", "start", "end"]), ("experiment", ["adapt", "start", "end"])],
     )
@@ -1577,8 +1607,9 @@ class TestAdaptOrLoad:
         if existing:
             Path(path).write_text("OLD")
         ds, approach = _ds(), _Recorder()
-        ds.adapt_or_load(approach, path, force=force)
+        ds.adapt_or_load(approach, path, force=force, seed=5)
         assert approach.events == events
+        assert approach.adapt_seeds == [5] * events.count("adapt")
         if "save" in events:
             assert Path(path).read_text() == "state"
         if "adapt" in events:

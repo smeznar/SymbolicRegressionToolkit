@@ -12,13 +12,14 @@ mostly through `EDHiE`; `_HVAE` (its batching by levels) and `_LICrossover` have
 
 **Behaviour**
 - weights_path loads the HVAE and makes the scope "never", else "once". → `scope_and_model_follow_weights_path`
-- to_dict/from_dict keep max_training_skips, training seed, constrained_decoding, kl_capacity and name. → `dict_round_trip_keeps_settings`
-- The skip options of 2.0, given by position, raise. → `training_seed_is_keyword_only`
+- to_dict/from_dict keep max_training_skips, constrained_decoding, kl_capacity, min_parent_weight and name. → `dict_round_trip_keeps_settings`
+- The skip options of 2.0, given by position, raise. → `later_options_are_keyword_only`
 - from_dict with weights_path loads the same HVAE. → `dict_round_trip_with_weights_path_loads_the_same_hvae`
 
 **Raises**
 - Invalid settings raise, naming the argument or file. → `invalid_settings_raise`
 - An infinite or nan kl_capacity raises too (decided). → `invalid_settings_raise[capacity-inf]`, `invalid_settings_raise[capacity-nan]`
+- A min_parent_weight outside 0 to 1, or nan, raises. → `invalid_settings_raise[weight-low]`, `invalid_settings_raise[weight-high]`, `invalid_settings_raise[weight-nan]`
 
 **Regressions**
 - num_expressions < batch_size trained nothing, silently. → `invalid_settings_raise[expressions-below-batch]`
@@ -38,8 +39,9 @@ mostly through `EDHiE`; `_HVAE` (its batching by levels) and `_LICrossover` have
 - verbose shows training progress. → `verbose_controls_training_output[on]`
 
 **Guarantees**
-- With training_seed, same HVAE whatever X and global state. → `adapt_is_reproducible_with_training_seed`
-- With training_seed, global random states are restored. → `adapt_restores_global_random_states`
+- With a seed, same HVAE whatever X and global state. → `adapt_is_reproducible_with_seed`
+- Without a seed, training follows the global random states. → `adapt_without_seed_is_unseeded`
+- With a seed, global random states are restored. → `adapt_restores_global_random_states`
 
 **Edge cases**
 - num_expressions == batch_size trains. → `adapt_trains_with_exactly_batch_size_expressions`
@@ -123,6 +125,7 @@ mostly through `EDHiE`; `_HVAE` (its batching by levels) and `_LICrossover` have
 - Skip counting and the stop at the limit are the step loop's. (covered) `test_approach.py::test_skips_and_none_spend_no_budget`
 - One Expression is built per individual (decided: performance detail).
 - Crossover of equal parents, per-dimension weights, fresh weights per mating. → `crossover_of_equal_parents_is_that_parent`, `crossover_weights_each_dimension`, `crossover_draws_fresh_weights_per_mating`
+- The parent's share in a mutated child lies between min_parent_weight and 1, also after a resume. → `mutation_keeps_at_least_min_parent_weight`
 - Mutation shrinks the step and uses std 1 (accepted mutation survivors).
 
 ## EDHiE.tell

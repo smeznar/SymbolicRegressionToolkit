@@ -410,13 +410,15 @@ class OnceApproach(SteppedApproach):
     def __init__(self, name="once"):
         super().__init__(name=name)
         self.events = []
+        self.adapt_seeds = []
 
     @property
     def adaptation_scope(self):
         return "once"
 
-    def adapt(self, X, background_knowledge, required_constraints):
+    def adapt(self, X, background_knowledge, required_constraints, seed=None):
         self.events.append("adapt")
+        self.adapt_seeds.append(seed)
 
     def save_adapted_state(self, path):
         self.events.append("save")

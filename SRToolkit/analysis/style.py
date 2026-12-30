@@ -316,7 +316,7 @@ class PlotStyle:
         with mpl.rc_context(self._rc()):
             figure.savefig(path)
 
-    def _rc(self) -> dict[str, Any]:
+    def _rc(self) -> dict[Any, Any]:
         """The matplotlib settings of the style."""
         size = self.font_size
         sizes = {} if size is None else {"font.size": size, "lines.linewidth": size / 6, "lines.markersize": size / 2}

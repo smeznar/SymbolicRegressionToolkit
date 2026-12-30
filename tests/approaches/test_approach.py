@@ -282,7 +282,7 @@ class _Adapting(Approach):
     def adaptation_scope(self):
         return super().adaptation_scope if self.scope is None else self.scope
 
-    def adapt(self, X, background_knowledge, required_constraints):
+    def adapt(self, X, background_knowledge, required_constraints, seed=None):
         self.adapted.append((np.array(X), background_knowledge, tuple(required_constraints)))
 
     def search(self, evaluator, seed=None):
@@ -834,7 +834,7 @@ class _AdaptedLine(SinglePassApproach):
     def adaptation_scope(self):
         return "experiment"
 
-    def adapt(self, X, background_knowledge, required_constraints):
+    def adapt(self, X, background_knowledge, required_constraints, seed=None):
         self._variable = background_knowledge.symbol_library.get_symbols_of_type("var")[0]
 
     def propose(self, X, y, seed=None):

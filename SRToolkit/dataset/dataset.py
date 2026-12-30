@@ -647,7 +647,8 @@ class Dataset:
         [create_evaluator][SRToolkit.dataset.dataset.Dataset.create_evaluator]. Experiment ``i``
         (from 0) is seeded with ``seed + i``, where ``seed`` is ``initial_seed`` or the dataset seed
         (unseeded if both are ``None``). Approaches with ``adaptation_scope="once"`` adapt before the
-        first experiment, those with ``"experiment"`` before each one.
+        first experiment and those with ``"experiment"`` before each one, with that experiment's
+        seed.
 
         After each experiment, its best expressions are refitted on the training data and the results
         updated with the better constants (if the dataset has ``y``; see
@@ -793,10 +794,10 @@ class Dataset:
                     callbacks.on_experiment_start(event)
 
                 if approach.adaptation_scope == "once" and not adapted:
-                    self.adapt_or_load(approach, adaptation_path)
+                    self.adapt_or_load(approach, adaptation_path, seed=base_seed)
                     adapted = True
                 elif approach.adaptation_scope == "experiment":
-                    approach.adapt(self.X, self.background_knowledge, self.required_constraints)
+                    approach.adapt(self.X, self.background_knowledge, self.required_constraints, seed=seed)
 
                 evaluator._experiment_id = f"{dataset_name}_{approach.name}_{seed}"
                 evaluator.register_callbacks(callbacks)
@@ -850,6 +851,7 @@ class Dataset:
         keep_all_models: bool = True,
         snapshot_interval: float | None = 300.0,
         adaptation_path: str | None = None,
+        adaptation_seed: int | None = None,
     ) -> Results:
         """Continue the run saved in ``checkpoint`` with new limits.
 
@@ -886,6 +888,9 @@ class Dataset:
                 Default ``300.0``.
             adaptation_path: For ``adaptation_scope="once"``: the state file passed to
                 [adapt_or_load][SRToolkit.dataset.dataset.Dataset.adapt_or_load].
+            adaptation_seed: For ``adaptation_scope="once"``: the seed to adapt with if no state is
+                loaded, e.g. that of the first experiment of the run's ``evaluate_approach`` call.
+                ``None`` (default): the run's seed.
 
         Returns:
             A new ``Results`` with one entry, the run's
@@ -973,9 +978,9 @@ class Dataset:
             )
 
         if approach.adaptation_scope == "once":
-            self.adapt_or_load(approach, adaptation_path)
+            self.adapt_or_load(approach, adaptation_path, seed=seed if adaptation_seed is None else adaptation_seed)
         elif approach.adaptation_scope == "experiment":
-            approach.adapt(self.X, self.background_knowledge, self.required_constraints)
+            approach.adapt(self.X, self.background_knowledge, self.required_constraints, seed=seed)
 
         # An extension that changes nothing is a plain resume: no new segment, and a finished run
         # stays finished. A segment without recorded callbacks (it made no call) matches any.
@@ -1042,7 +1047,7 @@ class Dataset:
             )
         return results
 
-    def adapt_or_load(self, approach: Approach, path: str | None, force: bool = False) -> None:
+    def adapt_or_load(self, approach: Approach, path: str | None, force: bool = False, seed: int | None = None) -> None:
         """Adapt ``approach`` to this dataset, or load its saved adapted state.
 
         If ``path`` names an existing file and ``force`` is off, the state is loaded from it with
@@ -1058,6 +1063,7 @@ class Dataset:
             approach: The approach to adapt.
             path: File the adapted state is loaded from or saved to; ``None`` adapts without saving.
             force: Adapt and overwrite the file even if it exists.
+            seed: Passed to ``adapt``; not used when the state is loaded.
 
         Raises:
             NotImplementedError: If ``path`` is set and the approach does not implement
@@ -1066,7 +1072,7 @@ class Dataset:
         if path is not None and not force and os.path.exists(path):
             approach.load_adapted_state(path)
             return
-        approach.adapt(self.X, self.background_knowledge, self.required_constraints)
+        approach.adapt(self.X, self.background_knowledge, self.required_constraints, seed=seed)
         if path is not None:
             dir_name = os.path.dirname(path)
             if dir_name:

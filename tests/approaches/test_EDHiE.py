@@ -194,46 +194,52 @@ def test_adapt_trains_and_keeps_scope_once():
     """After adapt a model exists and the scope is still "once". (regression)"""
     # A reused instance must train again for the next task, not keep this model.
     lib = _lib()
-    approach = _trainer(training_seed=1)
-    approach.adapt(np.empty((0, 9)), BackgroundKnowledge(lib), (_set_up(MaxTreeSize(10), lib),))
+    approach = _trainer()
+    approach.adapt(np.empty((0, 9)), BackgroundKnowledge(lib), (_set_up(MaxTreeSize(10), lib),), seed=1)
     assert approach.model is not None
     assert approach.adaptation_scope == "once"
 
 
 def test_adapt_restores_global_random_states():
-    """With training_seed, adapt leaves the global random states as they were. (clause)"""
+    """With a seed, adapt leaves the global random states as they were. (clause)"""
     random.seed(1)
     np.random.seed(1)
     torch.manual_seed(1)
     before = (random.getstate(), np.random.get_state()[1].copy(), torch.get_rng_state().clone())
-    _trainer(training_seed=3).adapt(_X, BackgroundKnowledge(_lib()), ())
+    _trainer().adapt(_X, BackgroundKnowledge(_lib()), (), seed=3)
     assert random.getstate() == before[0]
     assert np.array_equal(np.random.get_state()[1], before[1])
     assert torch.equal(torch.get_rng_state(), before[2])
 
 
-def _trained_weights(X, global_seed=0, **kwargs):
+def _trained_weights(X, seed, global_seed=0, **kwargs):
     random.seed(global_seed)
     np.random.seed(global_seed)
     torch.manual_seed(global_seed)
     approach = _trainer(**kwargs)
-    approach.adapt(X, BackgroundKnowledge(_lib()), ())
+    approach.adapt(X, BackgroundKnowledge(_lib()), (), seed=seed)
     return approach.model.state_dict()
 
 
-def test_adapt_is_reproducible_with_training_seed():
-    """Same training_seed, same HVAE whatever X and global state. (clause)"""
-    first = _trained_weights(_X, training_seed=3)
-    assert _same_weights(_trained_weights(_X[:4] * 2, global_seed=1, training_seed=3), first)
-    assert not _same_weights(_trained_weights(_X, training_seed=4), first)
+def test_adapt_is_reproducible_with_seed():
+    """Same seed, same HVAE whatever X and global state. (clause)"""
+    first = _trained_weights(_X, seed=3)
+    assert _same_weights(_trained_weights(_X[:4] * 2, global_seed=1, seed=3), first)
+    assert not _same_weights(_trained_weights(_X, seed=4), first)
+
+
+def test_adapt_without_seed_is_unseeded():
+    """Without a seed, the HVAE depends on the global random states. (clause)"""
+    first = _trained_weights(_X, seed=None, global_seed=0)
+    assert not _same_weights(_trained_weights(_X, seed=None, global_seed=1), first)
 
 
 @pytest.mark.filterwarnings("ignore::UserWarning")
 def test_adapt_trains_with_exactly_batch_size_expressions():
     """num_expressions == batch_size, max_training_skips=1 train. (boundary)"""
     # Zero optimiser steps would leave both at the same seeded initial weights.
-    one_epoch = _trained_weights(_X, training_seed=1, max_training_skips=1)
-    two_epochs = _trained_weights(_X, training_seed=1, max_training_skips=1, epochs=2)
+    one_epoch = _trained_weights(_X, seed=1, max_training_skips=1)
+    two_epochs = _trained_weights(_X, seed=1, max_training_skips=1, epochs=2)
     assert not _same_weights(one_epoch, two_epochs)
 
 
@@ -241,8 +247,8 @@ def test_adapt_trains_with_exactly_batch_size_expressions():
 def test_kl_capacity_is_the_kl_after_training(capacity):
     """The KL of the training expressions ends close to kl_capacity. (clause)"""
     lib = _lib()
-    approach = _tiny(num_expressions=320, epochs=15, training_seed=0, kl_capacity=capacity)
-    approach.adapt(_X, BackgroundKnowledge(lib), ())
+    approach = _tiny(num_expressions=320, epochs=15, kl_capacity=capacity)
+    approach.adapt(_X, BackgroundKnowledge(lib), (), seed=0)
     random.seed(0)  # training_expressions draws from the global random states
     np.random.seed(0)
     trees = [tokens_to_tree(expr, lib) for expr in approach.training_expressions(BackgroundKnowledge(lib), ())]
@@ -254,7 +260,7 @@ def test_kl_capacity_is_the_kl_after_training(capacity):
 @pytest.mark.parametrize("settings, unused", [({}, False), ({"kl_capacity": 2.0}, True)], ids=["none", "capacity"])
 def test_max_beta_matters_only_without_kl_capacity(settings, unused):
     """max_beta changes the training, but not with kl_capacity. (clause)"""
-    small, large = (_trained_weights(_X, training_seed=1, epochs=2, max_beta=b, **settings) for b in (0.01, 1.0))
+    small, large = (_trained_weights(_X, seed=1, epochs=2, max_beta=b, **settings) for b in (0.01, 1.0))
     assert _same_weights(small, large) == unused
 
 
@@ -270,7 +276,7 @@ def test_max_beta_matters_only_without_kl_capacity(settings, unused):
 )
 def test_verbose_controls_training_output(capfd, verbose):
     """verbose shows training progress; False prints nothing. (clause)"""
-    _trainer(verbose=verbose, training_seed=1).adapt(_X, BackgroundKnowledge(_lib()), ())
+    _trainer(verbose=verbose).adapt(_X, BackgroundKnowledge(_lib()), (), seed=1)
     out, err = capfd.readouterr()
     assert bool(out + err) == verbose
 
@@ -290,8 +296,8 @@ def tiny_hvae_weights(tmp_path_factory):
     source = Path(__file__).read_bytes() + Path(inspect.getfile(EDHiE)).read_bytes() + torch.__version__.encode()
     path = tmp_path_factory.getbasetemp().parent / f"edhie-tiny-{hashlib.sha256(source).hexdigest()[:16]}.pt"
     if not path.exists():
-        approach = _tiny(num_expressions=200, training_seed=0)
-        approach.adapt(_X, BackgroundKnowledge(_lib()), ())
+        approach = _tiny(num_expressions=200)
+        approach.adapt(_X, BackgroundKnowledge(_lib()), (), seed=0)
         partial = path.with_name(f"{path.name}.{os.getpid()}.partial")
         approach.save_adapted_state(str(partial))
         os.replace(partial, path)  # atomic: a concurrent session never reads half a file
@@ -317,9 +323,9 @@ def test_scope_and_model_follow_weights_path(tiny_hvae_weights, weights, scope, 
 
 def test_adapt_replaces_the_model(tiny_hvae_weights, trained_model):
     """adapt trains a new HVAE even when one was loaded from a file. (clause)"""
-    loaded = _trainer(weights_path=str(tiny_hvae_weights), training_seed=1)
-    loaded.adapt(_X, BackgroundKnowledge(_lib()), ())
-    assert _same_weights(loaded.model.state_dict(), _trained_weights(_X, training_seed=1))
+    loaded = _trainer(weights_path=str(tiny_hvae_weights))
+    loaded.adapt(_X, BackgroundKnowledge(_lib()), (), seed=1)
+    assert _same_weights(loaded.model.state_dict(), _trained_weights(_X, seed=1))
     assert not _same_weights(loaded.model.state_dict(), trained_model.state_dict())
 
 
@@ -347,18 +353,24 @@ def _search(model, seed=0, max_consecutive_skips=10000, **kwargs):
     return se
 
 
-def test_training_seed_is_keyword_only():
-    """The skip options of 2.0, given by position, raise instead of seeding the training. (regression)"""
+def test_later_options_are_keyword_only():
+    """The skip options of 2.0, given by position, raise instead of setting another option. (regression)"""
     with pytest.raises(TypeError, match="positional"):
         EDHiE(32, 20000, 30, True, 20, 32, 0.035, 40, None, True, 10000, False)
 
 
 def test_dict_round_trip_keeps_settings():
-    """from_dict(to_dict()) keeps max_training_skips, the seed, the decoding, the capacity and the name. (clause)"""
-    approach = _tiny(max_training_skips=7, training_seed=3, constrained_decoding=False, kl_capacity=12.5, name="hvae-a")
+    """from_dict(to_dict()) keeps max_training_skips, the decoding, the capacity, the parent weight and the name. (clause)"""
+    approach = _tiny(
+        max_training_skips=7,
+        constrained_decoding=False,
+        kl_capacity=12.5,
+        min_parent_weight=0.75,
+        name="hvae-a",
+    )
     rebuilt = EDHiE.from_dict(json.loads(json.dumps(approach.to_dict())))
-    assert (rebuilt.constrained_decoding, rebuilt.kl_capacity) == (False, 12.5)
-    assert (rebuilt.max_training_skips, rebuilt.training_seed, rebuilt.name) == (7, 3, "hvae-a")
+    assert (rebuilt.constrained_decoding, rebuilt.kl_capacity, rebuilt.min_parent_weight) == (False, 12.5, 0.75)
+    assert (rebuilt.max_training_skips, rebuilt.name) == (7, "hvae-a")
 
 
 def test_dict_round_trip_with_weights_path_loads_the_same_hvae(tiny_hvae_weights, trained_model):
@@ -431,6 +443,11 @@ def test_ask_proposes_evaluated_and_repeated_expressions_as_lookups(trained_mode
         pytest.param(lambda missing: _tiny(kl_capacity=0), ValueError, "kl_capacity", id="capacity-0"),
         pytest.param(lambda missing: _tiny(kl_capacity=float("nan")), ValueError, "kl_capacity", id="capacity-nan"),
         pytest.param(lambda missing: _tiny(kl_capacity=float("inf")), ValueError, "kl_capacity", id="capacity-inf"),
+        pytest.param(lambda missing: _tiny(min_parent_weight=-0.1), ValueError, "min_parent_weight", id="weight-low"),
+        pytest.param(lambda missing: _tiny(min_parent_weight=1.1), ValueError, "min_parent_weight", id="weight-high"),
+        pytest.param(
+            lambda missing: _tiny(min_parent_weight=float("nan")), ValueError, "min_parent_weight", id="weight-nan"
+        ),
         pytest.param(
             lambda missing: _tiny(max_expression_length=0),
             ValueError,
@@ -747,8 +764,8 @@ def test_start_rejects_other_symbol_library(trained_model, symbols, num_variable
 
 def test_load_adapted_state_restores_saved_hvae(tiny_hvae_weights, trained_model):
     """Loading replaces the HVAE, library included, with the saved one. (clause)"""
-    approach = _trainer(training_seed=1)  # an HVAE of another architecture and library
-    approach.adapt(_X[:, :1], BackgroundKnowledge(SymbolLibrary.from_symbol_list(["-", "sin", "C"], 1)), ())
+    approach = _trainer()  # an HVAE of another architecture and library
+    approach.adapt(_X[:, :1], BackgroundKnowledge(SymbolLibrary.from_symbol_list(["-", "sin", "C"], 1)), (), seed=1)
     approach.load_adapted_state(str(tiny_hvae_weights))
     assert _same_weights(approach.model.state_dict(), trained_model.state_dict())
     se, reference = _evaluator(), _stepper(trained_model)
@@ -956,6 +973,19 @@ def test_crossover_draws_fresh_weights_per_mating():
     assert not np.array_equal(child[0], child[1])
 
 
+@pytest.mark.parametrize("weight", [0.0, 0.75, 1.0])
+def test_mutation_keeps_at_least_min_parent_weight(trained_model, weight):
+    """The parent's share in a child lies between min_parent_weight and 1, also after a resume. (clause)"""
+    approach, se = _stepper(trained_model, min_parent_weight=weight), _evaluator()
+    state = approach.start(se, seed=0)
+    resumed = approach.load_search_state(approach.dump_search_state(state))
+    parents = np.full((500, 8), 1000.0)  # so far out that the noise hardly changes the share
+    for ga in (state.ga, resumed.ga):
+        shares = ga.mating.mutation._do(ga.problem, parents).mean(axis=1) / 1000
+        assert shares.min() == pytest.approx(weight, abs=0.03)
+        assert shares.max() == pytest.approx(1, abs=0.03)
+
+
 def _start_without_model(model):
     _tiny().start(_evaluator(), seed=0)
 
@@ -1039,9 +1069,9 @@ _SESSION = textwrap.dedent(
         session(weights, checkpoint, resume=mode == "resume", signals=signals).close()
     """
 )
-# Inside a step: with seed 0, steps end after evaluations ..., 22, 23, 25, ... (most generations evaluate
-# one new expression and look up the rest), so the step with the 24th evaluation also does the 25th.
-_N = 24
+# Inside a step: with seed 0, steps end after evaluations ..., 28, 29, 31, ... (most generations evaluate
+# one new expression and look up the rest), so the step with the 30th evaluation also does the 31st.
+_N = 30
 
 
 def _session(*args, **kwargs):

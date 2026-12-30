@@ -24,7 +24,7 @@ class SparseRegression(SinglePassApproach):
     def adaptation_scope(self):
         return "experiment"  # the terms depend on the task's symbols
 
-    def adapt(self, X, background_knowledge, required_constraints):
+    def adapt(self, X, background_knowledge, required_constraints, seed=None):
         library = background_knowledge.symbol_library
         variables = library.get_symbols_of_type("var")
         self._terms = [[v] for v in variables]

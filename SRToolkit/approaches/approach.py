@@ -478,6 +478,7 @@ class Approach(ABC):
         X: np.ndarray,
         background_knowledge: "BackgroundKnowledge",
         required_constraints: Sequence[ExpressionConstraint],
+        seed: int | None = None,
     ) -> None:
         """Adapt the approach to a task before searching, without seeing the targets.
 
@@ -488,8 +489,8 @@ class Approach(ABC):
 
         The default does nothing. Override it when ``adaptation_scope`` is ``"once"`` or
         ``"experiment"``. With ``"experiment"``, a resumed run adapts again, so ``adapt`` should
-        give the same result for the same inputs (e.g. seed its own random generators) for a
-        resumed run to equal an uninterrupted one.
+        give the same result for the same inputs and ``seed`` for a resumed run to equal an
+        uninterrupted one.
 
         Args:
             X: Inputs of shape ``(n_samples, n_variables)``, columns in the symbol library's
@@ -497,6 +498,8 @@ class Approach(ABC):
             background_knowledge: What the task tells the approach besides the data (see
                 [BackgroundKnowledge][SRToolkit.dataset.background_knowledge.BackgroundKnowledge]).
             required_constraints: The constraints the evaluator will enforce.
+            seed: Random seed for a reproducible adaptation, or ``None`` for an unseeded one. The
+                framework passes the run's seed, or the first one if several seeds share the state.
         """
 
     def search(self, evaluator: Evaluator, seed: int | None = None) -> None:

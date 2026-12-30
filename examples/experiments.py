@@ -11,7 +11,7 @@ from pathlib import Path
 
 from SRToolkit.approaches import EDHiE, GeneticProgramming, ProGED
 from SRToolkit.dataset import Nguyen
-from SRToolkit.experiments import ExperimentGrid
+from SRToolkit.experiments import AdaptedState, ExperimentGrid
 
 OUT = Path(__file__).parent / "out" / "grid"
 
@@ -40,8 +40,8 @@ for result in grid.load_results("NG-8", proged.name):
     print(result.best_expr, result.min_error, result.success)
 
 # ------------------------------------------------- Approaches that adapt once -----------------------------------
-# EDHiE trains a model on the symbol library before it searches. Each (approach, dataset) pair gets a state file;
-# these two datasets share their symbols, so they share one trained model, adapted once.
+# EDHiE trains a model on the symbol library before it searches. An AdaptedState names
+# the file of a trained model and the runs that use it; these two datasets share their symbols, so they share it.
 two_variables = [
     nguyen.create_dataset(name).replace(budget=2000) for name in nguyen.list_datasets(num_variables=2, verbose=False)
 ]
@@ -54,7 +54,7 @@ grid = ExperimentGrid(
     approaches=[ProGED(), edhie],
     num_experiments=2,
     results_dir=str(OUT / "edhie"),
-    adapted_states={edhie.name: {ds.dataset_name: str(OUT / "edhie" / "edhie_2v.pt") for ds in two_variables}},
+    adapted_states=AdaptedState(str(OUT / "edhie" / "edhie_2v.pt"), approach=edhie.name),
 )
 grid.adapt_if_missing()  # does nothing once the state file exists
 

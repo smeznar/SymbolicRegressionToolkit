@@ -69,6 +69,8 @@ tests in test_ranking.py and test_parameter_estimator.py), BED point selection (
 - Experiment i gets seed + i; initial_seed wins; unseeded if none. → `experiments_seeded_from_base`
 - Results are appended in place, one per experiment, top_k models each. → `appends_one_result_per_experiment`
 - "once" adapts before the first experiment, "experiment" before each, "never" not. → `adapts_per_scope`
+- "once" adapts with the first experiment's seed, "experiment" with each one's. → `adapts_with_the_experiment_seed`
+- A resumed call too, even if it only reads the first experiment. → `resumed_call_adapts_with_first_seed`
 - adaptation_path is only for scope "once": it adapts and saves, later runs load. → `once_adapts_through_path`, `adapts_per_scope[experiment-with-path]`
 - Finished checkpoints are deleted, or compacted and kept. → `checkpoints_after_success`
 - Ctrl-C stops the run as "interrupted", keeps the files and warns. → `interrupt_keeps_checkpoints`
@@ -129,6 +131,7 @@ tests in test_ranking.py and test_parameter_estimator.py), BED point selection (
 - An interrupted extension continues with None limits. → `interrupted_extension_continues`
 - After a failed extension, None limits continue it. → `failed_extension_continues`
 - The approach adapts first; callbacks get experiment events and the id. → `extension_adapts_and_reports_events`
+- It adapts with the run's seed; adaptation_seed replaces it for "once". → `extension_adapts_with_seed`
 - keep_all_models=False keeps the top_k models. → `extension_keeps_top_k_models`
 - A finished extension is scored on the test split under the plain name. → `finished_extension_scored`
 
@@ -145,7 +148,7 @@ tests in test_ranking.py and test_parameter_estimator.py), BED point selection (
 ## Dataset.adapt_or_load
 
 **Behaviour**
-- Loads an existing file, otherwise adapts on the task and saves; force re-adapts. → `adapt_or_load_per_path_state`
+- Loads an existing file, otherwise adapts on the task and saves; force re-adapts; adapt gets the seed. → `adapt_or_load_per_path_state`
 
 **Edge cases**
 - Without a path, an approach lacking load/save just adapts. → `adapt_or_load_without_path_needs_no_state_io`

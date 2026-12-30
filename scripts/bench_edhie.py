@@ -41,7 +41,7 @@ import numpy as np
 
 from SRToolkit.approaches import EDHiE, ProGED
 from SRToolkit.dataset import Feynman
-from SRToolkit.experiments import ExperimentGrid
+from SRToolkit.experiments import AdaptedState, ExperimentGrid
 
 ROOT = Path(__file__).resolve().parent.parent / "results" / "bench_edhie"
 # By number of variables. The last one of 2 and the last three of 3 are for the second round: drawn at random
@@ -66,12 +66,11 @@ def label(loss: str, size: int, epochs: int, seed: int) -> str:
 
 
 def approach(setting: tuple[str, int, int, int]) -> EDHiE:
-    loss, size, epochs, seed = setting
+    loss, size, epochs, _ = setting
     return EDHiE(
         num_expressions=1000 * size,
         epochs=epochs,
         kl_capacity=None if loss == "beta" else float(loss.removeprefix("kl")),
-        training_seed=seed,
         verbose=False,
         name=label(*setting),
     )
@@ -98,7 +97,7 @@ def train(variables: int, setting: tuple[str, int, int, int]) -> float:
     knowledge = task(TASKS[variables][0], 1).background_knowledge
     model = approach(setting)
     start = time.time()
-    model.adapt(None, knowledge, ())
+    model.adapt(None, knowledge, (), seed=setting[-1])
     seconds = time.time() - start
 
     library = knowledge.symbol_library
@@ -141,15 +140,15 @@ def make_grid(args: argparse.Namespace) -> ExperimentGrid:
         num_experiments=args.seeds,
         initial_seed=args.first_seed,
         results_dir=str(ROOT / f"budget_{args.budget}"),
-        adapted_states={
-            label(*s): {
-                tasks[name].dataset_name: str(state(variables, s))
-                for variables, names in TASKS.items()
-                for name in names
-                if name in tasks
-            }
+        adapted_states=[
+            AdaptedState(
+                str(state(variables, s)),
+                approach=label(*s),
+                dataset=[tasks[name].dataset_name for name in names if name in tasks],
+            )
             for s in chosen
-        },
+            for variables, names in TASKS.items()
+        ],
         top_k=1,
         keep_all_models=False,
     )

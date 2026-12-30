@@ -133,11 +133,13 @@ extend them: `job.extend(budget=50_000)` continues the run where it stopped, as
 
 Some approaches learn something from the task before they search. EDHiE, for example, trains a
 model on the symbol library (it needs `pip install 'symbolic-regression-toolkit[approaches]'`).
-Give each (approach, dataset) pair a state file, and adapt the missing ones before running:
+An [AdaptedState][SRToolkit.experiments.experiment_grid.AdaptedState] names the file of a trained model
+and the runs that use it. Adapt the missing ones before running:
 
 ```python
 from SRToolkit.approaches import EDHiE
 from SRToolkit.dataset import Feynman
+from SRToolkit.experiments import AdaptedState
 
 feynman = Feynman()
 datasets = [feynman.create_dataset(n) for n in feynman.list_datasets(num_variables=2, verbose=False)[:4]]
@@ -149,13 +151,28 @@ grid = ExperimentGrid(
     num_experiments=5,
     results_dir="runs/feynman",
     # these datasets share their symbols, grammar and constraints, so they share one trained model
-    adapted_states={edhie.name: {ds.dataset_name: "runs/feynman/edhie_2v.pt" for ds in datasets}},
+    adapted_states=AdaptedState("runs/feynman/edhie_2v.pt", approach=edhie.name),
 )
 grid.adapt_if_missing()
 ```
 
-A state file shared by several datasets is adapted once, on the first of them, with a warning that
-lists the shared files. `grid.adapt_one(edhie.name, name, force=True)` adapts one pair again.
+A missing state is adapted once, on the first dataset and with the first seed it is for (a job that
+runs without this step adapts on its own dataset).
+`grid.adapt_one(edhie.name, name, force=True)` adapts it again.
+
+Here all seeds use the same model, so the spread over the seeds shows only the randomness of the
+search. `approach`, `dataset` and `seed` choose the runs of a state: one value, a list, or all if left
+out. One model for every two seeds of a grid with the seeds 0 to 9:
+
+```python
+adapted_states = [
+    AdaptedState(f"runs/feynman/edhie_2v_{seed}.pt", approach=edhie.name, seed=[seed, seed + 1])
+    for seed in range(0, 10, 2)
+]
+```
+
+Runs that share a model are not independent, also across the datasets. If the datasets of a grid have
+different symbols, give each group its own models with `dataset=`; the grid warns if one is shared.
 
 ## Running on a cluster
 
@@ -171,8 +188,8 @@ grid.save_commands("runs/feynman/commands.txt")
 python -m SRToolkit.experiments run_job --grid /home/me/runs/feynman/grid.json --dataset I.12.1 --approach ProGED --seed 0
 ```
 
-If some pairs still need adapting, it also writes `prepare_commands.txt`, which must finish
-before the jobs start. Run the lines with any tool, e.g. GNU Parallel:
+If these jobs need adapted states that are missing, it also writes `prepare_commands.txt`, one line
+per state, which must finish before the jobs start. Run the lines with any tool, e.g. GNU Parallel:
 
 ```bash
 parallel -j 8 < runs/feynman/prepare_commands.txt  # only if it exists

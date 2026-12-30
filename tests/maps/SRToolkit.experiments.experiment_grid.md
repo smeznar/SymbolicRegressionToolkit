@@ -8,10 +8,32 @@ Not tested anywhere, on purpose: the exact wording of messages (tests match the 
 the `stacklevel` of warnings; the indentation of `grid.json`;
 `already_compacted` in `extend` (only saves time).
 
+## AdaptedState
+
+**Behaviour**
+- Selects runs by approach, dataset and seed, each one value, a list or None (all); a dict of its
+  fields works too. A run gets the path and the state's first seed, or neither. → `states_select_runs`
+- One path can be in several entries; the first one gives the seed. → `states_select_runs[two-entries-one-path]`
+- A missing state adapts with its first seed, on its first dataset; a job or adapt_one on its own
+  dataset. → `shared_state_dataset_and_seed`
+
+**Edge cases**
+- Seeds outside the grid are ignored, also as the first seed. → `states_select_runs[listed-order]`
+
+**Raises**
+- ValueError: two states for the same run.
+  → `invalid_adapted_states_raise[all-and-one]`, `invalid_adapted_states_raise[one-common-dataset]`
+- TypeError: neither an AdaptedState nor a dict of its fields; the {approach: {dataset: path}} form of 2.0.
+  → `invalid_adapted_states_raise`
+
+**Regressions**
+- Dataset or Approach objects instead of names were accepted and matched no run. → `invalid_adapted_states_raise[dataset-object]`, `invalid_adapted_states_raise[approach-object]`
+
+
 ## ExperimentInfo, ExperimentInfo.to_dict, ExperimentInfo.from_dict
 
 **Behaviour**
-- to_dict is JSON-safe and from_dict rebuilds an equal info, noise fields included. → `info_from_dict[json-round-trip]`
+- to_dict is JSON-safe and from_dict rebuilds an equal info, noise fields and adaptation_seed included. → `info_from_dict[json-round-trip]`
 
 **Edge cases**
 - A dict with only seed and result_path gets the documented defaults (no noise, gaussian).
@@ -62,6 +84,7 @@ the `stacklevel` of warnings; the indentation of `grid.json`;
 - Callback events carry the job's names, limits, seed and experiment id. → `run_events_describe_the_job`
 - A budget on steps with an own search raises before a checkpoint is written. → `step_budget_needs_the_step_interface`
 - Adapts per adaptation_scope; "once" reuses a state path. → `run_adapts_as_scope_says`
+- Adapts with the job's seed; adaptation_seed replaces it for "once". → `run_adapts_with_seed`
 - An "experiment" job adapts on the dataset's X, knowledge and constraints. → `run_adapts_on_the_dataset_task`
 - The job's lock is held while it adapts and searches. → `lock_is_held_during_adaptation_and_search`
 - A done job does nothing, even while locked. → `run_done_job_does_nothing`
@@ -105,6 +128,7 @@ the `stacklevel` of warnings; the indentation of `grid.json`;
   compacted, without the job's callbacks. → `extend_continues_run_to_new_budget`
 - A done job keeps its result until the extension finishes. → `interrupted_extension_keeps_done_result`
 - run and extend use the saved "once" state and the snapshot interval. → `extend_uses_adapted_state_and_snapshot_interval`
+- Without a saved state, extend adapts with the seed run used. → `extend_adapts_with_adaptation_seed`
 - extend runs on the dataset with the job's noise. → `extend_continues_run_to_new_budget[noisy]`
 
 **Raises**
@@ -170,10 +194,12 @@ the `stacklevel` of warnings; the indentation of `grid.json`;
 
 **Behaviour**
 - Adapts and saves a missing state; an existing one is overwritten only with force. → `adapt_one_adapts_and_saves_state`
+- Adapts all the pair's states, or that of one seed, each with its first seed. → `adapt_one_adapts_the_states_of_the_seeds`
 - A non-"once" approach, or a pair without a state path, is a no-op. → `adapt_one_does_nothing_for_unlisted_or_non_once`
 
 **Raises**
 - KeyError: unknown approach or dataset name. → `adapt_one_unknown_name_raises`
+- ValueError: a seed outside the grid. → `adapt_one_unknown_seed_raises`
 
 **Regressions**
 - An unknown approach raised ValueError; an unknown dataset was ignored for a no-op pair.
@@ -182,9 +208,17 @@ the `stacklevel` of warnings; the indentation of `grid.json`;
 ## ExperimentGrid.adapt_if_missing
 
 **Behaviour**
+- Each state is adapted on its own first dataset, not on that of the pair's other states. → `adapt_if_missing_adapts_each_state_on_its_first_dataset`
+- No symbol library warning for states of single datasets, also with dataset configs before format 4. → `states_of_single_datasets_do_not_warn`
 - Adapts only the pairs whose state is missing, with no warning for distinct paths. → `adapt_if_missing_adapts_only_missing_pairs`
-- A state path shared by datasets adapts on the first dataset, warns, and later pairs still adapt.
-  → `shared_state_path_adapts_once_with_warning`
+- A shared state adapts on its first dataset with its first seed.
+  → `shared_state_adapts_on_first_dataset`, `shared_state_dataset_and_seed[adapt_if_missing]`
+- Warns only if datasets that share a state have different symbol libraries. → `shared_state_adapts_on_first_dataset`
+- Warns once if no run uses any state; some unused ones are silent. → `warns_if_no_state_is_used`
+
+**Raises**
+- ValueError: a state for an approach or dataset not in the grid.
+  → `state_for_unknown_name_raises[adapt_if_missing-approach]`, `state_for_unknown_name_raises[adapt_if_missing-dataset]`
 
 ## ExperimentGrid.build_job
 
@@ -247,6 +281,11 @@ the `stacklevel` of warnings; the indentation of `grid.json`;
   → `save_commands_writes_one_line_per_job`
 - Only missing "once" states go to the prepare file as adapt lines; a missing parent directory is created.
   → `save_commands_writes_prepare_file`
+- Only states that a written job which will run needs, with its --seed. → `prepare_file_has_only_states_the_jobs_need`
+- A shared state's line names its first run, even if only another one is written.
+  → `prepare_line_names_first_run_of_shared_state`
+- Warns about adapted states as adapt_if_missing does.
+  → `shared_state_adapts_on_first_dataset`, `warns_if_no_state_is_used`
 - No state to create: no prepare file, returns None. → `save_commands_without_pending_adaptation_has_no_prepare`
 - Caches the data unless materialize_data=False. → `data_is_cached_unless_disabled[save_commands]`, `data_is_cached_unless_disabled[save_commands-disabled]`
 - Noisy jobs' lines carry --noise LEVEL --noise-kind KIND, clean ones neither. → `noise_commands_and_progress`
@@ -255,6 +294,7 @@ the `stacklevel` of warnings; the indentation of `grid.json`;
 - jobs=[] writes only the comment header. (decided) → `save_commands_writes_one_line_per_job[empty-jobs]`
 
 **Regressions**
+- A generator of jobs wrote no commands. → `save_commands_takes_a_generator`
 - A job that finished while the commands were written gets no --rerun line without rerun.
   → `save_commands_skipping_done_jobs_never_reruns`
 
@@ -315,6 +355,9 @@ the `stacklevel` of warnings; the indentation of `grid.json`;
 - The recipe is JSON-safe, holds no local paths and carries the callbacks and job flags. → `recipe_round_trip_rebuilds_same_jobs`
 - grid.json keeps the noise axes. → `noise_round_trips_grid_json`
 
+**Regressions**
+- Recipes have format 3: SRToolkit 2.0 cannot read their states and must refuse them. → `grid_format_is_refused_by_2_0`
+
 ## ExperimentGrid.from_dict
 
 **Behaviour**
@@ -329,6 +372,7 @@ the `stacklevel` of warnings; the indentation of `grid.json`;
   → `from_dict_warns_but_loads`
 - One warning lists each unimportable class once. (decided) → `from_dict_warning_lists_each_missing_class_once`
 - A dotless built-in alias in a *_class key is not reported as unimportable. → `from_dict_builtin_alias_not_warned`
+- A grid.json of 2.0 with {approach: {dataset: path}} keeps its states; as an argument, TypeError. → `from_dict_reads_adapted_states_of_2_0`
 - A grid of 2.0 with a TimeLimitCallback loads without a warning, as a time budget. → `from_dict_converts_time_limit_callback`
 
 **Raises**
@@ -337,6 +381,7 @@ the `stacklevel` of warnings; the indentation of `grid.json`;
 - ValueError / TypeError: invalid noise axes, as for ExperimentGrid. → `noise_invalid_raises[recipe-empty-kinds]`, `noise_invalid_raises[recipe-string-level]`
 
 **Regressions**
+- States of 2.0 for names not in the grid made save_commands raise; they are dropped. → `old_states_for_other_names_are_dropped`
 - num_experiments below 1 was accepted. → `from_dict_invalid_raises[num_experiments-0]`
 - A recipe missing a required key raised a bare KeyError. → `from_dict_invalid_raises[missing-key]`
 
@@ -349,6 +394,7 @@ the `stacklevel` of warnings; the indentation of `grid.json`;
 - Writes results_dir/grid.json, replacing an old one; from_dict reloads it. → `save_writes_grid_json_for_from_dict`
 
 **Regressions**
+- A failed save destroyed the earlier grid.json. → `failed_save_keeps_the_old_grid_json`
 - The method was called `checkpoint`, a word the module uses for a job's .sqlite file. → `save_writes_grid_json_for_from_dict`
 
 ## ExperimentJob.__repr__, ExperimentGrid.__repr__

@@ -26,7 +26,7 @@ available from the [command line][SRToolkit.experiments.__main__]:
 (see [Dataset.with_noise][SRToolkit.dataset.dataset.Dataset.with_noise]), so the grid compares
 approaches across noise. Each job adds its noise when it starts, seeded by the job's seed, so
 every seed sees another draw; ``grid.json`` and the data cache hold only the clean data. The test
-split stays clean, and all noise conditions of a dataset share its adapted state. Adding noise
+split stays clean, and all noise conditions of a dataset share its adapted states. Adding noise
 levels to a grid keeps the results it already has.
 
 **Job files.** Each job keeps its files in one directory (in a grid,
@@ -49,13 +49,20 @@ if its checkpoint was kept, and stays done with its old result until the extensi
 grid and ``grid.json`` keep the limits the grid was created with. Reading a running job's
 checkpoint from another node over a network filesystem is not guaranteed to work.
 
-**Shared adapted states.** In ``adapted_states``, datasets may share a state path when the
-approach's adaptation depends only on what they share (e.g. EDHiE with one symbol library): it is
-adapted on the first dataset listed for that path and reused by the others, with a warning.
+**Adapted states.** ``adapted_states`` lists the state files of ``"once"``-scoped approaches (e.g.
+trained models) and which runs use each, as
+[AdaptedState][SRToolkit.experiments.experiment_grid.AdaptedState]s. Runs may share a state if what the
+approach adapts to is the same for them, e.g. the symbol library for EDHiE. If all seeds share one, the
+spread over the seeds does not include that of the adaptation. One HVAE for every two seeds::
+
+    adapted_states=[
+        AdaptedState(f"runs/hvae_{seed}.pt", approach="EDHiE", seed=[seed, seed + 1]) for seed in (0, 2, 4)
+    ]
 """
 
 import contextlib
 import dataclasses
+import itertools
 import json
 import numbers
 import os
@@ -68,7 +75,7 @@ from collections import Counter
 from collections.abc import Callable, Generator, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 try:
     import fcntl
@@ -230,6 +237,78 @@ def _bind_or_warn(config: dict) -> dict:
 
 
 @dataclass
+class AdaptedState:
+    """The file of one adapted state and the runs of an ``ExperimentGrid`` that use it.
+
+    ``approach``, ``dataset`` and ``seed`` each take one value or a list of them; ``None`` (default)
+    selects all. Only runs of ``"once"``-scoped approaches (see
+    [adaptation_scope][SRToolkit.approaches.approach.Approach.adaptation_scope]) use a state. The grid
+    loads the file if it exists, whatever it was adapted for; otherwise it adapts and saves it, always
+    with the first seed selected here, in the order given (or the grid's).
+    [adapt_if_missing][SRToolkit.experiments.experiment_grid.ExperimentGrid.adapt_if_missing] and the
+    prepare file of [save_commands][SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands]
+    adapt on the first dataset selected here, a job run without them on its own dataset.
+
+    Noise cannot be selected, since approaches adapt without seeing ``y``.
+
+    Attributes:
+        path: Path of the state file.
+        approach: Approaches that use the state, by name. Several can share it only if they can load
+            each other's states.
+        dataset: Datasets whose runs use the state, by their full names in the grid.
+        seed: Seeds of the runs that use the state; seeds that are not in the grid are ignored.
+
+    See Also:
+        - [ExperimentGrid.adapt_if_missing][SRToolkit.experiments.experiment_grid.ExperimentGrid.adapt_if_missing]:
+          adapt the missing states before running the jobs.
+
+    Examples:
+        >>> AdaptedState("hvae.pt", approach="EDHiE", seed=[1, 2])
+        AdaptedState(path='hvae.pt', approach=['EDHiE'], dataset=None, seed=[1, 2])
+    """
+
+    path: str
+    approach: str | Sequence[str] | None = None
+    dataset: str | Sequence[str] | None = None
+    seed: int | Sequence[int] | None = None
+
+    def __post_init__(self) -> None:
+        self.path = os.fspath(self.path)
+        for name in ("approach", "dataset", "seed"):
+            value = getattr(self, name)
+            if value is None:
+                continue
+            kind = numbers.Integral if name == "seed" else str
+            values = list(value) if isinstance(value, Iterable) and not isinstance(value, str) else [value]
+            if not all(isinstance(v, kind) for v in values):
+                raise TypeError(
+                    f"[AdaptedState] {name} must be {'an integer' if name == 'seed' else 'a name (str)'}, "
+                    f"a list of them or None, got {value!r}."
+                )
+            setattr(self, name, values)
+        if self.seed is not None:
+            self.seed = [int(seed) for seed in cast(Sequence[int], self.seed)]  # grid.json cannot hold NumPy integers
+
+
+def _check_adapted_states(where: str, states: Any) -> list[AdaptedState]:
+    # The states (or dicts of their fields) as a list with absolute paths; TypeError for other objects,
+    # ValueError if two select the same run.
+    states = [] if states is None else [states] if isinstance(states, AdaptedState) else list(states)
+    states = [AdaptedState(**state) if isinstance(state, dict) else state for state in states]
+    if not all(isinstance(state, AdaptedState) for state in states):
+        raise TypeError(
+            f"[{where}] adapted_states must be a list of AdaptedState or of dicts with its fields, e.g. "
+            "[AdaptedState(path, approach='EDHiE', dataset=['ds1', 'ds2'])]."
+        )
+    states = [dataclasses.replace(state, path=os.path.abspath(state.path)) for state in states]
+    for state, other in itertools.combinations(states, 2):
+        axes = ((state.approach, other.approach), (state.dataset, other.dataset), (state.seed, other.seed))
+        if all(a is None or b is None or set(a) & set(b) for a, b in axes):
+            raise ValueError(f"[{where}] adapted_states: {state} and {other} are both for the same runs.")
+    return states
+
+
+@dataclass
 class ExperimentInfo:
     """The settings of one experiment run that are not part of its dataset or approach.
 
@@ -259,6 +338,8 @@ class ExperimentInfo:
             Default ``0.0``: none.
         noise_kind: Kind of the noise, as for ``with_noise``; unused when ``noise_level`` is
             ``0``. Default ``"gaussian"``.
+        adaptation_seed: Seed a ``"once"``-scoped approach adapts with. ``None``: ``seed``; set it
+            when jobs with other seeds share ``adapted_state_path``.
 
     Examples:
         >>> info = ExperimentInfo(seed=42, result_path="/results/exp_42.json")
@@ -275,6 +356,7 @@ class ExperimentInfo:
     keep_all_models: bool = False
     noise_level: float = 0.0
     noise_kind: str = "gaussian"
+    adaptation_seed: int | None = None
 
     def to_dict(self) -> dict:
         """Return the fields as a JSON-safe dict.
@@ -458,10 +540,9 @@ class ExperimentJob:
         ranking. With ``info.noise_level`` above ``0``, the run
         uses the dataset with that noise added, seeded by ``info.seed`` and keeping the dataset's
         name (see [Dataset.with_noise][SRToolkit.dataset.dataset.Dataset.with_noise]). The approach
-        adapts as its
-        [adaptation_scope][SRToolkit.approaches.approach.Approach.adaptation_scope] says
-        (``"once"``: with ``info.adapted_state_path``). An unfinished job resumes from its
-        checkpoint; an approach whose runs cannot be resumed (see
+        adapts as its [adaptation_scope][SRToolkit.approaches.approach.Approach.adaptation_scope] says
+        (``"once"``: with ``info.adapted_state_path`` and ``info.adaptation_seed``). An unfinished job
+        resumes from its checkpoint; an approach whose runs cannot be resumed (see
         [supports_steps][SRToolkit.approaches.approach.Approach.supports_steps]) starts afresh
         instead, with a ``UserWarning``.
 
@@ -527,9 +608,10 @@ class ExperimentJob:
             _check_step_budget(approach, dataset.budget)
             _check_scopes("ExperimentJob", dataset, info.keep_all_models)
             if approach.adaptation_scope == "once":
-                dataset.adapt_or_load(approach, self.info.adapted_state_path)
+                adaptation_seed = info.seed if info.adaptation_seed is None else info.adaptation_seed
+                dataset.adapt_or_load(approach, info.adapted_state_path, seed=adaptation_seed)
             elif approach.adaptation_scope == "experiment":
-                approach.adapt(dataset.X, dataset.background_knowledge, dataset.required_constraints)
+                approach.adapt(dataset.X, dataset.background_knowledge, dataset.required_constraints, seed=info.seed)
 
             if rerun:  # only now that setup succeeded
                 if os.path.exists(self.result_path):
@@ -639,6 +721,7 @@ class ExperimentJob:
                 keep_all_models=info.keep_all_models,
                 snapshot_interval=info.snapshot_interval,
                 adaptation_path=info.adapted_state_path,
+                adaptation_seed=info.adaptation_seed,
             )
             if results.results[-1].stop_reason == "interrupted":
                 raise KeyboardInterrupt(f"The job was interrupted; its checkpoint is kept at {self.checkpoint_path}.")
@@ -770,9 +853,10 @@ class ExperimentGrid:
             absolute.
         initial_seed: Seed of the first experiment of each pair. Default ``0``.
         top_k: Number of top-ranked expressions kept in each result. Default ``100``.
-        adapted_states: ``{approach_name: {dataset_name: path}}`` of state files for
-            ``"once"``-scoped approaches; relative paths are made absolute. A listed pair loads its
-            state, or adapts and saves it; an unlisted pair adapts on every run without saving.
+        adapted_states: The state files of ``"once"``-scoped approaches: one
+            [AdaptedState][SRToolkit.experiments.experiment_grid.AdaptedState] or a list of them or of
+            dicts with their fields, e.g. ``[{"path": "hvae.pt", "approach": "EDHiE"}]``. Relative
+            paths are made absolute. A run without one adapts itself, with its seed and without saving.
         callbacks: A [Callback][SRToolkit.evaluation.callbacks.Callback] or a list of them for
             every job; each job gets fresh instances. They are saved in ``grid.json``, so the
             ``run_job`` commands of ``save_commands`` use them too.
@@ -794,10 +878,12 @@ class ExperimentGrid:
             two approaches share a name, a dataset has no ``benchmark`` or ``version``, the data
             cache holds other data under a dataset's name (see
             [Dataset.to_dict][SRToolkit.dataset.dataset.Dataset.to_dict]), a noise level or kind
-            is invalid, or a dataset does not fit the grid's noise levels or ``keep_all_models`` (see
+            is invalid, two ``adapted_states`` are for the same run, or a dataset does not fit the
+            grid's noise levels or ``keep_all_models`` (see
             [add_dataset][SRToolkit.experiments.experiment_grid.ExperimentGrid.add_dataset]).
-        TypeError: If an element of ``datasets`` is neither a ``Dataset`` nor a ``Benchmark``, or
-            a noise level is not a real number.
+        TypeError: If an element of ``datasets`` is neither a ``Dataset`` nor a ``Benchmark``, one of
+            ``adapted_states`` is neither an ``AdaptedState`` nor a dict of its fields, or a noise
+            level is not a real number.
 
     Attributes:
         noise_levels: The noise levels as floats, duplicates dropped, in the given order. In a
@@ -822,7 +908,7 @@ class ExperimentGrid:
         results_dir: str,
         initial_seed: int = 0,
         top_k: int = 100,
-        adapted_states: dict[str, dict[str, str]] | None = None,
+        adapted_states: AdaptedState | Sequence[AdaptedState | dict[str, Any]] | None = None,
         callbacks: Callback | list[Callback] | None = None,
         keep_all_models: bool = False,
         keep_checkpoint: bool = False,
@@ -843,10 +929,7 @@ class ExperimentGrid:
         self.results_dir = os.path.abspath(results_dir)
         self.initial_seed = initial_seed
         self.top_k = top_k
-        self._adapted_states: dict[str, dict[str, str]] = {
-            approach: {dataset: os.path.abspath(path) for dataset, path in paths.items()}
-            for approach, paths in (adapted_states or {}).items()
-        }
+        self._adapted_states = _check_adapted_states("ExperimentGrid", adapted_states)
 
         if callbacks is None:
             self.callback_configs: list[dict] | None = None
@@ -957,86 +1040,161 @@ class ExperimentGrid:
         for dataset_name in self.datasets:
             Dataset.from_dict(self.datasets[dataset_name])
 
-    def _pairs_needing_adaptation(self) -> "list[tuple[str, str]]":
-        # The (approach_name, dataset_name) pairs of "once" approaches whose state path is listed in
-        # adapted_states but missing. Of pairs sharing a path only the first, with a warning.
-        pairs: list[tuple[str, str]] = []
-        seen_paths: dict[str, tuple[str, str]] = {}
-        conflicts: list[str] = []
-        for approach_config in self.approach_configs:
-            if approach_config.get("adaptation_scope", "never") != "once":
-                continue
-            approach_name = approach_config["name"]
-            for dataset_name, state_path in self._adapted_states.get(approach_name, {}).items():
-                if os.path.exists(state_path):
-                    continue
-                if state_path in seen_paths:
-                    kept_approach, kept_dataset = seen_paths[state_path]
-                    conflicts.append(
-                        f"  - {state_path!r}: ({approach_name!r}, {dataset_name!r}) reuses the "
-                        f"state adapted for ({kept_approach!r}, {kept_dataset!r})"
-                    )
-                    continue
-                seen_paths[state_path] = (approach_name, dataset_name)
-                pairs.append((approach_name, dataset_name))
-        if conflicts:
-            warnings.warn(
-                "[ExperimentGrid] Some datasets share an adapted-state path, so each such path is "
-                "adapted only once — on the first dataset listed for it — and the rest reuse that "
-                "state. This is the intended setup for approaches whose adaptation depends only on what "
-                "those datasets share (e.g. EDHiE with the same symbol library, reference grammar and "
-                "required constraints):\n" + "\n".join(conflicts) + "\n"
-                "If adaptation should instead differ per dataset, give each dataset a distinct "
-                "'state_path' in the 'adapted_states' mapping.",
-                stacklevel=2,
-            )
-        return pairs
+    def _adapted_state(self, approach_name: str, dataset_name: str, seed: int) -> tuple[str | None, int | None]:
+        # The adapted_state_path and adaptation_seed of a run; (None, None) if it has no state.
+        if approach_name not in self._once_approaches():
+            return None, None
+        for state in self._adapted_states:
+            run: list[tuple[Any, Any]] = [
+                (state.approach, approach_name),
+                (state.dataset, dataset_name),
+                (state.seed, seed),
+            ]
+            if all(chosen is None or value in chosen for chosen, value in run):
+                first = self._first_run(state.path)
+                return state.path, None if first is None else first[2]
+        return None, None
 
-    def adapt_one(self, approach_name: str, dataset_name: str, force: bool = False) -> None:
-        """Adapt one (approach, dataset) pair and save its state.
+    def _once_approaches(self) -> list[str]:
+        return [c["name"] for c in self.approach_configs if c.get("adaptation_scope", "never") == "once"]
+
+    def _first_run(self, path: str) -> tuple[str, str, int] | None:
+        # The (approach_name, dataset_name, seed) that the state at path is adapted for: the first ones of
+        # its first entry with a run in this grid. None if there is no such entry.
+        for state in self._adapted_states:
+            if state.path != path:
+                continue
+            axes: list[tuple[Any, Any]] = [
+                (state.approach, self._once_approaches()),
+                (state.dataset, self.datasets),
+                (state.seed, self._seeds()),
+            ]
+            first: list[Any] = [
+                next((v for v in (allowed if chosen is None else chosen) if v in allowed), None)
+                for chosen, allowed in axes
+            ]
+            if None not in first:
+                return first[0], first[1], first[2]
+        return None
+
+    def _missing_states(self, needed: set[str | None] | None = None) -> list[tuple[str, str, int]]:
+        # The first run of every missing state, or only of those whose path is in needed. Warns about
+        # states shared by datasets with different symbol libraries, and if no run uses any state.
+        approach_names = [config["name"] for config in self.approach_configs]
+        for state in self._adapted_states:
+            for axis, names, known in (
+                ("approach", state.approach, approach_names),
+                ("dataset", state.dataset, list(self.datasets)),
+            ):
+                unknown = [name for name in names or [] if name not in known]
+                if unknown:
+                    raise ValueError(
+                        f"[ExperimentGrid] The adapted state {state.path!r} is for the {axis} {unknown}, "
+                        f"not in the grid; it has {known}."
+                    )
+        # Datasets saved in formats before 4 have the library at the top level.
+        libraries = {n: d.get("background_knowledge", d).get("symbol_library") for n, d in self.datasets.items()}
+        missing: list[tuple[str, str, int]] = []
+        mixed: list[str] = []
+        for path in dict.fromkeys(state.path for state in self._adapted_states):
+            first = self._first_run(path)
+            if first is None or (needed is not None and path not in needed):
+                continue
+            users = dict.fromkeys(
+                name
+                for state in self._adapted_states
+                if state.path == path
+                for name in (self.datasets if state.dataset is None else state.dataset)
+            )
+            others = [name for name in users if libraries[name] != libraries[first[1]]]
+            if others:
+                mixed.append(f"  - {path!r}: adapted on {first[1]!r}, also used for {', '.join(map(repr, others))}")
+            if not os.path.exists(path):
+                missing.append(first)
+        paths = {state.path for state in self._adapted_states}
+        if paths and self._once_approaches() and all(self._first_run(path) is None for path in paths):
+            warnings.warn(
+                "[ExperimentGrid] No run of the grid uses any of its adapted_states, so every run adapts itself "
+                f"without saving. The grid has the approaches {self._once_approaches()} that adapt once and the "
+                f"seeds {self.initial_seed}..{self.initial_seed + self.num_experiments - 1}.",
+                stacklevel=3,
+            )
+        if mixed:
+            warnings.warn(
+                "[ExperimentGrid] Some adapted states are shared by datasets with different symbol libraries. "
+                "This is wrong for approaches that adapt to the symbols (e.g. EDHiE); give each group of datasets "
+                "an AdaptedState of its own:\n" + "\n".join(mixed),
+                stacklevel=3,
+            )
+        return missing
+
+    def adapt_one(self, approach_name: str, dataset_name: str, force: bool = False, seed: int | None = None) -> None:
+        """Adapt an approach to one dataset and save its adapted states.
 
         The ``adapt`` commands of
         [save_commands][SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands] call it,
-        one pair per line, so pairs can adapt in parallel. Does nothing if the approach is not
-        ``"once"``-scoped, the pair has no state path in ``adapted_states``, or its state file
-        exists (unless ``force``).
+        one state per line, so states can adapt in parallel. Does nothing if the approach is not
+        ``"once"``-scoped, the pair has no state in ``adapted_states``, or its state file exists
+        (unless ``force``).
 
         Args:
             approach_name: Name of an approach in this grid.
             dataset_name: Name of a dataset in this grid.
             force: Adapt again and overwrite an existing state file. Default ``False``.
+            seed: One of the grid's seeds: adapt only the state its run uses. ``None`` (default):
+                every state of the pair. A shared state is adapted on this dataset, but always with its
+                first seed.
 
         Raises:
             KeyError: If ``approach_name`` or ``dataset_name`` is not in the grid.
+            ValueError: If ``seed`` is not one of the grid's.
 
         See Also:
             - [adapt_if_missing][SRToolkit.experiments.experiment_grid.ExperimentGrid.adapt_if_missing]:
-              every missing pair at once.
+              every missing state at once.
         """
         dataset_config, approach_config = self._configs(dataset_name, approach_name)
+        if seed is not None:
+            self._check_seed(seed)
         if approach_config.get("adaptation_scope", "never") != "once":
             return
-        state_path = self._adapted_states.get(approach_name, {}).get(dataset_name)
-        if state_path is None or (os.path.exists(state_path) and not force):
-            return
-        dataset = Dataset.from_dict(dataset_config)
-        approach = Approach.from_dict(approach_config)
-        dataset.adapt_or_load(approach, state_path, force=True)
+        dataset = None
+        seeds = self._seeds() if seed is None else [seed]
+        states = dict(self._adapted_state(approach_name, dataset_name, s) for s in seeds)  # each path once
+        for state_path, adaptation_seed in states.items():
+            if state_path is None or (os.path.exists(state_path) and not force):
+                continue
+            dataset = Dataset.from_dict(dataset_config) if dataset is None else dataset
+            dataset.adapt_or_load(Approach.from_dict(approach_config), state_path, force=True, seed=adaptation_seed)
 
     def adapt_if_missing(self) -> None:
-        """Adapt, in this process, every ``"once"``-scoped pair whose state file is missing.
+        """Adapt, in this process, every state of ``"once"``-scoped approaches whose file is missing.
 
         Call it before running the jobs of
         [jobs][SRToolkit.experiments.experiment_grid.ExperimentGrid.jobs] in
         parallel; [save_commands][SRToolkit.experiments.experiment_grid.ExperimentGrid.save_commands]
-        writes the same work as parallel commands instead.
+        writes the same work as parallel commands instead. Warns if datasets with different symbol
+        libraries share a state, or if no run uses any of the states.
+
+        Raises:
+            ValueError: If ``adapted_states`` names an approach or dataset that is not in the grid.
 
         See Also:
             - [adapt_one][SRToolkit.experiments.experiment_grid.ExperimentGrid.adapt_one]: one
               pair, so pairs can adapt in parallel.
         """
-        for approach_name, dataset_name in self._pairs_needing_adaptation():
-            self.adapt_one(approach_name, dataset_name)
+        for approach_name, dataset_name, seed in self._missing_states():
+            self.adapt_one(approach_name, dataset_name, seed=seed)
+
+    def _seeds(self) -> range:
+        return range(self.initial_seed, self.initial_seed + self.num_experiments)
+
+    def _check_seed(self, seed: int) -> None:
+        if seed not in self._seeds():
+            raise ValueError(
+                f"[ExperimentGrid] seed {seed} is not one of the grid's seeds "
+                f"{self.initial_seed}..{self.initial_seed + self.num_experiments - 1}."
+            )
 
     def _configs(self, dataset_name: str, approach_name: str) -> tuple[dict, dict]:
         # The configs of a named dataset and approach; KeyError names the unknown one.
@@ -1084,27 +1242,25 @@ class ExperimentGrid:
             ValueError: If ``seed``, ``noise_level`` or ``noise_kind`` is not one of the grid's.
         """
         dataset_dict, approach_config = self._configs(dataset_name, approach_name)
-        if not self.initial_seed <= seed < self.initial_seed + self.num_experiments:
-            raise ValueError(
-                f"[ExperimentGrid] seed {seed} is not one of the grid's seeds "
-                f"{self.initial_seed}..{self.initial_seed + self.num_experiments - 1}."
-            )
+        self._check_seed(seed)
         if noise_level not in self.noise_levels or (noise_level != 0 and noise_kind not in self.noise_kinds):
             raise ValueError(
                 f"[ExperimentGrid] noise ({noise_level!r}, {noise_kind!r}) is not one of the grid's: levels "
                 f"{self.noise_levels}, kinds {self.noise_kinds}."
             )
         folder = _condition_name(dataset_name, float(noise_level), noise_kind)
+        state_path, adaptation_seed = self._adapted_state(approach_name, dataset_name, seed)
         info = ExperimentInfo(
             seed=seed,
             result_path=os.path.join(self.results_dir, folder, approach_name, f"exp_{seed}.json"),
             top_k=self.top_k,
-            adapted_state_path=self._adapted_states.get(approach_name, {}).get(dataset_name),
+            adapted_state_path=state_path,
             keep_all_models=self.keep_all_models,
             keep_checkpoint=self.keep_checkpoint,
             snapshot_interval=self.snapshot_interval,
             noise_level=float(noise_level),
             noise_kind=noise_kind if noise_level != 0 else "gaussian",
+            adaptation_seed=adaptation_seed,
         )
         return ExperimentJob(dataset=dataset_dict, approach=approach_config, info=info, callbacks=self.callback_configs)
 
@@ -1122,7 +1278,7 @@ class ExperimentGrid:
     ) -> list[tuple[ExperimentJob, str]]:
         # The (job, status) pairs that pass the filters of jobs(), in its order.
         approach_names = [config["name"] for config in self.approach_configs]
-        seeds = list(range(self.initial_seed, self.initial_seed + self.num_experiments))
+        seeds = list(self._seeds())
         states = _job_states(state)
 
         def wanted(name: str, value: Any, allowed: list) -> list | None:
@@ -1214,7 +1370,7 @@ class ExperimentGrid:
     def save_commands(
         self,
         path: str,
-        jobs: Sequence[ExperimentJob] | None = None,
+        jobs: Iterable[ExperimentJob] | None = None,
         rerun: bool = False,
         python_executable: str = "python",
         materialize_data: bool = True,
@@ -1224,17 +1380,19 @@ class ExperimentGrid:
         Saves the grid to ``results_dir/grid.json`` first (see
         [save][SRToolkit.experiments.experiment_grid.ExperimentGrid.save]); the commands read it.
         The lines of a file are independent and can run in parallel. **If a prepare file is
-        written, run it to completion before the commands file.**
+        written, run it to completion before the commands file.** Warns about ``adapted_states`` as
+        [adapt_if_missing][SRToolkit.experiments.experiment_grid.ExperimentGrid.adapt_if_missing] does.
 
         - ``path``: one ``run_job`` line per job, with ``--noise LEVEL --noise-kind KIND`` for a
           job with noise; a done job's line does nothing unless ``rerun``::
 
               python -m SRToolkit.experiments run_job --grid /path/grid.json --dataset NG-1 --approach ProGED --seed 0
 
-        - ``prepare_<name of path>`` next to it, only if some ``"once"``-scoped approaches still
-          need their adapted state: one ``adapt`` line per (approach, dataset) pair::
+        - ``prepare_<name of path>`` next to it, only if the written jobs need adapted states of
+          ``"once"``-scoped approaches that are missing: one ``adapt`` line per state, naming its
+          first run (see [AdaptedState][SRToolkit.experiments.experiment_grid.AdaptedState])::
 
-              python -m SRToolkit.experiments adapt --grid /path/grid.json --dataset NG-1 --approach ProGED
+              python -m SRToolkit.experiments adapt --grid /path/grid.json --dataset NG-1 --approach EDHiE --seed 0
 
         Args:
             path: Path of the commands file; missing parent directories are created.
@@ -1253,6 +1411,9 @@ class ExperimentGrid:
         Returns:
             The path of the prepare file if one was written, otherwise ``None``.
 
+        Raises:
+            ValueError: If ``adapted_states`` names an approach or dataset that is not in the grid.
+
         Examples:
             >>> grid.save_commands("commands.txt")  # doctest: +SKIP
             >>> grid.save_commands("crashed.txt", jobs=grid.jobs(state="crashed"))  # doctest: +SKIP
@@ -1263,9 +1424,14 @@ class ExperimentGrid:
             self.materialize_data()
         grid_path = shlex.quote(os.path.join(self.results_dir, "grid.json"))
 
+        jobs = self.jobs(state="remaining") if jobs is None else list(jobs)
+        done = [job.status == "done" for job in jobs]
         prepare_path: str | None = None
-        prepare_pairs = self._pairs_needing_adaptation()
-        if prepare_pairs:
+        # A done job's line does nothing without --rerun, so it needs no state.
+        missing_states = self._missing_states(
+            {job.info.adapted_state_path for job, is_done in zip(jobs, done) if rerun or not is_done}
+        )
+        if missing_states:
             abs_path = os.path.abspath(path)
             prepare_path = os.path.join(os.path.dirname(abs_path), "prepare_" + os.path.basename(abs_path))
             prepare_lines = [
@@ -1276,15 +1442,15 @@ class ExperimentGrid:
                 f"{python_executable} -m SRToolkit.experiments adapt "
                 f"--grid {grid_path} "
                 f"--dataset {shlex.quote(dataset_name)} "
-                f"--approach {shlex.quote(approach_name)}"
-                for approach_name, dataset_name in prepare_pairs
+                f"--approach {shlex.quote(approach_name)} --seed {seed}"
+                for approach_name, dataset_name, seed in missing_states
             ]
 
         header = [f"# results_dir: {self.results_dir}"]
         if prepare_path is not None:
             header.append(f"# Run '{os.path.basename(prepare_path)}' to completion FIRST, then these commands.")
         lines = list(header)
-        for job in self.jobs(state="remaining") if jobs is None else jobs:
+        for job, is_done in zip(jobs, done):
             lines.append(
                 f"{python_executable} -m SRToolkit.experiments run_job "
                 f"--grid {grid_path} "
@@ -1296,7 +1462,7 @@ class ExperimentGrid:
                     if job.info.noise_level
                     else ""
                 )
-                + (" --rerun" if rerun and job.status == "done" else "")
+                + (" --rerun" if rerun and is_done else "")
             )
 
         os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
@@ -1538,7 +1704,7 @@ class ExperimentGrid:
         from SRToolkit import __version__
 
         return {
-            "format_version": 2,
+            "format_version": 3,
             "type": "ExperimentGrid",
             "srtk_version": __version__,
             "num_experiments": self.num_experiments,
@@ -1559,7 +1725,7 @@ class ExperimentGrid:
         cls,
         config: dict | str | Path,
         results_dir: str | None = None,
-        adapted_states: dict[str, dict[str, str]] | None = None,
+        adapted_states: AdaptedState | Sequence[AdaptedState | dict[str, Any]] | None = None,
     ) -> "ExperimentGrid":
         """Rebuild a grid from a recipe dict or a JSON file.
 
@@ -1576,7 +1742,7 @@ class ExperimentGrid:
                 required when ``config`` is a dict.
             adapted_states: As for
                 [ExperimentGrid][SRToolkit.experiments.experiment_grid.ExperimentGrid]. ``None``:
-                the paths stored in ``grid.json``, if any.
+                the states stored in ``grid.json``, if any.
 
         Returns:
             The grid.
@@ -1585,7 +1751,8 @@ class ExperimentGrid:
             ValueError: If ``config`` is not an ExperimentGrid recipe or has an unsupported
                 ``format_version``, ``results_dir`` is missing for a dict, or a setting in it is
                 invalid (as for [ExperimentGrid][SRToolkit.experiments.experiment_grid.ExperimentGrid]).
-            TypeError: If a noise level in it is not a real number.
+            TypeError: If a noise level in it is not a real number, or ``adapted_states`` is not of
+                the types above.
 
         See Also:
             - [save][SRToolkit.experiments.experiment_grid.ExperimentGrid.save]: write the
@@ -1610,8 +1777,8 @@ class ExperimentGrid:
                 f"[ExperimentGrid.from_dict] Config is not an ExperimentGrid recipe (type={d.get('type')!r})."
             )
         fmt = d.get("format_version")
-        if fmt != 2:
-            raise ValueError(f"[ExperimentGrid.from_dict] Unsupported format_version: {fmt!r}. Expected 2.")
+        if fmt not in (2, 3):  # 2: adapted_states as {approach: {dataset: path}}, before 2.1
+            raise ValueError(f"[ExperimentGrid.from_dict] Unsupported format_version: {fmt!r}. Expected 2 or 3.")
         writer_version = d.get("srtk_version")
         if writer_version:
             try:  # best effort: never block loading on the version check
@@ -1652,11 +1819,18 @@ class ExperimentGrid:
         grid.noise_levels, grid.noise_kinds = _check_noise_axes(
             "ExperimentGrid.from_dict", d.get("noise_levels", [0.0]), d.get("noise_kinds", ["gaussian"])
         )
-        states = adapted_states if adapted_states is not None else d.get("adapted_states", {})
-        grid._adapted_states = {
-            approach: {dataset: os.path.abspath(path) for dataset, path in paths.items()}
-            for approach, paths in states.items()
-        }
+        states: Any = adapted_states
+        if states is None:
+            states = d.get("adapted_states", [])
+            if isinstance(states, dict):  # {approach: {dataset: path}}; names not in the grid had no effect
+                approach_names = [config["name"] for config in d["approaches"]]
+                users: dict[tuple[str, str], list[str]] = {}
+                for approach, paths in states.items():
+                    for dataset, path in paths.items():
+                        if approach in approach_names and dataset in d["datasets"]:
+                            users.setdefault((approach, path), []).append(dataset)
+                states = [{"path": p, "approach": a, "dataset": names} for (a, p), names in users.items()]
+        grid._adapted_states = _check_adapted_states("ExperimentGrid.from_dict", states)
         grid.datasets = {name: _bind_or_warn(cfg) for name, cfg in d["datasets"].items()}
         grid.approach_configs = [_bind_or_warn(cfg) for cfg in d["approaches"]]
         callbacks = d.get("callbacks")
@@ -1671,7 +1845,7 @@ class ExperimentGrid:
         """Write the grid to ``results_dir/grid.json``, replacing an existing one.
 
         The file is the [to_dict][SRToolkit.experiments.experiment_grid.ExperimentGrid.to_dict]
-        recipe plus this machine's ``adapted_states`` paths. To share a grid, use
+        recipe plus ``adapted_states``. To share a grid, use
         [share.save][SRToolkit.share.save].
 
         See Also:
@@ -1681,9 +1855,10 @@ class ExperimentGrid:
         os.makedirs(self.results_dir, exist_ok=True)
         payload = self.to_dict()
         if self._adapted_states:
-            payload["adapted_states"] = self._adapted_states
+            payload["adapted_states"] = [dataclasses.asdict(state) for state in self._adapted_states]
+        text = json.dumps(payload, indent=2)  # before opening: a failure keeps the old file
         with open(os.path.join(self.results_dir, "grid.json"), "w") as f:
-            json.dump(payload, f, indent=2)
+            f.write(text)
 
     def __repr__(self) -> str:
         """Return the grid's size and ``results_dir``."""

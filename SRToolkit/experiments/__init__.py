@@ -1,5 +1,7 @@
 """Job-based experiment runner for multi-dataset, multi-approach symbolic regression experiments.
 
+- [AdaptedState][SRToolkit.experiments.experiment_grid.AdaptedState] — the file of an adapted state
+  (e.g. a trained model) and the runs of a grid that use it.
 - [ExperimentInfo][SRToolkit.experiments.experiment_grid.ExperimentInfo] — seed, result path, and
   adaptation-state path for a single run.
 - [ExperimentJob][SRToolkit.experiments.experiment_grid.ExperimentJob] — one atomic experiment
@@ -9,9 +11,10 @@
   tracking, and result loading. Share a whole grid with [share.save][SRToolkit.share.save].
 """
 
-from .experiment_grid import ExperimentGrid, ExperimentInfo, ExperimentJob
+from .experiment_grid import AdaptedState, ExperimentGrid, ExperimentInfo, ExperimentJob
 
 __all__ = [
+    "AdaptedState",
     "ExperimentGrid",
     "ExperimentInfo",
     "ExperimentJob",

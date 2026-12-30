@@ -222,7 +222,7 @@ class SparseRegression(SinglePassApproach):
     def adaptation_scope(self):
         return "experiment"  # the terms depend on the task's symbols
 
-    def adapt(self, X, background_knowledge, required_constraints):
+    def adapt(self, X, background_knowledge, required_constraints, seed=None):
         library = background_knowledge.symbol_library
         variables = library.get_symbols_of_type("var")
         self._terms = [[v] for v in variables]
@@ -310,6 +310,9 @@ required constraints, and say when it runs with `adaptation_scope`:
 | `"experiment"` | before every experiment |
 | `"once"` | once per `evaluate_approach` call or grid job; the result can be saved and reused |
 
+If adapting is random, seed it with `seed`: the run's seed, or the first one if several seeds share
+the adapted state.
+
 For `"once"`, `save_adapted_state` and `load_adapted_state` write and read the adapted state, so
 it is reused instead of adapted again:
 
@@ -327,7 +330,7 @@ class GrammarSearch(Approach):
     def adaptation_scope(self):
         return "once"
 
-    def adapt(self, X, background_knowledge, required_constraints):
+    def adapt(self, X, background_knowledge, required_constraints, seed=None):
         self._grammar = background_knowledge.sampling_grammar()
 
     def save_adapted_state(self, path):

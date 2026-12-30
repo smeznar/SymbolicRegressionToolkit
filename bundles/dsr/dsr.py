@@ -344,8 +344,9 @@ class DSR(Approach):
         X: np.ndarray,
         background_knowledge: "BackgroundKnowledge",
         required_constraints: Sequence[ExpressionConstraint],
+        seed: int | None = None,
     ) -> None:
-        """Take the symbols and the constraints of the task.
+        """Take the symbols and the constraints of the task. Nothing is random, so ``seed`` is not used.
 
         Raises:
             ValueError: If the symbol library has no variables.
@@ -410,7 +411,7 @@ class DSR(Approach):
             # Trees of the smallest depth must fit; a full one of depth d has up to 2**d - 1 symbols.
             smallest, largest = self.gp.init_depth
             self._gp.init_depth = (min(smallest, int(math.log2(self._gp.max_length + 1))), largest)
-            self._gp.adapt(X, background_knowledge, required_constraints)
+            self._gp.adapt(X, background_knowledge, required_constraints, seed)
 
     def start(self, evaluator: Evaluator, seed: int | None = None) -> _Search:
         """Create a new, untrained network.

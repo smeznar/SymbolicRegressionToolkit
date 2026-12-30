@@ -11,15 +11,16 @@ Every subcommand takes ``--grid PATH``, the ``grid.json`` written by
   ``--rerun`` is given, which deletes its result and checkpoint and runs it afresh. For a job running in another process it prints a message
   and exits with status 1. If stopped by Ctrl-C or SIGTERM, it prints where the checkpoint is and
   exits with status 130.
-- ``adapt``: pre-adapt ``"once"``-scoped approaches: every pair whose adapted state is missing, or
-  the one pair given by ``--dataset`` and ``--approach`` (with ``--force``, re-adapt it and
-  overwrite its state). Pairs whose approach does not adapt once are skipped.
+- ``adapt``: pre-adapt ``"once"``-scoped approaches: every adapted state that is missing, or those
+  of the one pair given by ``--dataset`` and ``--approach``. For a pair, ``--seed`` adapts only the
+  state that the run with this seed uses, and ``--force`` overwrites existing states. Pairs whose
+  approach does not adapt once are skipped.
 - ``commands``: write ``--out``, a file of ``run_job`` lines, one per selected job; by default
   the jobs neither done nor running, so interrupted and crashed jobs resume. A done job's line
   does nothing unless ``--rerun`` is given, which makes it run afresh. It first re-saves
-  ``grid.json`` to its results directory and fetches every dataset into the cache. If some pairs
-  still need adapting, it also writes ``prepare_<name of out>`` next to it, which must be run to
-  completion first.
+  ``grid.json`` to its results directory and fetches every dataset into the cache. If these jobs
+  need adapted states that are missing, it also writes ``prepare_<name of out>`` next to it, which
+  must be run to completion first.
 - ``progress``: print the jobs' counts by state and a table of done and total jobs per approach
   (or per value of the axis ``--by`` names; one row per combination with ``--by none`` or when
   the table is wider than the terminal), then one line per job in ``--state`` (default:
@@ -33,7 +34,7 @@ chooses only the listed jobs; the counts and table cover every selected job. ``p
 names without the data hash at their end (``I.16.6_bbc1dafb`` as ``I.16.6``), and ``--dataset`` of both
 takes these names too.
 
-Usage errors (a missing or invalid option, ``--force`` without a pair) exit with status 2. Any
+Usage errors (a missing or invalid option, ``--force`` or ``--seed`` without a pair) exit with status 2. Any
 other error (an unknown name or seed, an invalid grid, a failing search) ends with a traceback
 and exit status 1; a crashed job keeps its checkpoint and resumes when run again.
 
@@ -92,7 +93,7 @@ def _cmd_run_job(args: argparse.Namespace) -> None:
 def _cmd_adapt(args: argparse.Namespace) -> None:
     grid = ExperimentGrid.from_dict(args.grid)
     if args.dataset is not None:
-        grid.adapt_one(args.approach, args.dataset, force=args.force)
+        grid.adapt_one(args.approach, args.dataset, force=args.force, seed=args.seed)
         print(f"[adapt] Finished adapting {args.approach!r} on {args.dataset!r}.")
     else:
         grid.adapt_if_missing()
@@ -180,7 +181,7 @@ def main() -> None:
     # ---- adapt ----
     p_adapt = subparsers.add_parser(
         "adapt",
-        help='Pre-adapt "once"-scoped approaches: every pair whose adapted state is missing, or one --dataset/--approach pair.',
+        help='Pre-adapt "once"-scoped approaches: every missing adapted state, or those of one --dataset/--approach pair.',
     )
     p_adapt.add_argument("--grid", required=True, metavar="PATH", help="Path to the grid.json file.")
     p_adapt.add_argument("--dataset", metavar="NAME", help="Adapt only this dataset (requires --approach).")
@@ -189,6 +190,12 @@ def main() -> None:
         "--force",
         action="store_true",
         help="Re-adapt and overwrite even if the state file exists (single --dataset/--approach pair only).",
+    )
+    p_adapt.add_argument(
+        "--seed",
+        type=int,
+        metavar="N",
+        help="Adapt only the state of this seed (single --dataset/--approach pair only; default: all its states).",
     )
     p_adapt.set_defaults(func=_cmd_adapt)
 
@@ -239,6 +246,8 @@ def main() -> None:
             p_adapt.error("--dataset and --approach must be given together (or neither)")
         if args.force and args.dataset is None:
             p_adapt.error("--force requires --dataset and --approach (it only applies to a single pair)")
+        if args.seed is not None and args.dataset is None:
+            p_adapt.error("--seed requires --dataset and --approach (it only applies to a single pair)")
     args.func(args)
 
 

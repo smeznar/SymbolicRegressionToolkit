@@ -23,7 +23,7 @@ from strategies import (
 
 from SRToolkit.dataset import data_cache
 from SRToolkit.evaluation.results import Results
-from SRToolkit.experiments import ExperimentGrid
+from SRToolkit.experiments import AdaptedState, ExperimentGrid
 
 
 def _cli(monkeypatch, *argv):
@@ -59,7 +59,7 @@ def _once_grid(tmp_path, monkeypatch, approach, datasets=("ds1",), **kwargs):
     """A saved one-seed grid of ``approach`` whose pairs have state files ``<dataset>.state``."""
     isolate_cache(monkeypatch, tmp_path / "cache")
     run = tmp_path / "run"
-    states = {approach.name: {name: str(tmp_path / f"{name}.state") for name in datasets}}
+    states = [AdaptedState(str(tmp_path / f"{name}.state"), dataset=name) for name in datasets]
     grid = make_grid(
         str(run),
         datasets=[make_dataset(name) for name in datasets],
@@ -81,7 +81,7 @@ def _command_lines(path):
 class _InterruptedAdapt(OnceApproach):
     """A "once" approach stopped by Ctrl-C while adapting, before its search starts."""
 
-    def adapt(self, X, background_knowledge, required_constraints):
+    def adapt(self, X, background_knowledge, required_constraints, seed=None):
         raise KeyboardInterrupt
 
 
@@ -284,6 +284,15 @@ class TestAdapt:
         assert _cli(monkeypatch, "adapt", "--grid", str(run / "grid.json"), *pair, *force) == 0
         assert ((tmp_path / "ds1.state").read_text(), (tmp_path / "ds2.state").exists()) == (expected, False)
 
+    def test_adapt_one_seed(self, tmp_path, monkeypatch):
+        """--seed adapts only the state of that seed. (clause)"""
+        isolate_cache(monkeypatch, tmp_path / "cache")
+        states = [AdaptedState(str(tmp_path / f"s_{seed}.state"), seed=seed) for seed in (7, 8)]
+        make_grid(str(tmp_path / "run"), approaches=[OnceApproach(name="OnceAp")], adapted_states=states).save()
+        argv = ["--grid", str(tmp_path / "run" / "grid.json"), "--dataset", "ds1", "--approach", "OnceAp"]
+        assert _cli(monkeypatch, "adapt", *argv, "--seed", "8") == 0
+        assert [path.name for path in tmp_path.glob("*.state")] == ["s_8.state"]
+
     def test_adapt_skips_pair_not_adapting_once(self, tmp_path, monkeypatch):
         """A pair whose approach does not adapt once is skipped. (clause)"""
         run = _once_grid(tmp_path, monkeypatch, ScriptedApproach())
@@ -295,10 +304,11 @@ class TestAdapt:
         "argv, message",
         [
             (["--force"], "force requires"),
+            (["--seed", "7"], "seed requires"),
             (["--dataset", "ds1"], "must be given together"),
             (["--approach", "OnceAp"], "must be given together"),
         ],
-        ids=["force-without-pair", "dataset-only", "approach-only"],
+        ids=["force-without-pair", "seed-without-pair", "dataset-only", "approach-only"],
     )
     def test_adapt_usage_errors(self, tmp_path, capsys, monkeypatch, argv, message):
         """Bad adapt option combinations exit 2 before loading. (implied)"""
@@ -366,7 +376,7 @@ class TestCommands:
         assert _cli(monkeypatch, "commands", "--grid", str(run / "grid.json"), "--out", str(commands)) == 0
         printed = str(prepare) in capsys.readouterr().out
         adapt = ["python", "-m", "SRToolkit.experiments", "adapt", "--grid", str(run / "grid.json")]
-        lines = [] if state_present else [adapt + ["--dataset", "ds1", "--approach", "OnceAp"]]
+        lines = [] if state_present else [adapt + ["--dataset", "ds1", "--approach", "OnceAp", "--seed", "7"]]
         assert (_command_lines(prepare), printed) == (lines, not state_present)
 
     def test_commands_fetches_datasets_into_cache(self, tmp_path, monkeypatch):

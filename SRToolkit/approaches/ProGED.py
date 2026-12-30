@@ -130,6 +130,7 @@ class ProGED(Approach):
         X: np.ndarray,
         background_knowledge: "BackgroundKnowledge",
         required_constraints: Sequence[ExpressionConstraint],
+        seed: int | None = None,
     ) -> None:
         """Prepare the grammar for this task. Call it for every task, also with a grammar of your own.
 
@@ -137,6 +138,7 @@ class ProGED(Approach):
         the reference grammar if set, else a generic grammar for the symbol library. With
         ``constrained_sampling``, a copy of the grammar gets the required constraints that have a
         ``partial_check``. If its rules do not fit them, gives a ``UserWarning`` and samples without them.
+        Nothing is random, so ``seed`` is not used.
         """
         grammar = background_knowledge.sampling_grammar() if self.grammar is None else self.grammar
         self._sampling_grammar = grammar
