@@ -3966,7 +3966,7 @@ available from the <a class="autorefs autorefs-internal" title="&lt;code class=&
 (see <a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-method&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-function-name&quot;&gt;with_noise&lt;/span&gt;" href="../../references/dataset/dataset/#SRToolkit.dataset.dataset.Dataset.with_noise">Dataset.with_noise</a>), so the grid compares
 approaches across noise. Each job adds its noise when it starts, seeded by the job's seed, so
 every seed sees another draw; <code>grid.json</code> and the data cache hold only the clean data. The test
-split stays clean, and all noise conditions of a dataset share its adapted state. Adding noise
+split stays clean, and all noise conditions of a dataset share its adapted states. Adding noise
 levels to a grid keeps the results it already has.</p>
 <p><strong>Job files.</strong> Each job keeps its files in one directory (in a grid,
 <code>results_dir/{dataset}/{approach}/</code>, or <code>results_dir/{dataset}_{kind}{level}/{approach}/</code> with
@@ -3992,9 +3992,20 @@ job's run with new limits (e.g. a larger budget); a done job can be extended onl
 if its checkpoint was kept, and stays done with its old result until the extension finishes. The
 grid and <code>grid.json</code> keep the limits the grid was created with. Reading a running job's
 checkpoint from another node over a network filesystem is not guaranteed to work.</p>
-<p><strong>Shared adapted states.</strong> In <code>adapted_states</code>, datasets may share a state path when the
-approach's adaptation depends only on what they share (e.g. EDHiE with one symbol library): it is
-adapted on the first dataset listed for that path and reused by the others, with a warning.</p>
+<p><strong>Adapted states.</strong> <code>adapted_states</code> lists the state files of <code>"once"</code>-scoped approaches (e.g.
+trained models) and which runs use each, as
+<a class="autorefs autorefs-internal" title="&lt;code class=&quot;doc-symbol doc-symbol-heading doc-symbol-class&quot;&gt;&lt;/code&gt;            &lt;span class=&quot;doc doc-object-name doc-class-name&quot;&gt;AdaptedState&lt;/span&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt;" href="../../references/experiments/experiment_grid/#SRToolkit.experiments.experiment_grid.AdaptedState">AdaptedState</a>s. Runs may share a state if what the
+approach adapts to is the same for them, e.g. the symbol library for EDHiE. If all seeds share one, the
+spread over the seeds does not include that of the adaptation. One HVAE for every two seeds::</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>adapted_states=[
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>    AdaptedState(f"runs/hvae_{seed}.pt", approach="EDHiE", seed=[seed, seed + 1]) for seed in (0, 2, 4)
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>]
+</code></pre></div>
 
 
 
@@ -4049,15 +4060,16 @@ adapted on the first dataset listed for that path and reused by the others, with
   <code>--rerun</code> is given, which deletes its result and checkpoint and runs it afresh. For a job running in another process it prints a message
   and exits with status 1. If stopped by Ctrl-C or SIGTERM, it prints where the checkpoint is and
   exits with status 130.</li>
-<li><code>adapt</code>: pre-adapt <code>"once"</code>-scoped approaches: every pair whose adapted state is missing, or
-  the one pair given by <code>--dataset</code> and <code>--approach</code> (with <code>--force</code>, re-adapt it and
-  overwrite its state). Pairs whose approach does not adapt once are skipped.</li>
+<li><code>adapt</code>: pre-adapt <code>"once"</code>-scoped approaches: every adapted state that is missing, or those
+  of the one pair given by <code>--dataset</code> and <code>--approach</code>. For a pair, <code>--seed</code> adapts only the
+  state that the run with this seed uses, and <code>--force</code> overwrites existing states. Pairs whose
+  approach does not adapt once are skipped.</li>
 <li><code>commands</code>: write <code>--out</code>, a file of <code>run_job</code> lines, one per selected job; by default
   the jobs neither done nor running, so interrupted and crashed jobs resume. A done job's line
   does nothing unless <code>--rerun</code> is given, which makes it run afresh. It first re-saves
-  <code>grid.json</code> to its results directory and fetches every dataset into the cache. If some pairs
-  still need adapting, it also writes <code>prepare_&lt;name of out&gt;</code> next to it, which must be run to
-  completion first.</li>
+  <code>grid.json</code> to its results directory and fetches every dataset into the cache. If these jobs
+  need adapted states that are missing, it also writes <code>prepare_&lt;name of out&gt;</code> next to it, which
+  must be run to completion first.</li>
 <li><code>progress</code>: print the jobs' counts by state and a table of done and total jobs per approach
   (or per value of the axis <code>--by</code> names; one row per combination with <code>--by none</code> or when
   the table is wider than the terminal), then one line per job in <code>--state</code> (default:
@@ -4070,7 +4082,7 @@ written <code>not-started</code> here, and <code>--state all</code> selects ever
 chooses only the listed jobs; the counts and table cover every selected job. <code>progress</code> shows dataset
 names without the data hash at their end (<code>I.16.6_bbc1dafb</code> as <code>I.16.6</code>), and <code>--dataset</code> of both
 takes these names too.</p>
-<p>Usage errors (a missing or invalid option, <code>--force</code> without a pair) exit with status 2. Any
+<p>Usage errors (a missing or invalid option, <code>--force</code> or <code>--seed</code> without a pair) exit with status 2. Any
 other error (an unknown name or seed, an invalid grid, a failing search) ends with a traceback
 and exit status 1; a crashed job keeps its checkpoint and resumes when run again.</p>
 <div class="highlight"><pre><span></span><code><a id="SRToolkit.experiments.__main__--__codelineno-0-1" name="SRToolkit.experiments.__main__--__codelineno-0-1" href="#SRToolkit.experiments.__main__--__codelineno-0-1"></a>python<span class="w"> </span>-m<span class="w"> </span>SRToolkit.experiments<span class="w"> </span>commands<span class="w"> </span>--grid<span class="w"> </span>out/grid.json<span class="w"> </span>--out<span class="w"> </span>out/commands.txt
